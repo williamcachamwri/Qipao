@@ -228,7 +228,8 @@ struct QishuiCoreTests {
               "type": "ugc_video",
               "title": "晴天 现场版",
               "duration": "215400",
-              "artists": [{"id": "668116", "name": "周杰伦"}]
+              "nodes": [{"type": 2, "start": 58200, "duration": 26400}],
+              "artists": [{"id": "", "name": "", "user_info": {"id": "889900", "nickname": "阿泽翻唱"}}]
             }
           }
         }
@@ -239,8 +240,22 @@ struct QishuiCoreTests {
         #expect(adapted.effectiveMediaType == "ugc_video")
         #expect(adapted.isVideoEntity == true)
         #expect(adapted.durationSeconds == 215)
+        #expect(adapted.artistDisplayName == "阿泽翻唱")
+        #expect(adapted.chorus?.startTimeMs == 58200)
+        #expect(adapted.chorus?.durationMs == 26400)
         let store = adapted.toStoreTrack()
-        #expect(store.mimeType == "video/mp4;qishui=ugc_video")
+        #expect(store.mimeType == "video/mp4;qishui=ugc_video;chorus=58200,26400")
+
+        let iconInfo = QishuiURLInfo(
+            uri: "tos-cn-i-b829550vbb/2756dc722481aadf5fefdb15f1813ee1.png",
+            urls: ["https://p6-luna.douyinpic.com/img/"],
+            template: nil,
+            templatePrefix: "tplv-b829550vbb",
+            needCompleteURL: nil
+        )
+        let iconURL = try #require(iconInfo.resolvedIconURL(sidePixels: 96))
+        #expect(iconURL.host == "p3-luna.douyinpic.com")
+        #expect(iconURL.absoluteString.hasSuffix("~tplv-b829550vbb-resize:96:96.png"))
 
         let playInfoJSON = """
         {

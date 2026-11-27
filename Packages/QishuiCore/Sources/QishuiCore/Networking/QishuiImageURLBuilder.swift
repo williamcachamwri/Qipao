@@ -38,6 +38,42 @@ public enum QishuiImageURLBuilder {
         return nil
     }
 
+    /// Resolves transparent PNG icon descriptors (`img-template-type="resize"` in Qishui `FeedModeItem`).
+    public static func resizeIconURL(from info: QishuiURLInfo?, sidePixels: Int = 96) -> URL? {
+        guard let info else { return nil }
+        let clamped = max(48, min(sidePixels, 512))
+
+        if let uri = info.uri, !uri.isEmpty {
+            if let firstFull = info.urls?.first(where: { $0.contains(uri) && $0.hasPrefix("http") }) {
+                return URL(string: rewriteFastHost(firstFull))
+            }
+
+            let basePrefix: String
+            if let firstBase = info.urls?.first(where: { $0.hasPrefix("http") }) {
+                basePrefix = rewriteFastHost(firstBase)
+            } else {
+                basePrefix = QishuiConstants.preferredCoverCDNPrefix
+            }
+
+            let suffix: String
+            if let tpl = info.templatePrefix, !tpl.isEmpty {
+                suffix = "\(tpl)-resize:\(clamped):\(clamped).png"
+            } else {
+                suffix = "c5_\(clamped)x\(clamped).png"
+            }
+
+            let joined = basePrefix.hasSuffix("/")
+                ? "\(basePrefix)\(uri)~\(suffix)"
+                : "\(basePrefix)/\(uri)~\(suffix)"
+            return URL(string: joined)
+        }
+
+        if let direct = info.urls?.first(where: { $0.hasPrefix("http") }) {
+            return URL(string: rewriteFastHost(direct))
+        }
+        return nil
+    }
+
     private static func rewriteFastHost(_ rawURL: String) -> String {
         guard var components = URLComponents(string: rawURL), let host = components.host else {
             return rawURL

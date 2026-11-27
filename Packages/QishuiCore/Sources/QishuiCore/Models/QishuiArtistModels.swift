@@ -1,5 +1,31 @@
 import Foundation
 
+/// Embedded user uploader metadata on `ugc_video` / `ugc_clip` artist entries (`artist.user_info`).
+public struct QishuiArtistUserInfo: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var nickname: String
+    public var mediumAvatarURL: QishuiURLInfo?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case nickname
+        case mediumAvatarURL = "medium_avatar_url"
+    }
+
+    public init(id: String = "", nickname: String = "", mediumAvatarURL: QishuiURLInfo? = nil) {
+        self.id = id
+        self.nickname = nickname
+        self.mediumAvatarURL = mediumAvatarURL
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
+        self.nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
+        self.mediumAvatarURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .mediumAvatarURL)
+    }
+}
+
 /// Qishui artist entity (`artists[]` / `/luna/pc/artists/{artist_id}`).
 public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -8,6 +34,7 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
     public var countTracks: Int?
     public var countAlbums: Int?
     public var briefIntro: String?
+    public var userInfo: QishuiArtistUserInfo?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -16,6 +43,7 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         case countTracks = "count_tracks"
         case countAlbums = "count_albums"
         case briefIntro = "brief_intro"
+        case userInfo = "user_info"
     }
 
     public init(
@@ -24,7 +52,8 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         urlAvatar: QishuiURLInfo? = nil,
         countTracks: Int? = nil,
         countAlbums: Int? = nil,
-        briefIntro: String? = nil
+        briefIntro: String? = nil,
+        userInfo: QishuiArtistUserInfo? = nil
     ) {
         self.id = id
         self.name = name
@@ -32,13 +61,18 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         self.countTracks = countTracks
         self.countAlbums = countAlbums
         self.briefIntro = briefIntro
+        self.userInfo = userInfo
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
-        self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        self.urlAvatar = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlAvatar)
+        let decodedUser = try? c.decodeIfPresent(QishuiArtistUserInfo.self, forKey: .userInfo)
+        self.userInfo = decodedUser
+        let rawID = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
+        self.id = rawID.isEmpty ? (decodedUser?.id ?? "") : rawID
+        let rawName = (try? c.decodeIfPresent(String.self, forKey: .name))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.name = rawName.isEmpty ? (decodedUser?.nickname ?? "") : rawName
+        self.urlAvatar = (try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlAvatar)) ?? decodedUser?.mediumAvatarURL
         self.countTracks = QishuiFlexibleDecode.int(from: c, forKey: .countTracks)
         self.countAlbums = QishuiFlexibleDecode.int(from: c, forKey: .countAlbums)
         self.briefIntro = try? c.decodeIfPresent(String.self, forKey: .briefIntro)

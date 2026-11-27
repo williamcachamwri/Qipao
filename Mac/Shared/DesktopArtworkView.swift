@@ -33,13 +33,15 @@ struct DesktopArtworkView: View {
                 Image(doni: resolvedImage)
                     .resizable()
                     .scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipped()
             } else {
                 Image(systemName: "music.note")
                     .font(.system(size: side * 0.36, weight: .medium))
                     .foregroundStyle(.tertiary)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         .task(id: taskIdentity) {
             if let track {

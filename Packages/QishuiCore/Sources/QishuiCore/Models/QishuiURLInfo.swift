@@ -34,6 +34,10 @@ public struct QishuiURLInfo: Codable, Equatable, Hashable, Sendable {
     public func resolvedURL(sidePixels: Int = 600) -> URL? {
         QishuiImageURLBuilder.coverURL(from: self, sidePixels: sidePixels)
     }
+
+    public func resolvedIconURL(sidePixels: Int = 96) -> URL? {
+        QishuiImageURLBuilder.resizeIconURL(from: self, sidePixels: sidePixels)
+    }
 }
 
 /// Hex RGB color swatch returned on Qishui tracks, albums, and playlists.
