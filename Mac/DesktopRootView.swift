@@ -208,15 +208,29 @@ struct DesktopTabPage: View {
         @Bindable var ui = model.ui
         let isInspectorPresented = ui.inspector != nil
 
-        let pageContent = NavigationStack(path: $ui.path) {
-            DesktopSectionContentView(section: section)
-                .navigationDestination(for: DesktopRoute.self) { route in
-                    DesktopRouteView(route: route)
+        let pageContent = Group {
+            if ui.isProfilePresented {
+                NavigationStack(path: $ui.profilePath) {
+                    DesktopProfilePane()
+                        .navigationDestination(for: DesktopRoute.self) { route in
+                            DesktopRouteView(route: route)
+                        }
                 }
+                .transition(.opacity)
+            } else {
+                NavigationStack(path: $ui.path) {
+                    DesktopSectionContentView(section: section)
+                        .navigationDestination(for: DesktopRoute.self) { route in
+                            DesktopRouteView(route: route)
+                        }
+                }
+                .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
-        .navigationTitle(Text(localized(section.title)))
+        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : section.title))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: ui.isProfilePresented)
 
         ZStack(alignment: .trailing) {
             pageContent
@@ -268,8 +282,6 @@ struct DesktopSectionContentView: View {
             )
         case .playlists:
             DesktopPlaylistsPane()
-        case .localMusic:
-            DesktopLocalMusicPane()
         case .downloaded:
             DesktopTrackPane(
                 title: "下载管理",
@@ -282,29 +294,6 @@ struct DesktopSectionContentView: View {
                 tracks: DesktopPanes.recent(model),
                 emptyPrompt: "暂无最近播放记录"
             )
-        }
-    }
-}
-
-struct DesktopLocalMusicPane: View {
-    @EnvironmentObject private var library: Library
-    @State private var picking = false
-
-    var body: some View {
-        DesktopTrackPane(
-            title: "本地音乐",
-            tracks: library.storedTracks.filter(\.isLocal),
-            emptyPrompt: "尚未导入本地音乐",
-            onUpload: { picking = true }
-        )
-        .fileImporter(
-            isPresented: $picking,
-            allowedContentTypes: [.audio],
-            allowsMultipleSelection: true
-        ) { result in
-            guard case let .success(urls) = result, !urls.isEmpty else { return }
-            let lib = library
-            Task { await lib.importAudioFiles(urls: urls) }
         }
     }
 }

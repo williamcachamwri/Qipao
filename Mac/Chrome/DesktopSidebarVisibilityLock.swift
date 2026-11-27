@@ -11,28 +11,28 @@ import SwiftUI
 struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     @Binding private var sidebarFrame: CGRect
     let reservedBottomInset: CGFloat
+    let isProfileActive: Bool
+    let onSidebarListClicked: () -> Void
 
     init(
         sidebarFrame: Binding<CGRect>,
-        reservedBottomInset: CGFloat = 0
+        reservedBottomInset: CGFloat = 0,
+        isProfileActive: Bool = false,
+        onSidebarListClicked: @escaping () -> Void = {}
     ) {
         _sidebarFrame = sidebarFrame
         self.reservedBottomInset = reservedBottomInset
+        self.isProfileActive = isProfileActive
+        self.onSidebarListClicked = onSidebarListClicked
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             sidebarFrame: $sidebarFrame,
-            reservedBottomInset: reservedBottomInset
+            reservedBottomInset: reservedBottomInset,
+            isProfileActive: isProfileActive,
+            onSidebarListClicked: onSidebarListClicked
         )
-    }
-
-    func makeNSView(context: Context) -> DesktopSidebarVisibilityProbe {
-        let probe = DesktopSidebarVisibilityProbe()
-        probe.windowDidChange = { [weak coordinator = context.coordinator] window in
-            coordinator?.attach(to: window)
-        }
-        return probe
     }
 
     func updateNSView(
@@ -41,7 +41,17 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     ) {
         context.coordinator.sidebarFrame = $sidebarFrame
         context.coordinator.reservedBottomInset = reservedBottomInset
+        context.coordinator.isProfileActive = isProfileActive
+        context.coordinator.onSidebarListClicked = onSidebarListClicked
         context.coordinator.attach(to: nsView.window)
+    }
+
+    func makeNSView(context: Context) -> DesktopSidebarVisibilityProbe {
+        let probe = DesktopSidebarVisibilityProbe()
+        probe.windowDidChange = { [weak coordinator = context.coordinator] window in
+            coordinator?.attach(to: window)
+        }
+        return probe
     }
 
     static func dismantleNSView(
@@ -58,19 +68,26 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         private weak var installedSidebarItem: NSSplitViewItem?
         private weak var installedSidebarScrollView: NSScrollView?
         private var windowUpdateObserver: NSObjectProtocol?
+        private var mouseMonitor: Any?
         private var deferredConfigurationTask: Task<Void, Never>?
         private var frameReportingTask: Task<Void, Never>?
         private var reportedSidebarFrame: CGRect?
         private var originalBottomContentInset: CGFloat?
         var sidebarFrame: Binding<CGRect>
         var reservedBottomInset: CGFloat
+        var isProfileActive: Bool
+        var onSidebarListClicked: () -> Void
 
         init(
             sidebarFrame: Binding<CGRect>,
-            reservedBottomInset: CGFloat
+            reservedBottomInset: CGFloat,
+            isProfileActive: Bool,
+            onSidebarListClicked: @escaping () -> Void
         ) {
             self.sidebarFrame = sidebarFrame
             self.reservedBottomInset = reservedBottomInset
+            self.isProfileActive = isProfileActive
+            self.onSidebarListClicked = onSidebarListClicked
         }
 
         func attach(to window: NSWindow?) {
@@ -93,6 +110,28 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 }
             }
 
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          self.isProfileActive,
+                          event.window === self.installedWindow,
+                          let scrollView = self.installedSidebarScrollView else {
+                        return
+                    }
+                    let localPoint = scrollView.convert(event.locationInWindow, from: nil)
+                    let activeBounds = CGRect(
+                        x: scrollView.bounds.minX,
+                        y: scrollView.bounds.minY,
+                        width: scrollView.bounds.width,
+                        height: max(0, scrollView.bounds.height - self.reservedBottomInset)
+                    )
+                    if activeBounds.contains(localPoint) {
+                        self.onSidebarListClicked()
+                    }
+                }
+                return event
+            }
+
             configureWindow()
             deferredConfigurationTask = Task { @MainActor [weak self] in
                 await Task.yield()
@@ -111,6 +150,10 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(windowUpdateObserver)
             }
             windowUpdateObserver = nil
+            if let mouseMonitor {
+                NSEvent.removeMonitor(mouseMonitor)
+            }
+            mouseMonitor = nil
             restoreOriginalBottomContentInset()
             installedSidebarItem = nil
             installedSidebarScrollView = nil
@@ -235,6 +278,11 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             }
 
             reserveFooterSpace(below: item.viewController.view)
+            if isProfileActive,
+               let table = installedSidebarScrollView?.documentView as? NSTableView,
+               table.selectedRow >= 0 {
+                table.deselectAll(nil)
+            }
             reportFrame(of: item)
         }
 

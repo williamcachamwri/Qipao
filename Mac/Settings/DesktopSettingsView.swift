@@ -73,58 +73,18 @@ struct DesktopSettingsView: View {
 
     private var scrollContent: some View {
         VStack(alignment: .leading, spacing: 22) {
-            if session.isAuthorized {
-                accountCard
-                audioAndDesktopLyricsCard
-                libraryCard
-                lyricsCard
-                aboutCard
-            } else {
-                Text("尚未登录汽水音乐")
-                    .font(.system(size: 15, weight: .semibold))
-            }
+            Text("设置")
+                .font(.system(size: 22, weight: .bold))
+                .padding(.leading, 4)
+
+            audioAndDesktopLyricsCard
+            lyricsCard
+            libraryCard
+            aboutCard
         }
         .padding(24)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
-    }
-
-    private var accountCard: some View {
-        SettingsCard(title: "账号与会员") {
-            SettingsRow(
-                symbol: "person.crop.circle",
-                title: session.profile?.displayName ?? "汽水音乐用户",
-                subtitle: session.profile?.douyinID.map { "抖音号：\($0)" }
-            ) {
-                HStack(spacing: 8) {
-                    if session.vipTier != .none {
-                        QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
-                    }
-                    DesktopAccountMark(size: 38)
-                }
-            }
-
-            SettingsDivider()
-
-            SettingsRow(
-                symbol: "music.note.list",
-                title: "我的音乐资产",
-                subtitle: "喜欢 \(DesktopPanes.favorites(model).count) 首 · 歌单 \(catalog.cloudPlaylists.count) 个"
-            ) {
-                EmptyView()
-            }
-
-            SettingsDivider()
-
-            SettingsRow(
-                symbol: "rectangle.portrait.and.arrow.right",
-                title: "退出登录",
-                destructive: true,
-                action: { model.ui.sheet = .account }
-            ) {
-                Chevron()
-            }
-        }
     }
 
     private var audioAndDesktopLyricsCard: some View {

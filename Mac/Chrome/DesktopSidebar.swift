@@ -12,7 +12,7 @@ struct DesktopSidebar: View {
 
     private let primarySections: [DesktopSection] = [.search, .home, .discover]
     private let librarySections: [DesktopSection] = [
-        .liked, .playlists, .localMusic, .downloaded, .recent
+        .liked, .playlists, .downloaded, .recent
     ]
 
     var body: some View {
@@ -40,7 +40,13 @@ struct DesktopSidebar: View {
         .background {
             DesktopSidebarVisibilityLock(
                 sidebarFrame: $sidebarFrame,
-                reservedBottomInset: pinnedFooterHeight
+                reservedBottomInset: pinnedFooterHeight,
+                isProfileActive: ui.isProfilePresented,
+                onSidebarListClicked: {
+                    withAnimation(.smooth(duration: 0.20)) {
+                        model.ui.dismissProfile()
+                    }
+                }
             )
             .frame(width: 0, height: 0)
         }
@@ -58,7 +64,7 @@ struct DesktopSidebar: View {
     }
 
     private var pinnedFooterHeight: CGFloat {
-        loadingMessage == nil ? 52 : 88
+        loadingMessage == nil ? 54 : 90
     }
 
     private var pinnedFooter: some View {
@@ -99,19 +105,29 @@ struct DesktopSidebarAccountFooter: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var isHoveringProfile = false
+    @State private var isHoveringLyrics = false
+    @State private var isHoveringSettings = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        let isProfileSelected = model.ui.isProfilePresented
+
+        HStack(spacing: 4) {
             Button {
-                model.ui.sheet = .settings
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                    model.ui.openProfile()
+                }
             } label: {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     DesktopAccountMark(size: 30)
 
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 5) {
                             Text(session.profile?.displayName ?? "未登录")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.primary)
                                 .lineLimit(1)
 
                             if session.vipTier != .none {
@@ -119,38 +135,67 @@ struct DesktopSidebarAccountFooter: View {
                             }
                         }
 
-                        if let douyinID = session.profile?.douyinID, !douyinID.isEmpty {
-                            Text("抖音号：\(douyinID)")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                        Text(isProfileSelected ? "个人主页" : (session.profile?.douyinID.map { "抖音号：\($0)" } ?? "查看个人主页"))
+                            .font(.system(size: 10))
+                            .foregroundStyle(isProfileSelected ? MusicTint.accent : .secondary)
+                            .lineLimit(1)
                     }
 
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(
+                    isProfileSelected
+                        ? Color.primary.opacity(0.09)
+                        : (isHoveringProfile ? Color.primary.opacity(0.045) : Color.clear),
+                    in: .rect(cornerRadius: 9, style: .continuous)
+                )
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .onHover { isHoveringProfile = $0 }
+            .help("打开个人主页")
 
-            Button {
-                model.floatingLyrics.toggle()
-            } label: {
-                Image(systemName: "captions.bubble")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
-                    .frame(width: 28, height: 28)
-                    .background(
-                        lyricsPrefs.desktopLyricsEnabled
-                            ? MusicTint.accent.opacity(0.14)
-                            : Color.clear,
-                        in: .circle
-                    )
+            HStack(spacing: 2) {
+                Button {
+                    model.floatingLyrics.toggle()
+                } label: {
+                    Image(systemName: "captions.bubble")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
+                        .frame(width: 27, height: 27)
+                        .background(
+                            lyricsPrefs.desktopLyricsEnabled
+                                ? MusicTint.accent.opacity(0.14)
+                                : (isHoveringLyrics ? Color.primary.opacity(0.06) : Color.clear),
+                            in: .circle
+                        )
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .onHover { isHoveringLyrics = $0 }
+                .help("开启 / 关闭桌面歌词（⌘⇧D）")
+
+                Button {
+                    model.ui.sheet = .settings
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(model.ui.sheet == .settings ? MusicTint.accent : .secondary)
+                        .frame(width: 27, height: 27)
+                        .background(
+                            isHoveringSettings ? Color.primary.opacity(0.06) : Color.clear,
+                            in: .circle
+                        )
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .onHover { isHoveringSettings = $0 }
+                .help("设置（⌘,）")
             }
-            .buttonStyle(.plain)
-            .help("开启 / 关闭桌面歌词（⌘⇧D）")
         }
-        .padding(.horizontal, 8)
-        .frame(height: 52)
+        .padding(.horizontal, 6)
+        .frame(height: 54)
     }
 }
