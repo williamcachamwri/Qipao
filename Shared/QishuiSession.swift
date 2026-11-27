@@ -10,6 +10,7 @@ final class QishuiSession: ObservableObject {
     @Published private(set) var isAuthorized = false
     @Published private(set) var profile: QishuiUserProfile?
     @Published private(set) var stats: QishuiUserStats?
+    @Published private(set) var vipTier: QishuiVIPTier = .none
     @Published private(set) var accountPhoto: DoniImage?
     @Published private(set) var isBusy = false
     @Published var lastError: String?
@@ -73,45 +74,42 @@ final class QishuiSession: ObservableObject {
         }
 
         do {
-            let resp = try await accountService.getMyInfo()
+            async let meTask = accountService.getMyInfo()
+            async let commerceTask = try? accountService.getCommerceInfo()
+            let (resp, commerce) = await (try meTask, commerceTask)
+
             if let me = resp.myInfo, !me.id.isEmpty {
                 profile = me
                 stats = resp.myStats
+                let commerceTier = commerce?.membership?.vipTier ?? .none
+                vipTier = commerceTier != .none ? commerceTier : me.vipTier
                 isAuthorized = true
                 qrController.stopPolling()
                 await loadAvatar(from: me.bestAvatarURL)
             } else {
                 isAuthorized = false
-                lastError = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn."
+                vipTier = .none
+                lastError = "登录状态无效或已过期，请重新扫码登录"
                 client.cookieJar.clear()
                 qrController.startQRSession()
             }
         } catch {
-            // If network temporarily failed while cookies exist, only invalidate on explicit auth failure
             if case QishuiAPIError.sessionExpired = error {
                 client.cookieJar.clear()
                 isAuthorized = false
+                vipTier = .none
                 qrController.startQRSession()
             } else if client.cookieJar.hasAuthenticatedSession {
                 lastError = error.localizedDescription
                 isAuthorized = false
+                vipTier = .none
                 qrController.startQRSession()
             } else {
                 isAuthorized = false
+                vipTier = .none
                 qrController.startQRSession()
             }
         }
-    }
-
-    /// Imports a raw `Cookie:` string (or JSON session map) and verifies against `GET /luna/pc/me`.
-    func signInWithCookieString(_ rawCookie: String) async -> Bool {
-        lastError = nil
-        guard client.cookieJar.importRawCookieString(rawCookie, persistChanges: true) else {
-            lastError = "Chuỗi cookie không chứa khóa phiên Qishui hợp lệ (`sessionid` / `sid_tt` / `ssid_ucp_v1`)."
-            return false
-        }
-        await verifySessionAndLoadProfile()
-        return isAuthorized
     }
 
     func logOut() {
@@ -119,6 +117,7 @@ final class QishuiSession: ObservableObject {
         client.cookieJar.clear()
         profile = nil
         stats = nil
+        vipTier = .none
         accountPhoto = nil
         isAuthorized = false
         lastError = nil
@@ -133,7 +132,7 @@ final class QishuiSession: ObservableObject {
         guard isAuthorized else { return }
         await onSessionEnded?()
         logOut()
-        lastError = "Phiên đăng nhập Qishui đã hết hạn, vui lòng quét mã QR để đăng nhập lại."
+        lastError = "汽水音乐登录已过期，请重新扫码登录"
     }
 
     private func loadAvatar(from url: URL?) async {

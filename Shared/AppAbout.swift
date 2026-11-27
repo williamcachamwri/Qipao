@@ -10,7 +10,7 @@ struct DoniLogo: View {
             .interpolation(.high)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
-            .accessibilityLabel("Doni · Qishui Music")
+            .accessibilityLabel("汽水音乐")
     }
 }
 
@@ -26,10 +26,10 @@ enum AppAbout {
     }
 
     static let licences: [Licence] = [
-        Licence(name: "Doni macOS UI & Design System", licence: "GPL-3.0"),
-        Licence(name: "QishuiCore Native Swift 6 + CENC Engine", licence: "MIT"),
-        Licence(name: "SQLite3", licence: "Public Domain"),
+        Licence(name: "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）", licence: "GPL-3.0"),
+        Licence(name: "QishuiCore Swift 6 + CENC 音频引擎", licence: "MIT"),
+        Licence(name: "SQLite3 本地资料库", licence: "Public Domain"),
         Licence(name: "CommonCrypto / Security / CoreAudio", licence: "Apple SDK"),
-        Licence(name: "Qishui KRC · LRCLIB · AMLL · NetEase · QQ Music", licence: "Lyrics Providers")
+        Licence(name: "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐", licence: "歌词数据源")
     ]
 }

@@ -8,34 +8,34 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
 
     var eyebrow: String {
         switch self {
-        case .dailyRadio: "Cá nhân hoá"
-        case .resume: "Tiếp tục"
-        case .liked: "Đã giữ"
-        case .discover: "Bảng xếp hạng"
-        case .playlists: "Của bạn"
-        case .downloaded: "Offline"
+        case .dailyRadio: "专属推荐"
+        case .resume: "继续收听"
+        case .liked: "红心珍藏"
+        case .discover: "热歌榜单"
+        case .playlists: "私人收藏"
+        case .downloaded: "离线畅听"
         }
     }
 
     var title: String {
         switch self {
-        case .dailyRadio: "Đài phát Qishui"
-        case .resume: "Nghe tiếp"
-        case .liked: "Yêu thích"
-        case .discover: "Khám phá"
-        case .playlists: "Danh sách"
-        case .downloaded: "Đã tải về máy"
+        case .dailyRadio: "个性电台"
+        case .resume: "最近播放"
+        case .liked: "我喜欢的音乐"
+        case .discover: "发现音乐"
+        case .playlists: "我的歌单"
+        case .downloaded: "本地与下载"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .dailyRadio: "Gợi ý bài hát theo gu nghe nhạc của bạn"
-        case .resume: "Phát tiếp những bài vừa nghe gần đây"
-        case .liked: "Trọn bộ 我喜欢的音乐 trên Qishui"
-        case .discover: "Top bảng xếp hạng & tuyển tập mới"
-        case .playlists: "Danh sách phát cá nhân & đã lưu"
-        case .downloaded: "Nghe Lossless / AAC không cần mạng"
+        case .dailyRadio: "根据你的听歌口味实时推荐好音乐"
+        case .resume: "接着播放最近听过的歌曲"
+        case .liked: "同步你在汽水音乐收藏的全部红心单曲"
+        case .discover: "全站热歌榜、新歌榜与精选歌单"
+        case .playlists: "自建歌单与收藏歌单"
+        case .downloaded: "无网络也能畅听无损与高品质音乐"
         }
     }
 
@@ -90,7 +90,7 @@ struct DesktopHomeHeroes: View {
         let actions = visible
         if !actions.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Dành cho bạn")
+                Text("为你精选")
                     .font(.system(size: 17, weight: .bold))
 
                 LazyVGrid(
@@ -178,15 +178,15 @@ struct DesktopHeroCard: View {
                     Spacer()
 
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(LocalizedStringKey(action.eyebrow))
+                        Text(action.eyebrow)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.68))
 
-                        Text(LocalizedStringKey(action.title))
+                        Text(action.title)
                             .font(.system(size: 25, weight: .bold))
                             .foregroundStyle(.white)
 
-                        Text(LocalizedStringKey(action.subtitle))
+                        Text(action.subtitle)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(.white.opacity(0.92))
                             .lineLimit(2)

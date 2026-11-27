@@ -17,37 +17,37 @@ struct DesktopStoragePage: View {
                 SettingsCard(title: nil) {
                     SettingsRow(
                         symbol: "waveform.path.ecg",
-                        title: "Bộ đệm phát trực tuyến Qishui",
-                        subtitle: "Luồng AAC / FLAC đã giải mã tạm trong Caches"
+                        title: "在线试听缓存",
+                        subtitle: "已解密的临时 AAC / FLAC 音频流缓存"
                     ) {
                         SettingsValue(DataSize.string(usage?.streamCacheBytes ?? 0))
                     }
                     SettingsDivider()
                     SettingsRow(
                         symbol: "arrow.down.circle.fill",
-                        title: "Nhạc đã tải offline & nhập từ máy",
-                        subtitle: "Lưu lâu dài trên ổ đĩa để phát không cần mạng"
+                        title: "已下载与本地导入音乐",
+                        subtitle: "持久保存在磁盘中，支持无网络离线播放"
                     ) {
                         SettingsValue(DataSize.string(usage?.offlineBytes ?? 0))
                     }
                     SettingsDivider()
                     SettingsRow(
                         symbol: "photo.stack",
-                        title: "Cache ảnh bìa & avatar",
-                        subtitle: "Tự tải lại từ CDN p3-luna khi cần"
+                        title: "专辑封面与头像缓存",
+                        subtitle: "清理后将在下次浏览时自动从 CDN 重新获取"
                     ) {
                         SettingsValue(DataSize.string(usage?.pictureBytes ?? 0))
                     }
                     SettingsDivider()
                     SettingsRow(
                         symbol: "heart.text.square",
-                        title: "Cơ sở dữ liệu thư viện SQLite",
-                        subtitle: "Bài hát yêu thích, lịch sử nghe và danh sách phát"
+                        title: "本地资料库索引",
+                        subtitle: "红心歌曲、播放历史与本地歌单数据库"
                     ) {
                         SettingsValue(DataSize.string(usage?.libraryBytes ?? 0))
                     }
                     SettingsDivider()
-                    SettingsRow(symbol: "internaldrive", title: "Tổng dung lượng") {
+                    SettingsRow(symbol: "internaldrive", title: "总占用空间") {
                         SettingsValue(DataSize.string(usage?.managedBytes ?? 0), bold: true)
                     }
 
@@ -74,21 +74,21 @@ struct DesktopStoragePage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("Bộ nhớ")
+        .navigationTitle("存储空间")
         .task { await measure() }
         .confirmationDialog(
-            LocalizedStringKey(cleaning?.title ?? ""),
+            cleaning?.title ?? "",
             isPresented: confirming,
             titleVisibility: .visible
         ) {
             if let action = cleaning {
-                Button(LocalizedStringKey(action.confirmTitle), role: .destructive) {
+                Button(action.confirmTitle, role: .destructive) {
                     Task { await perform(action) }
                 }
             }
-            Button("Huỷ", role: .cancel) {}
+            Button("取消", role: .cancel) {}
         } message: {
-            Text(LocalizedStringKey(cleaning?.confirmMessage ?? ""))
+            Text(cleaning?.confirmMessage ?? "")
         }
     }
 
@@ -106,13 +106,13 @@ struct DesktopStoragePage: View {
         switch action {
         case .pictures:
             let freed = StorageTally.clearPictures(artwork)
-            message = "Đã giải phóng \(DataSize.string(freed)) cache ảnh bìa."
+            message = "已释放 \(DataSize.string(freed)) 封面与头像缓存。"
         case .streamCache:
             let freed = StorageTally.clearStreamCache()
-            message = "Đã giải phóng \(DataSize.string(freed)) bộ đệm phát trực tuyến."
+            message = "已释放 \(DataSize.string(freed)) 在线试听缓存。"
         case .downloads:
             let count = library.clearOfflineDownloads()
-            message = "Đã xoá \(count) bài hát offline khỏi máy."
+            message = "已删除 \(count) 首本地离线歌曲。"
         }
         await measure()
     }
@@ -125,7 +125,7 @@ struct DesktopLyricsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                SettingsCard(title: "Nguồn lời bài hát") {
+                SettingsCard(title: "歌词数据源") {
                     ForEach(Array(LyricSourcePreference.allCases.enumerated()), id: \.element) { idx, source in
                         if idx > 0 { SettingsDivider() }
                         SettingsRow(
@@ -142,15 +142,15 @@ struct DesktopLyricsPage: View {
                     }
                 }
 
-                Text("Chế độ Tự động ưu tiên lời karaoke từng chữ gốc KRC + bản dịch từ Qishui Music (`track_v2`), sau đó mới hỏi AMLL TTML, NetEase YRC, QQ Music QRC và LRCLIB.")
+                Text("「自动」模式优先使用汽水音乐官方逐字 KRC 歌词与双语翻译（`track_v2`），缺失时自动匹配 AMLL TTML、网易云 YRC、QQ 音乐 QRC 与 LRCLIB。")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                SettingsCard(title: "Hiển thị & Bù thời gian") {
+                SettingsCard(title: "显示与时间偏移") {
                     SettingsRow(
                         symbol: "network",
-                        title: "Tải lời bài hát trực tuyến"
+                        title: "允许在线获取歌词"
                     ) {
                         Toggle("", isOn: $prefs.networkAllowed)
                             .labelsHidden()
@@ -161,8 +161,8 @@ struct DesktopLyricsPage: View {
 
                     SettingsRow(
                         symbol: "clock.arrow.2.circlepath",
-                        title: "Độ trễ lời bài hát",
-                        subtitle: String(format: "%+.1f giây", prefs.offset)
+                        title: "歌词时间轴偏移",
+                        subtitle: String(format: "%+.1f 秒", prefs.offset)
                     ) {
                         Stepper("", value: $prefs.offset, in: -5.0...5.0, step: 0.2)
                             .labelsHidden()
@@ -172,7 +172,7 @@ struct DesktopLyricsPage: View {
 
                     SettingsRow(
                         symbol: "text.alignleft",
-                        title: "Hiện lời tĩnh khi chưa có mốc thời gian"
+                        title: "无时间轴时显示纯文本歌词"
                     ) {
                         Toggle("", isOn: $prefs.showPlain)
                             .labelsHidden()
@@ -184,33 +184,16 @@ struct DesktopLyricsPage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("Lời bài hát")
+        .navigationTitle("歌词设置")
     }
 
     private func sourceTitle(_ pref: LyricSourcePreference) -> String {
         switch pref {
-        case .automatic: "Tự động (Ưu tiên Qishui KRC)"
+        case .automatic: "自动（优先汽水音乐逐字 KRC）"
         case .amll: "AMLL TTML"
-        case .netease: "NetEase Cloud Music (YRC)"
-        case .qqMusic: "QQ Music (QRC)"
+        case .netease: "网易云音乐（YRC）"
+        case .qqMusic: "QQ 音乐（QRC）"
         case .lrclib: "LRCLIB"
-        }
-    }
-}
-
-struct DesktopLanguagePicker: View {
-    @State private var selected = DoniLanguage.current
-
-    var body: some View {
-        Picker("", selection: $selected) {
-            ForEach(DoniLanguage.allCases) { lang in
-                Text(lang.nativeName).tag(lang)
-            }
-        }
-        .labelsHidden()
-        .frame(width: 150)
-        .onChange(of: selected) { _, newLang in
-            DoniLanguage.apply(newLang)
         }
     }
 }

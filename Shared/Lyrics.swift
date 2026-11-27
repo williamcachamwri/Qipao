@@ -97,7 +97,7 @@ final class Lyrics: ObservableObject {
             task?.cancel()
             isLoading = false
             self.lines = []
-            self.errorMessage = localized("Bài này là nhạc không lời")
+            self.errorMessage = "纯音乐，请欣赏"
         } else if !lines.isEmpty {
             task?.cancel()
             isLoading = false
@@ -119,7 +119,7 @@ final class Lyrics: ObservableObject {
             if cachedQishui.isPureMusic {
                 isLoading = false
                 lines = []
-                errorMessage = localized("Bài này là nhạc không lời")
+                errorMessage = "纯音乐，请欣赏"
                 return
             } else if !cachedQishui.lines.isEmpty {
                 isLoading = false
@@ -154,7 +154,7 @@ final class Lyrics: ObservableObject {
                     if qishuiResult.isPureMusic {
                         isLoading = false
                         lines = []
-                        errorMessage = localized("Bài này là nhạc không lời")
+                        errorMessage = "纯音乐，请欣赏"
                         return
                     }
                     if !qishuiResult.lines.isEmpty {
@@ -179,7 +179,7 @@ final class Lyrics: ObservableObject {
                 isLoading = false
                 key = nil
                 lines = []
-                errorMessage = localized("Không kết nối được tới các nguồn lời")
+                errorMessage = "无法连接歌词服务，请稍后重试"
             case .none:
                 isLoading = false
                 apply(.lrclib(.none), track: track)
@@ -222,21 +222,21 @@ final class Lyrics: ObservableObject {
     private func apply(_ payload: LyricsPayload, track: any Playable) {
         if case .lrclib(.none) = payload {
             lines = []
-            errorMessage = localized(prefs.networkAllowed ? "Chưa tìm được lời cho bài này" : "Việc tải lời đang tắt")
+            errorMessage = prefs.networkAllowed ? "暂无歌词" : "在线歌词加载已关闭"
             return
         }
         if case .pureMusic = payload {
             lines = []
-            errorMessage = localized("Bài này là nhạc không lời")
+            errorMessage = "纯音乐，请欣赏"
             return
         }
         if case .lrclib(.plain) = payload, !prefs.showPlain {
             lines = []
-            errorMessage = localized("Chỉ có lời không khớp thời gian")
+            errorMessage = "当前仅提供无时间轴纯文本歌词"
             return
         }
         lines = LyricsRenderer.lines(payload, duration: Double(track.duration ?? 0))
-        errorMessage = lines.isEmpty ? localized("Lời không đọc được") : nil
+        errorMessage = lines.isEmpty ? "歌词解析失败" : nil
     }
 
     private static func cacheKey(_ track: any Playable, preference: LyricSourcePreference) -> String {

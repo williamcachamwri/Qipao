@@ -440,7 +440,7 @@ final class Player: ObservableObject {
             isBuffering = false
             isPlaying = false
             playbackProblem = PlaybackProblem(
-                message: "Không mở được luồng âm thanh đã giải mã.",
+                message: "无法打开解密后的音频流",
                 symbol: "waveform.slash"
             )
             return
@@ -642,8 +642,8 @@ final class Player: ObservableObject {
             Task { @MainActor in box.player?.seek(to: targetTime) }
             return .success
         }
-        center.likeCommand.localizedTitle = "Yêu thích"
-        center.likeCommand.localizedShortTitle = "Yêu thích"
+        center.likeCommand.localizedTitle = "喜欢"
+        center.likeCommand.localizedShortTitle = "喜欢"
         center.likeCommand.addTarget { _ in
             Task { @MainActor in
                 guard let player = box.player, let track = player.current else { return }

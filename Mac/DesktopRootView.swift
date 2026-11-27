@@ -262,9 +262,9 @@ struct DesktopSectionContentView: View {
             DesktopDiscoverPane()
         case .liked:
             DesktopTrackPane(
-                title: localized("Yêu thích"),
+                title: "我喜欢的音乐",
                 tracks: DesktopPanes.favorites(model),
-                emptyPrompt: "Chưa có bài hát yêu thích"
+                emptyPrompt: "暂无喜欢的音乐"
             )
         case .playlists:
             DesktopPlaylistsPane()
@@ -272,13 +272,15 @@ struct DesktopSectionContentView: View {
             DesktopLocalMusicPane()
         case .downloaded:
             DesktopTrackPane(
-                title: localized("Đã tải"),
-                tracks: DesktopPanes.downloaded(model)
+                title: "下载管理",
+                tracks: DesktopPanes.downloaded(model),
+                emptyPrompt: "暂无已下载歌曲"
             )
         case .recent:
             DesktopTrackPane(
-                title: localized("Gần đây"),
-                tracks: DesktopPanes.recent(model)
+                title: "历史播放",
+                tracks: DesktopPanes.recent(model),
+                emptyPrompt: "暂无最近播放记录"
             )
         }
     }
@@ -290,9 +292,9 @@ struct DesktopLocalMusicPane: View {
 
     var body: some View {
         DesktopTrackPane(
-            title: localized("Nhạc trên máy"),
+            title: "本地音乐",
             tracks: library.storedTracks.filter(\.isLocal),
-            emptyPrompt: "Chưa thêm nhạc từ máy Mac",
+            emptyPrompt: "尚未导入本地音乐",
             onUpload: { picking = true }
         )
         .fileImporter(

@@ -17,22 +17,22 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
 
         menu.addItem(item(
-            localized(model.player.isPlaying ? "Tạm dừng" : "Phát"),
+            model.player.isPlaying ? "暂停" : "播放",
             action: #selector(togglePlayback),
             enabled: playing
         ))
         menu.addItem(item(
-            localized("Bài trước"),
+            "上一首",
             action: #selector(playPrevious),
             enabled: model.player.hasPrevious
         ))
         menu.addItem(item(
-            localized("Bài tiếp theo"),
+            "下一首",
             action: #selector(playNext),
             enabled: model.player.hasNext
         ))
         menu.addItem(item(
-            localized(favourited ? "Bỏ yêu thích" : "Yêu thích"),
+            favourited ? "取消喜欢" : "喜欢",
             action: #selector(toggleFavourite),
             enabled: playing
         ))
@@ -40,7 +40,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let desktopLyricsItem = item(
-            localized("Lời bài hát trên màn hình"),
+            "桌面歌词",
             action: #selector(toggleDesktopLyrics),
             enabled: true
         )
@@ -49,7 +49,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
 
         if model.lyricsPrefs.desktopLyricsEnabled {
             let lockItem = item(
-                localized(model.lyricsPrefs.desktopLyricsLocked ? "Mở khoá lời bài hát nổi" : "Khoá xuyên chuột lời nổi"),
+                model.lyricsPrefs.desktopLyricsLocked ? "解锁桌面歌词" : "锁定桌面歌词",
                 action: #selector(toggleDesktopLyricsLock),
                 enabled: true
             )
@@ -59,7 +59,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let repeatItem = item(
-            localized("Lặp lại"),
+            "循环播放",
             action: #selector(cycleRepeatMode),
             enabled: playing
         )
@@ -67,7 +67,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(repeatItem)
 
         let shuffleItem = item(
-            localized("Phát ngẫu nhiên"),
+            "随机播放",
             action: #selector(toggleShuffle),
             enabled: playing
         )

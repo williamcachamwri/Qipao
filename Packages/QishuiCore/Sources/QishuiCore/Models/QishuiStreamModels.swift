@@ -13,23 +13,32 @@ public enum QishuiAudioQuality: String, CaseIterable, Identifiable, Codable, Sen
 
     public var displayTitle: String {
         switch self {
-        case .medium: return "Standard AAC (128 kbps)"
-        case .higher: return "High AAC (192 kbps)"
-        case .highest: return "Extreme AAC (256 kbps)"
-        case .lossless: return "Lossless FLAC"
-        case .hiRes: return "Hi-Res Master"
-        case .spatial: return "Spatial Dolby / 360"
+        case .medium: return "标准音质"
+        case .higher: return "较高音质"
+        case .highest: return "极高音质"
+        case .lossless: return "无损音质"
+        case .hiRes: return "录音室音质"
+        case .spatial: return "全景声"
         }
     }
 
     public var badgeLabel: String {
         switch self {
-        case .medium: return "STD"
-        case .higher: return "HQ"
-        case .highest: return "SQ+"
-        case .lossless: return "LOSSLESS"
-        case .hiRes: return "HI-RES"
-        case .spatial: return "SPATIAL"
+        case .medium: return "标准"
+        case .higher: return "较高"
+        case .highest: return "极高"
+        case .lossless: return "无损"
+        case .hiRes: return "录音室"
+        case .spatial: return "全景声"
+        }
+    }
+
+    /// Official Qishui `qualityLabelMap` membership stage (`svip` for `hi_res` and `spatial`, `vip` for `lossless`).
+    public var requiredVIPTier: QishuiVIPTier {
+        switch self {
+        case .hiRes, .spatial: return .svip
+        case .lossless: return .vip
+        case .medium, .higher, .highest: return .none
         }
     }
 

@@ -25,11 +25,11 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
                 guard phase == .active else { return }
                 inspectClipboardIfNeeded()
             }
-            .alert("Liên kết bài hát Qishui trong Clipboard", isPresented: detectedPresented) {
-                Button("Phát ngay") { playDetectedTrack() }
-                Button("Bỏ qua", role: .cancel) { detectedTrackID = nil }
+            .alert("检测到剪贴板中的汽水音乐分享链接", isPresented: detectedPresented) {
+                Button("立即播放") { playDetectedTrack() }
+                Button("忽略", role: .cancel) { detectedTrackID = nil }
             } message: {
-                Text(localized("Phát hiện ID bài hát Qishui (%@) trong clipboard. Bạn có muốn phát ngay không?", detectedTrackID ?? ""))
+                Text(localized("剪贴板中包含汽水音乐歌曲 ID（%@），是否立即播放？", detectedTrackID ?? ""))
             }
             .updateAlert($update)
     }
@@ -57,7 +57,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     private func playDetectedTrack() {
         guard let id = detectedTrackID else { return }
         detectedTrackID = nil
-        let placeholder = QishuiTrack(id: id, name: "Qishui Track #\(id.suffix(6))")
+        let placeholder = QishuiTrack(id: id, name: "汽水单曲 #\(id.suffix(6))")
         model.player.play(placeholder, in: [placeholder])
     }
 

@@ -56,11 +56,11 @@ public enum QishuiDesktopLyricsTokens {
 
         public var title: String {
             switch self {
-            case .classicCrimson: return "Crimson"
-            case .sodaEmerald: return "Soda Mint"
-            case .pearlWhite: return "Pearl"
-            case .warmAmber: return "Amber"
-            case .skyCyan: return "Glacier"
+            case .classicCrimson: return "经典绯红"
+            case .sodaEmerald: return "汽水薄荷"
+            case .pearlWhite: return "珍珠纯白"
+            case .warmAmber: return "暖金琥珀"
+            case .skyCyan: return "冰川天青"
             }
         }
 

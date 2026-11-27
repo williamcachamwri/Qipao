@@ -16,14 +16,14 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .search: "Tìm kiếm"
-        case .home: "Trang chủ"
-        case .discover: "Khám phá"
-        case .liked: "Yêu thích"
-        case .playlists: "Danh sách"
-        case .localMusic: "Nhạc trên máy"
-        case .downloaded: "Đã tải"
-        case .recent: "Gần đây"
+        case .search: "搜索"
+        case .home: "推荐"
+        case .discover: "发现"
+        case .liked: "我喜欢的音乐"
+        case .playlists: "歌单"
+        case .localMusic: "本地音乐"
+        case .downloaded: "下载管理"
+        case .recent: "历史播放"
         }
     }
 
@@ -71,9 +71,9 @@ enum DesktopInspector: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .lyrics: "Lời bài hát"
-        case .comments: "Bình luận"
-        case .queue: "Hàng đợi"
+        case .lyrics: "歌词"
+        case .comments: "评论"
+        case .queue: "播放队列"
         }
     }
 

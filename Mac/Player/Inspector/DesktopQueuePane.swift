@@ -104,11 +104,11 @@ struct DesktopQueuePane: View {
 
     private var modeRow: some View {
         HStack(spacing: metrics.modeSpacing) {
-            modeButton("Phát ngẫu nhiên", systemImage: "shuffle",
+            modeButton("随机播放", systemImage: "shuffle",
                        isSelected: player.isShuffled) {
                 player.setShuffled(!player.isShuffled)
             }
-            modeButton(player.repeatMode == .one ? "Lặp lại một bài" : "Lặp lại toàn bộ",
+            modeButton(player.repeatMode == .one ? "单曲循环" : "列表循环",
                        systemImage: player.repeatSystemImage,
                        isSelected: player.repeatMode != .off) {
                 player.cycleRepeatMode()
@@ -131,8 +131,8 @@ struct DesktopQueuePane: View {
         .overlay {
             Capsule().stroke(.primary.opacity(0.07), lineWidth: 0.5)
         }
-        .accessibilityLabel(Text(localized(title)))
-        .accessibilityValue(Text(localized(isSelected ? "Đang chọn" : "Chưa chọn")))
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(isSelected ? "已开启" : "已关闭"))
         .animation(.easeInOut(duration: 0.18), value: isSelected)
     }
 
@@ -143,7 +143,7 @@ struct DesktopQueuePane: View {
                     header
 
                     if upcoming.isEmpty {
-                        Text("Hàng đợi đã hết.")
+                        Text("待播队列为空")
                             .font(.system(size: 15))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity,
@@ -164,15 +164,13 @@ struct DesktopQueuePane: View {
         }
     }
 
-    /// The reference's header names the list and where it came from, then offers the one destructive
-    /// verb in the app's red (`DesktopQueueView.swift:140-160`).
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Tiếp theo")
+                Text("接下来播放")
                     .font(.system(size: 15, weight: .bold))
                 if let performer = player.current?.displayPerformer, !performer.isEmpty {
-                    Text(localized("Từ: %@", performer))
+                    Text(localized("来自：%@", performer))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -181,7 +179,7 @@ struct DesktopQueuePane: View {
 
             Spacer()
 
-            Button("Xoá") {
+            Button("清空") {
                 player.remove(at: IndexSet(upcoming.map(\.offset)))
             }
             .buttonStyle(.plain)
@@ -250,8 +248,8 @@ struct DesktopQueueRow: View {
             .buttonStyle(.plain)
 
             Menu {
-                Button("Phát", systemImage: "play.fill") { player.play(at: offset) }
-                Button("Xoá khỏi hàng đợi", systemImage: "minus.circle", role: .destructive) {
+                Button("立即播放", systemImage: "play.fill") { player.play(at: offset) }
+                Button("从队列移除", systemImage: "minus.circle", role: .destructive) {
                     player.remove(at: IndexSet(integer: offset))
                 }
             } label: {

@@ -21,8 +21,8 @@ enum AppUpdateError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .noRelease: return localized("Chưa có bản phát hành nào.")
-        case .invalidRelease: return localized("Thông tin phát hành không đầy đủ.")
+        case .noRelease: return "暂无已发布的更新版本。"
+        case .invalidRelease: return "版本发布信息不完整。"
         }
     }
 }

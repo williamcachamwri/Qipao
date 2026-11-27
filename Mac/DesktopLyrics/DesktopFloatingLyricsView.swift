@@ -59,7 +59,7 @@ struct DesktopFloatingLyricsView: View {
 
     private var hoverToolbar: some View {
         HStack(spacing: 10) {
-            Text(player.current?.displayTitle ?? "Qishui Music")
+            Text(player.current?.displayTitle ?? "汽水音乐")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1)
@@ -117,17 +117,17 @@ struct DesktopFloatingLyricsView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(prefs.desktopLyricsBilingual ? QishuiBrandTokens.sodaMint : .white.opacity(0.55))
             }
-            .help("Hiện / Ẩn dòng dịch song ngữ")
+            .help("显示 / 隐藏双语歌词")
 
             Button(action: onToggleLock) {
                 Image(systemName: prefs.desktopLyricsLocked ? "lock.fill" : "lock.open")
             }
-            .help("Khoá xuyên chuột (Mở lại bằng ⌘⌥L hoặc Dock menu)")
+            .help("锁定桌面歌词（可通过 ⌘⌥L 或程序坞菜单解锁）")
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
             }
-            .help("Đóng lời nổi (⌘⇧D)")
+            .help("关闭桌面歌词（⌘⇧D）")
         }
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .semibold))
@@ -164,7 +164,7 @@ struct DesktopFloatingLyricsView: View {
                 .shadow(color: .black.opacity(0.88), radius: 4, y: 1.5)
                 .lineLimit(1)
         } else {
-            Text("Qishui Music · 汽水音乐")
+            Text("汽水音乐")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(.white.opacity(0.75))
                 .shadow(color: .black.opacity(0.85), radius: 4, y: 1.5)

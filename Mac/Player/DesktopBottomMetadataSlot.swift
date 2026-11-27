@@ -60,7 +60,7 @@ struct DesktopBottomSeekBar: View {
             in: 0...max(player.duration, 1)
         )
         .controlSize(.large)
-        .accessibilityLabel("Thời gian phát")
+        .accessibilityLabel("播放进度")
     }
 
     private var progressFraction: CGFloat {
@@ -136,6 +136,10 @@ struct DesktopBottomMetadataSlot: View {
                             Text(track.displayTitle)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
+
+                            if track.isVIPTrack {
+                                QishuiTrackVIPBadge()
+                            }
 
                             if player.isFetchingFile {
                                 ProgressView()
@@ -216,17 +220,17 @@ struct DesktopBottomMetadataSlot: View {
     private var playerMenu: some View {
         let isKept = library.isFavorite(track.uniqueId)
         return Menu {
-            Button(isKept ? "Bỏ yêu thích" : "Yêu thích",
+            Button(isKept ? "取消喜欢" : "喜欢",
                    systemImage: isKept ? "heart.slash" : "heart") {
                 library.toggleFavorite(track)
             }
             if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-                Button("Tải offline về máy", systemImage: "arrow.down.circle") {
+                Button("下载到本地", systemImage: "arrow.down.circle") {
                     let sound = player, held = track
                     Task { await sound.download(held) }
                 }
             }
-            Button("Bình luận bài hát", systemImage: "bubble.left.and.bubble.right") {
+            Button("查看歌曲评论", systemImage: "bubble.left.and.bubble.right") {
                 model.ui.toggleInspector(.comments)
             }
 

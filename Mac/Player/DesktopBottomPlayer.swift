@@ -116,7 +116,7 @@ struct DesktopBottomPlayer: View {
                         .font(.caption)
                         .lineLimit(1)
                     Spacer()
-                    Button("Thử lại") { player.retry() }
+                    Button("重试") { player.retry() }
                         .controlSize(.small)
                 }
                 .padding(.horizontal, 18)
@@ -141,15 +141,15 @@ struct DesktopBottomPlayer: View {
 
                     Color.clear.frame(width: 4)
 
-                    inspectorButton(.lyrics, systemImage: "text.quote", title: localized("Lời bài hát"))
+                    inspectorButton(.lyrics, systemImage: "text.quote", title: "歌词")
 
                     Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
-                    inspectorButton(.comments, systemImage: "bubble.left.and.bubble.right", title: localized("Bình luận"))
+                    inspectorButton(.comments, systemImage: "bubble.left.and.bubble.right", title: "评论")
 
                     Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
-                    inspectorButton(.queue, systemImage: "list.bullet", title: localized("Hàng đợi"))
+                    inspectorButton(.queue, systemImage: "list.bullet", title: "播放队列")
 
                     Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
                 }
@@ -165,18 +165,23 @@ struct DesktopBottomPlayer: View {
     }
 
     private var qualityMenuPill: some View {
-        let badge = (player.activeQuality ?? player.preferredQuality).badgeLabel
-        let isLossless = (player.activeQuality ?? player.preferredQuality) == .lossless
-            || (player.activeQuality ?? player.preferredQuality) == .hiRes
+        let activeTier = player.activeQuality ?? player.preferredQuality
+        let badge = activeTier.badgeLabel
+        let isHighSpec = activeTier == .lossless || activeTier == .hiRes || activeTier == .spatial
 
         return Menu {
-            Section("Chất lượng phát Qishui") {
+            Section("音质选择") {
                 ForEach(QishuiAudioQuality.allCases) { tier in
                     Button {
                         player.preferredQuality = tier
                     } label: {
-                        HStack {
+                        HStack(spacing: 6) {
                             Text(tier.displayTitle)
+                            if tier.requiredVIPTier == .svip {
+                                Text("SVIP")
+                            } else if tier.requiredVIPTier == .vip {
+                                Text("VIP")
+                            }
                             if player.preferredQuality == tier {
                                 Image(systemName: "checkmark")
                             }
@@ -189,25 +194,33 @@ struct DesktopBottomPlayer: View {
                 model.floatingLyrics.toggle()
             } label: {
                 Label(
-                    lyricsPrefs.desktopLyricsEnabled ? "Tắt lời nổi trên màn hình" : "Bật lời nổi trên màn hình",
+                    lyricsPrefs.desktopLyricsEnabled ? "关闭桌面歌词" : "开启桌面歌词",
                     systemImage: "captions.bubble"
                 )
             }
         } label: {
-            Text(badge)
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .foregroundStyle(isLossless ? QishuiBrandTokens.sodaMint : Color.primary.opacity(0.78))
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 3)
-                .background(
-                    (isLossless ? QishuiBrandTokens.sodaMint : Color.primary).opacity(0.12),
-                    in: .capsule
-                )
+            HStack(spacing: 4) {
+                Text(badge)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(isHighSpec ? QishuiBrandTokens.sodaMint : Color.primary.opacity(0.78))
+
+                if activeTier.requiredVIPTier != .none {
+                    QishuiCommentVIPBadge(tier: activeTier.requiredVIPTier)
+                        .scaleEffect(0.84)
+                        .frame(width: activeTier.requiredVIPTier == .svip ? 25 : 20, height: 12)
+                }
+            }
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 3)
+            .background(
+                (isHighSpec ? QishuiBrandTokens.sodaMint : Color.primary).opacity(0.11),
+                in: .capsule
+            )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Chọn chất lượng âm thanh & lời nổi")
+        .help("切换音质与桌面歌词")
     }
 
     private func inspectorButton(

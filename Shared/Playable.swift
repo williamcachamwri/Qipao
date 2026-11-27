@@ -23,9 +23,14 @@ protocol Playable {
     var coverFileId: Int? { get }
     /// Holds the HTTPS cover URL (for Qishui songs) or local cover token.
     var coverUniqueId: String? { get }
+    /// Whether Qishui marks this track as `only_vip_playable`.
+    var isVIPTrack: Bool { get }
 }
 
 extension StoreTrack: Playable {
+    var isVIPTrack: Bool {
+        chatId == 386_088 && fileId == 2
+    }
     var isDownloaded: Bool {
         guard let localPath, !localPath.isEmpty else { return false }
         return FileManager.default.fileExists(atPath: localPath)
@@ -61,6 +66,7 @@ extension QishuiTrack: Playable {
     var miniArtwork: Data? { nil }
     var coverFileId: Int? { coverUniqueId != nil ? 1 : nil }
     var coverUniqueId: String? { coverURL(sidePixels: 640)?.absoluteString }
+    var isVIPTrack: Bool { isVIPOnly }
 }
 
 extension StoreTrack {

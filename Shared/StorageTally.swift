@@ -63,28 +63,28 @@ enum StorageCleanup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .pictures: return "Xoá cache ảnh bìa?"
-        case .streamCache: return "Xoá bộ đệm phát trực tuyến?"
-        case .downloads: return "Xoá nhạc đã tải offline?"
+        case .pictures: return "清除封面与头像缓存？"
+        case .streamCache: return "清除在线试听缓存？"
+        case .downloads: return "删除已下载歌曲？"
         }
     }
 
     var confirmTitle: String {
         switch self {
-        case .pictures: return "Xoá cache ảnh"
-        case .streamCache: return "Xoá bộ đệm"
-        case .downloads: return "Xoá nhạc đã tải"
+        case .pictures: return "清除图片缓存"
+        case .streamCache: return "清除试听缓存"
+        case .downloads: return "删除下载歌曲"
         }
     }
 
     var confirmMessage: String {
         switch self {
         case .pictures:
-            return "Ảnh bìa album, danh sách phát và nghệ sĩ từ Qishui sẽ được tải lại tự động khi hiển thị."
+            return "专辑、歌单与歌手封面将在下次浏览时自动从汽水音乐服务器重新加载。"
         case .streamCache:
-            return "Các file âm thanh giải mã tạm trong Caches sẽ được dọn sạch mà không ảnh hưởng tới nhạc đã tải offline."
+            return "临时解密的在线播放音频缓存将被清理，已下载的离线歌曲不受影响。"
         case .downloads:
-            return "Các bài hát Qishui đã lưu offline trên máy sẽ bị xoá, nhưng vẫn giữ nguyên trong Yêu thích và Danh sách phát."
+            return "已保存在本机的离线歌曲文件将被删除，但仍保留在「我喜欢的音乐」和「歌单」中。"
         }
     }
 }

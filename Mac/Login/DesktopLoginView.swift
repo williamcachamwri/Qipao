@@ -56,7 +56,7 @@ struct DesktopLoginView: View {
                 .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
 
             VStack(spacing: 4) {
-                Text("Qishui Music")
+                Text("汽水音乐")
                     .font(.system(size: 19, weight: .semibold))
                     .kerning(-0.3)
                     .foregroundStyle(.primary)
@@ -77,19 +77,19 @@ struct DesktopLoginView: View {
         }
         switch qr.step {
         case .idle, .generating:
-            return "Đang khởi tạo mã đăng nhập…"
+            return "正在获取登录二维码…"
         case .readyToScan:
-            return "Mở 汽水音乐 hoặc 抖音 và quét mã QR"
+            return "使用汽水音乐或抖音扫码登录"
         case .scannedWaitingConfirmation:
-            return "Đã quét — xác nhận đăng nhập trên điện thoại"
+            return "已扫码，请在手机上确认登录"
         case .needSecondVerify:
-            return "Hoàn tất xác minh bảo mật trên trình duyệt"
+            return "请在浏览器中完成账号安全验证"
         case .confirming:
-            return "Đang đồng bộ thư viện của bạn…"
+            return "正在同步个人音乐资料库…"
         case .expired:
-            return "Mã QR đã hết hạn, nhấn để tạo mã mới"
+            return "二维码已过期，点击重新获取"
         case .failed:
-            return "Không thể tải mã QR lúc này"
+            return "二维码加载失败，请重试"
         }
     }
 
@@ -150,12 +150,12 @@ struct DesktopLoginView: View {
                     .font(.system(size: 30, weight: .medium))
                     .foregroundStyle(.black.opacity(0.86))
 
-                Text(nickname ?? "Đã quét mã")
+                Text(nickname ?? "扫码成功")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.9))
                     .lineLimit(1)
 
-                Text("Xác nhận trên điện thoại")
+                Text("请在手机上点击确认登录")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.black.opacity(0.56))
                     .multilineTextAlignment(.center)
@@ -168,12 +168,12 @@ struct DesktopLoginView: View {
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.black.opacity(0.82))
 
-                Text("Yêu cầu xác minh bảo mật")
+                Text("需要完成安全验证")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.88))
                     .multilineTextAlignment(.center)
 
-                Button("Mở trình duyệt") {
+                Button("打开浏览器验证") {
                     qr.openSecondVerifyInBrowser()
                 }
                 .buttonStyle(.borderedProminent)
@@ -188,7 +188,7 @@ struct DesktopLoginView: View {
                     .controlSize(.regular)
                     .environment(\.colorScheme, .light)
 
-                Text("Đang đăng nhập…")
+                Text("正在登录…")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
             }
@@ -199,7 +199,7 @@ struct DesktopLoginView: View {
                     .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
 
-                Button("Tạo mã mới") {
+                Button("刷新二维码") {
                     qr.startQRSession()
                 }
                 .buttonStyle(.borderedProminent)
@@ -220,7 +220,7 @@ struct DesktopLoginView: View {
                     .lineLimit(3)
                     .padding(.horizontal, 16)
 
-                Button("Thử lại") {
+                Button("重试") {
                     qr.startQRSession()
                 }
                 .buttonStyle(.borderedProminent)
@@ -242,7 +242,7 @@ struct DesktopLoginView: View {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11, weight: .medium))
-                Text("Làm mới mã")
+                Text("刷新二维码")
                     .font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(isHoveringRefresh ? .primary : .secondary)
@@ -252,7 +252,7 @@ struct DesktopLoginView: View {
         .keyboardShortcut("r", modifiers: [.command])
         .disabled(session.isBusy || qr.step == .generating || qr.step == .confirming)
         .onHover { isHoveringRefresh = $0 }
-        .help("Làm mới mã QR (⌘R)")
+        .help("刷新二维码（⌘R）")
     }
 }
 

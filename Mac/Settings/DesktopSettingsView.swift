@@ -48,11 +48,11 @@ struct DesktopSettingsView: View {
                 Divider()
 
                 HStack(spacing: 12) {
-                    Button("Khôi phục cài đặt…", role: .destructive) { showsReset = true }
+                    Button("恢复默认设置…", role: .destructive) { showsReset = true }
 
                     Spacer()
 
-                    Button("Hoàn tất") { dismiss() }
+                    Button("完成") { dismiss() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .tint(MusicTint.accent)
@@ -62,12 +62,12 @@ struct DesktopSettingsView: View {
                 .frame(height: 62)
             }
         }
-        .frame(width: 620, height: 660)
-        .alert("Khôi phục cài đặt?", isPresented: $showsReset) {
-            Button("Khôi phục", role: .destructive) { resetPreferences() }
-            Button("Huỷ", role: .cancel) {}
+        .frame(width: 620, height: 640)
+        .alert("恢复默认设置？", isPresented: $showsReset) {
+            Button("恢复默认", role: .destructive) { resetPreferences() }
+            Button("取消", role: .cancel) {}
         } message: {
-            Text("Chất lượng phát, lời bài hát và tuỳ chọn lời nổi trên màn hình sẽ trở lại mặc định.")
+            Text("在线播放音质、歌词时间偏移与桌面歌词外观将恢复为初始设置。")
         }
     }
 
@@ -76,12 +76,11 @@ struct DesktopSettingsView: View {
             if session.isAuthorized {
                 accountCard
                 audioAndDesktopLyricsCard
-                appCard
                 libraryCard
                 lyricsCard
                 aboutCard
             } else {
-                Text("Chưa đăng nhập Qishui Music")
+                Text("尚未登录汽水音乐")
                     .font(.system(size: 15, weight: .semibold))
             }
         }
@@ -91,21 +90,26 @@ struct DesktopSettingsView: View {
     }
 
     private var accountCard: some View {
-        SettingsCard(title: nil) {
+        SettingsCard(title: "账号与会员") {
             SettingsRow(
                 symbol: "person.crop.circle",
-                title: session.profile?.nickname ?? "Người dùng Qishui",
-                subtitle: session.profile?.douyinID.map { "Douyin ID: \($0)" }
+                title: session.profile?.displayName ?? "汽水音乐用户",
+                subtitle: session.profile?.douyinID.map { "抖音号：\($0)" }
             ) {
-                DesktopAccountMark(size: 38)
+                HStack(spacing: 8) {
+                    if session.vipTier != .none {
+                        QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
+                    }
+                    DesktopAccountMark(size: 38)
+                }
             }
 
             SettingsDivider()
 
             SettingsRow(
                 symbol: "music.note.list",
-                title: "Thư viện Qishui",
-                subtitle: "\(DesktopPanes.favorites(model).count) bài thích · \(catalog.cloudPlaylists.count) danh sách"
+                title: "我的音乐资产",
+                subtitle: "喜欢 \(DesktopPanes.favorites(model).count) 首 · 歌单 \(catalog.cloudPlaylists.count) 个"
             ) {
                 EmptyView()
             }
@@ -114,7 +118,7 @@ struct DesktopSettingsView: View {
 
             SettingsRow(
                 symbol: "rectangle.portrait.and.arrow.right",
-                title: "Đăng xuất",
+                title: "退出登录",
                 destructive: true,
                 action: { model.ui.sheet = .account }
             ) {
@@ -124,11 +128,11 @@ struct DesktopSettingsView: View {
     }
 
     private var audioAndDesktopLyricsCard: some View {
-        SettingsCard(title: "Âm thanh & Lời nổi Desktop") {
+        SettingsCard(title: "播放音质与桌面歌词") {
             SettingsRow(
                 symbol: "hifispeaker.2.fill",
-                title: "Chất lượng phát ưu tiên",
-                subtitle: "Tự động giải mã CENC sang AAC / FLAC Lossless"
+                title: "在线播放音质",
+                subtitle: "原生 CENC 实时解密 AAC / 无损 FLAC / 录音室音质"
             ) {
                 Picker("", selection: $player.preferredQuality) {
                     ForEach(QishuiAudioQuality.allCases) { q in
@@ -136,15 +140,15 @@ struct DesktopSettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 210)
+                .frame(width: 190)
             }
 
             SettingsDivider()
 
             SettingsRow(
                 symbol: "captions.bubble.fill",
-                title: "Lời bài hát nổi trên Desktop",
-                subtitle: "Luôn nổi trên mọi ứng dụng & toàn màn hình (⌘⇧D)"
+                title: "开启桌面歌词",
+                subtitle: "置顶显示逐字卡拉 OK 歌词，支持全屏空间（⌘⇧D）"
             ) {
                 Toggle("", isOn: Binding(
                     get: { lyricsPrefs.desktopLyricsEnabled },
@@ -161,8 +165,8 @@ struct DesktopSettingsView: View {
 
             SettingsRow(
                 symbol: "lock.shield",
-                title: "Khoá xuyên chuột lời nổi",
-                subtitle: "Cho phép nhấp xuyên qua cửa sổ lời nổi (⌘⌥L)"
+                title: "锁定桌面歌词",
+                subtitle: "开启鼠标点击穿透，避免遮挡桌面操作（⌘⌥L）"
             ) {
                 Toggle("", isOn: Binding(
                     get: { lyricsPrefs.desktopLyricsLocked },
@@ -176,34 +180,22 @@ struct DesktopSettingsView: View {
         }
     }
 
-    private var appCard: some View {
-        SettingsCard(title: "Ứng dụng") {
-            SettingsRow(
-                symbol: "globe",
-                title: "Ngôn ngữ",
-                subtitle: "Đổi ngôn ngữ có hiệu lực khi mở lại ứng dụng."
-            ) {
-                DesktopLanguagePicker()
-            }
-        }
-    }
-
     private var libraryCard: some View {
-        SettingsCard(title: "Bộ nhớ & Offline") {
+        SettingsCard(title: "存储与离线管理") {
             SettingsRow(
                 symbol: "arrow.down.circle",
-                title: "Đã tải offline về máy",
-                subtitle: "Nghe được ngay khi không có mạng"
+                title: "已下载到本地",
+                subtitle: "离线状态下可直接无损播放"
             ) {
-                SettingsValue("\(library.downloadedCount) bài")
+                SettingsValue("\(library.downloadedCount) 首")
             }
 
             SettingsDivider()
 
             SettingsRow(
                 symbol: "internaldrive",
-                title: "Quản lý bộ nhớ",
-                subtitle: "Ảnh bìa, bộ đệm stream CENC, nhạc đã tải",
+                title: "缓存与存储空间",
+                subtitle: "管理试听缓存、封面缓存与离线下载文件",
                 action: { path.append(.storage) }
             ) {
                 HStack(spacing: 8) {
@@ -216,11 +208,11 @@ struct DesktopSettingsView: View {
     }
 
     private var lyricsCard: some View {
-        SettingsCard(title: nil) {
+        SettingsCard(title: "歌词设置") {
             SettingsRow(
                 symbol: "text.quote",
-                title: "Nguồn lời & Đồng bộ thời gian",
-                subtitle: "Qishui KRC Karaoke · AMLL · NetEase · QQ Music · LRCLIB",
+                title: "歌词源与时间轴微调",
+                subtitle: "汽水逐字 KRC · AMLL · 网易云音乐 · QQ 音乐 · LRCLIB",
                 action: { path.append(.lyrics) }
             ) {
                 Chevron()
@@ -229,11 +221,11 @@ struct DesktopSettingsView: View {
     }
 
     private var aboutCard: some View {
-        SettingsCard(title: "Giới thiệu") {
+        SettingsCard(title: "关于") {
             SettingsRow(
                 symbol: "info.circle",
-                title: "Giới thiệu Qishui Music (Doni Mac)",
-                subtitle: "Phiên bản, kiến trúc CENC & giấy phép mã nguồn mở",
+                title: "关于汽水音乐 macOS 版",
+                subtitle: "版本信息、原生架构说明与开源许可协议",
                 action: { path.append(.about) }
             ) {
                 Chevron()
@@ -262,7 +254,7 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(LocalizedStringKey(title))
+                Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 6)
@@ -314,7 +306,7 @@ struct SettingsRow<Trailing: View>: View {
                     .background(MusicTint.accent.opacity(0.13), in: .rect(cornerRadius: 7, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(title))
+                    Text(title)
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(destructive ? MusicTint.accent : Color.primary)
                         .lineLimit(2)

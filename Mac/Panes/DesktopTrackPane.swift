@@ -30,7 +30,7 @@ struct DesktopTrackPane: View {
                         if !tracks.isEmpty { headerActions }
                         else if let onUpload {
                             Button(action: onUpload) {
-                                Label("Thêm nhạc từ máy", systemImage: "plus")
+                                Label("导入本地音乐", systemImage: "plus")
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(MusicTint.accent)
@@ -80,7 +80,7 @@ struct DesktopTrackPane: View {
                 guard let first = tracks.first else { return }
                 player.play(first, in: tracks)
             } label: {
-                Label("Phát tất cả", systemImage: "play.fill")
+                Label("播放全部", systemImage: "play.fill")
             }
             .buttonStyle(.borderedProminent)
             .tint(MusicTint.accent)
@@ -90,13 +90,13 @@ struct DesktopTrackPane: View {
                 player.setShuffled(true)
                 player.play(first, in: tracks)
             } label: {
-                Label("Phát ngẫu nhiên", systemImage: "shuffle")
+                Label("随机播放", systemImage: "shuffle")
             }
             .buttonStyle(.bordered)
 
             if let onUpload {
                 Button(action: onUpload) {
-                    Label("Thêm nhạc", systemImage: "plus")
+                    Label("导入音频", systemImage: "plus")
                 }
                 .buttonStyle(.bordered)
             }
@@ -108,10 +108,10 @@ struct DesktopTrackPane: View {
         ContentUnavailableView {
             Label(emptyPrompt ?? title, systemImage: "music.note.list")
         } description: {
-            Text(localized("Chưa có bài hát nào trong mục này."))
+            Text("当前列表暂无歌曲。")
         } actions: {
             if let openDoor {
-                Button(action: openDoor) { Text("Khám phá nhạc") }
+                Button(action: openDoor) { Text("去发现音乐") }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
             }

@@ -23,18 +23,18 @@ struct DesktopSearchPane: View {
             LazyVStack(alignment: .leading, spacing: 22) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(query.trimmingCharacters(in: .whitespaces).isEmpty
-                         ? localized("Tìm kiếm")
-                         : localized("Kết quả cho “%@”", query))
+                         ? "搜索"
+                         : localized("“%@”的搜索结果", query))
                         .font(.system(size: 32, weight: .bold))
                         .lineLimit(1)
 
                     Spacer()
 
                     Picker("", selection: $scope) {
-                        Text("Bài hát").tag(QishuiSearchType.track)
-                        Text("Danh sách").tag(QishuiSearchType.playlist)
-                        Text("Album").tag(QishuiSearchType.album)
-                        Text("Nghệ sĩ").tag(QishuiSearchType.artist)
+                        Text("单曲").tag(QishuiSearchType.track)
+                        Text("歌单").tag(QishuiSearchType.playlist)
+                        Text("专辑").tag(QishuiSearchType.album)
+                        Text("歌手").tag(QishuiSearchType.artist)
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 340)
@@ -66,7 +66,7 @@ struct DesktopSearchPane: View {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     defaultFeedSection
                 } else if isSearching && isCurrentScopeEmpty {
-                    ProgressView("Đang tìm trên Qishui Music…")
+                    ProgressView("正在搜索…")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 60)
                 } else {
@@ -76,11 +76,11 @@ struct DesktopSearchPane: View {
             .padding(.horizontal, 34)
             .padding(.vertical, 28)
         }
-        .navigationTitle(localized("Tìm kiếm"))
+        .navigationTitle("搜索")
         .searchable(
             text: $query,
             placement: .toolbar,
-            prompt: localized("Tìm bài hát, nghệ sĩ, album trên Qishui…")
+            prompt: "搜索歌曲、歌手、专辑、歌单"
         )
         .task(id: "\(query)|\(scope.rawValue)") {
             await runDebouncedSearch()
@@ -100,14 +100,14 @@ struct DesktopSearchPane: View {
         let pool = DesktopPanes.all(model)
         if pool.isEmpty {
             ContentUnavailableView(
-                "Tìm kiếm Qishui Music",
+                "搜索汽水音乐",
                 systemImage: "magnifyingglass",
-                description: Text("Nhập tên bài hát, ca sĩ hoặc lời bài hát để tìm trực tiếp từ kho nhạc Qishui.")
+                description: Text("输入歌名、歌手或歌词关键字，畅享千万正版曲库。")
             )
             .padding(.top, 50)
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Đề xuất cho bạn")
+                Text("大家都在听")
                     .font(.system(size: 17, weight: .bold))
 
                 LazyVStack(spacing: 2) {
@@ -149,7 +149,7 @@ struct DesktopSearchPane: View {
                     ForEach(playlists) { pl in
                         DesktopMediaCard(
                             title: pl.title,
-                            subtitle: pl.countTracks.map { "\($0) bài" },
+                            subtitle: pl.countTracks.map { "\($0) 首" },
                             artwork: .url(pl.coverURL)
                         ) {
                             model.ui.navigate(to: .cloudPlaylist(pl))
@@ -181,7 +181,7 @@ struct DesktopSearchPane: View {
                     ForEach(artists) { art in
                         DesktopMediaCard(
                             title: art.name,
-                            subtitle: art.countTracks.map { "\($0) bài hát" },
+                            subtitle: art.countTracks.map { "\($0) 首单曲" },
                             artwork: .url(art.avatarURL),
                             isCircular: true
                         ) {

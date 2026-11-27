@@ -4,7 +4,7 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
-  developmentLanguage: vi
+  developmentLanguage: zh-Hans
 
 settings:
   base:

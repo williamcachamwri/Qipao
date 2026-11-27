@@ -9,13 +9,10 @@ struct QishuiMacApp: App {
 
     init() {
         NSWindow.allowsAutomaticWindowTabbing = false
-        if !DoniLanguage.isChosen {
-            DoniLanguage.followDevice()
-        }
     }
 
     var body: some Scene {
-        WindowGroup("Qishui Music") {
+        WindowGroup("汽水音乐") {
             DesktopRootView()
                 .environment(model)
                 .environmentObject(model.session)

@@ -198,7 +198,7 @@ final class Library: ObservableObject {
                 messageId: 0,
                 fileId: 0,
                 title: tags.title.isEmpty ? url.deletingPathExtension().lastPathComponent : tags.title,
-                performer: tags.performer.isEmpty ? "Local Audio" : tags.performer,
+                performer: tags.performer.isEmpty ? "本地音乐" : tags.performer,
                 fileName: url.lastPathComponent,
                 duration: dur,
                 size: Int64(data.count),

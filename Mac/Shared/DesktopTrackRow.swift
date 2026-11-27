@@ -45,7 +45,7 @@ struct DesktopTrackRow: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
             }
             .buttonStyle(.plain)
-            .help(localized("Phát “%@”", track.displayTitle))
+            .help(localized("播放《%@》", track.displayTitle))
 
             if showsArtwork {
                 DesktopArtworkView(track: track, side: 42, cornerRadius: 6)
@@ -54,10 +54,16 @@ struct DesktopTrackRow: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.displayTitle)
-                    .font(.system(size: 13.5, weight: isCurrent ? .semibold : .regular))
-                    .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(track.displayTitle)
+                        .font(.system(size: 13.5, weight: isCurrent ? .semibold : .regular))
+                        .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+                        .lineLimit(1)
+
+                    if track.isVIPTrack {
+                        QishuiTrackVIPBadge()
+                    }
+                }
                 Text(track.displayPerformer)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
@@ -78,7 +84,7 @@ struct DesktopTrackRow: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
-                    .accessibilityLabel("Đã tải về máy")
+                    .accessibilityLabel("已下载")
             }
 
             Button {
@@ -129,22 +135,22 @@ struct DesktopTrackRow: View {
     }
 
     @ViewBuilder private var rowMenuContent: some View {
-        Button("Phát ngay", systemImage: "play.fill") {
+        Button("立即播放", systemImage: "play.fill") {
             player.play(track, in: tracks)
         }
 
-        Button("Phát tiếp theo", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") {
             player.playNext(track)
         }
 
         Divider()
 
-        Button(isKept ? "Bỏ yêu thích" : "Yêu thích", systemImage: isKept ? "heart.slash" : "heart") {
+        Button(isKept ? "取消喜欢" : "喜欢", systemImage: isKept ? "heart.slash" : "heart") {
             library.toggleFavorite(track)
         }
 
         if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-            Button("Tải offline về máy", systemImage: "arrow.down.circle") {
+            Button("下载到本地", systemImage: "arrow.down.circle") {
                 let sound = player, held = track
                 Task { await sound.download(held) }
             }
@@ -152,18 +158,18 @@ struct DesktopTrackRow: View {
 
         if let qTrack = track as? QishuiTrack {
             if let album = qTrack.album, !album.id.isEmpty {
-                Button("Xem album “\(album.name)”", systemImage: "square.stack") {
+                Button("查看专辑《\(album.name)》", systemImage: "square.stack") {
                     model.ui.navigate(to: .album(album))
                 }
             }
             if let firstArtist = qTrack.artists?.first, !firstArtist.id.isEmpty {
-                Button("Xem nghệ sĩ “\(firstArtist.name)”", systemImage: "music.mic") {
+                Button("查看歌手「\(firstArtist.name)」", systemImage: "music.mic") {
                     model.ui.navigate(to: .artist(firstArtist))
                 }
             }
         }
 
-        Button("Xem bình luận bài hát", systemImage: "bubble.left.and.bubble.right") {
+        Button("查看歌曲评论", systemImage: "bubble.left.and.bubble.right") {
             if player.current?.uniqueId != track.uniqueId {
                 player.play(track, in: tracks)
             }
@@ -175,7 +181,7 @@ struct DesktopTrackRow: View {
 
         if let onRemove {
             Divider()
-            Button("Xoá khỏi danh sách", systemImage: "minus.circle", role: .destructive) {
+            Button("从歌单移除", systemImage: "minus.circle", role: .destructive) {
                 onRemove(track)
             }
         }

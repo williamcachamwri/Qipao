@@ -23,7 +23,7 @@ struct DesktopSidebar: View {
                 tab(for: section)
             }
 
-            TabSection("Thư viện") {
+            TabSection("我的音乐") {
                 ForEach(visible(librarySections)) { section in
                     tab(for: section)
                 }
@@ -82,13 +82,13 @@ struct DesktopSidebar: View {
     private var loadingMessage: String? {
         if session.isAuthorized, let failure = catalog.failureLine { return failure }
         if catalog.isReading { return catalog.statusLine }
-        if session.isAuthorized && session.profile == nil { return localized("Đang tải hồ sơ Qishui…") }
-        if player.isFetchingFile { return localized("Đang giải mã luồng nhạc…") }
+        if session.isAuthorized && session.profile == nil { return "正在加载个人资料…" }
+        if player.isFetchingFile { return "正在解析音频流…" }
         return nil
     }
 
     private func tab(for section: DesktopSection) -> some TabContent<DesktopSection> {
-        Tab(localized(section.title), systemImage: section.systemImage, value: section) {
+        Tab(section.title, systemImage: section.systemImage, value: section) {
             DesktopTabPage(section: section)
                 .toolbar(removing: .sidebarToggle)
         }
@@ -110,22 +110,17 @@ struct DesktopSidebarAccountFooter: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
-                            Text(session.profile?.nickname ?? localized("Chưa đăng nhập"))
+                            Text(session.profile?.displayName ?? "未登录")
                                 .font(.system(size: 13, weight: .semibold))
                                 .lineLimit(1)
 
-                            if session.profile?.isVIP == true {
-                                Text("VIP")
-                                    .font(.system(size: 9, weight: .heavy))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 4.5)
-                                    .padding(.vertical, 1.5)
-                                    .background(QishuiBrandTokens.vipGold, in: .capsule)
+                            if session.vipTier != .none {
+                                QishuiProfileVIPBadge(tier: session.vipTier, size: .compact)
                             }
                         }
 
                         if let douyinID = session.profile?.douyinID, !douyinID.isEmpty {
-                            Text("ID: \(douyinID)")
+                            Text("抖音号：\(douyinID)")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -153,7 +148,7 @@ struct DesktopSidebarAccountFooter: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("Bật / Tắt lời bài hát nổi trên Desktop (⌘⇧D)")
+            .help("开启 / 关闭桌面歌词（⌘⇧D）")
         }
         .padding(.horizontal, 8)
         .frame(height: 52)

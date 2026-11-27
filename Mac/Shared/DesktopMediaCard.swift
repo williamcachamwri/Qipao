@@ -50,7 +50,7 @@ struct DesktopMediaCard: View {
                     }
                     .buttonStyle(.plain)
                     .padding(10)
-                    .help(localized("Phát “%@”", title))
+                    .help(localized("播放《%@》", title))
                     .transition(.scale.combined(with: .opacity))
                 }
             }

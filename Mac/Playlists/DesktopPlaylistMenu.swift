@@ -10,13 +10,13 @@ struct DesktopPlaylistMenuItems: View {
     let track: any Playable
 
     var body: some View {
-        Button("Danh sách mới…", systemImage: "plus") {
+        Button("新建歌单…", systemImage: "plus") {
             model.ui.playlistTarget = DesktopPlaylistTarget(track: track)
         }
 
         if !catalog.cloudPlaylists.isEmpty && !track.uniqueId.hasPrefix("local:") {
             ForEach(catalog.cloudPlaylists.prefix(12)) { cloudList in
-                Button(localized("Thêm vào “%@” (Qishui)", cloudList.title)) {
+                Button(localized("收藏到歌单「%@」", cloudList.title)) {
                     let pid = cloudList.id
                     let held = track
                     let cat = catalog
@@ -26,7 +26,7 @@ struct DesktopPlaylistMenuItems: View {
         }
 
         ForEach(library.playlists) { list in
-            Button(localized("Thêm vào “%@”", list.name)) {
+            Button(localized("添加到本机歌单「%@」", list.name)) {
                 library.add(track, to: list.id)
             }
         }
@@ -43,22 +43,22 @@ struct DesktopNewPlaylistSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("Danh sách mới")
+            Text("新建歌单")
                 .font(.system(size: 15, weight: .semibold))
 
-            Text(localized("“%@” sẽ là bài đầu tiên của danh sách vừa tạo.", track.displayTitle))
+            Text(localized("《%@》将作为首支歌曲加入该歌单。", track.displayTitle))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            TextField("Tên danh sách", text: $name)
+            TextField("请输入歌单名称", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
                 .onSubmit(create)
 
             HStack {
-                Button("Huỷ") { dismiss() }
-                Button("Tạo", action: create)
+                Button("取消") { dismiss() }
+                Button("创建", action: create)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

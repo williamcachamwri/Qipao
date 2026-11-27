@@ -25,7 +25,7 @@ struct DesktopPlaybackControls: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(player.isShuffled ? MusicTint.accent : .primary.opacity(0.58))
         }
-        .help(player.isShuffled ? "Tắt phát ngẫu nhiên" : "Phát ngẫu nhiên")
+        .help(player.isShuffled ? "关闭随机播放" : "开启随机播放")
     }
 
     private var previousButton: some View {
@@ -36,7 +36,7 @@ struct DesktopPlaybackControls: View {
                 .font(.system(size: 13, weight: .semibold))
         }
         .disabled(!player.hasPrevious)
-        .help("Bài trước")
+        .help("上一首")
     }
 
     private var playButton: some View {
@@ -50,7 +50,7 @@ struct DesktopPlaybackControls: View {
                 )
         }
         .keyboardShortcut(DesktopPlaybackKeyboardShortcuts.togglePlayback)
-        .help(player.isPlaying ? "Tạm dừng (phím cách)" : "Phát (phím cách)")
+        .help(player.isPlaying ? "暂停（空格键）" : "播放（空格键）")
     }
 
     private var nextButton: some View {
@@ -61,7 +61,7 @@ struct DesktopPlaybackControls: View {
                 .font(.system(size: 13, weight: .semibold))
         }
         .disabled(!player.hasNext)
-        .help("Bài tiếp theo")
+        .help("下一首")
     }
 
     private var repeatButton: some View {
@@ -77,9 +77,9 @@ struct DesktopPlaybackControls: View {
 
     private var repeatHelp: String {
         switch player.repeatMode {
-        case .off: return "Lặp lại toàn bộ"
-        case .all: return "Lặp lại một bài"
-        case .one: return "Không lặp lại"
+        case .off: return "列表循环"
+        case .all: return "单曲循环"
+        case .one: return "顺序播放"
         }
     }
 }
@@ -145,7 +145,7 @@ struct DesktopVolumeControl: View {
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.plain)
-            .help(isExpanded ? "Tắt tiếng" : "Hiện âm lượng")
+            .help(isExpanded ? "静音" : "调节音量")
         }
         .padding(.leading, isExpanded ? 10 : 9)
         .padding(.trailing, 9)
@@ -174,8 +174,8 @@ struct DesktopVolumeControl: View {
         .tint(MusicTint.accent)
         .controlSize(.small)
         .frame(width: 64, height: 18)
-        .accessibilityLabel("Âm lượng")
-        .help("Âm lượng")
+        .accessibilityLabel("音量")
+        .help("音量")
     }
 
     private var volumeSymbol: String {

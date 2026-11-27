@@ -49,7 +49,7 @@ final class QishuiCatalogController: ObservableObject {
             guard let self else { return }
             isReading = true
             failureLine = nil
-            statusLine = localized("Đang đồng bộ Qishui Music…")
+            statusLine = "正在同步汽水音乐资料库…"
             defer {
                 isReading = false
                 statusLine = nil
@@ -88,7 +88,7 @@ final class QishuiCatalogController: ObservableObject {
             }
 
             if feedTracks.isEmpty && discoverPlaylists.isEmpty && cloudPlaylists.isEmpty {
-                failureLine = localized("Không tải được dữ liệu Qishui — kiểm tra kết nối mạng.")
+                failureLine = "无法加载汽水音乐数据，请检查网络连接"
             }
         }
     }

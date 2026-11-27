@@ -1,3 +1,4 @@
+import QishuiCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -19,7 +20,7 @@ struct DesktopAccountMark: View {
             } else {
                 ZStack {
                     Circle().fill(MusicTint.accent.gradient)
-                    Text(session.profile?.nickname.first.map { String($0).uppercased() } ?? "Q")
+                    Text(session.profile?.displayName.first.map { String($0).uppercased() } ?? "汽")
                         .font(.system(size: max(11, size * 0.45), weight: .bold))
                         .foregroundStyle(.white)
                 }
@@ -42,14 +43,20 @@ struct DesktopAccountSheet: View {
             HStack(spacing: 12) {
                 DesktopAccountMark(size: 52)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.profile?.nickname ?? localized("Chưa đăng nhập"))
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(session.profile?.displayName ?? "未登录")
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+
+                        if session.vipTier != .none {
+                            QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
+                        }
+                    }
 
                     if let douyinID = session.profile?.douyinID, !douyinID.isEmpty {
-                        Text("抖音号: \(douyinID)")
-                            .font(.system(size: 12.5))
+                        Text("抖音号：\(douyinID)")
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -57,10 +64,20 @@ struct DesktopAccountSheet: View {
                 Spacer(minLength: 0)
             }
 
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-                count("Yêu thích", DesktopPanes.favorites(model).count)
-                count("Danh sách Qishui", catalog.cloudPlaylists.count)
-                count("Đã tải offline", library.downloadedCount)
+            HStack(spacing: 24) {
+                statPill(title: "关注", value: session.stats?.countFollowing ?? 0)
+                statPill(title: "粉丝", value: session.stats?.countFollower ?? 0)
+                statPill(title: "获赞", value: session.stats?.allCommentsLikedDetail?.count ?? 0)
+                Spacer()
+            }
+            .padding(.top, 2)
+
+            Divider()
+
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                count("我喜欢的音乐", DesktopPanes.favorites(model).count)
+                count("创建的歌单", catalog.cloudPlaylists.count)
+                count("已下载歌曲", library.downloadedCount)
             }
             .font(.system(size: 12.5))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,31 +85,42 @@ struct DesktopAccountSheet: View {
             Divider()
 
             HStack {
-                Button("Huỷ") { dismiss() }
-                Button("Đăng xuất", role: .destructive) { confirmsLogout = true }
+                Button("取消") { dismiss() }
+                Spacer()
+                Button("退出登录", role: .destructive) { confirmsLogout = true }
             }
         }
         .padding(20)
-        .frame(width: 340)
+        .frame(width: 348)
         .confirmationDialog(
-            "Đăng xuất khỏi Qishui Music?",
+            "确定要退出汽水音乐登录吗？",
             isPresented: $confirmsLogout,
             titleVisibility: .visible
         ) {
-            Button("Đăng xuất", role: .destructive) {
+            Button("退出登录", role: .destructive) {
                 dismiss()
                 let appModel = model
                 Task { await appModel.signOut() }
             }
-            Button("Huỷ", role: .cancel) {}
+            Button("取消", role: .cancel) {}
         } message: {
-            Text("Phiên đăng nhập, bộ nhớ đệm âm thanh và cache ảnh bìa trên máy Mac sẽ được dọn sạch.")
+            Text("当前账号的登录凭证、音频缓存与封面缓存将被清理。")
+        }
+    }
+
+    private func statPill(title: String, value: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(value.formatted())
+                .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+            Text(title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
         }
     }
 
     private func count(_ label: String, _ value: Int) -> some View {
         GridRow {
-            Text(localized(label)).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(.secondary)
             Text(value.formatted()).gridColumnAlignment(.trailing)
         }
     }

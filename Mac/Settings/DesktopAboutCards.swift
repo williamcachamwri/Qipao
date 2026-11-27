@@ -9,7 +9,7 @@ struct DesktopAboutPage: View {
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("Giới thiệu")
+        .navigationTitle("关于")
     }
 }
 
@@ -23,9 +23,9 @@ struct DesktopAboutSection: View {
             SettingsCard(title: nil) {
                 VStack(spacing: 10) {
                     DoniLogo(side: 72)
-                    Text("Qishui Music · Doni Mac")
+                    Text("汽水音乐")
                         .font(.system(size: 17, weight: .bold))
-                    Text("Native Swift 6 + Liquid Glass macOS Client for 汽水音乐")
+                    Text("macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -34,19 +34,19 @@ struct DesktopAboutSection: View {
 
                 SettingsDivider()
 
-                SettingsRow(symbol: "info.circle", title: "Phiên bản") {
+                SettingsRow(symbol: "info.circle", title: "软件版本") {
                     SettingsValue(version)
                 }
 
                 SettingsDivider()
 
-                SettingsRow(symbol: "number", title: "Bản build") {
+                SettingsRow(symbol: "number", title: "构建编号") {
                     SettingsValue(AppVersion.build)
                 }
             }
 
-            SettingsCard(title: "Kiến trúc kỹ thuật") {
-                Text("Ứng dụng được xây dựng 100% bằng Swift 6 & AppKit/SwiftUI trên macOS dựa trên hệ thống thiết kế Liquid Glass của Doni, kết hợp cầu nối C++ `libMetaSecML.dylib` (`X-Helios` / `X-Medusa`), giải mã khoá `Spade` và giải mã luồng ISO-BMFF `cenc` AES-128-CTR trực tiếp bằng `CommonCrypto` để phát nhạc AAC 256 kbps và FLAC Lossless mượt mà không cần daemon nền hay FFmpeg ngoài.")
+            SettingsCard(title: "原生技术架构") {
+                Text("基于 Swift 6 与 AppKit / SwiftUI 原生打造，融合 Liquid Glass 流体视觉体系、C++ `libMetaSecML.dylib`（`X-Helios` / `X-Medusa`）安全签名桥接、`Spade` 密钥解码以及基于 `CommonCrypto` 的内存级 ISO-BMFF `cenc` AES-128-CTR 实时解密引擎，无需外部进程即可流畅播放 256 kbps AAC、无损 FLAC 与录音室母带音源。")
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,7 +54,7 @@ struct DesktopAboutSection: View {
                     .padding(.vertical, 10)
             }
 
-            SettingsCard(title: "Mã nguồn mở & Giấy phép") {
+            SettingsCard(title: "开源组件与许可") {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(AppAbout.licences.enumerated()), id: \.element.id) { index, part in
                         if index > 0 { SettingsDivider() }
@@ -73,7 +73,7 @@ struct DesktopAboutSection: View {
                 }
             }
 
-            SettingsCard(title: "Tác giả") {
+            SettingsCard(title: "开发者") {
                 SettingsRow(
                     symbol: "chevron.left.forwardslash.chevron.right",
                     title: AppAbout.copyright,

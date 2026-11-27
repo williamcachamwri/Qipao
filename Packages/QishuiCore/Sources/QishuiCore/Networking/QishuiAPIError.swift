@@ -15,23 +15,23 @@ public enum QishuiAPIError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURL(let path):
-            return "Invalid Qishui endpoint URL: \(path)"
+            return "无效的请求地址：\(path)"
         case .httpStatus(let status):
-            return "Qishui server returned HTTP \(status)"
+            return "服务器请求失败（HTTP \(status)）"
         case .businessError(let code, let message):
-            return message.isEmpty ? "Qishui API error (\(code))" : "\(message) (\(code))"
+            return message.isEmpty ? "网络开小差了，请稍后重试（\(code)）" : "\(message)（\(code)）"
         case .sessionExpired:
-            return "Qishui session expired — please sign in again."
+            return "登录状态已过期，请重新扫码登录"
         case .verificationRequired:
-            return "Security verification requested by Qishui."
+            return "需要完成安全验证，请稍后重试"
         case .emptyResponseBody:
-            return "Empty response received from Qishui server."
+            return "服务器返回数据为空"
         case .noPlayableStream:
-            return "No playable audio stream available for this track."
+            return "当前歌曲暂无可播放音源"
         case .streamDownloadFailed(let reason):
-            return "Failed to fetch audio stream: \(reason)"
+            return "音频流加载失败：\(reason)"
         case .decryptionFailed(let reason):
-            return "Failed to decrypt CENC audio stream: \(reason)"
+            return "音频解密失败：\(reason)"
         }
     }
 }

@@ -16,11 +16,11 @@ struct DesktopShelf<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(LocalizedStringKey(title))
+                Text(title)
                     .font(.system(size: 17, weight: .bold))
                 Spacer()
                 if showsSeeAll {
-                    Button("Xem tất cả", action: seeAll)
+                    Button("查看全部", action: seeAll)
                         .buttonStyle(.link)
                         .controlSize(.small)
                 }
@@ -45,7 +45,7 @@ struct DesktopHomePane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Trang chủ")
+                    Text("推荐")
                         .font(.system(size: 32, weight: .bold))
                     Spacer()
 
@@ -57,7 +57,7 @@ struct DesktopHomePane: View {
                         }
                     } label: {
                         Label(
-                            isRefreshingRadio ? "Đang làm mới…" : "Đổi nhạc gợi ý",
+                            isRefreshingRadio ? "刷新中…" : "换一批推荐",
                             systemImage: "arrow.clockwise"
                         )
                     }
@@ -69,7 +69,7 @@ struct DesktopHomePane: View {
                         Button {
                             player.play(catalog.feedTracks[0], in: catalog.feedTracks)
                         } label: {
-                            Label("Phát Đài Qishui", systemImage: "play.fill")
+                            Label("播放个性电台", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(MusicTint.accent)
@@ -80,7 +80,7 @@ struct DesktopHomePane: View {
                 DesktopHomeHeroes()
 
                 if !catalog.feedTracks.isEmpty {
-                    DesktopShelf(title: "Gợi ý hôm nay cho bạn") {
+                    DesktopShelf(title: "今日为你推荐") {
                         ForEach(catalog.feedTracks.prefix(12)) { track in
                             DesktopMediaCard(
                                 title: track.name,
@@ -97,14 +97,14 @@ struct DesktopHomePane: View {
 
                 if !catalog.discoverPlaylists.isEmpty {
                     DesktopShelf(
-                        title: "Tuyển tập nổi bật",
+                        title: "推荐歌单",
                         showsSeeAll: catalog.discoverPlaylists.count > 6,
                         seeAll: { model.ui.selection = .discover }
                     ) {
                         ForEach(catalog.discoverPlaylists.prefix(6)) { pl in
                             DesktopMediaCard(
                                 title: pl.title,
-                                subtitle: pl.countTracks.map { "\($0) bài" } ?? pl.desc,
+                                subtitle: pl.countTracks.map { "\($0) 首" } ?? pl.desc,
                                 artwork: .url(pl.coverURL)
                             ) {
                                 model.ui.navigate(to: .cloudPlaylist(pl))
@@ -117,7 +117,7 @@ struct DesktopHomePane: View {
 
                 if !recent.isEmpty {
                     DesktopShelf(
-                        title: "Nghe gần đây",
+                        title: "历史播放",
                         showsSeeAll: recent.count > 6,
                         seeAll: { model.ui.selection = .recent }
                     ) {
@@ -137,14 +137,14 @@ struct DesktopHomePane: View {
 
                 if !catalog.cloudPlaylists.isEmpty {
                     DesktopShelf(
-                        title: "Danh sách Qishui của bạn",
+                        title: "创建的歌单",
                         showsSeeAll: catalog.cloudPlaylists.count > 6,
                         seeAll: { model.ui.selection = .playlists }
                     ) {
                         ForEach(catalog.cloudPlaylists.prefix(6)) { pl in
                             DesktopMediaCard(
                                 title: pl.title,
-                                subtitle: pl.countTracks.map { "\($0) bài" },
+                                subtitle: pl.countTracks.map { "\($0) 首" },
                                 artwork: .url(pl.coverURL)
                             ) {
                                 model.ui.navigate(to: .cloudPlaylist(pl))
@@ -158,7 +158,7 @@ struct DesktopHomePane: View {
             .padding(.horizontal, 34)
             .padding(.vertical, 28)
         }
-        .navigationTitle("Trang chủ")
+        .navigationTitle("推荐")
     }
 
     private var recent: [any Playable] { DesktopPanes.recent(model) }
@@ -183,17 +183,17 @@ struct DesktopDiscoverPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Khám phá & Bảng xếp hạng")
+                    Text("发现")
                         .font(.system(size: 32, weight: .bold))
                     Spacer()
                 }
 
                 if !catalog.chartSections.isEmpty {
-                    DesktopShelf(title: "Bảng xếp hạng Qishui Music") {
+                    DesktopShelf(title: "官方排行榜") {
                         ForEach(catalog.chartSections) { chart in
                             DesktopMediaCard(
                                 title: chart.title,
-                                subtitle: chart.subtitle ?? "\(chart.tracks.count) bài",
+                                subtitle: chart.subtitle ?? "\(chart.tracks.count) 首",
                                 artwork: .url(chart.tracks.first?.coverURL(sidePixels: 512))
                             ) {
                                 model.ui.navigate(
@@ -215,11 +215,11 @@ struct DesktopDiscoverPane: View {
                 }
 
                 if !catalog.discoverPlaylists.isEmpty {
-                    DesktopShelf(title: "Tuyển tập chọn lọc theo tâm trạng") {
+                    DesktopShelf(title: "精选心情歌单") {
                         ForEach(catalog.discoverPlaylists) { pl in
                             DesktopMediaCard(
                                 title: pl.title,
-                                subtitle: pl.desc ?? pl.countTracks.map { "\($0) bài" },
+                                subtitle: pl.desc ?? pl.countTracks.map { "\($0) 首" },
                                 artwork: .url(pl.coverURL)
                             ) {
                                 model.ui.navigate(to: .cloudPlaylist(pl))
@@ -239,7 +239,7 @@ struct DesktopDiscoverPane: View {
             .padding(.horizontal, 34)
             .padding(.vertical, 28)
         }
-        .navigationTitle("Khám phá")
+        .navigationTitle("发现")
     }
 }
 
@@ -257,32 +257,32 @@ struct DesktopPlaylistsPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Danh sách")
+                    Text("歌单")
                         .font(.system(size: 32, weight: .bold))
                     Spacer()
                     Button {
                         name = ""
                         showsCreation = true
                     } label: {
-                        Label("Danh sách mới", systemImage: "plus")
+                        Label("新建歌单", systemImage: "plus")
                     }
                     .controlSize(.large)
                 }
 
                 if catalog.cloudPlaylists.isEmpty && library.playlists.isEmpty {
                     ContentUnavailableView(
-                        "Chưa có danh sách nào",
+                        "暂无歌单",
                         systemImage: "music.note.list",
-                        description: Text("Tạo danh sách phát mới hoặc lưu từ Qishui Music.")
+                        description: Text("创建新歌单，或从汽水音乐收藏你喜爱的歌单。")
                     )
                     .padding(.top, 60)
                 } else {
                     if !catalog.cloudPlaylists.isEmpty {
-                        DesktopShelf(title: "Đồng bộ từ tài khoản Qishui") {
+                        DesktopShelf(title: "创建的歌单") {
                             ForEach(catalog.cloudPlaylists) { pl in
                                 DesktopMediaCard(
                                     title: pl.title,
-                                    subtitle: pl.countTracks.map { "\($0) bài" },
+                                    subtitle: pl.countTracks.map { "\($0) 首" },
                                     artwork: .url(pl.coverURL)
                                 ) {
                                     model.ui.navigate(to: .cloudPlaylist(pl))
@@ -300,12 +300,12 @@ struct DesktopPlaylistsPane: View {
                     }
 
                     if !library.playlists.isEmpty {
-                        DesktopShelf(title: "Danh sách trên máy Mac") {
+                        DesktopShelf(title: "本机歌单") {
                             ForEach(library.playlists) { list in
                                 let firstTrack = library.firstTrack(in: list.id)
                                 DesktopMediaCard(
                                     title: list.name,
-                                    subtitle: "\(list.trackCount) bài",
+                                    subtitle: "\(list.trackCount) 首",
                                     artwork: firstTrack.map { .track($0) } ?? .glyph("music.note.list")
                                 ) {
                                     model.ui.navigate(to: .localPlaylist(list.id))
@@ -323,9 +323,9 @@ struct DesktopPlaylistsPane: View {
             .padding(.horizontal, 34)
             .padding(.vertical, 28)
         }
-        .navigationTitle("Danh sách")
+        .navigationTitle("歌单")
         .sheet(isPresented: $showsCreation) {
-            DesktopNameSheet(title: "Danh sách mới", placeholder: "Tên danh sách", name: $name) {
+            DesktopNameSheet(title: "新建歌单", placeholder: "输入歌单名称", name: $name) {
                 let targetName = name
                 showsCreation = false
                 Task {
@@ -352,9 +352,9 @@ struct DesktopCloudPlaylistDetail: View {
     var body: some View {
         let info = fullPlaylist ?? playlist
         DesktopCollectionHeroPage(
-            eyebrow: "DANH SÁCH PHÁT QISHUI",
+            eyebrow: "歌单",
             title: info.title,
-            authorLine: info.owner?.nickname ?? "汽水音乐",
+            authorLine: info.owner?.displayName ?? "汽水音乐",
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             tracks: tracks,
@@ -385,7 +385,7 @@ struct DesktopAlbumDetail: View {
     var body: some View {
         let info = fullAlbum ?? album
         DesktopCollectionHeroPage(
-            eyebrow: "ALBUM",
+            eyebrow: "专辑",
             title: info.name,
             authorLine: info.artistDisplayName,
             descriptionLine: info.desc,
@@ -422,9 +422,9 @@ struct DesktopArtistDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 DesktopCollectionHeaderView(
-                    eyebrow: "NGHỆ SĨ",
+                    eyebrow: "歌手",
                     title: info.name,
-                    authorLine: info.countTracks.map { "\($0) bài hát" } ?? "Qishui Artist",
+                    authorLine: info.countTracks.map { "\($0) 首歌曲" } ?? "汽水音乐人",
                     descriptionLine: info.briefIntro,
                     artworkURL: info.avatarURL,
                     tracks: tracks
@@ -436,7 +436,7 @@ struct DesktopArtistDetail: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else if !tracks.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Bài hát nổi bật")
+                        Text("热门单曲")
                             .font(.system(size: 19, weight: .bold))
                         LazyVStack(spacing: 2) {
                             ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
@@ -452,7 +452,7 @@ struct DesktopArtistDetail: View {
                 }
 
                 if !albums.isEmpty {
-                    DesktopShelf(title: "Album & Đĩa đơn") {
+                    DesktopShelf(title: "专辑与单曲") {
                         ForEach(albums) { alb in
                             DesktopMediaCard(
                                 title: alb.name,
@@ -492,9 +492,9 @@ struct DesktopPlaylistDetail: View {
         let playlist = library.playlists.first { $0.id == id }
         let tracks = library.tracks(in: id)
         DesktopCollectionHeroPage(
-            eyebrow: "DANH SÁCH TRÊN MÁY",
-            title: playlist?.name ?? localized("Danh sách"),
-            authorLine: "Qishui Mac",
+            eyebrow: "本机歌单",
+            title: playlist?.name ?? "歌单",
+            authorLine: "汽水音乐 Mac",
             descriptionLine: nil,
             artworkURL: tracks.first?.coverUniqueId.flatMap(URL.init(string:)),
             tracks: tracks,
@@ -538,7 +538,7 @@ private struct DesktopCollectionHeroPage: View {
                         .padding(.vertical, 50)
                 } else if tracks.isEmpty {
                     ContentUnavailableView(
-                        "Chưa có bài hát",
+                        "暂无歌曲",
                         systemImage: "music.note.list"
                     )
                 } else {
@@ -609,7 +609,7 @@ private struct DesktopCollectionHeaderView: View {
                         .lineLimit(2)
                 }
 
-                Text("\(tracks.count) bài hát")
+                Text("共 \(tracks.count) 首")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
 
@@ -618,7 +618,7 @@ private struct DesktopCollectionHeaderView: View {
                         guard let first = tracks.first else { return }
                         player.play(first, in: tracks)
                     } label: {
-                        Label("Phát", systemImage: "play.fill")
+                        Label("播放全部", systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
@@ -629,7 +629,7 @@ private struct DesktopCollectionHeaderView: View {
                         player.setShuffled(true)
                         player.play(first, in: tracks)
                     } label: {
-                        Label("Ngẫu nhiên", systemImage: "shuffle")
+                        Label("随机播放", systemImage: "shuffle")
                     }
                     .buttonStyle(.bordered)
                     .disabled(tracks.isEmpty)
@@ -653,15 +653,15 @@ struct DesktopNameSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(LocalizedStringKey(title))
+            Text(title)
                 .font(.system(size: 15, weight: .semibold))
-            TextField(LocalizedStringKey(placeholder), text: $name)
+            TextField(placeholder, text: $name)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
                 .onSubmit(commit)
             HStack {
-                Button("Huỷ") { dismiss() }
-                Button("Tạo", action: commit)
+                Button("取消") { dismiss() }
+                Button("创建", action: commit)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

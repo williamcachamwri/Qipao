@@ -60,9 +60,9 @@ struct DesktopNowPlayingWindowControls: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            chromeButton("Thoát trình phát", systemImage: "xmark", action: close)
+            chromeButton("收起播放页", systemImage: "xmark", action: close)
             if let openMiniPlayer {
-                chromeButton("Thu nhỏ", systemImage: "pip.exit", action: openMiniPlayer)
+                chromeButton("迷你播放器", systemImage: "pip.exit", action: openMiniPlayer)
             }
         }
         .frame(width: openMiniPlayer == nil ? 36 : 74, height: 36)
@@ -129,11 +129,11 @@ struct DesktopNowPlayingVolumeControl: View {
         .controlSize(.mini)
         .frame(width: 130, height: 22)
         .contentShape(.rect)
-        .accessibilityLabel("Âm lượng")
+        .accessibilityLabel("音量")
     }
 
     private var volumeLabel: String {
-        player.volume > 0.001 ? "Tắt tiếng" : "Bật tiếng"
+        player.volume > 0.001 ? "静音" : "取消静音"
     }
 
     private var volumeSymbol: String {

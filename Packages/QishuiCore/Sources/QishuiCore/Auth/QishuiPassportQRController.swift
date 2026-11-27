@@ -128,7 +128,7 @@ public final class QishuiPassportQRController: NSObject, ObservableObject {
 
             guard message == "success", errorCode == 0, !token.isEmpty else {
                 let reason = description.isEmpty
-                    ? "Không tạo được mã QR Qishui (mã \(errorCode))."
+                    ? "二维码获取失败（错误码 \(errorCode)）"
                     : description
                 step = .failed(reason)
                 return
@@ -265,7 +265,7 @@ public final class QishuiPassportQRController: NSObject, ObservableObject {
 
         // 4. Non-zero fatal error
         if errorCode != 0 && !confirmed {
-            let msg = description.isEmpty ? "Đăng nhập QR thất bại (mã \(errorCode))." : description
+            let msg = description.isEmpty ? "扫码登录失败（错误码 \(errorCode)）" : description
             step = .failed(msg)
             return true
         }
@@ -371,7 +371,7 @@ public final class QishuiPassportQRController: NSObject, ObservableObject {
         QishuiSecondVerifyBridge.shared.clear(token: token)
 
         guard Self.hasLoginState(session.cookieHeader) else {
-            step = .failed("Đã xác nhận trên điện thoại nhưng chưa nhận được cookie phiên — vui lòng quét lại.")
+            step = .failed("手机端已确认，但未获取到登录凭证，请刷新二维码重试")
             return true
         }
 

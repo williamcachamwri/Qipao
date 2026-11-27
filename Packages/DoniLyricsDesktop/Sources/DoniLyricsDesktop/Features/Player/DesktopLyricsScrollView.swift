@@ -415,7 +415,7 @@ struct DesktopLyricsScrollView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ContentUnavailableView(
-                        "ui.desktop.lyrics.unavailable",
+                        "暂无歌词",
                         systemImage: "quote.bubble",
                         description: Text(
                             model.lyrics.errorMessage

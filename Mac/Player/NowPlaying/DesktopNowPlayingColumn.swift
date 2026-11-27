@@ -254,9 +254,15 @@ struct DesktopNowPlayingColumn: View {
 
     private func metadata(elementScale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 5 * elementScale) {
-            Text(player.current?.displayTitle ?? localized("Chưa phát bài nào."))
-                .font(.system(size: 18 * elementScale, weight: .bold))
-                .lineLimit(1)
+            HStack(spacing: 6 * elementScale) {
+                Text(player.current?.displayTitle ?? "暂未播放")
+                    .font(.system(size: 18 * elementScale, weight: .bold))
+                    .lineLimit(1)
+
+                if player.current?.isVIPTrack == true {
+                    QishuiTrackVIPBadge()
+                }
+            }
             Text(player.current?.displayPerformer ?? "")
                 .font(.system(size: 14 * elementScale, weight: .medium))
                 .foregroundStyle(.white.opacity(0.60))
@@ -284,7 +290,7 @@ struct DesktopNowPlayingColumn: View {
     private func rowMenu(elementScale: CGFloat) -> some View {
         Menu {
             if let track = player.current {
-                Section("Chất lượng âm thanh") {
+                Section("音质选择") {
                     ForEach(QishuiAudioQuality.allCases) { q in
                         Button {
                             player.preferredQuality = q
@@ -300,12 +306,12 @@ struct DesktopNowPlayingColumn: View {
                 }
                 Divider()
                 if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-                    Button("Tải offline về máy", systemImage: "arrow.down.circle") {
+                    Button("下载到本地", systemImage: "arrow.down.circle") {
                         let sound = player, held = track
                         Task { await sound.download(held) }
                     }
                 }
-                Button("Lời bài hát nổi trên Desktop", systemImage: "captions.bubble") {
+                Button("桌面歌词", systemImage: "captions.bubble") {
                     model.floatingLyrics.toggle()
                 }
                 Divider()
