@@ -107,19 +107,23 @@ private struct DesktopLyricsPaneIsolator: View {
             let estimated = store.estimatedProgress()
             let drift = abs(target - estimated)
             // During normal 1.0x playback, `store.estimatedProgress()` extrapolates smoothly at 120Hz.
-            // Only re-anchor `store.progress` when drift exceeds 75ms (seek, stall, or startup)
-            // so syllable karaoke sweeps never jump or reset their `sampledAt` clock 5x/sec!
-            if !store.isPlaying || drift > 0.075 {
+            // Re-anchor `store.progress` when drift exceeds 45ms (seek, stall, or audio startup)
+            // so lyrics lock immediately to actual audio output without resetting `sampledAt` 5x/sec.
+            if !store.isPlaying || drift > 0.045 {
                 store.progress = target
-                if drift > 0.35 {
+                if drift > 0.28 {
                     store.seekRevision += 1
                 }
             }
         }
-        .onReceive(player.$isPlaying) { playing in
-            store.progress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
-            store.isPlaying = playing
-            store.rate = playing ? 1 : 0
+        .onReceive(player.$isPlaying) { _ in
+            syncPlaybackClockFromEngine(bumpSeekRevision: false)
+        }
+        .onReceive(player.$isFetchingFile) { fetching in
+            syncPlaybackClockFromEngine(bumpSeekRevision: !fetching)
+        }
+        .onReceive(player.$isBuffering) { buffering in
+            syncPlaybackClockFromEngine(bumpSeekRevision: !buffering)
         }
         .onReceive(player.$current) { track in
             if let track {
@@ -129,6 +133,7 @@ private struct DesktopLyricsPaneIsolator: View {
         }
         .onReceive(lyrics.$lines) { lines in
             words.lyrics = lines
+            syncPlaybackClockFromEngine(bumpSeekRevision: true)
             initialFocusID = Self.resolveFocusID(lines: lines, store: store)
         }
         .onReceive(lyrics.$isLoading) { loading in
@@ -136,6 +141,22 @@ private struct DesktopLyricsPaneIsolator: View {
         }
         .onReceive(lyrics.$errorMessage) { err in
             words.errorMessage = err
+        }
+    }
+
+    @MainActor
+    private func syncPlaybackClockFromEngine(bumpSeekRevision: Bool) {
+        let actuallyPlaying = player.isPlaying && !player.isFetchingFile && !player.isBuffering
+        store.progress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
+        if store.isPlaying != actuallyPlaying {
+            store.isPlaying = actuallyPlaying
+        }
+        let targetRate: Double = actuallyPlaying ? 1 : 0
+        if store.rate != targetRate {
+            store.rate = targetRate
+        }
+        if bumpSeekRevision {
+            store.seekRevision += 1
         }
     }
 
@@ -167,14 +188,15 @@ private struct DesktopLyricsPaneIsolator: View {
             store.currentSong = nextSong
         }
 
+        let actuallyPlaying = player.isPlaying && !player.isFetchingFile && !player.isBuffering
         let targetProgress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
-        if forceProgress || abs(targetProgress - store.estimatedProgress()) > 0.075 {
+        if forceProgress || !actuallyPlaying || abs(targetProgress - store.estimatedProgress()) > 0.045 {
             store.progress = targetProgress
         }
-        if store.isPlaying != player.isPlaying {
-            store.isPlaying = player.isPlaying
+        if store.isPlaying != actuallyPlaying {
+            store.isPlaying = actuallyPlaying
         }
-        let targetRate: Double = player.isPlaying ? 1 : 0
+        let targetRate: Double = actuallyPlaying ? 1 : 0
         if store.rate != targetRate {
             store.rate = targetRate
         }

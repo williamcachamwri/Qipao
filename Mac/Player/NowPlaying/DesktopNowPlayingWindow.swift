@@ -89,11 +89,11 @@ struct DesktopNowPlayingWindow: View {
             switch page {
             case .lyrics:
                 DesktopLyricsPane(
-                    isActive: isActive && isRenderingActive,
+                    isActive: isActive,
                     isPresented: isActive,
                     keepsPlaybackFocusSynchronized: true,
                     compact: false,
-                    focusLift: DesktopNowPlayingLayout.lyricsTopPadding
+                    focusLift: layout.lyricsFocusLift
                 )
             case .comments:
                 DesktopCommentsPane(presentation: .nowPlaying)

@@ -2162,17 +2162,29 @@ struct DesktopLyricsScrollView: View {
             viewportMaskTopOpaqueY(for: viewportHeight)
                 + Self.viewportMaskTopContentClearance
         }
+        let centeredFirstRowHeadroom = min(resolvedFontSize * 0.85, 34)
         let topPadding: CGFloat = if let profile =
             resolvedAppleMusicLyricsMotionProfile {
-            max(
-                CGFloat(profile.firstLineStartOffset),
-                leadingPreludeMaskPadding
-            )
+            switch profile.selectedLinePosition {
+            case .center:
+                max(
+                    viewportHeight * resolvedFocusPosition
+                        - centeredFirstRowHeadroom * resolvedFocusPosition,
+                    40,
+                    leadingPreludeMaskPadding
+                )
+            case .top:
+                max(
+                    CGFloat(profile.firstLineStartOffset),
+                    leadingPreludeMaskPadding
+                )
+            }
         } else if compact {
             max(viewportHeight * resolvedFocusPosition, 44)
         } else {
             max(
-                viewportHeight * resolvedFocusPosition,
+                viewportHeight * resolvedFocusPosition
+                    - centeredFirstRowHeadroom * resolvedFocusPosition,
                 40,
                 leadingPreludeMaskPadding
             )

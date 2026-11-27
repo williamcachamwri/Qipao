@@ -691,19 +691,24 @@ final class Player: ObservableObject {
         engine = loaded
         activeVideoPlayer = loaded.videoPlayer
         duration = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
-        elapsed = loaded.currentTime
-        lastSampledElapsed = elapsed
-        lastSampledDate = .now
-        isFetchingFile = false
-        isBuffering = false
 
         if autoPlay {
             heldOutputDevice = OutputDeviceMonitor.current()
             loaded.play()
+            elapsed = loaded.currentTime
+            lastSampledElapsed = elapsed
+            lastSampledDate = .now
+            isFetchingFile = false
+            isBuffering = false
             isPlaying = true
             library.notePlayed(track)
             armTicker()
         } else {
+            elapsed = loaded.currentTime
+            lastSampledElapsed = elapsed
+            lastSampledDate = .now
+            isFetchingFile = false
+            isBuffering = false
             isPlaying = false
         }
 
