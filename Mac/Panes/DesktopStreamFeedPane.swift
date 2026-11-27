@@ -67,6 +67,9 @@ struct DesktopStreamFeedPane: View {
     @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var isSidebarHidden: Bool = true
+    var isWindowFullScreen: Bool = false
+
     @State private var isModePopoverPresented = false
     @State private var isOverLyricsArea = false
     @State private var isCoverHovered = false
@@ -95,11 +98,13 @@ struct DesktopStreamFeedPane: View {
                 centeredPlayerStage(viewport: proxy.size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // Top-left quiet mode pill
+                // Top-left sidebar toggle + quiet mode pill (aligned beside macOS traffic lights when full-window)
                 topLeadingModeTrigger
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.leading, 32)
-                    .padding(.top, 8)
+                    .padding(.leading, isSidebarHidden ? (isWindowFullScreen ? 22 : 86) : 28)
+                    .padding(.top, isSidebarHidden ? (isWindowFullScreen ? 14 : 10) : 12)
+                    .animation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition,
+                               value: isSidebarHidden)
 
                 // Right-edge vertical `MusicPickbar`
                 verticalPickbar
@@ -141,10 +146,29 @@ struct DesktopStreamFeedPane: View {
         }
     }
 
-    // MARK: - Top-Left Quiet Mode Selector
+    // MARK: - Top-Left Sidebar Toggle & Quiet Mode Selector
 
     private var topLeadingModeTrigger: some View {
         HStack(spacing: 8) {
+            Button {
+                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition) {
+                    model.ui.toggleStreamSidebar()
+                }
+            } label: {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.10), in: .circle)
+                    .overlay {
+                        Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                    }
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .help(isSidebarHidden ? "展开导航栏（Esc / ⌃⌘S）" : "收起导航栏进入沉浸漫游（⌃⌘S）")
+
             Button {
                 isModePopoverPresented.toggle()
             } label: {

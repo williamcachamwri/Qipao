@@ -106,8 +106,12 @@ final class DesktopUIState {
             path.removeAll()
             isProfilePresented = false
             profilePath.removeAll()
+            if selection == .stream {
+                isStreamSidebarHidden = true
+            }
         }
     }
+    var isStreamSidebarHidden = true
     var path: [DesktopRoute] = []
     var isProfilePresented = false
     var profilePath: [DesktopRoute] = []
@@ -118,6 +122,18 @@ final class DesktopUIState {
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var isNowPlayingPresented = false
     private(set) var tabLeadingInset: CGFloat = 0
+
+    var isStreamStageMounted: Bool {
+        selection == .stream && !isProfilePresented && path.isEmpty
+    }
+
+    var isStreamFullWindow: Bool {
+        isStreamStageMounted && isStreamSidebarHidden
+    }
+
+    func toggleStreamSidebar() {
+        isStreamSidebarHidden.toggle()
+    }
 
     func setTabLeadingInset(_ inset: CGFloat) {
         guard abs(tabLeadingInset - inset) > 0.5 else { return }
@@ -142,6 +158,9 @@ final class DesktopUIState {
         if isProfilePresented {
             profilePath.append(route)
         } else {
+            if selection == .stream {
+                isStreamSidebarHidden = false
+            }
             path.append(route)
         }
     }

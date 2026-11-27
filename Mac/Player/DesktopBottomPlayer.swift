@@ -25,6 +25,7 @@ enum DesktopPlayerMotion {
     static let volumeExpand = Animation.easeInOut(duration: 0.25)
     static let volumeCollapse = Animation.easeInOut(duration: 0.25)
     static let nowPlayingPresentation = Animation.spring(duration: 0.30, bounce: 0.02)
+    static let streamSidebarTransition = Animation.spring(duration: 0.44, bounce: 0.0)
 
     static func progress(expanded: Bool) -> Animation {
         expanded ? progressExpand : progressCollapse
@@ -38,8 +39,11 @@ enum DesktopPlayerMotion {
 struct DesktopTabBottomPlayer: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let effectiveLeadingInset = model.ui.isStreamFullWindow ? 0 : model.ui.tabLeadingInset
+
         if player.current != nil {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -48,9 +52,11 @@ struct DesktopTabBottomPlayer: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
-            .padding(.leading, 24 + model.ui.tabLeadingInset)
+            .padding(.leading, 24 + effectiveLeadingInset)
             .padding(.trailing, 24 + reservedTrailingWidth)
             .padding(.bottom, 10)
+            .animation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition, value: model.ui.isStreamFullWindow)
+            .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation, value: model.ui.inspector != nil)
         }
     }
 

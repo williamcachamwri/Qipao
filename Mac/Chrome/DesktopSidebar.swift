@@ -8,6 +8,7 @@ struct DesktopSidebar: View {
     @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sidebarFrame = CGRect(x: 8, y: 8, width: 199, height: 0)
 
     private let primarySections: [DesktopSection] = [.search, .home, .stream, .discover]
@@ -16,9 +17,16 @@ struct DesktopSidebar: View {
     ]
 
     var body: some View {
-        @Bindable var ui = model.ui
+        let selectionBinding = Binding<DesktopSection>(
+            get: { model.ui.selection },
+            set: { next in
+                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition) {
+                    model.ui.selection = next
+                }
+            }
+        )
 
-        TabView(selection: $ui.selection) {
+        TabView(selection: selectionBinding) {
             ForEach(visible(primarySections)) { section in
                 tab(for: section)
             }
@@ -41,7 +49,7 @@ struct DesktopSidebar: View {
             DesktopSidebarVisibilityLock(
                 sidebarFrame: $sidebarFrame,
                 reservedBottomInset: pinnedFooterHeight,
-                isProfileActive: ui.isProfilePresented,
+                isProfileActive: model.ui.isProfilePresented,
                 onSidebarListClicked: {
                     withAnimation(.smooth(duration: 0.20)) {
                         model.ui.dismissProfile()

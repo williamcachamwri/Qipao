@@ -65,9 +65,52 @@ struct DesktopRootView: View {
 
     private var shell: some View {
         @Bindable var ui = model.ui
+        let isStreamMounted = ui.isStreamStageMounted
+        let isStreamFullWindow = ui.isStreamFullWindow
+        let isInspectorPresented = ui.inspector != nil
+        let sidebarSlideDistance = max(ui.tabLeadingInset, 216)
 
         return ZStack {
             DesktopSidebar()
+                .offset(x: isStreamFullWindow ? -sidebarSlideDistance : 0)
+                .opacity(isStreamFullWindow ? 0 : 1)
+                .allowsHitTesting(!isStreamFullWindow)
+                .accessibilityHidden(isStreamFullWindow)
+                .animation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition,
+                           value: isStreamFullWindow)
+
+            if isStreamMounted {
+                ZStack(alignment: .trailing) {
+                    ZStack {
+                        DesktopStreamAmbientBackdrop()
+
+                        DesktopStreamFeedPane(
+                            isSidebarHidden: isStreamFullWindow,
+                            isWindowFullScreen: isWindowFullScreen
+                        )
+                        .padding(.bottom, player.current != nil ? DesktopBottomPlayerMetrics.regularGlobalInsetHeight : 0)
+                    }
+                    .padding(.leading, isStreamFullWindow ? 0 : ui.tabLeadingInset)
+                    .padding(.trailing, isInspectorPresented ? DesktopMainWindowMetrics.playerSidePanelWidth : 0)
+                    .ignoresSafeArea()
+
+                    DesktopPlayerSidePanel(
+                        selection: ui.retainedInspector,
+                        isPresented: isInspectorPresented
+                    )
+                    .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
+                    .offset(x: isInspectorPresented ? 0 : DesktopMainWindowMetrics.playerSidePanelWidth)
+                    .opacity(isInspectorPresented ? 1 : 0)
+                    .allowsHitTesting(isInspectorPresented)
+                    .accessibilityHidden(!isInspectorPresented)
+                }
+                .zIndex(0.3)
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                .animation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition,
+                           value: isStreamFullWindow)
+                .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
+                           value: isInspectorPresented)
+            }
 
             if let toast = model.catalog.modeToastMessage {
                 Text(toast)
@@ -137,7 +180,15 @@ struct DesktopRootView: View {
             .allowsHitTesting(false)
         }
         .onExitCommand {
-            if ui.isNowPlayingPresented { ui.isNowPlayingPresented = false }
+            if ui.isNowPlayingPresented {
+                ui.isNowPlayingPresented = false
+            } else if ui.inspector != nil {
+                ui.inspector = nil
+            } else if ui.isStreamFullWindow {
+                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition) {
+                    ui.isStreamSidebarHidden = false
+                }
+            }
         }
         .task(id: ui.isNowPlayingPresented) {
             await updateNowPlayingLifecycle(isPresented: ui.isNowPlayingPresented)
@@ -237,7 +288,7 @@ struct DesktopTabPage: View {
     var body: some View {
         @Bindable var ui = model.ui
         let isInspectorPresented = ui.inspector != nil
-        let isFullBleedStream = (section == .stream && !ui.isProfilePresented && ui.path.isEmpty)
+        let isStreamHostedAbove = (section == .stream && ui.isStreamStageMounted)
 
         let pageContent = Group {
             if ui.isProfilePresented {
@@ -248,9 +299,8 @@ struct DesktopTabPage: View {
                         }
                 }
                 .transition(.opacity)
-            } else if isFullBleedStream {
-                DesktopStreamFeedPane()
-                    .transition(.opacity)
+            } else if isStreamHostedAbove {
+                Color.clear
             } else {
                 NavigationStack(path: $ui.path) {
                     DesktopSectionContentView(section: section)
@@ -263,19 +313,17 @@ struct DesktopTabPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
-        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : (isFullBleedStream ? "" : section.title)))
+        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : (isStreamHostedAbove ? "" : section.title)))
         .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: ui.isProfilePresented)
 
         ZStack(alignment: .trailing) {
-            if isFullBleedStream {
-                DesktopStreamAmbientBackdrop()
-            }
-
             pageContent
                 .onGeometryChange(for: CGFloat.self) { geometry in
                     geometry.frame(in: .global).minX
                 } action: { edge in
-                    if section == ui.selection { ui.setTabLeadingInset(max(edge, 0)) }
+                    if edge > 40 {
+                        ui.setTabLeadingInset(edge)
+                    }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DesktopTabBottomPlayerInset()
@@ -284,18 +332,20 @@ struct DesktopTabPage: View {
                 .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
                            value: isInspectorPresented)
 
-            DesktopPlayerSidePanel(
-                selection: ui.retainedInspector,
-                isPresented: isInspectorPresented
-            )
-            .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
-            .offset(x: isInspectorPresented ? 0 : DesktopMainWindowMetrics.playerSidePanelWidth)
-            .opacity(isInspectorPresented ? 1 : 0)
-            .allowsHitTesting(isInspectorPresented)
-            .accessibilityHidden(!isInspectorPresented)
-            .zIndex(2)
-            .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
-                       value: isInspectorPresented)
+            if !isStreamHostedAbove {
+                DesktopPlayerSidePanel(
+                    selection: ui.retainedInspector,
+                    isPresented: isInspectorPresented
+                )
+                .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
+                .offset(x: isInspectorPresented ? 0 : DesktopMainWindowMetrics.playerSidePanelWidth)
+                .opacity(isInspectorPresented ? 1 : 0)
+                .allowsHitTesting(isInspectorPresented)
+                .accessibilityHidden(!isInspectorPresented)
+                .zIndex(2)
+                .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
+                           value: isInspectorPresented)
+            }
         }
     }
 }
