@@ -12,6 +12,7 @@ protocol SongEngine: AnyObject {
     var durationIsExact: Bool { get }
     var currentTime: TimeInterval { get set }
     var volume: Float { get set }
+    var playbackRate: Float { get set }
     var onEnd: (@MainActor () -> Void)? { get set }
     var isProducingSound: Bool { get }
     var isWaitingForData: Bool { get }
@@ -56,6 +57,7 @@ final class TunedAudioSongEngine: SongEngine {
     private let audioFile: AVAudioFile
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
+    private let timePitchNode = AVAudioUnitTimePitch()
     private let eqNode = AVAudioUnitEQ(numberOfBands: 6)
     private let reverbNode = AVAudioUnitReverb()
 
@@ -86,10 +88,12 @@ final class TunedAudioSongEngine: SongEngine {
         reverbNode.wetDryMix = 0
 
         engine.attach(playerNode)
+        engine.attach(timePitchNode)
         engine.attach(eqNode)
         engine.attach(reverbNode)
 
-        engine.connect(playerNode, to: eqNode, format: format)
+        engine.connect(playerNode, to: timePitchNode, format: format)
+        engine.connect(timePitchNode, to: eqNode, format: format)
         engine.connect(eqNode, to: reverbNode, format: format)
         engine.connect(reverbNode, to: engine.mainMixerNode, format: format)
 
@@ -170,7 +174,7 @@ final class TunedAudioSongEngine: SongEngine {
                     let renderHostSec = AVAudioTime.seconds(forHostTime: nodeTime.hostTime)
                     let hostDelta = nowHostSec - renderHostSec
                     if hostDelta > 0, hostDelta < 0.25 {
-                        played += hostDelta
+                        played += hostDelta * Double(timePitchNode.rate)
                     }
                 }
                 return min(max(0, anchorSeconds + max(0, played)), fileDuration)
@@ -191,6 +195,15 @@ final class TunedAudioSongEngine: SongEngine {
     var volume: Float {
         get { engine.mainMixerNode.outputVolume }
         set { engine.mainMixerNode.outputVolume = newValue }
+    }
+
+    var playbackRate: Float {
+        get { timePitchNode.rate }
+        set {
+            let clamped = min(max(newValue, 0.5), 2.5)
+            timePitchNode.rate = clamped
+            timePitchNode.pitch = 0
+        }
     }
 
     func play() {
@@ -266,6 +279,7 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     var videoPlayer: AVPlayer? { nil }
 
     private init(player: AVAudioPlayer) {
+        player.enableRate = true
         self.player = player
         super.init()
     }
@@ -292,6 +306,10 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     var volume: Float {
         get { player.volume }
         set { player.volume = newValue }
+    }
+    var playbackRate: Float {
+        get { player.rate }
+        set { player.rate = min(max(newValue, 0.5), 2.5) }
     }
 
     func play() { player.play() }
@@ -320,6 +338,7 @@ final class AVPlayerSongEngine: SongEngine {
     private let avPlayer: AVPlayer
     private let hasVisualTrack: Bool
     private let resolvedDuration: TimeInterval
+    private var desiredRate: Float = 1.0
     private var endObserver: NSObjectProtocol?
     var onEnd: (@MainActor () -> Void)?
 
@@ -352,6 +371,7 @@ final class AVPlayerSongEngine: SongEngine {
             let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
             let durSeconds = cmDuration.isNumeric ? max(0, CMTimeGetSeconds(cmDuration)) : 0
             let item = AVPlayerItem(asset: asset)
+            item.audioTimePitchAlgorithm = .timeDomain
             let player = AVPlayer(playerItem: item)
             player.actionAtItemEnd = .pause
             return AVPlayerSongEngine(
@@ -393,7 +413,17 @@ final class AVPlayerSongEngine: SongEngine {
         set { avPlayer.volume = newValue }
     }
 
-    func play() { avPlayer.play() }
+    var playbackRate: Float {
+        get { desiredRate }
+        set {
+            desiredRate = min(max(newValue, 0.5), 2.5)
+            if avPlayer.timeControlStatus == .playing {
+                avPlayer.rate = desiredRate
+            }
+        }
+    }
+
+    func play() { avPlayer.playImmediately(atRate: desiredRate) }
     func pause() { avPlayer.pause() }
     func stop() {
         avPlayer.pause()

@@ -76,6 +76,12 @@ struct DesktopTrackRow: View {
                     if track.isVIPTrack {
                         QishuiTrackVIPBadge()
                     }
+
+                    if track.isAITrack {
+                        QishuiTrackAIBadge()
+                    } else if track.isOriginalTrack {
+                        QishuiTrackOriginalBadge()
+                    }
                 }
                 Text(track.displayPerformer)
                     .font(.system(size: 11.5))

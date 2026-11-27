@@ -1,17 +1,13 @@
 import CoreAudio
 import Foundation
 
-/// The desktop's counterpart to the phone's `.oldDeviceUnavailable`.
-///
-/// macOS has no audio session to be interrupted, but a song playing into a DAC that gets unplugged, or
-/// AirPods taken off the ear, is the same silence the phone stops for — and nothing on the Mac pauses by
-/// itself. The phone learns this from `AVAudioSession.routeChangeNotification`; there is no notification
-/// here, so the question is asked of Core Audio instead.
-///
-/// Asked on the tick rather than listened for: the ticker already runs four times a second while sound is
-/// coming, two property reads cost microseconds, and a `AudioObjectAddPropertyListenerBlock` callback has
-/// to be made `@Sendable` in a way Swift 6 will not accept from a `@MainActor` object without lying about
-/// it. The answer is the same fact either way — the device the song started on no longer exists.
+struct AudioOutputDeviceItem: Identifiable, Equatable, Sendable {
+    let id: AudioDeviceID
+    let name: String
+    let isCurrentDefault: Bool
+}
+
+/// CoreAudio output device monitor and live output route switcher.
 @MainActor
 enum OutputDeviceMonitor {
     /// Whether `device` is still one of the machine's audio devices.
@@ -32,6 +28,79 @@ enum OutputDeviceMonitor {
             return nil
         }
         return id
+    }
+
+    static func currentDeviceName() -> String {
+        guard let cur = current() else { return "系统默认输出" }
+        return deviceName(cur) ?? "系统默认输出"
+    }
+
+    static func availableOutputDevices() -> [AudioOutputDeviceItem] {
+        let currentID = current()
+        var out: [AudioOutputDeviceItem] = []
+        for devID in devices() where hasOutputChannels(devID) {
+            guard let name = deviceName(devID), !name.isEmpty else { continue }
+            out.append(AudioOutputDeviceItem(id: devID, name: name, isCurrentDefault: devID == currentID))
+        }
+        return out
+    }
+
+    @discardableResult
+    static func selectDefaultOutputDevice(_ deviceID: AudioDeviceID) -> Bool {
+        var target = deviceID
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        return AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            size,
+            &target
+        ) == noErr
+    }
+
+    private static func hasOutputChannels(_ deviceID: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr,
+              size >= MemoryLayout<AudioBufferList>.size else {
+            return false
+        }
+        let rawPtr = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { rawPtr.deallocate() }
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, rawPtr) == noErr else {
+            return false
+        }
+        let bufferList = UnsafeMutableAudioBufferListPointer(rawPtr.assumingMemoryBound(to: AudioBufferList.self))
+        var totalChannels: UInt32 = 0
+        for buf in bufferList {
+            totalChannels += buf.mNumberChannels
+        }
+        return totalChannels > 0
+    }
+
+    private static func deviceName(_ deviceID: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioObjectPropertyName,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var cfName: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &cfName) == noErr,
+              let unwrapped = cfName?.takeUnretainedValue() else {
+            return nil
+        }
+        return unwrapped as String
     }
 
     private static func devices() -> [AudioDeviceID] {

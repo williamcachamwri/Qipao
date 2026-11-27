@@ -507,3 +507,213 @@ struct QishuiAudioEffectPopover: View {
         .frame(width: 384)
     }
 }
+
+/// Official Qishui `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & control popover.
+struct QishuiSoundQualityPopover: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var lyricsPrefs: LyricsPreferences
+    @State private var outputDevices: [AudioOutputDeviceItem] = []
+
+    private var streamSpecSummary: String {
+        var parts: [String] = []
+        if !player.activeCodecName.isEmpty {
+            parts.append(player.activeCodecName)
+        } else if let q = player.activeQuality {
+            parts.append(q == .lossless || q == .hiRes ? "FLAC" : "AAC")
+        }
+        if player.activeBitrateKbps > 0 {
+            parts.append("\(player.activeBitrateKbps) kbps")
+        }
+        if player.activeStreamBytes > 0 {
+            let mb = Double(player.activeStreamBytes) / (1024.0 * 1024.0)
+            parts.append(String(format: "%.1f MB", mb))
+        }
+        return parts.isEmpty ? "实时 CENC 原生无损音频管线" : parts.joined(separator: "  ·  ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform.badge.magnifyingglass")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(QishuiBrandTokens.sodaMint)
+
+                    Text(player.activeQuality?.displayTitle ?? "本地原盘音频")
+                        .font(.system(size: 13, weight: .bold))
+
+                    Spacer()
+
+                    if player.audioEffect != .off {
+                        Text(player.audioEffect.displayTitle)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(MusicTint.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(MusicTint.accent.opacity(0.12), in: .capsule)
+                    }
+                }
+
+                Text(streamSpecSummary)
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("音质选择")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                ForEach(QishuiAudioQuality.allCases) { tier in
+                    let isSelected = player.preferredQuality == tier
+                    Button {
+                        player.preferredQuality = tier
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(tier.displayTitle)
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                .foregroundStyle(.primary)
+
+                            if tier.requiredVIPTier != .none {
+                                QishuiCommentVIPBadge(tier: tier.requiredVIPTier)
+                                    .scaleEffect(0.86)
+                            }
+
+                            Spacer()
+
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(MusicTint.accent)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(
+                            isSelected ? MusicTint.accent.opacity(0.10) : Color.clear,
+                            in: .rect(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("倍速播放（保持原调）")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if player.playbackRate != 1.0 {
+                        Button("重置 1.0x") {
+                            player.playbackRate = 1.0
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(MusicTint.accent)
+                    }
+                }
+
+                HStack(spacing: 5) {
+                    ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                        let selected = abs(player.playbackRate - speed.rawValue) < 0.02
+                        Button {
+                            player.playbackRate = speed.rawValue
+                        } label: {
+                            Text(speed.label)
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium).monospacedDigit())
+                                .foregroundStyle(selected ? .white : .primary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background(
+                                    selected ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.06)),
+                                    in: .rect(cornerRadius: 6, style: .continuous)
+                                )
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !outputDevices.isEmpty {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("音频输出设备")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(outputDevices) { dev in
+                        Button {
+                            player.selectAudioOutputDevice(dev.id)
+                            outputDevices = OutputDeviceMonitor.availableOutputDevices()
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: dev.name.localizedCaseInsensitiveContains("AirPods") ? "airpodspro" : "hifispeaker")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(dev.isCurrentDefault ? MusicTint.accent : .secondary)
+                                    .frame(width: 16)
+
+                                Text(dev.name)
+                                    .font(.system(size: 12, weight: dev.isCurrentDefault ? .semibold : .regular))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                if dev.isCurrentDefault {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(MusicTint.accent)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                dev.isCurrentDefault ? MusicTint.accent.opacity(0.09) : Color.clear,
+                                in: .rect(cornerRadius: 6, style: .continuous)
+                            )
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Divider()
+
+            Button {
+                model.floatingLyrics.toggle()
+            } label: {
+                HStack {
+                    Label(
+                        lyricsPrefs.desktopLyricsEnabled ? "关闭桌面歌词" : "开启桌面歌词",
+                        systemImage: "captions.bubble"
+                    )
+                    .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Text("⌘⇧D")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .frame(width: 308)
+        .onAppear {
+            player.refreshAudioOutputDeviceState()
+            outputDevices = OutputDeviceMonitor.availableOutputDevices()
+        }
+    }
+}

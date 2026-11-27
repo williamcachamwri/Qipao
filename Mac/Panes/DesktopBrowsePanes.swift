@@ -929,6 +929,24 @@ private struct DesktopCollectionHeaderView: View {
                         radius: isCoverHovered ? 22 : 16, y: isCoverHovered ? 10 : 8)
                 .onHover { isCoverHovered = $0 }
                 .animation(.snappy(duration: 0.25, extraBounce: 0.04), value: isCoverHovered)
+                .onTapGesture(count: 2) {
+                    if let url = Self.upgradedHDURL(from: artworkURL) {
+                        DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
+                    }
+                }
+                .contextMenu {
+                    if let url = Self.upgradedHDURL(from: artworkURL) {
+                        Button("查看高清封面", systemImage: "magnifyingglass") {
+                            DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
+                        }
+                        Button("复制封面图片", systemImage: "doc.on.doc") {
+                            Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
+                        }
+                        Button("保存封面图片…", systemImage: "arrow.down.to.line") {
+                            Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: url, suggestedName: title) }
+                        }
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 9) {
                 Text(eyebrow)
@@ -1035,6 +1053,16 @@ private struct DesktopCollectionHeaderView: View {
 
             Spacer(minLength: 0)
         }
+    }
+
+    private static func upgradedHDURL(from url: URL?) -> URL? {
+        guard let url else { return nil }
+        let upgraded = url.absoluteString
+            .replacingOccurrences(of: "640x640", with: "1200x1200")
+            .replacingOccurrences(of: "600x600", with: "1200x1200")
+            .replacingOccurrences(of: "512x512", with: "1200x1200")
+            .replacingOccurrences(of: "320x320", with: "1200x1200")
+        return URL(string: upgraded) ?? url
     }
 }
 

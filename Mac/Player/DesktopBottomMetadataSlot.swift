@@ -153,6 +153,10 @@ struct DesktopBottomMetadataSlot: View {
                                 QishuiTrackVIPBadge()
                             }
 
+                            if track.isAITrack {
+                                QishuiTrackAIBadge()
+                            }
+
                             if player.isFetchingFile {
                                 ProgressView()
                                     .controlSize(.mini)
@@ -197,6 +201,22 @@ struct DesktopBottomMetadataSlot: View {
         .zIndex(2)
         .onHover(perform: setArtworkHovered)
         .accessibilityAddTraits(.isButton)
+        .contextMenu {
+            if let coverURL = track.highResCoverURL {
+                Button("查看高清封面", systemImage: "magnifyingglass") {
+                    DesktopCommentImagePreviewController.shared.presentCover(
+                        url: coverURL,
+                        title: track.displayTitle
+                    )
+                }
+                Button("复制封面图片", systemImage: "doc.on.doc") {
+                    Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: coverURL) }
+                }
+                Button("保存封面图片…", systemImage: "arrow.down.to.line") {
+                    Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: coverURL, suggestedName: track.displayTitle) }
+                }
+            }
+        }
     }
 
     private var progressOverlay: some View {

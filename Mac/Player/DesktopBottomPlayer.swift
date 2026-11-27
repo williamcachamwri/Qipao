@@ -91,6 +91,7 @@ struct DesktopBottomPlayer: View {
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @State private var isVolumeExpanded = false
     @State private var showsEffectPopover = false
+    @State private var showsQualityPopover = false
 
     var body: some View {
         surfacedPlayer
@@ -206,38 +207,13 @@ struct DesktopBottomPlayer: View {
 
     private var qualityMenuPill: some View {
         let activeTier = player.activeQuality ?? player.preferredQuality
-        let badge = activeTier.badgeLabel
+        let badge = player.playbackRate != 1.0
+            ? "\(activeTier.badgeLabel)·\(player.playbackSpeedLabel)"
+            : activeTier.badgeLabel
         let isHighSpec = activeTier == .lossless || activeTier == .hiRes || activeTier == .spatial
 
-        return Menu {
-            Section("音质选择") {
-                ForEach(QishuiAudioQuality.allCases) { tier in
-                    Button {
-                        player.preferredQuality = tier
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(tier.displayTitle)
-                            if tier.requiredVIPTier == .svip {
-                                Text("SVIP")
-                            } else if tier.requiredVIPTier == .vip {
-                                Text("VIP")
-                            }
-                            if player.preferredQuality == tier {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button {
-                model.floatingLyrics.toggle()
-            } label: {
-                Label(
-                    lyricsPrefs.desktopLyricsEnabled ? "关闭桌面歌词" : "开启桌面歌词",
-                    systemImage: "captions.bubble"
-                )
-            }
+        return Button {
+            showsQualityPopover.toggle()
         } label: {
             HStack(spacing: 4) {
                 Text(badge)
@@ -256,11 +232,17 @@ struct DesktopBottomPlayer: View {
                 (isHighSpec ? QishuiBrandTokens.sodaMint : Color.primary).opacity(0.11),
                 in: .capsule
             )
+            .contentShape(.capsule)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
         .fixedSize()
-        .help("切换音质与桌面歌词")
+        .help("音质详情、倍速与音频输出设备")
+        .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
+            QishuiSoundQualityPopover()
+                .environment(model)
+                .environmentObject(player)
+                .environmentObject(lyricsPrefs)
+        }
     }
 
     private func inspectorButton(

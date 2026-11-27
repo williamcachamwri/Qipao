@@ -50,6 +50,7 @@ public struct QishuiCommentImage: Codable, Equatable, Hashable, Sendable {
     public var thumbURL: QishuiURLInfo?
     public var mediumURL: QishuiURLInfo?
     public var originURL: QishuiURLInfo?
+    public var localFileURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case thumbURL = "thumb_url"
@@ -57,14 +58,29 @@ public struct QishuiCommentImage: Codable, Equatable, Hashable, Sendable {
         case originURL = "origin_url"
     }
 
+    public init(
+        thumbURL: QishuiURLInfo? = nil,
+        mediumURL: QishuiURLInfo? = nil,
+        originURL: QishuiURLInfo? = nil,
+        localFileURL: URL? = nil
+    ) {
+        self.thumbURL = thumbURL
+        self.mediumURL = mediumURL
+        self.originURL = originURL
+        self.localFileURL = localFileURL
+    }
+
     public var previewURL: URL? {
-        mediumURL?.resolvedURL(sidePixels: 480)
+        localFileURL
+            ?? mediumURL?.resolvedURL(sidePixels: 480)
             ?? thumbURL?.resolvedURL(sidePixels: 320)
             ?? originURL?.resolvedURL(sidePixels: 720)
     }
 
     public var fullSizeURL: URL? {
-        originURL?.resolvedURL(sidePixels: 1200) ?? previewURL
+        localFileURL
+            ?? originURL?.resolvedURL(sidePixels: 1200)
+            ?? previewURL
     }
 }
 

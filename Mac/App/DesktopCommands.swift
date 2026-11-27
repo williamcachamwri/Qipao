@@ -77,6 +77,22 @@ private struct DesktopPlaybackCommands: Commands {
                 }
             }
 
+            Menu("倍速播放") {
+                ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                    Button(speed.menuTitle) {
+                        model.player.playbackRate = speed.rawValue
+                    }
+                }
+            }
+
+            Menu("音频输出设备") {
+                ForEach(OutputDeviceMonitor.availableOutputDevices()) { dev in
+                    Button(dev.isCurrentDefault ? "✓ \(dev.name)" : dev.name) {
+                        model.player.selectAudioOutputDevice(dev.id)
+                    }
+                }
+            }
+
             Button("跳至副歌高潮") {
                 model.player.seekToChorus()
             }

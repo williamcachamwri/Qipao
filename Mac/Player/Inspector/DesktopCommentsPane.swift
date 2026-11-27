@@ -2,6 +2,7 @@ import AppKit
 import QishuiCore
 import SwiftUI
 import TelegramDesignSystem
+import UniformTypeIdentifiers
 
 /// Official Qishui Music (`汽水音乐`) Song Comments & Replies Inspector (`CommentPanel` + `CommentBlock` + `CommentDouyinEmojiPanel`).
 ///
@@ -21,7 +22,16 @@ struct DesktopCommentsPane: View {
 
     var presentation: DesktopQueuePresentation = .inspector
 
+    enum CommentSortMode: Int, CaseIterable, Identifiable {
+        case hot = 0
+        case latest = 1
+
+        var id: Int { rawValue }
+        var label: String { self == .hot ? "最热" : "最新" }
+    }
+
     // Level-1 state
+    @State private var sortMode: CommentSortMode = .hot
     @State private var comments: [QishuiComment] = []
     @State private var totalCount = 0
     @State private var cursor = ""
@@ -30,6 +40,8 @@ struct DesktopCommentsPane: View {
     @State private var errorMessage: String?
     @State private var promptPlaceholder = "说点什么…"
     @State private var expandedCommentIDs: Set<String> = []
+    @State private var reportingComment: QishuiComment?
+    @State private var pendingImages: [QishuiPendingCommentImage] = []
 
     // Level-2 reply detail view state
     @State private var activeReplyParent: QishuiComment?
@@ -67,8 +79,21 @@ struct DesktopCommentsPane: View {
         }
         .padding(.top, presentation == .inspector ? 44 : 8)
         .padding(.bottom, presentation == .nowPlaying ? 58 : 0)
-        .task(id: player.current?.uniqueId) {
+        .task(id: "\(player.current?.uniqueId ?? "")|\(sortMode.rawValue)") {
             await reloadForCurrentTrack()
+        }
+        .sheet(item: $reportingComment) { target in
+            DesktopReportCommentSheet(comment: target) { code, desc in
+                reportingComment = nil
+                Task {
+                    try? await catalog.commentService.reportComment(
+                        commentID: target.id,
+                        reasonCode: code,
+                        description: desc
+                    )
+                    catalog.showToast("已提交举报，感谢你维护社区环境")
+                }
+            }
         }
     }
 
@@ -106,6 +131,30 @@ struct DesktopCommentsPane: View {
             }
 
             Spacer()
+
+            if activeReplyParent == nil {
+                HStack(spacing: 4) {
+                    ForEach(CommentSortMode.allCases) { mode in
+                        let selected = sortMode == mode
+                        Button {
+                            guard sortMode != mode else { return }
+                            sortMode = mode
+                        } label: {
+                            Text(mode.label)
+                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                .foregroundStyle(selected ? MusicTint.accent : .secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(
+                                    selected ? MusicTint.accent.opacity(0.14) : Color.clear,
+                                    in: .capsule
+                                )
+                                .contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
         .padding(.horizontal, 14)
         .frame(height: 38)
@@ -350,6 +399,31 @@ struct DesktopCommentsPane: View {
                     .lineLimit(shouldCollapse ? 6 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+
+                    let mentions = Self.extractNavigableMentions(from: item)
+                    if !mentions.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(mentions, id: \.key) { m in
+                                Button {
+                                    navigateToMention(m)
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "at")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                        Text(m.label)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(MusicTint.accent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(MusicTint.accent.opacity(0.11), in: .capsule)
+                                }
+                                .buttonStyle(.plain)
+                                .help("查看被提及用户主页")
+                            }
+                        }
+                    }
                 }
 
                 if let images = item.imageList, !images.isEmpty {
@@ -451,7 +525,7 @@ struct DesktopCommentsPane: View {
         }
         .padding(.vertical, 2)
         .contextMenu {
-            Button(isQuoted ? "取消回复" : "回复", systemImage: "arrowshape.turn.up.left") {
+            Button(isQuoted ? "取消回复" : "回复 @\(item.authorName)", systemImage: "arrowshape.turn.up.left") {
                 if isQuoted {
                     clearQuote()
                 } else {
@@ -462,12 +536,29 @@ struct DesktopCommentsPane: View {
                 Button("复制评论", systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(item.content, forType: .string)
+                    catalog.showToast("已复制评论内容")
                 }
             }
+            Button("查看「\(item.authorName)」主页", systemImage: "person.crop.circle") {
+                navigateToAuthor(of: item)
+            }
+            if let imgs = item.imageList, !imgs.isEmpty {
+                Button("查看评论配图", systemImage: "photo") {
+                    DesktopCommentImagePreviewController.shared.present(
+                        images: imgs,
+                        initialIndex: 0,
+                        authorName: item.authorName
+                    )
+                }
+            }
+            Divider()
             if canDelete(item) {
-                Divider()
                 Button("删除评论", systemImage: "trash", role: .destructive) {
                     Task { await deleteComment(item, parentComment: parentComment, replyTarget: replyTarget) }
+                }
+            } else {
+                Button("举报评论…", systemImage: "exclamationmark.bubble") {
+                    reportingComment = item
                 }
             }
         }
@@ -512,11 +603,38 @@ struct DesktopCommentsPane: View {
 
     private func composerBar(trackID: String) -> some View {
         let remaining = Self.maxCommentLength - composerText.count
-        let trimmedEmpty = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let trimmedEmpty = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingImages.isEmpty
 
         return VStack(spacing: 0) {
             Divider()
                 .overlay(separatorColor)
+
+            if !pendingImages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(pendingImages) { pending in
+                            ZStack(alignment: .topTrailing) {
+                                DesktopArtworkView(url: pending.localPreviewURL, side: 48, cornerRadius: 7)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(.rect(cornerRadius: 7, style: .continuous))
+
+                                Button {
+                                    pendingImages.removeAll { $0.id == pending.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.white, .black.opacity(0.65))
+                                }
+                                .buttonStyle(.plain)
+                                .offset(x: 4, y: -4)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
+                }
+            }
 
             if let quoted = activeQuotedComment {
                 HStack(spacing: 6) {
@@ -561,6 +679,27 @@ struct DesktopCommentsPane: View {
                         Text("\(remaining)")
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(remaining < 0 ? Color.red : Color.secondary)
+                    }
+
+                    Button {
+                        pickCommentImageFromDisk()
+                    } label: {
+                        Image(systemName: pendingImages.isEmpty ? "photo.badge.plus" : "photo.fill")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(pendingImages.isEmpty ? Color.secondary : MusicTint.accent)
+                            .frame(width: 22, height: 22)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pendingImages.count >= 3)
+                    .help("添加评论图片（右键可从剪贴板粘贴图片）")
+                    .contextMenu {
+                        Button("从文件选择图片…", systemImage: "photo") {
+                            pickCommentImageFromDisk()
+                        }
+                        Button("粘贴剪贴板图片", systemImage: "doc.on.clipboard") {
+                            pasteCommentImageFromClipboard()
+                        }
                     }
 
                     Button {
@@ -707,6 +846,94 @@ struct DesktopCommentsPane: View {
         model.ui.navigate(to: .user(usr))
     }
 
+    private struct NavigableMention {
+        let key: String
+        let label: String
+        let userID: String?
+        let artistID: String?
+    }
+
+    private static func extractNavigableMentions(from item: QishuiComment) -> [NavigableMention] {
+        var out: [NavigableMention] = []
+        var seen = Set<String>()
+
+        if let quotedUser = item.replyTo?.user, !quotedUser.id.isEmpty {
+            let name = item.replyTo?.authorName ?? quotedUser.displayName
+            let key = "u:\(quotedUser.id)"
+            if seen.insert(key).inserted {
+                out.append(NavigableMention(key: key, label: name, userID: quotedUser.id, artistID: item.replyTo?.userArtistInfo?.artistBrief?.id))
+            }
+        }
+
+        let segments = QishuiEmojiCatalog.shared.tokenize(item.content, textExtra: item.textExtra)
+        for seg in segments {
+            if case let .mention(rawMention, uid, aid) = seg, (uid?.isEmpty == false || aid?.isEmpty == false) {
+                let cleanLabel = rawMention.hasPrefix("@") ? String(rawMention.dropFirst()) : rawMention
+                let key = "\(aid ?? "")|\(uid ?? "")"
+                if seen.insert(key).inserted {
+                    out.append(NavigableMention(key: key, label: cleanLabel, userID: uid, artistID: aid))
+                }
+            }
+        }
+        return out
+    }
+
+    private func navigateToMention(_ m: NavigableMention) {
+        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+            model.ui.isNowPlayingPresented = false
+        }
+        if let aid = m.artistID, !aid.isEmpty {
+            model.ui.navigate(to: .artist(QishuiArtist(id: aid, name: m.label)))
+        } else if let uid = m.userID, !uid.isEmpty {
+            if uid == session.profile?.id {
+                model.ui.openProfile()
+            } else {
+                model.ui.navigate(to: .user(QishuiUserProfile(id: uid, nickname: m.label)))
+            }
+        }
+    }
+
+    private func pickCommentImageFromDisk() {
+        guard pendingImages.count < 3 else { return }
+        let panel = NSOpenPanel()
+        panel.title = "选择评论配图"
+        panel.prompt = "添加"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls.prefix(3 - pendingImages.count) {
+            if let nsImg = NSImage(contentsOf: url) {
+                appendPendingNSImage(nsImg)
+            }
+        }
+    }
+
+    private func pasteCommentImageFromClipboard() {
+        guard pendingImages.count < 3 else { return }
+        if let imgs = NSPasteboard.general.readObjects(forClasses: [NSImage.self]) as? [NSImage],
+           let first = imgs.first {
+            appendPendingNSImage(first)
+        } else {
+            catalog.showToast("剪贴板中未检测到图片")
+        }
+    }
+
+    private func appendPendingNSImage(_ image: NSImage) {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.88]) else {
+            return
+        }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("QishuiCommentImages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let localURL = tempDir.appendingPathComponent("\(UUID().uuidString).jpg")
+        try? jpeg.write(to: localURL, options: .atomic)
+        let w = max(rep.pixelsWide, Int(image.size.width))
+        let h = max(rep.pixelsHigh, Int(image.size.height))
+        pendingImages.append(QishuiPendingCommentImage(data: jpeg, width: w, height: h, localPreviewURL: localURL))
+    }
+
     private func reloadForCurrentTrack() async {
         comments = []
         totalCount = 0
@@ -720,7 +947,11 @@ struct DesktopCommentsPane: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            let resp = try await catalog.commentService.listComments(trackID: track.uniqueId, count: 20)
+            let resp = try await catalog.commentService.listComments(
+                trackID: track.uniqueId,
+                count: 20,
+                sortType: sortMode.rawValue
+            )
             guard !Task.isCancelled else { return }
             comments = resp.comments ?? []
             totalCount = resp.count ?? comments.count
@@ -745,7 +976,8 @@ struct DesktopCommentsPane: View {
         guard let resp = try? await catalog.commentService.listComments(
             trackID: track.uniqueId,
             cursor: cursor,
-            count: 20
+            count: 20,
+            sortType: sortMode.rawValue
         ) else { return }
         let existing = Set(comments.map(\.id))
         let fresh = (resp.comments ?? []).filter { !existing.contains($0.id) }
@@ -830,16 +1062,18 @@ struct DesktopCommentsPane: View {
 
     private func submitComment(trackID: String) async {
         let trimmed = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isSending else { return }
+        guard (!trimmed.isEmpty || !pendingImages.isEmpty), !isSending else { return }
         isSending = true
         defer { isSending = false }
 
         let targetParentID = quoteParentComment?.id ?? activeReplyParent?.id
         let targetReply = quoteTargetReply
+        let attachments = pendingImages
 
         guard let created = try? await catalog.commentService.createComment(
             trackID: trackID,
             text: trimmed,
+            attachedImages: attachments,
             replyToCommentID: targetParentID,
             replyToReply: targetReply,
             author: session.profile
@@ -870,6 +1104,7 @@ struct DesktopCommentsPane: View {
         totalCount += 1
         catalog.updateCachedCommentCount(for: trackID, count: totalCount)
         composerText = ""
+        pendingImages = []
         clearQuote()
         catalog.showToast("评论已发布")
     }
@@ -1159,7 +1394,17 @@ final class DesktopCommentImagePreviewController {
 
     private var panel: LightboxPanel?
 
-    func present(images: [QishuiCommentImage], initialIndex: Int, authorName: String) {
+    func presentCover(url: URL, title: String) {
+        let wrapped = QishuiCommentImage(localFileURL: url)
+        present(images: [wrapped], initialIndex: 0, authorName: title, customHeaderTitle: "《\(title)》高清封面")
+    }
+
+    func present(
+        images: [QishuiCommentImage],
+        initialIndex: Int,
+        authorName: String,
+        customHeaderTitle: String? = nil
+    ) {
         guard !images.isEmpty else { return }
         dismissImmediate()
 
@@ -1185,6 +1430,7 @@ final class DesktopCommentImagePreviewController {
             images: images,
             initialIndex: safeIndex,
             authorName: authorName,
+            customHeaderTitle: customHeaderTitle,
             onDismiss: { [weak self] in
                 self?.dismissAnimated()
             }
@@ -1245,12 +1491,16 @@ final class DesktopCommentImagePreviewController {
         return NSPasteboard.general.writeObjects([img])
     }
 
-    static func saveRemoteImage(from url: URL) async {
+    static func saveRemoteImage(from url: URL, suggestedName: String? = nil) async {
         guard let (img, rawData) = await fetchImageAndData(for: url) else { return }
         let savePanel = NSSavePanel()
-        savePanel.title = "保存评论图片"
+        savePanel.title = "保存图片"
         savePanel.prompt = "保存"
-        savePanel.nameFieldStringValue = "汽水音乐评论配图-\(Int(Date().timeIntervalSince1970)).jpg"
+        let baseName = suggestedName?.replacingOccurrences(of: "/", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        savePanel.nameFieldStringValue = (baseName?.isEmpty == false)
+            ? "\(baseName!).jpg"
+            : "汽水音乐图片-\(Int(Date().timeIntervalSince1970)).jpg"
         savePanel.canCreateDirectories = true
         guard savePanel.runModal() == .OK, let dest = savePanel.url else { return }
 
@@ -1276,6 +1526,7 @@ private final class LightboxPanel: NSPanel {
 private struct DesktopCommentImageLightboxView: View {
     let images: [QishuiCommentImage]
     let authorName: String
+    let customHeaderTitle: String?
     let onDismiss: () -> Void
 
     @State private var currentIndex: Int
@@ -1294,10 +1545,12 @@ private struct DesktopCommentImageLightboxView: View {
         images: [QishuiCommentImage],
         initialIndex: Int,
         authorName: String,
+        customHeaderTitle: String? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.images = images
         self.authorName = authorName
+        self.customHeaderTitle = customHeaderTitle
         self.onDismiss = onDismiss
         _currentIndex = State(initialValue: initialIndex)
     }
@@ -1344,7 +1597,7 @@ private struct DesktopCommentImageLightboxView: View {
                 VStack {
                     HStack(spacing: 10) {
                         HStack(spacing: 8) {
-                            Text("来自 @\(authorName) 的评论配图")
+                            Text(customHeaderTitle ?? "来自 @\(authorName) 的评论配图")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.9))
                                 .lineLimit(1)
@@ -1667,6 +1920,74 @@ private struct DesktopCommentImageLightboxView: View {
 
     private func saveCurrentImage() async {
         guard let url = activeItem.fullSizeURL ?? activeItem.previewURL else { return }
-        await DesktopCommentImagePreviewController.saveRemoteImage(from: url)
+        await DesktopCommentImagePreviewController.saveRemoteImage(from: url, suggestedName: customHeaderTitle != nil ? authorName : nil)
+    }
+}
+
+// MARK: - Official Qishui `ReportCommentDialog` Sheet
+
+private struct DesktopReportCommentSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let comment: QishuiComment
+    let onSubmit: (Int, String) -> Void
+
+    private static let reasons: [(code: Int, title: String)] = [
+        (1, "垃圾广告或刷屏营销"),
+        (2, "人身攻击或不友善言论"),
+        (3, "低俗色情或违法违规内容"),
+        (4, "与本首歌曲无关的灌水内容")
+    ]
+
+    @State private var selectedCode = 1
+    @State private var extraNote = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("举报评论")
+                .font(.system(size: 16, weight: .semibold))
+
+            Text("举报 @\(comment.authorName) 的评论：「\(comment.content.prefix(40))」")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Self.reasons, id: \.code) { reason in
+                    Button {
+                        selectedCode = reason.code
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: selectedCode == reason.code ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(selectedCode == reason.code ? MusicTint.accent : .secondary)
+                            Text(reason.title)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                        }
+                        .padding(.vertical, 3)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            TextField("选填：补充举报说明…", text: $extraNote)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12.5))
+
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("提交举报") {
+                    onSubmit(selectedCode, extraNote.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MusicTint.accent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.top, 4)
+        }
+        .padding(22)
+        .frame(width: 360)
     }
 }

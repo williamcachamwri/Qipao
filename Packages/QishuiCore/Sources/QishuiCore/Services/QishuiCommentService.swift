@@ -1,4 +1,21 @@
+import CryptoKit
 import Foundation
+import zlib
+
+public struct QishuiPendingCommentImage: Sendable, Identifiable {
+    public let id = UUID()
+    public let data: Data
+    public let width: Int
+    public let height: Int
+    public let localPreviewURL: URL
+
+    public init(data: Data, width: Int, height: Int, localPreviewURL: URL) {
+        self.data = data
+        self.width = width
+        self.height = height
+        self.localPreviewURL = localPreviewURL
+    }
+}
 
 /// Official Qishui Music comment service (`ListComments`, `ListReplies`, `CommentAction`, `CreateComment`, `DeleteComment`)
 /// matching `/Users/wica/Qishui/packages/renderers/main/src/main.ts` (`CommentModel`, lines 27702–27920).
@@ -9,23 +26,25 @@ public final class QishuiCommentService: Sendable {
         self.client = client
     }
 
-    /// `GET /luna/pc/comments` (`group_type=0` for tracks, `image_strategy=2` = `CommentImageDisplayStrategy.image`).
+    /// `GET /luna/pc/comments` (`group_type=0` for tracks, `image_strategy=2`, `sort_type`: `0` = 最热, `1` = 最新).
     public func listComments(
         trackID: String,
         groupType: Int = 0,
         cursor: String = "",
-        count: Int = 20
+        count: Int = 20,
+        sortType: Int = 0
     ) async throws -> QishuiCommentsResponse {
-        try await client.get(
-            "/luna/pc/comments",
-            query: [
-                "group_id": trackID,
-                "group_type": String(groupType),
-                "cursor": cursor,
-                "count": String(count),
-                "image_strategy": "2"
-            ]
-        )
+        var query: [String: String] = [
+            "group_id": trackID,
+            "group_type": String(groupType),
+            "cursor": cursor,
+            "count": String(count),
+            "image_strategy": "2"
+        ]
+        if sortType > 0 {
+            query["sort_type"] = String(sortType)
+        }
+        return try await client.get("/luna/pc/comments", query: query)
     }
 
     /// `GET /luna/pc/comments/{comment_id}/replies` — fetches level-2 replies for a top-level comment.
@@ -75,19 +94,35 @@ public final class QishuiCommentService: Sendable {
     }
 
     /// `POST /luna/pc/comments/create` — posts a top-level comment or reply on a song (`CommentModel.requestCreateComment`),
-    /// including Qishui native emoji `[比心]` `text_extra` spans (`type = 65280`).
+    /// including Qishui native emoji `[比心]` `text_extra` spans (`type = 65280`) and optional `image_list` attachments.
     public func createComment(
         trackID: String,
         groupType: Int = 0,
         text: String,
+        attachedImages: [QishuiPendingCommentImage] = [],
         replyToCommentID: String? = nil,
         replyToReply: QishuiComment? = nil,
         author: QishuiUserProfile? = nil
     ) async throws -> QishuiComment? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty || !attachedImages.isEmpty else { return nil }
+        let effectiveText = trimmed.isEmpty ? "[图片]" : trimmed
 
-        let segments = QishuiEmojiCatalog.shared.tokenize(trimmed, textExtra: nil)
+        var uploadedImageDicts: [[String: Any]] = []
+        var optimisticImages: [QishuiCommentImage] = []
+        for pending in attachedImages {
+            optimisticImages.append(QishuiCommentImage(localFileURL: pending.localPreviewURL))
+            if let uploadedURI = try? await uploadImageToImageX(pending) {
+                uploadedImageDicts.append([
+                    "uri": uploadedURI,
+                    "image_uri": uploadedURI,
+                    "width": pending.width,
+                    "height": pending.height
+                ])
+            }
+        }
+
+        let segments = QishuiEmojiCatalog.shared.tokenize(effectiveText, textExtra: nil)
         var textExtraDicts: [[String: Any]] = []
         var typedExtras: [QishuiCommentTextExtra] = []
         var utf16Cursor = 0
@@ -120,22 +155,28 @@ public final class QishuiCommentService: Sendable {
             }
         }
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "group_id": trackID,
             "group_type": groupType,
-            "comment_type": 0,
+            "comment_type": uploadedImageDicts.isEmpty ? 0 : 1,
             "hashtags": [String](),
             "reply_id": replyToCommentID ?? "",
             "reply_to_reply_id": replyToReply?.id ?? "",
             "reply_to_user_id": replyToReply?.user?.id ?? "",
-            "text": trimmed,
+            "text": effectiveText,
             "text_extra": textExtraDicts
         ]
+        if !uploadedImageDicts.isEmpty {
+            body["image_list"] = uploadedImageDicts
+        }
         let resp: QishuiCreateCommentResponse = try await client.postDictionary(
             "/luna/pc/comments/create",
             body: body
         )
-        if let full = resp.comment {
+        if var full = resp.comment {
+            if (full.imageList?.isEmpty ?? true), !optimisticImages.isEmpty {
+                full.imageList = optimisticImages
+            }
             return full
         }
         guard let newID = resp.createdCommentID, !newID.isEmpty else {
@@ -143,7 +184,7 @@ public final class QishuiCommentService: Sendable {
         }
         return QishuiComment(
             id: newID,
-            content: trimmed,
+            content: effectiveText,
             countDigged: 0,
             countReply: 0,
             isDigged: false,
@@ -151,8 +192,203 @@ public final class QishuiCommentService: Sendable {
             canDelete: true,
             user: author,
             textExtra: typedExtras.isEmpty ? nil : typedExtras,
+            imageList: optimisticImages.isEmpty ? nil : optimisticImages,
             replyTo: replyToReply
         )
+    }
+
+    /// `POST /luna/pc/report` — reports an inappropriate or spam comment (`report_type = 2`).
+    public func reportComment(
+        commentID: String,
+        reasonCode: Int,
+        description: String = ""
+    ) async throws {
+        let body: [String: Any] = [
+            "content_id": commentID,
+            "report_type": 2,
+            "report_reason_code": reasonCode,
+            "description": description,
+            "image_uris": [String]()
+        ]
+        _ = try await client.postDictionary("/luna/pc/report", body: body) as QishuiEmptyResponse
+    }
+
+    // MARK: - ByteDance ImageX STS Upload (`GET /luna/pc/video/uploader` + `ApplyImageUpload` + TOS + `CommitImageUpload`)
+
+    private struct UploaderInfoResponse: Decodable {
+        struct UploaderInfo: Decodable {
+            struct SecurityToken: Decodable {
+                var accessKeyID: String?
+                var secretAccessKey: String?
+                var sessionToken: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case accessKeyID = "access_key_id"
+                    case secretAccessKey = "secret_access_key"
+                    case sessionToken = "session_token"
+                }
+            }
+            var serviceID: String?
+            var securityToken: SecurityToken?
+
+            enum CodingKeys: String, CodingKey {
+                case serviceID = "service_id"
+                case securityToken = "security_token"
+            }
+        }
+        var uploaderInfo: UploaderInfo?
+
+        enum CodingKeys: String, CodingKey {
+            case uploaderInfo = "uploader_info"
+        }
+    }
+
+    private func uploadImageToImageX(_ item: QishuiPendingCommentImage) async throws -> String? {
+        let infoResp: UploaderInfoResponse = try await client.get(
+            "/luna/pc/video/uploader",
+            query: ["upload_type": "0", "scene": "0", "sdk_version": "1"]
+        )
+        guard let serviceID = infoResp.uploaderInfo?.serviceID, !serviceID.isEmpty,
+              let ak = infoResp.uploaderInfo?.securityToken?.accessKeyID, !ak.isEmpty,
+              let sk = infoResp.uploaderInfo?.securityToken?.secretAccessKey, !sk.isEmpty,
+              let sts = infoResp.uploaderInfo?.securityToken?.sessionToken, !sts.isEmpty else {
+            return nil
+        }
+
+        // 1. ApplyImageUpload (AWS4-HMAC-SHA256 signed GET)
+        let applyQuery = [
+            ("Action", "ApplyImageUpload"),
+            ("FileSize", String(item.data.count)),
+            ("NeedFallback", "true"),
+            ("ServiceId", serviceID),
+            ("Version", "2018-08-01")
+        ]
+        let applyReq = Self.makeAWS4SignedRequest(
+            method: "GET",
+            host: "imagex.bytedanceapi.com",
+            queryPairs: applyQuery,
+            body: Data(),
+            accessKey: ak,
+            secretKey: sk,
+            sessionToken: sts
+        )
+        let (applyData, _) = try await URLSession.shared.data(for: applyReq)
+        guard let applyJSON = try? JSONSerialization.jsonObject(with: applyData) as? [String: Any],
+              let resultObj = applyJSON["Result"] as? [String: Any],
+              let uploadAddr = resultObj["UploadAddress"] as? [String: Any],
+              let hosts = uploadAddr["UploadHosts"] as? [String], let uploadHost = hosts.first,
+              let storeInfos = uploadAddr["StoreInfos"] as? [[String: Any]], let firstStore = storeInfos.first,
+              let storeURI = firstStore["StoreUri"] as? String,
+              let storeAuth = firstStore["Auth"] as? String,
+              let sessionKey = uploadAddr["SessionKey"] as? String else {
+            return nil
+        }
+
+        // 2. Direct TOS Upload
+        guard let tosURL = URL(string: "https://\(uploadHost)/upload/v1/\(storeURI)") else { return nil }
+        var tosReq = URLRequest(url: tosURL)
+        tosReq.httpMethod = "POST"
+        tosReq.setValue(storeAuth, forHTTPHeaderField: "Authorization")
+        tosReq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let crc = item.data.withUnsafeBytes { ptr -> uLong in
+            let initial = crc32(0, nil, 0)
+            guard let base = ptr.bindMemory(to: Bytef.self).baseAddress else { return initial }
+            return crc32(initial, base, uInt(item.data.count))
+        }
+        tosReq.setValue(String(format: "%08x", UInt32(crc & 0xffff_ffff)), forHTTPHeaderField: "Content-CRC32")
+        tosReq.httpBody = item.data
+        _ = try await URLSession.shared.data(for: tosReq)
+
+        // 3. CommitImageUpload
+        let commitBody = try JSONSerialization.data(withJSONObject: ["SessionKey": sessionKey])
+        let commitQuery = [
+            ("Action", "CommitImageUpload"),
+            ("ServiceId", serviceID),
+            ("Version", "2018-08-01")
+        ]
+        let commitReq = Self.makeAWS4SignedRequest(
+            method: "POST",
+            host: "imagex.bytedanceapi.com",
+            queryPairs: commitQuery,
+            body: commitBody,
+            accessKey: ak,
+            secretKey: sk,
+            sessionToken: sts
+        )
+        let (commitData, _) = try await URLSession.shared.data(for: commitReq)
+        if let commitJSON = try? JSONSerialization.jsonObject(with: commitData) as? [String: Any],
+           let commitRes = commitJSON["Result"] as? [String: Any],
+           let pluginRes = commitRes["Results"] as? [[String: Any]],
+           let finalURI = pluginRes.first?["Uri"] as? String, !finalURI.isEmpty {
+            return finalURI
+        }
+        return storeURI
+    }
+
+    private static func makeAWS4SignedRequest(
+        method: String,
+        host: String,
+        queryPairs: [(String, String)],
+        body: Data,
+        accessKey: String,
+        secretKey: String,
+        sessionToken: String
+    ) -> URLRequest {
+        let sorted = queryPairs.sorted { $0.0 < $1.0 }
+        let canonicalQuery = sorted.map { k, v in
+            "\(awsPercentEncode(k))=\(awsPercentEncode(v))"
+        }.joined(separator: "&")
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let now = Date()
+        let amzDate = formatter.string(from: now)
+        let dateStamp = String(amzDate.prefix(8))
+
+        let payloadHash = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let canonicalHeaders = "host:\(host)\nx-amz-date:\(amzDate)\nx-amz-security-token:\(sessionToken)\n"
+        let signedHeaders = "host;x-amz-date;x-amz-security-token"
+        let canonicalRequest = "\(method)\n/\n\(canonicalQuery)\n\(canonicalHeaders)\n\(signedHeaders)\n\(payloadHash)"
+        let canonicalRequestHash = SHA256.hash(data: Data(canonicalRequest.utf8)).map { String(format: "%02x", $0) }.joined()
+
+        let region = "cn-north-1"
+        let service = "imagex"
+        let credentialScope = "\(dateStamp)/\(region)/\(service)/aws4_request"
+        let stringToSign = "AWS4-HMAC-SHA256\n\(amzDate)\n\(credentialScope)\n\(canonicalRequestHash)"
+
+        func hmac(_ key: Data, _ msg: String) -> Data {
+            Data(HMAC<SHA256>.authenticationCode(for: Data(msg.utf8), using: SymmetricKey(data: key)))
+        }
+        let kDate = hmac(Data("AWS4\(secretKey)".utf8), dateStamp)
+        let kRegion = hmac(kDate, region)
+        let kService = hmac(kRegion, service)
+        let kSigning = hmac(kService, "aws4_request")
+        let signature = HMAC<SHA256>.authenticationCode(
+            for: Data(stringToSign.utf8),
+            using: SymmetricKey(data: kSigning)
+        ).map { String(format: "%02x", $0) }.joined()
+
+        let authHeader = "AWS4-HMAC-SHA256 Credential=\(accessKey)/\(credentialScope), SignedHeaders=\(signedHeaders), Signature=\(signature)"
+        let url = URL(string: "https://\(host)/?\(canonicalQuery)")!
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue(host, forHTTPHeaderField: "Host")
+        req.setValue(amzDate, forHTTPHeaderField: "X-Amz-Date")
+        req.setValue(sessionToken, forHTTPHeaderField: "X-Amz-Security-Token")
+        req.setValue(authHeader, forHTTPHeaderField: "Authorization")
+        if !body.isEmpty {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        return req
+    }
+
+    private static func awsPercentEncode(_ str: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.~")
+        return str.addingPercentEncoding(withAllowedCharacters: allowed) ?? str
     }
 
     /// `POST /luna/pc/comments/delete` — deletes a comment or reply owned by the signed-in user.

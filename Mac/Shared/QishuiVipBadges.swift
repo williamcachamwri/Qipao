@@ -117,6 +117,45 @@ struct QishuiCommentVIPBadge: View {
     }
 }
 
+/// Official Qishui `TopbarAiSongBadge` / `TrackBadges` AI creation badge (`AI 创作`).
+struct QishuiTrackAIBadge: View {
+    var darkBackground: Bool = false
+
+    var body: some View {
+        HStack(spacing: 2.5) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 8.5, weight: .bold))
+            Text("AI 创作")
+                .font(.system(size: 9.5, weight: .bold))
+        }
+        .foregroundStyle(darkBackground ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.55, blue: 0.28))
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1.5)
+        .background(
+            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(darkBackground ? 0.18 : 0.14),
+            in: .capsule
+        )
+        .overlay {
+            Capsule()
+                .strokeBorder(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.34), lineWidth: 0.6)
+        }
+        .accessibilityLabel("AI 创作歌曲")
+    }
+}
+
+/// Official Qishui `TrackBadges` `原唱` pill (`label_info.is_original`).
+struct QishuiTrackOriginalBadge: View {
+    var body: some View {
+        Text("原唱")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Color(red: 0.02, green: 0.55, blue: 0.28))
+            .padding(.horizontal, 4.5)
+            .padding(.vertical, 1)
+            .background(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.14), in: .rect(cornerRadius: 3.5, style: .continuous))
+            .accessibilityLabel("原唱")
+    }
+}
+
 /// Official Qishui profile / sidebar / quality `VipBadge` (`[data-v-b395b691]` / `[data-v-f7848ae5]`)
 /// with exact Qishui emerald (`#012814 -> #028441`, `#00E041`) and gold-lime SVIP (`#FFD6A7 -> #FFCCBC -> #FFFCE4 -> #54DD00`, `#250800`) gradients.
 struct QishuiProfileVIPBadge: View {

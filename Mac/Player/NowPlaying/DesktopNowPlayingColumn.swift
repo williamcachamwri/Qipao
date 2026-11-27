@@ -83,6 +83,27 @@ struct DesktopNowPlayingArtwork: View {
         .task(id: isPlaying) {
             await animateBounce(whenPlaying: isPlaying)
         }
+        .contextMenu {
+            if let coverURL = track?.highResCoverURL {
+                Button("查看高清封面", systemImage: "magnifyingglass") {
+                    DesktopCommentImagePreviewController.shared.presentCover(
+                        url: coverURL,
+                        title: track?.displayTitle ?? "歌曲封面"
+                    )
+                }
+                Button("复制封面图片", systemImage: "doc.on.doc") {
+                    Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: coverURL) }
+                }
+                Button("保存封面图片…", systemImage: "arrow.down.to.line") {
+                    Task {
+                        await DesktopCommentImagePreviewController.saveRemoteImage(
+                            from: coverURL,
+                            suggestedName: track?.displayTitle
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private var expansionScale: CGFloat {
@@ -113,11 +134,14 @@ struct DesktopNowPlayingProgress: View {
     private static let expansionAnimation = Animation.timingCurve(0.25, 0.10, 0.25, 1, duration: 0.32)
     private static let collapseAnimation = Animation.timingCurve(0.20, 0.80, 0.20, 1, duration: 0.40)
 
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isTrackExpanded = false
     @State private var scrubbedProgress: TimeInterval?
     @State private var inactiveProgress: TimeInterval = 0
+    @State private var showsQualityPopover = false
 
     let tint: Color
     let isActive: Bool
@@ -153,12 +177,46 @@ struct DesktopNowPlayingProgress: View {
                 }
 
                 if let activeQ = player.activeQuality {
-                    Text(activeQ.badgeLabel)
-                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.76))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(.white.opacity(0.14), in: .capsule)
+                    Button {
+                        showsQualityPopover.toggle()
+                    } label: {
+                        Text(player.playbackRate != 1.0 ? "\(activeQ.badgeLabel)·\(player.playbackSpeedLabel)" : activeQ.badgeLabel)
+                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.84))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 1.5)
+                            .background(.white.opacity(0.15), in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help("查看音质详情、倍速与输出设备")
+                    .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
+                        QishuiSoundQualityPopover()
+                            .environment(model)
+                            .environmentObject(player)
+                            .environmentObject(lyricsPrefs)
+                    }
+
+                    Spacer()
+                } else if player.current != nil {
+                    Button {
+                        showsQualityPopover.toggle()
+                    } label: {
+                        Text(player.playbackRate != 1.0 ? "本地·\(player.playbackSpeedLabel)" : "本地原盘")
+                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.84))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 1.5)
+                            .background(.white.opacity(0.15), in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
+                        QishuiSoundQualityPopover()
+                            .environment(model)
+                            .environmentObject(player)
+                            .environmentObject(lyricsPrefs)
+                    }
 
                     Spacer()
                 }
@@ -363,6 +421,10 @@ struct DesktopNowPlayingColumn: View {
                 if player.current?.isVIPTrack == true {
                     QishuiTrackVIPBadge()
                 }
+
+                if player.current?.isAITrack == true {
+                    QishuiTrackAIBadge(darkBackground: true)
+                }
             }
             if let qTrack = player.current as? QishuiTrack,
                let firstArtist = qTrack.artists?.first,
@@ -478,6 +540,37 @@ struct DesktopNowPlayingColumn: View {
                                 Text(q.displayTitle)
                                 if player.preferredQuality == q {
                                     Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("倍速播放") {
+                    ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                        Button {
+                            player.playbackRate = speed.rawValue
+                        } label: {
+                            HStack {
+                                Text(speed.menuTitle)
+                                if abs(player.playbackRate - speed.rawValue) < 0.02 {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                let outputDevs = OutputDeviceMonitor.availableOutputDevices()
+                if !outputDevs.isEmpty {
+                    Menu("音频输出设备") {
+                        ForEach(outputDevs) { dev in
+                            Button {
+                                player.selectAudioOutputDevice(dev.id)
+                            } label: {
+                                HStack {
+                                    Text(dev.name)
+                                    if dev.isCurrentDefault {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
                         }

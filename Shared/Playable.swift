@@ -25,15 +25,40 @@ protocol Playable {
     var coverUniqueId: String? { get }
     /// Whether Qishui marks this track as `only_vip_playable`.
     var isVIPTrack: Bool { get }
+    /// Whether Qishui marks this track as AI-generated (`AI 创作`).
+    var isAITrack: Bool { get }
+    /// Whether Qishui marks this track as `原唱` (`label_info.is_original`).
+    var isOriginalTrack: Bool { get }
     /// Underlying Qishui media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
     var qishuiMediaType: String { get }
     /// Chorus / highlight segment `(startSeconds, durationSeconds)` when available.
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? { get }
+    /// High-resolution (`1200px`) cover URL for full-screen Lightbox inspection & saving.
+    var highResCoverURL: URL? { get }
 }
 
 extension StoreTrack: Playable {
     var isVIPTrack: Bool {
         chatId == 386_088 && fileId == 2
+    }
+
+    var isAITrack: Bool {
+        mimeType.contains(";ai=1")
+            || title.contains("（AI）")
+            || title.contains("(AI版)")
+    }
+
+    var isOriginalTrack: Bool {
+        mimeType.contains(";orig=1")
+    }
+
+    var highResCoverURL: URL? {
+        guard let raw = coverUniqueId, !raw.isEmpty else { return nil }
+        let upgraded = raw
+            .replacingOccurrences(of: "640x640", with: "1200x1200")
+            .replacingOccurrences(of: "600x600", with: "1200x1200")
+            .replacingOccurrences(of: "320x320", with: "1200x1200")
+        return URL(string: upgraded) ?? URL(string: raw)
     }
 
     var qishuiMediaType: String {
@@ -98,7 +123,10 @@ extension QishuiTrack: Playable {
     var coverFileId: Int? { coverUniqueId != nil ? 1 : nil }
     var coverUniqueId: String? { coverURL(sidePixels: 640)?.absoluteString }
     var isVIPTrack: Bool { isVIPOnly }
+    var isAITrack: Bool { isAICreated }
+    var isOriginalTrack: Bool { isOriginalSong }
     var qishuiMediaType: String { effectiveMediaType }
+    var highResCoverURL: URL? { coverURL(sidePixels: 1200) }
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? {
         guard let s = chorus?.startTimeMs, let d = chorus?.durationMs, s >= 0, d > 1_000 else {
             return nil

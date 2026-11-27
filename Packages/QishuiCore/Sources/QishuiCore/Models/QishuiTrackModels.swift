@@ -4,18 +4,59 @@ import Support
 /// Track commercial/entitlement label metadata (`track.label_info`).
 public struct QishuiTrackLabelInfo: Codable, Equatable, Hashable, Sendable {
     public var onlyVIPPlayable: Bool?
+    public var isOriginal: Bool?
+    public var onSale: Bool?
+    public var isAISong: Bool?
+    public var newReleaseText: String?
+
+    private struct TextLabel: Codable {
+        var text: String?
+    }
 
     enum CodingKeys: String, CodingKey {
         case onlyVIPPlayable = "only_vip_playable"
+        case isOriginal = "is_original"
+        case onSale = "on_sale"
+        case isAISong = "is_ai"
+        case aiSong = "ai_song"
+        case aiCreate = "ai_create"
+        case newReleaseLabel = "new_release_label"
+        case aiLabel = "ai_label"
     }
 
-    public init(onlyVIPPlayable: Bool? = nil) {
+    public init(
+        onlyVIPPlayable: Bool? = nil,
+        isOriginal: Bool? = nil,
+        onSale: Bool? = nil,
+        isAISong: Bool? = nil,
+        newReleaseText: String? = nil
+    ) {
         self.onlyVIPPlayable = onlyVIPPlayable
+        self.isOriginal = isOriginal
+        self.onSale = onSale
+        self.isAISong = isAISong
+        self.newReleaseText = newReleaseText
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.onlyVIPPlayable = QishuiFlexibleDecode.bool(from: c, forKey: .onlyVIPPlayable)
+        self.isOriginal = QishuiFlexibleDecode.bool(from: c, forKey: .isOriginal)
+        self.onSale = QishuiFlexibleDecode.bool(from: c, forKey: .onSale)
+        let aiFlag = QishuiFlexibleDecode.bool(from: c, forKey: .isAISong)
+            ?? QishuiFlexibleDecode.bool(from: c, forKey: .aiSong)
+            ?? QishuiFlexibleDecode.bool(from: c, forKey: .aiCreate)
+        let aiText = (try? c.decodeIfPresent(TextLabel.self, forKey: .aiLabel))?.text
+        self.isAISong = (aiFlag == true) || (aiText?.isEmpty == false)
+        self.newReleaseText = (try? c.decodeIfPresent(TextLabel.self, forKey: .newReleaseLabel))?.text
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(onlyVIPPlayable, forKey: .onlyVIPPlayable)
+        try c.encodeIfPresent(isOriginal, forKey: .isOriginal)
+        try c.encodeIfPresent(onSale, forKey: .onSale)
+        try c.encodeIfPresent(isAISong, forKey: .isAISong)
     }
 }
 
@@ -119,6 +160,18 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         labelInfo?.onlyVIPPlayable == true
     }
 
+    public var isAICreated: Bool {
+        if labelInfo?.isAISong == true { return true }
+        if let sub = subName, sub.localizedCaseInsensitiveContains("AI创作") || sub.localizedCaseInsensitiveContains("AI生成") {
+            return true
+        }
+        return name.contains("（AI）") || name.contains("(AI版)")
+    }
+
+    public var isOriginalSong: Bool {
+        labelInfo?.isOriginal == true
+    }
+
     public var durationSeconds: Int? {
         guard let ms = durationMs, ms > 0 else { return nil }
         if ms > 1_000 {
@@ -150,6 +203,12 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         var encodedMime = isVideoEntity ? "video/mp4;qishui=\(mt)" : "audio/mp4;qishui=\(mt)"
         if let s = chorus?.startTimeMs, let d = chorus?.durationMs, s >= 0, d > 0 {
             encodedMime += ";chorus=\(s),\(d)"
+        }
+        if isAICreated {
+            encodedMime += ";ai=1"
+        }
+        if isOriginalSong {
+            encodedMime += ";orig=1"
         }
         let ext = isVideoEntity ? "mp4" : "m4a"
         return StoreTrack(

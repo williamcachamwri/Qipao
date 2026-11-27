@@ -119,6 +119,9 @@ private struct DesktopLyricsPaneIsolator: View {
         .onReceive(player.$isPlaying) { _ in
             syncPlaybackClockFromEngine(bumpSeekRevision: false)
         }
+        .onReceive(player.$playbackRate) { _ in
+            syncPlaybackClockFromEngine(bumpSeekRevision: false)
+        }
         .onReceive(player.$isFetchingFile) { fetching in
             syncPlaybackClockFromEngine(bumpSeekRevision: !fetching)
         }
@@ -151,7 +154,7 @@ private struct DesktopLyricsPaneIsolator: View {
         if store.isPlaying != actuallyPlaying {
             store.isPlaying = actuallyPlaying
         }
-        let targetRate: Double = actuallyPlaying ? 1 : 0
+        let targetRate: Double = actuallyPlaying ? Double(player.playbackRate) : 0
         if store.rate != targetRate {
             store.rate = targetRate
         }
@@ -196,7 +199,7 @@ private struct DesktopLyricsPaneIsolator: View {
         if store.isPlaying != actuallyPlaying {
             store.isPlaying = actuallyPlaying
         }
-        let targetRate: Double = actuallyPlaying ? 1 : 0
+        let targetRate: Double = actuallyPlaying ? Double(player.playbackRate) : 0
         if store.rate != targetRate {
             store.rate = targetRate
         }

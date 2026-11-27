@@ -13,6 +13,36 @@ struct PlaybackProblem: Equatable, Sendable {
     let symbol: String
 }
 
+enum QishuiPlaybackSpeed: Float, CaseIterable, Identifiable, Sendable {
+    case x0_75 = 0.75
+    case x1_0 = 1.0
+    case x1_25 = 1.25
+    case x1_5 = 1.5
+    case x2_0 = 2.0
+
+    var id: Float { rawValue }
+
+    var label: String {
+        switch self {
+        case .x0_75: "0.75x"
+        case .x1_0: "1.0x"
+        case .x1_25: "1.25x"
+        case .x1_5: "1.5x"
+        case .x2_0: "2.0x"
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .x0_75: "0.75x（慢速细品）"
+        case .x1_0: "1.0x（原速）"
+        case .x1_25: "1.25x（轻快）"
+        case .x1_5: "1.5x（加速）"
+        case .x2_0: "2.0x（倍速）"
+        }
+    }
+}
+
 enum QishuiSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
     case off
     case afterCurrentTrack
@@ -78,9 +108,47 @@ final class Player: ObservableObject {
         }
     }
     @Published private(set) var activeQuality: QishuiAudioQuality?
+    @Published private(set) var activeBitrateKbps: Int = 0
+    @Published private(set) var activeCodecName: String = ""
+    @Published private(set) var activeStreamBytes: Int64 = 0
     @Published private(set) var availableQualities: [QishuiAudioQuality] = QishuiAudioQuality.allCases
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published var prefersVideoDisplay = true
+
+    /// Pitch-preserving playback rate (`0.75x` – `2.0x` via `AVAudioUnitTimePitch`).
+    @Published var playbackRate: Float = 1.0 {
+        didSet {
+            let clamped = min(max(playbackRate, 0.5), 2.5)
+            if abs(playbackRate - clamped) > 0.001 {
+                playbackRate = clamped
+                return
+            }
+            if let engine {
+                elapsed = engine.currentTime
+                lastSampledElapsed = elapsed
+                lastSampledDate = .now
+                engine.playbackRate = clamped
+            }
+            publishNowPlaying(elapsed: elapsed)
+        }
+    }
+
+    var playbackSpeedLabel: String {
+        QishuiPlaybackSpeed(rawValue: playbackRate)?.label ?? String(format: "%.2gx", playbackRate)
+    }
+
+    @Published private(set) var activeOutputDeviceID: AudioDeviceID? = OutputDeviceMonitor.current()
+
+    func selectAudioOutputDevice(_ deviceID: AudioDeviceID) {
+        if OutputDeviceMonitor.selectDefaultOutputDevice(deviceID) {
+            heldOutputDevice = deviceID
+            activeOutputDeviceID = deviceID
+        }
+    }
+
+    func refreshAudioOutputDeviceState() {
+        activeOutputDeviceID = OutputDeviceMonitor.current()
+    }
 
     /// Real-time `AVAudioEngine` DSP preset (`汽水音效`).
     @Published var audioEffect: QishuiAudioEffect {
@@ -444,7 +512,7 @@ final class Player: ObservableObject {
     /// Sub-millisecond extrapolated playback time for 60/120Hz karaoke & floating desktop lyrics.
     func smoothPlaybackTime(at date: Date = .now) -> TimeInterval {
         guard isPlaying, engine != nil else { return elapsed }
-        let extrapolated = lastSampledElapsed + max(0, date.timeIntervalSince(lastSampledDate))
+        let extrapolated = lastSampledElapsed + max(0, date.timeIntervalSince(lastSampledDate)) * Double(playbackRate)
         return duration > 0 ? min(extrapolated, duration) : extrapolated
     }
 
@@ -516,6 +584,9 @@ final class Player: ObservableObject {
         elapsed = 0
         duration = 0
         activeQuality = nil
+        activeBitrateKbps = 0
+        activeCodecName = ""
+        activeStreamBytes = 0
         heldOutputDevice = nil
         PlaybackPersistence.clear()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -592,6 +663,11 @@ final class Player: ObservableObject {
                 guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
 
                 self.activeQuality = resolved.activeQuality
+                self.activeBitrateKbps = resolved.bitrate > 1_000 ? (resolved.bitrate / 1_000) : resolved.bitrate
+                self.activeCodecName = resolved.codec.isEmpty
+                    ? (resolved.activeQuality == .lossless || resolved.activeQuality == .hiRes ? "FLAC" : "AAC")
+                    : resolved.codec.uppercased()
+                self.activeStreamBytes = (try? FileManager.default.attributesOfItem(atPath: resolved.localFileURL.path)[.size] as? Int64) ?? 0
                 if !resolved.availableQualities.isEmpty {
                     self.availableQualities = resolved.availableQualities
                 }
@@ -672,7 +748,18 @@ final class Player: ObservableObject {
             return
         }
 
+        if track.uniqueId.hasPrefix("local:") {
+            activeQuality = nil
+            activeCodecName = URL(fileURLWithPath: path).pathExtension.uppercased()
+            let fSize = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? track.size
+            activeStreamBytes = fSize
+            if loaded.duration > 0, fSize > 0 {
+                activeBitrateKbps = Int((Double(fSize) * 8.0 / loaded.duration / 1000.0).rounded())
+            }
+        }
+
         loaded.volume = volume
+        loaded.playbackRate = playbackRate
         loaded.onEnd = { [weak self] in
             self?.handleSongEnded()
         }
@@ -851,7 +938,7 @@ final class Player: ObservableObject {
             MPMediaItemPropertyArtist: track.displayPerformer,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(playbackRate) : 0.0
         ]
         if let album = track.albumSubtitle {
             info[MPMediaItemPropertyAlbumTitle] = album
