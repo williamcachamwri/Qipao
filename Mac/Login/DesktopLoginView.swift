@@ -2,22 +2,18 @@ import AppKit
 import QishuiCore
 import SwiftUI
 import TelegramDesignSystem
-import WebKit
 
 /// Minimalist, native Apple HIG macOS QR Login container.
 ///
-/// Removes the full-bleed dark backdrop and marketing columns entirely: when unauthenticated, the window itself
-/// sizes cleanly to this single compact `376×468` translucent macOS container (`thickMaterial` / Liquid Glass),
-/// adapting naturally to Light and Dark Mode, and smoothly expands to the full music workspace upon confirmation.
+/// When unauthenticated, the window itself sizes cleanly to this single compact `376×416` translucent macOS
+/// container (`thickMaterial`), adapting naturally to Light and Dark Mode, and smoothly expands to the full
+/// music workspace upon QR confirmation.
 struct DesktopLoginView: View {
     @ObservedObject var session: QishuiSession
     @ObservedObject private var qr: QishuiPassportQRController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
 
-    @State private var showsCookieSheet = false
-    @State private var showsWebLoginSheet = false
-    @State private var cookieInput = ""
     @State private var isHoveringRefresh = false
 
     init(session: QishuiSession) {
@@ -28,18 +24,15 @@ struct DesktopLoginView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerSection
-                .padding(.top, 12)
+                .padding(.top, 14)
 
-            Spacer(minLength: 18)
+            Spacer(minLength: 16)
 
             qrPedestal
 
+            Spacer(minLength: 16)
+
             refreshControl
-                .padding(.top, 14)
-
-            Spacer(minLength: 18)
-
-            footerActions
         }
         .padding(.horizontal, QishuiLoginMetrics.cardPadding)
         .padding(.bottom, 24)
@@ -52,15 +45,6 @@ struct DesktopLoginView: View {
         .background {
             DesktopLoginWindowConfiguration()
                 .allowsHitTesting(false)
-        }
-        .sheet(isPresented: $showsCookieSheet) {
-            DesktopCookieImportSheet(
-                session: session,
-                cookieInput: $cookieInput
-            )
-        }
-        .sheet(isPresented: $showsWebLoginSheet) {
-            DesktopWebPassportSheet(session: session)
         }
     }
 
@@ -249,7 +233,7 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Controls
+    // MARK: - Refresh Control
 
     private var refreshControl: some View {
         Button {
@@ -270,43 +254,11 @@ struct DesktopLoginView: View {
         .onHover { isHoveringRefresh = $0 }
         .help("Làm mới mã QR (⌘R)")
     }
-
-    @ViewBuilder private var footerActions: some View {
-        let buttons = HStack(spacing: 8) {
-            Button {
-                showsWebLoginSheet = true
-            } label: {
-                Text("Đăng nhập Web")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity)
-            }
-            .controlSize(.regular)
-
-            Button {
-                showsCookieSheet = true
-            } label: {
-                Text("Nhập Cookie")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity)
-            }
-            .controlSize(.regular)
-        }
-
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 8) {
-                buttons
-                    .buttonStyle(.glass)
-            }
-        } else {
-            buttons
-                .buttonStyle(.bordered)
-        }
-    }
 }
 
 // MARK: - Compact Login Window Sizing & Restoration
 
-/// Sizes the host `NSWindow` tightly around the `376×468` QR container while logged out,
+/// Sizes the host `NSWindow` tightly around the `376×416` QR container while logged out,
 /// and smoothly restores the `1272×680` resizable workspace geometry when sign-in completes.
 private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
@@ -403,180 +355,6 @@ private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
                 size: targetFrameSize
             )
             window.setFrame(expanded, display: true, animate: true)
-        }
-    }
-}
-
-// MARK: - Cookie Session Import Sheet
-
-private struct DesktopCookieImportSheet: View {
-    @ObservedObject var session: QishuiSession
-    @Binding var cookieInput: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var isVerifying = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Nhập Cookie Phiên")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("Dán chuỗi Cookie (`sessionid=...; sid_tt=...`) hoặc JSON phiên Qishui.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-
-            TextEditor(text: $cookieInput)
-                .font(.system(size: 12, design: .monospaced))
-                .frame(height: 112)
-                .padding(6)
-                .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(.quaternary, lineWidth: 0.5)
-                }
-
-            if let err = session.lastError, !err.isEmpty {
-                Text(err)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.red)
-            }
-
-            HStack {
-                Button("Dán") {
-                    if let str = NSPasteboard.general.string(forType: .string) {
-                        cookieInput = str
-                    }
-                }
-                .controlSize(.regular)
-
-                Spacer()
-
-                Button("Huỷ") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-
-                Button {
-                    isVerifying = true
-                    Task {
-                        let ok = await session.signInWithCookieString(cookieInput)
-                        isVerifying = false
-                        if ok { dismiss() }
-                    }
-                } label: {
-                    if isVerifying {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Đăng nhập")
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .disabled(cookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isVerifying)
-            }
-        }
-        .padding(20)
-        .frame(width: 440)
-    }
-}
-
-// MARK: - Interactive Web Passport Login Fallback Sheet
-
-private struct DesktopWebPassportSheet: View {
-    @ObservedObject var session: QishuiSession
-    @Environment(\.dismiss) private var dismiss
-    @State private var isChecking = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Đăng nhập Web Qishui")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("Sau khi đăng nhập xong bên dưới, nhấn Đồng bộ phiên.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Đóng") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            Divider()
-
-            QishuiInteractiveWebView(session: session) {
-                dismiss()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button {
-                    isChecking = true
-                    Task {
-                        let ok = await session.qrController.harvestCookies(from: .default())
-                        isChecking = false
-                        if ok { dismiss() }
-                    }
-                } label: {
-                    if isChecking {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Đồng bộ phiên")
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .frame(width: 820, height: 560)
-    }
-}
-
-private struct QishuiInteractiveWebView: NSViewRepresentable {
-    let session: QishuiSession
-    let onDetectedAuth: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(session: session, onDetectedAuth: onDetectedAuth)
-    }
-
-    func makeNSView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.websiteDataStore = .default()
-        let wv = WKWebView(frame: .zero, configuration: cfg)
-        wv.navigationDelegate = context.coordinator
-        wv.customUserAgent =
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
-        wv.load(URLRequest(url: URL(string: "https://music.douyin.com/qishui/share/track?track_id=7076692864675088418")!))
-        return wv
-    }
-
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
-
-    @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let session: QishuiSession
-        let onDetectedAuth: () -> Void
-
-        init(session: QishuiSession, onDetectedAuth: @escaping () -> Void) {
-            self.session = session
-            self.onDetectedAuth = onDetectedAuth
-        }
-
-        nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            Task { @MainActor in
-                let ok = await session.qrController.harvestCookies(
-                    from: webView.configuration.websiteDataStore
-                )
-                if ok {
-                    onDetectedAuth()
-                }
-            }
         }
     }
 }
