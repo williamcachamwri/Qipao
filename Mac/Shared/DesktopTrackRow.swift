@@ -15,6 +15,7 @@ struct DesktopTrackRow: View {
     var source: String?
     var displayNumber: String?
     var onRemove: ((any Playable) -> Void)?
+    var removeLabel: String = "从歌单移除"
 
     @State private var isHovered = false
 
@@ -201,12 +202,26 @@ struct DesktopTrackRow: View {
             model.ui.inspector = .comments
         }
 
+        if !track.uniqueId.hasPrefix("local:") {
+            Button("复制分享口令", systemImage: "square.and.arrow.up") {
+                let held = track
+                Task {
+                    await model.catalog.copyShareLink(
+                        itemType: "track",
+                        itemID: held.uniqueId,
+                        title: held.displayTitle,
+                        subtitle: held.displayPerformer
+                    )
+                }
+            }
+        }
+
         Divider()
         DesktopPlaylistMenuItems(track: track)
 
         if let onRemove {
             Divider()
-            Button("从歌单移除", systemImage: "minus.circle", role: .destructive) {
+            Button(removeLabel, systemImage: "minus.circle", role: .destructive) {
                 onRemove(track)
             }
         }

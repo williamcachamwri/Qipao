@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import QishuiCore
 import SwiftUI
@@ -459,6 +460,174 @@ final class QishuiCatalogController: ObservableObject {
 
     func isAlbumCollected(_ albumID: String) -> Bool {
         mixedCollections.contains { $0.album?.id == albumID }
+    }
+
+    func isArtistCollected(_ artistID: String) -> Bool {
+        mixedCollections.contains { $0.artist?.id == artistID }
+    }
+
+    func toggleArtistCollected(_ artist: QishuiArtist) async {
+        let targetCollected = !isArtistCollected(artist.id)
+        if targetCollected {
+            mixedCollections.insert(QishuiMixedCollectionItem(playlist: nil, album: nil, artist: artist), at: 0)
+            showToast("已关注歌手「\(artist.name)」")
+        } else {
+            mixedCollections.removeAll { $0.artist?.id == artist.id }
+            showToast("已取消关注「\(artist.name)」")
+        }
+        try? await catalogService.setArtistCollected(artistID: artist.id, collected: targetCollected)
+    }
+
+    func removeRecentTrack(_ track: any Playable, library: Library) async {
+        cloudRecentTracks.removeAll { $0.id == track.uniqueId }
+        library.removeRecent(uniqueId: track.uniqueId)
+        showToast("已从历史播放移除")
+        if !track.uniqueId.hasPrefix("local:") {
+            try? await accountService.deleteRecentlyPlayed(items: [(id: track.uniqueId, type: track.qishuiMediaType)])
+        }
+    }
+
+    func clearAllRecentHistory(library: Library) async {
+        let itemsToDelete = cloudRecentTracks.map { (id: $0.id, type: $0.qishuiMediaType) }
+        cloudRecentTracks = []
+        library.clearAllRecent()
+        showToast("已清空历史播放记录")
+        if !itemsToDelete.isEmpty {
+            try? await accountService.deleteRecentlyPlayed(items: itemsToDelete)
+        }
+    }
+
+    // MARK: - Official Qishui Share Command (`share_info`) & Deep Link Resolver
+
+    func copyShareLink(itemType: String, itemID: String, title: String, subtitle: String? = nil) async {
+        guard !itemID.isEmpty, !itemID.hasPrefix("local:") else {
+            showToast("本地音频文件不支持生成云端分享链接")
+            return
+        }
+        let shareResp = try? await catalogService.getShareInfo(itemType: itemType, itemID: itemID)
+        let fallbackURL = "https://music.douyin.com/qishui/share/\(itemType)?\(itemType)_id=\(itemID)"
+        let fallbackLabel: String = {
+            if let subtitle, !subtitle.isEmpty {
+                return "《\(title)》- \(subtitle) \(fallbackURL)"
+            }
+            return "「\(title)」\(fallbackURL)"
+        }()
+        let finalCopy = shareResp?.formattedCopyText ?? fallbackLabel
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(finalCopy, forType: .string)
+        showToast("已复制汽水音乐分享口令到剪贴板")
+    }
+
+    func resolveAndOpenShareInput(
+        _ rawInput: String,
+        ui: DesktopUIState,
+        player: Player,
+        library: Library
+    ) async {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let extractedURLString: String = {
+            if let range = trimmed.range(of: #"https?://[^\s"<>，。！）)]+"#, options: .regularExpression) {
+                return String(trimmed[range])
+            }
+            if let range = trimmed.range(of: #"(luna|qishui)://[^\s"<>]+"#, options: .regularExpression) {
+                return String(trimmed[range])
+            }
+            return trimmed
+        }()
+
+        guard var targetURL = URL(string: extractedURLString) else {
+            showToast("未能识别有效的汽水音乐分享链接")
+            return
+        }
+
+        // Expand short links (`qishui.douyin.com/s/...`, `v.douyin.com/...`) via redirect resolution
+        if let host = targetURL.host?.lowercased(),
+           (host.contains("qishui.douyin.com") || host.contains("v.douyin.com")),
+           targetURL.query?.contains("_id=") != true {
+            var req = URLRequest(url: targetURL)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 5
+            if let (_, resp) = try? await URLSession.shared.data(for: req),
+               let expanded = resp.url {
+                targetURL = expanded
+            }
+        }
+
+        let comps = URLComponents(url: targetURL, resolvingAgainstBaseURL: false)
+        let queryMap = Dictionary(
+            uniqueKeysWithValues: (comps?.queryItems ?? []).compactMap { item -> (String, String)? in
+                guard let val = item.value, !val.isEmpty else { return nil }
+                return (item.name, val)
+            }
+        )
+        let pathParts = targetURL.pathComponents.filter { $0 != "/" }
+
+        func extractID(queryKey: String, pathMarker: String) -> String? {
+            if let q = queryMap[queryKey], !q.isEmpty { return q }
+            if let idx = pathParts.firstIndex(of: pathMarker), idx + 1 < pathParts.count {
+                let candidate = pathParts[idx + 1]
+                if candidate.allSatisfy(\.isNumber) { return candidate }
+            }
+            if pathParts.contains(pathMarker), let qid = queryMap["id"], !qid.isEmpty {
+                return qid
+            }
+            return nil
+        }
+
+        if let trackID = extractID(queryKey: "track_id", pathMarker: "track") {
+            showToast("正在解析分享歌曲…")
+            if let resolved = try? await QishuiAudioResolverService.shared.resolvePlayback(trackID: trackID),
+               let meta = resolved.trackMetadata {
+                library.upsertQishuiTracks([meta])
+                player.play(meta, in: [meta])
+                showToast("正在播放《\(meta.name)》")
+                return
+            }
+        }
+
+        if let playlistID = extractID(queryKey: "playlist_id", pathMarker: "playlist") {
+            if let detail = try? await playlistService.getPlaylistDetail(playlistID: playlistID, count: 100),
+               let pl = detail.playlist {
+                ui.isNowPlayingPresented = false
+                ui.navigate(to: .cloudPlaylist(pl))
+                showToast("已打开分享歌单「\(pl.title)」")
+                return
+            }
+        }
+
+        if let albumID = extractID(queryKey: "album_id", pathMarker: "album") {
+            if let detail = try? await catalogService.getAlbumDetail(albumID: albumID),
+               let alb = detail.album {
+                ui.isNowPlayingPresented = false
+                ui.navigate(to: .album(alb))
+                showToast("已打开分享专辑《\(alb.name)》")
+                return
+            }
+        }
+
+        if let artistID = extractID(queryKey: "artist_id", pathMarker: "artist") {
+            if let detail = try? await catalogService.getArtistDetail(artistID: artistID),
+               let art = detail.artist {
+                ui.isNowPlayingPresented = false
+                ui.navigate(to: .artist(art))
+                showToast("已打开歌手「\(art.name)」")
+                return
+            }
+        }
+
+        if let userID = extractID(queryKey: "user_id", pathMarker: "user") {
+            if let detail = try? await accountService.getUserInfo(userID: userID),
+               let usr = detail.userInfo {
+                ui.isNowPlayingPresented = false
+                ui.navigate(to: .user(usr))
+                showToast("已打开用户「\(usr.displayName)」主页")
+                return
+            }
+        }
+
+        showToast("无法解析该分享口令或链接")
     }
 
     func isOwnedPlaylist(_ playlist: QishuiPlaylist, myUserID: String?) -> Bool {

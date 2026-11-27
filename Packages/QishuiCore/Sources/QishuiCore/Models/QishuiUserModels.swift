@@ -24,6 +24,7 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
     public var displayLocations: [String]?
     public var school: String?
     public var lunaRegisterTime: Int64?
+    public var isFollowing: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -41,6 +42,8 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         case displayLocations = "display_locations"
         case school
         case lunaRegisterTime = "luna_register_time"
+        case isFollowing = "is_following"
+        case followStatus = "follow_status"
     }
 
     public init(
@@ -58,7 +61,8 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         age: Int? = nil,
         displayLocations: [String]? = nil,
         school: String? = nil,
-        lunaRegisterTime: Int64? = nil
+        lunaRegisterTime: Int64? = nil,
+        isFollowing: Bool? = nil
     ) {
         self.id = id
         self.nickname = nickname
@@ -75,6 +79,7 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         self.displayLocations = displayLocations
         self.school = school
         self.lunaRegisterTime = lunaRegisterTime
+        self.isFollowing = isFollowing
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,6 +99,33 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         self.displayLocations = try? c.decodeIfPresent([String].self, forKey: .displayLocations)
         self.school = try? c.decodeIfPresent(String.self, forKey: .school)
         self.lunaRegisterTime = QishuiFlexibleDecode.int64(from: c, forKey: .lunaRegisterTime)
+        if let explicit = QishuiFlexibleDecode.bool(from: c, forKey: .isFollowing) {
+            self.isFollowing = explicit
+        } else if let status = QishuiFlexibleDecode.int(from: c, forKey: .followStatus) {
+            self.isFollowing = status > 0
+        } else {
+            self.isFollowing = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(nickname, forKey: .nickname)
+        try c.encodeIfPresent(douyinID, forKey: .douyinID)
+        try c.encodeIfPresent(signature, forKey: .signature)
+        try c.encodeIfPresent(largerAvatarURL, forKey: .largerAvatarURL)
+        try c.encodeIfPresent(mediumAvatarURL, forKey: .mediumAvatarURL)
+        try c.encodeIfPresent(thumbAvatarURL, forKey: .thumbAvatarURL)
+        try c.encodeIfPresent(isVIP, forKey: .isVIP)
+        try c.encodeIfPresent(vipStage, forKey: .vipStage)
+        try c.encodeIfPresent(artistBrief, forKey: .artistBrief)
+        try c.encodeIfPresent(gender, forKey: .gender)
+        try c.encodeIfPresent(age, forKey: .age)
+        try c.encodeIfPresent(displayLocations, forKey: .displayLocations)
+        try c.encodeIfPresent(school, forKey: .school)
+        try c.encodeIfPresent(lunaRegisterTime, forKey: .lunaRegisterTime)
+        try c.encodeIfPresent(isFollowing, forKey: .isFollowing)
     }
 
     public var displayName: String {
@@ -332,5 +364,120 @@ public struct QishuiFollowListResponse: Codable, Sendable {
         self.followItems = try? c.decodeIfPresent([QishuiFollowItem].self, forKey: .followItems)
         self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
         self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+    }
+}
+
+/// Response from `GET /luna/pc/users/{user_id}` (`GetUserInfo`).
+public struct QishuiPublicUserInfoResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var userInfo: QishuiUserProfile?
+    public var userStats: QishuiUserStats?
+    public var isFollowing: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case userInfo = "user_info"
+        case user
+        case userStats = "user_stats"
+        case stats
+        case isFollowing = "is_following"
+        case followStatus = "follow_status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.userInfo = (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .userInfo))
+            ?? (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .user))
+        self.userStats = (try? c.decodeIfPresent(QishuiUserStats.self, forKey: .userStats))
+            ?? (try? c.decodeIfPresent(QishuiUserStats.self, forKey: .stats))
+        if let explicit = QishuiFlexibleDecode.bool(from: c, forKey: .isFollowing) {
+            self.isFollowing = explicit
+        } else if let status = QishuiFlexibleDecode.int(from: c, forKey: .followStatus) {
+            self.isFollowing = status > 0
+        } else {
+            self.isFollowing = self.userInfo?.isFollowing
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(userInfo, forKey: .userInfo)
+        try c.encodeIfPresent(userStats, forKey: .userStats)
+        try c.encodeIfPresent(isFollowing, forKey: .isFollowing)
+    }
+}
+
+/// Response from `GET /luna/pc/share_info` (`GetShareInfo`).
+public struct QishuiShareInfoResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var shareURL: String?
+    public var shareWeiboDesc: String?
+    public var shareLinkDesc: String?
+    public var shareTitle: String?
+    public var shareDesc: String?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case shareURL = "share_url"
+        case shareWeiboDesc = "share_weibo_desc"
+        case shareLinkDesc = "share_link_desc"
+        case shareTitle = "share_title"
+        case shareDesc = "share_desc"
+        case shareInfo = "share_info"
+    }
+
+    private struct NestedShareInfo: Codable {
+        var shareURL: String?
+        var shareWeiboDesc: String?
+        var shareLinkDesc: String?
+        var shareTitle: String?
+        var shareDesc: String?
+
+        enum CodingKeys: String, CodingKey {
+            case shareURL = "share_url"
+            case shareWeiboDesc = "share_weibo_desc"
+            case shareLinkDesc = "share_link_desc"
+            case shareTitle = "share_title"
+            case shareDesc = "share_desc"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        let nested = try? c.decodeIfPresent(NestedShareInfo.self, forKey: .shareInfo)
+        self.shareURL = (try? c.decodeIfPresent(String.self, forKey: .shareURL)) ?? nested?.shareURL
+        self.shareWeiboDesc = (try? c.decodeIfPresent(String.self, forKey: .shareWeiboDesc)) ?? nested?.shareWeiboDesc
+        self.shareLinkDesc = (try? c.decodeIfPresent(String.self, forKey: .shareLinkDesc)) ?? nested?.shareLinkDesc
+        self.shareTitle = (try? c.decodeIfPresent(String.self, forKey: .shareTitle)) ?? nested?.shareTitle
+        self.shareDesc = (try? c.decodeIfPresent(String.self, forKey: .shareDesc)) ?? nested?.shareDesc
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(shareURL, forKey: .shareURL)
+        try c.encodeIfPresent(shareWeiboDesc, forKey: .shareWeiboDesc)
+        try c.encodeIfPresent(shareLinkDesc, forKey: .shareLinkDesc)
+        try c.encodeIfPresent(shareTitle, forKey: .shareTitle)
+        try c.encodeIfPresent(shareDesc, forKey: .shareDesc)
+    }
+
+    public var formattedCopyText: String? {
+        if let linkDesc = shareLinkDesc?.trimmingCharacters(in: .whitespacesAndNewlines), !linkDesc.isEmpty {
+            if let url = shareURL, !url.isEmpty, !linkDesc.contains("http") {
+                return "\(linkDesc) \(url)"
+            }
+            return linkDesc
+        }
+        if let url = shareURL?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+            if let title = shareTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                return "\(title) \(url)"
+            }
+            return url
+        }
+        return nil
     }
 }

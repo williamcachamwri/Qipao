@@ -1021,6 +1021,21 @@ public final class LibraryStore: @unchecked Sendable {
         return rows
     }
 
+    public func clearRecentPlayed(uniqueId: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let uniqueId {
+            guard let statement = prepare("UPDATE track SET last_played_at = NULL WHERE unique_id = ?") else { return }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            sqlite3_step(statement)
+        } else {
+            guard let statement = prepare("UPDATE track SET last_played_at = NULL WHERE last_played_at IS NOT NULL") else { return }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_step(statement)
+        }
+    }
+
     /// The songs the listener has played the most, paired with their count — the data a "My Listening
     /// Rank" screen sorts by. `week` narrows the window to the last seven days from `first_played_at`,
     /// so a song first heard a month ago but replayed yesterday still counts; without that anchor the

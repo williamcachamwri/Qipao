@@ -22,7 +22,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .discover: "发现"
         case .liked: "我喜欢的音乐"
         case .playlists: "歌单"
-        case .downloaded: "下载管理"
+        case .downloaded: "下载与本地"
         case .recent: "历史播放"
         }
     }
@@ -42,8 +42,8 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
     var alwaysVisible: Bool {
         switch self {
-        case .search, .home, .stream, .discover, .liked, .playlists: true
-        case .recent, .downloaded: false
+        case .search, .home, .stream, .discover, .liked, .playlists, .downloaded: true
+        case .recent: false
         }
     }
 }
@@ -53,6 +53,7 @@ enum DesktopRoute: Hashable {
     case localPlaylist(Int64)
     case album(QishuiAlbum)
     case artist(QishuiArtist)
+    case user(QishuiUserProfile)
     case chart(id: String, title: String, subtitle: String?, tracks: [QishuiTrack])
 }
 
@@ -113,6 +114,7 @@ final class DesktopUIState {
     var profilePath: [DesktopRoute] = []
     var inspector: DesktopInspector?
     var sheet: DesktopSheet?
+    var showsOpenLinkSheet = false
     var openSettingsAtAbout = false
     var playlistTarget: DesktopPlaylistTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics

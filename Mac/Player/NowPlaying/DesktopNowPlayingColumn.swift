@@ -519,6 +519,19 @@ struct DesktopNowPlayingColumn: View {
                     Task { await model.catalog.dislike(track, player: player) }
                 }
                 Divider()
+                if !track.uniqueId.hasPrefix("local:") {
+                    Button("复制分享口令", systemImage: "square.and.arrow.up") {
+                        let held = track
+                        Task {
+                            await model.catalog.copyShareLink(
+                                itemType: "track",
+                                itemID: held.uniqueId,
+                                title: held.displayTitle,
+                                subtitle: held.displayPerformer
+                            )
+                        }
+                    }
+                }
                 if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
                     Button("下载到本地", systemImage: "arrow.down.circle") {
                         let sound = player, held = track

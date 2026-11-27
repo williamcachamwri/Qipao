@@ -1,8 +1,10 @@
+import AppKit
 import CryptoKit
 import Foundation
 import QishuiCore
 import Support
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Local SQLite library backing offline tracks, favorites, custom playlists, listening stats, and imported audio files.
 @MainActor
@@ -127,6 +129,16 @@ final class Library: ObservableObject {
         totalListenTime = max(store.totalListenTime(), liveListenSeconds)
     }
 
+    func removeRecent(uniqueId: String) {
+        store.clearRecentPlayed(uniqueId: uniqueId)
+        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
+    }
+
+    func clearAllRecent() {
+        store.clearRecentPlayed(uniqueId: nil)
+        recentlyPlayed = []
+    }
+
     func recordListenSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
         liveListenSeconds += seconds
@@ -185,6 +197,21 @@ final class Library: ObservableObject {
     }
 
     // MARK: Local File Import
+
+    func promptImportAudioFiles() async -> Int {
+        let panel = NSOpenPanel()
+        panel.title = "导入本地音乐"
+        panel.message = "选择要导入汽水音乐的本地音频文件（支持 FLAC / MP3 / M4A / WAV / AAC）"
+        panel.prompt = "导入"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.audio]
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return 0 }
+        let selected = panel.urls
+        await importAudioFiles(urls: selected)
+        return selected.count
+    }
 
     func importAudioFiles(urls: [URL]) async {
         for url in urls {

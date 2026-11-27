@@ -83,6 +83,14 @@ private struct DesktopPlaybackCommands: Commands {
             .keyboardShortcut("g", modifiers: [.command, .option])
             .disabled(model.player.activeChorus == nil)
 
+            Button("喜欢 / 取消喜欢当前歌曲") {
+                if let current = model.player.current {
+                    model.library.toggleFavorite(current)
+                }
+            }
+            .keyboardShortcut("l", modifiers: .command)
+            .disabled(model.player.current == nil)
+
             Divider()
 
             Button("歌词") { model.ui.toggleInspector(.lyrics) }
@@ -127,6 +135,25 @@ private struct DesktopNavigationCommands: Commands {
                 .keyboardShortcut("3", modifiers: .command)
             Button("歌单") { model.ui.selection = .playlists }
                 .keyboardShortcut("4", modifiers: .command)
+
+            Divider()
+
+            Button("导入本地音乐…") {
+                Task {
+                    let count = await model.library.promptImportAudioFiles()
+                    if count > 0 {
+                        model.ui.isNowPlayingPresented = false
+                        model.ui.selection = .downloaded
+                        model.catalog.showToast("已导入 \(count) 首本地音乐")
+                    }
+                }
+            }
+            .keyboardShortcut("i", modifiers: .command)
+
+            Button("打开汽水分享口令 / 链接…") {
+                model.ui.showsOpenLinkSheet = true
+            }
+            .keyboardShortcut("u", modifiers: .command)
 
             Divider()
 

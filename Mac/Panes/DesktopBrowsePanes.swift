@@ -421,6 +421,7 @@ struct DesktopPlaylistsPane: View {
 // MARK: - Cloud Playlist, Local Playlist, Album, and Artist Detail Pages
 
 struct DesktopCloudPlaylistDetail: View {
+    @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var catalog: QishuiCatalogController
@@ -456,6 +457,16 @@ struct DesktopCloudPlaylistDetail: View {
             eyebrow: "歌单",
             title: info.title,
             authorLine: info.owner?.displayName ?? "汽水音乐",
+            onTapAuthor: info.owner.flatMap { owner in
+                guard !owner.id.isEmpty else { return nil }
+                return {
+                    if owner.id == session.profile?.id {
+                        model.ui.openProfile()
+                    } else {
+                        model.ui.navigate(to: .user(owner))
+                    }
+                }
+            },
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             tracks: tracks,
@@ -463,6 +474,17 @@ struct DesktopCloudPlaylistDetail: View {
             isCollected: isOwned ? nil : collected,
             onToggleCollect: isOwned ? nil : {
                 Task { await catalog.togglePlaylistCollected(info) }
+            },
+            onShare: {
+                let target = info
+                Task {
+                    await catalog.copyShareLink(
+                        itemType: "playlist",
+                        itemID: target.id,
+                        title: target.title,
+                        subtitle: target.owner?.displayName
+                    )
+                }
             },
             onEditOwned: isEditableOwned ? {
                 editTitle = info.title
@@ -521,6 +543,7 @@ struct DesktopCloudPlaylistDetail: View {
 }
 
 struct DesktopAlbumDetail: View {
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
 
@@ -538,6 +561,10 @@ struct DesktopAlbumDetail: View {
             eyebrow: "专辑",
             title: info.name,
             authorLine: info.artistDisplayName,
+            onTapAuthor: info.artists?.first.flatMap { firstArtist in
+                guard !firstArtist.id.isEmpty else { return nil }
+                return { model.ui.navigate(to: .artist(firstArtist)) }
+            },
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             tracks: tracks,
@@ -545,6 +572,17 @@ struct DesktopAlbumDetail: View {
             isCollected: collected,
             onToggleCollect: {
                 Task { await catalog.toggleAlbumCollected(info) }
+            },
+            onShare: {
+                let target = info
+                Task {
+                    await catalog.copyShareLink(
+                        itemType: "album",
+                        itemID: target.id,
+                        title: target.name,
+                        subtitle: target.artistDisplayName
+                    )
+                }
             }
         )
         .task(id: album.id) {
@@ -560,6 +598,14 @@ struct DesktopAlbumDetail: View {
 }
 
 struct DesktopArtistDetail: View {
+    private enum TrackSortMode: Int, CaseIterable, Identifiable {
+        case hot = 0
+        case newest = 1
+
+        var id: Int { rawValue }
+        var label: String { self == .hot ? "最热" : "最新" }
+    }
+
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
@@ -567,12 +613,27 @@ struct DesktopArtistDetail: View {
     let artist: QishuiArtist
 
     @State private var tracks: [QishuiTrack] = []
+    @State private var hotMVs: [QishuiTrack] = []
     @State private var albums: [QishuiAlbum] = []
     @State private var fullArtist: QishuiArtist?
+    @State private var sortMode: TrackSortMode = .hot
     @State private var isLoading = true
+    @State private var isSortingTracks = false
+    @State private var filterQuery = ""
+
+    private var filteredTracks: [QishuiTrack] {
+        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return tracks }
+        return tracks.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
+        }
+    }
 
     var body: some View {
         let info = fullArtist ?? artist
+        let followed = catalog.isArtistCollected(info.id)
+
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 DesktopCollectionHeaderView(
@@ -582,6 +643,11 @@ struct DesktopArtistDetail: View {
                     descriptionLine: info.briefIntro,
                     artworkURL: info.avatarURL,
                     tracks: tracks,
+                    isCollected: followed,
+                    collectLabelPair: ("关注", "已关注"),
+                    onToggleCollect: {
+                        Task { await catalog.toggleArtistCollected(info) }
+                    },
                     onStartRadio: {
                         Task {
                             await catalog.startArtistRadio(
@@ -589,6 +655,16 @@ struct DesktopArtistDetail: View {
                                 seedTracks: tracks,
                                 player: model.player,
                                 library: library
+                            )
+                        }
+                    },
+                    onShare: {
+                        let target = info
+                        Task {
+                            await catalog.copyShareLink(
+                                itemType: "artist",
+                                itemID: target.id,
+                                title: target.name
                             )
                         }
                     }
@@ -600,16 +676,43 @@ struct DesktopArtistDetail: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else if !tracks.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("热门单曲与视频")
-                            .font(.system(size: 18, weight: .bold))
-                        LazyVStack(spacing: 2) {
-                            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
-                                DesktopTrackRow(
-                                    track: track,
-                                    index: idx,
-                                    tracks: tracks,
-                                    showsArtwork: true
-                                )
+                        HStack(alignment: .center, spacing: 12) {
+                            Text("单曲与视频")
+                                .font(.system(size: 18, weight: .bold))
+
+                            Picker("", selection: $sortMode) {
+                                ForEach(TrackSortMode.allCases) { mode in
+                                    Text(mode.label).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 118)
+
+                            if isSortingTracks {
+                                ProgressView().controlSize(.mini)
+                            }
+
+                            Spacer()
+
+                            if tracks.count >= 8 {
+                                DesktopInlineTrackFilterField(query: $filterQuery)
+                            }
+                        }
+
+                        if filteredTracks.isEmpty {
+                            ContentUnavailableView.search(text: filterQuery)
+                                .padding(.vertical, 28)
+                        } else {
+                            LazyVStack(spacing: 2) {
+                                ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { idx, track in
+                                    DesktopTrackRow(
+                                        track: track,
+                                        index: idx,
+                                        tracks: filteredTracks,
+                                        showsArtwork: true
+                                    )
+                                }
                             }
                         }
                     }
@@ -635,23 +738,50 @@ struct DesktopArtistDetail: View {
         .navigationTitle(Text(info.name))
         .task(id: artist.id) {
             isLoading = true
+            sortMode = .hot
             defer { isLoading = false }
             async let detailTask = try? catalog.catalogService.getArtistDetail(artistID: artist.id)
-            async let tracksTask = try? catalog.catalogService.listArtistTracks(artistID: artist.id, count: 50)
+            async let tracksTask = try? catalog.catalogService.listArtistTracks(artistID: artist.id, count: 50, sortType: 0)
             async let albumsTask = try? catalog.catalogService.listArtistAlbums(artistID: artist.id, count: 24)
             let (det, trk, alb) = await (detailTask, tracksTask, albumsTask)
             fullArtist = det?.artist ?? artist
             let songList = trk?.tracks ?? det?.hotTracks ?? []
             let mvList = (det?.hotMVs ?? []).compactMap { $0.asPlayableTrack() }
-            var merged: [QishuiTrack] = []
-            var seen = Set<String>()
-            for item in songList + mvList where seen.insert(item.id).inserted {
-                merged.append(item)
-            }
-            tracks = merged
+            hotMVs = mvList
+            tracks = Self.mergeUnique(songList + mvList)
             albums = alb?.albums ?? det?.albums ?? []
             library.upsertQishuiTracks(tracks)
         }
+        .onChange(of: sortMode) { _, newSort in
+            Task { await reloadTracks(sort: newSort) }
+        }
+    }
+
+    private func reloadTracks(sort: TrackSortMode) async {
+        isSortingTracks = true
+        defer { isSortingTracks = false }
+        if let trk = try? await catalog.catalogService.listArtistTracks(
+            artistID: artist.id,
+            count: 50,
+            sortType: sort.rawValue
+        ) {
+            let list = trk.tracks ?? []
+            let combined = sort == .hot ? (list + hotMVs) : list
+            let merged = Self.mergeUnique(combined)
+            if !merged.isEmpty {
+                tracks = merged
+                library.upsertQishuiTracks(merged)
+            }
+        }
+    }
+
+    private static func mergeUnique(_ input: [QishuiTrack]) -> [QishuiTrack] {
+        var merged: [QishuiTrack] = []
+        var seen = Set<String>()
+        for item in input where seen.insert(item.id).inserted {
+            merged.append(item)
+        }
+        return merged
     }
 }
 
@@ -683,6 +813,7 @@ private struct DesktopCollectionHeroPage: View {
     let eyebrow: String
     let title: String
     let authorLine: String
+    var onTapAuthor: (() -> Void)?
     let descriptionLine: String?
     let artworkURL: URL?
     let tracks: [any Playable]
@@ -690,25 +821,47 @@ private struct DesktopCollectionHeroPage: View {
     var isCollected: Bool?
     var onToggleCollect: (() -> Void)?
     var onStartRadio: (() -> Void)?
+    var onShare: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
 
+    @State private var filterQuery = ""
+
+    private var filteredTracks: [any Playable] {
+        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return tracks }
+        return tracks.filter {
+            $0.displayTitle.localizedCaseInsensitiveContains(q)
+                || $0.displayPerformer.localizedCaseInsensitiveContains(q)
+                || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
+        }
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 26) {
                 DesktopCollectionHeaderView(
                     eyebrow: eyebrow,
                     title: title,
                     authorLine: authorLine,
+                    onTapAuthor: onTapAuthor,
                     descriptionLine: descriptionLine,
                     artworkURL: artworkURL,
-                    tracks: tracks,
+                    tracks: filteredTracks.isEmpty ? tracks : filteredTracks,
                     isCollected: isCollected,
                     onToggleCollect: onToggleCollect,
+                    onShare: onShare,
                     onEditOwned: onEditOwned,
                     onDeleteOwned: onDeleteOwned
                 )
+
+                HStack {
+                    Spacer()
+                    if tracks.count >= 8 {
+                        DesktopInlineTrackFilterField(query: $filterQuery)
+                    }
+                }
 
                 Divider()
 
@@ -721,13 +874,16 @@ private struct DesktopCollectionHeroPage: View {
                         "暂无歌曲",
                         systemImage: "music.note.list"
                     )
+                } else if filteredTracks.isEmpty {
+                    ContentUnavailableView.search(text: filterQuery)
+                        .padding(.vertical, 32)
                 } else {
                     LazyVStack(spacing: 2) {
-                        ForEach(Array(tracks.enumerated()), id: \.element.uniqueId) { offset, track in
+                        ForEach(Array(filteredTracks.enumerated()), id: \.element.uniqueId) { offset, track in
                             DesktopTrackRow(
                                 track: track,
                                 index: offset,
-                                tracks: tracks,
+                                tracks: filteredTracks,
                                 showsArtwork: true,
                                 onRemove: onRemove
                             )
@@ -747,12 +903,15 @@ private struct DesktopCollectionHeaderView: View {
     let eyebrow: String
     let title: String
     let authorLine: String
+    var onTapAuthor: (() -> Void)?
     let descriptionLine: String?
     let artworkURL: URL?
     let tracks: [any Playable]
     var isCollected: Bool?
+    var collectLabelPair: (uncollected: String, collected: String) = ("收藏", "已收藏")
     var onToggleCollect: (() -> Void)?
     var onStartRadio: (() -> Void)?
+    var onShare: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
 
@@ -781,10 +940,21 @@ private struct DesktopCollectionHeaderView: View {
                     .lineLimit(2)
 
                 if !authorLine.isEmpty {
-                    Text(authorLine)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(MusicTint.accent)
-                        .lineLimit(1)
+                    if let onTapAuthor {
+                        Button(action: onTapAuthor) {
+                            Text(authorLine)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(MusicTint.accent)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .help("查看主页")
+                    } else {
+                        Text(authorLine)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(MusicTint.accent)
+                            .lineLimit(1)
+                    }
                 }
 
                 if let descriptionLine, !descriptionLine.isEmpty {
@@ -829,9 +999,16 @@ private struct DesktopCollectionHeaderView: View {
                     if let isCollected, let onToggleCollect {
                         Button(action: onToggleCollect) {
                             Label(
-                                isCollected ? "已收藏" : "收藏",
-                                systemImage: isCollected ? "checkmark" : "plus.square.on.square"
+                                isCollected ? collectLabelPair.collected : collectLabelPair.uncollected,
+                                systemImage: isCollected ? "checkmark" : "plus"
                             )
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let onShare {
+                        Button(action: onShare) {
+                            Label("分享", systemImage: "square.and.arrow.up")
                         }
                         .buttonStyle(.bordered)
                     }

@@ -110,19 +110,28 @@ public struct QishuiCreatePlaylistResponse: Codable, Sendable {
     }
 }
 
-/// Collected playlist or album item returned by `GET /luna/pc/me/collection/mixed` (`GetMyMixedCollections`).
+/// Collected playlist, album, or artist item returned by `GET /luna/pc/me/collection/mixed` and `GET /luna/pc/user/collection/mixed`.
 public struct QishuiMixedCollectionItem: Codable, Equatable, Identifiable, Sendable {
     public var playlist: QishuiPlaylist?
     public var album: QishuiAlbum?
+    public var artist: QishuiArtist?
 
-    public init(playlist: QishuiPlaylist? = nil, album: QishuiAlbum? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case playlist
+        case album
+        case artist
+    }
+
+    public init(playlist: QishuiPlaylist? = nil, album: QishuiAlbum? = nil, artist: QishuiArtist? = nil) {
         self.playlist = playlist
         self.album = album
+        self.artist = artist
     }
 
     public var id: String {
         if let pid = playlist?.id, !pid.isEmpty { return "playlist:\(pid)" }
         if let aid = album?.id, !aid.isEmpty { return "album:\(aid)" }
+        if let arid = artist?.id, !arid.isEmpty { return "artist:\(arid)" }
         return UUID().uuidString
     }
 }

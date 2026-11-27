@@ -12,7 +12,9 @@ import TelegramDesignSystem
 /// - Official Qishui `CommentVipBadge` (`VIP` & `SVIP`), `ThumbUpSolid`/`ThumbUpOutline` digg (`type=1` / `type=3`), quote replies (`回复 @xxx：`), comment images, and `DeleteComment`
 /// - Interactive native Qishui Emoji Picker popover (`所有表情`)
 struct DesktopCommentsPane: View {
+    @Environment(DesktopAppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var session: QishuiSession
@@ -304,20 +306,30 @@ struct DesktopCommentsPane: View {
         let replyPrefix = item.replyTo.map { "回复 @\($0.authorName)：" } ?? ""
 
         return HStack(alignment: .top, spacing: 10) {
-            DesktopArtworkView(
-                url: item.authorAvatarURL,
-                side: avatarSide,
-                cornerRadius: avatarSide / 2
-            )
-            .frame(width: avatarSide, height: avatarSide)
-            .clipShape(Circle())
+            Button {
+                navigateToAuthor(of: item)
+            } label: {
+                DesktopArtworkView(
+                    url: item.authorAvatarURL,
+                    side: avatarSide,
+                    cornerRadius: avatarSide / 2
+                )
+                .frame(width: avatarSide, height: avatarSide)
+                .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .center, spacing: 5) {
-                    Text(item.authorName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.86))
-                        .lineLimit(1)
+                    Button {
+                        navigateToAuthor(of: item)
+                    } label: {
+                        Text(item.authorName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary.opacity(0.86))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
 
                     if item.authorVIPTier != .none {
                         QishuiCommentVIPBadge(tier: item.authorVIPTier)
@@ -629,6 +641,28 @@ struct DesktopCommentsPane: View {
         level2Cursor = ""
         level2HasMore = false
         clearQuote()
+    }
+
+    private func navigateToAuthor(of item: QishuiComment) {
+        if let artist = item.userArtistInfo?.artistBrief, !artist.id.isEmpty {
+            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                model.ui.isNowPlayingPresented = false
+            }
+            model.ui.navigate(to: .artist(artist))
+            return
+        }
+        guard let usr = item.user, !usr.id.isEmpty else { return }
+        if usr.id == session.profile?.id {
+            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                model.ui.isNowPlayingPresented = false
+            }
+            model.ui.openProfile()
+            return
+        }
+        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+            model.ui.isNowPlayingPresented = false
+        }
+        model.ui.navigate(to: .user(usr))
     }
 
     private func reloadForCurrentTrack() async {

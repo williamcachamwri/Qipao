@@ -40,6 +40,23 @@ struct DesktopRootView: View {
                 DesktopNewPlaylistSheet(track: target.track)
                     .environment(model)
             }
+            .sheet(isPresented: $ui.showsOpenLinkSheet) {
+                DesktopOpenShareLinkSheet()
+                    .environment(model)
+                    .environmentObject(catalog)
+                    .environmentObject(player)
+                    .environmentObject(library)
+            }
+            .onOpenURL { incomingURL in
+                Task {
+                    await catalog.resolveAndOpenShareInput(
+                        incomingURL.absoluteString,
+                        ui: model.ui,
+                        player: player,
+                        library: library
+                    )
+                }
+            }
             .task {
                 session.start()
                 await model.bootstrap()
@@ -393,15 +410,36 @@ struct DesktopSectionContentView: View {
             DesktopPlaylistsPane()
         case .downloaded:
             DesktopTrackPane(
-                title: "下载管理",
+                title: "下载与本地",
+                subtitle: "包含汽水无损离线缓存与本机导入的音频文件（支持直接拖入音频文件）",
                 tracks: DesktopPanes.downloaded(model),
-                emptyPrompt: "暂无已下载歌曲"
+                emptyPrompt: "暂无已下载或本地导入歌曲",
+                extraToolbarTitle: "导入本地音乐…",
+                extraToolbarIcon: "square.and.arrow.down",
+                extraToolbarAction: {
+                    Task {
+                        let count = await model.library.promptImportAudioFiles()
+                        if count > 0 {
+                            model.catalog.showToast("已导入 \(count) 首本地音乐")
+                        }
+                    }
+                },
+                acceptsAudioFileDrop: true
             )
         case .recent:
             DesktopTrackPane(
                 title: "历史播放",
                 tracks: DesktopPanes.recent(model),
-                emptyPrompt: "暂无最近播放记录"
+                emptyPrompt: "暂无最近播放记录",
+                onRemove: { removed in
+                    Task { await model.catalog.removeRecentTrack(removed, library: model.library) }
+                },
+                removeMenuLabel: "从历史播放移除",
+                destructiveToolbarTitle: "清空历史",
+                destructiveConfirmPrompt: "确定要清空全部历史播放记录吗？（将同步清理汽水音乐云端历史）",
+                destructiveToolbarAction: {
+                    Task { await model.catalog.clearAllRecentHistory(library: model.library) }
+                }
             )
         }
     }
@@ -420,8 +458,72 @@ struct DesktopRouteView: View {
             DesktopAlbumDetail(album: album)
         case let .artist(artist):
             DesktopArtistDetail(artist: artist)
+        case let .user(profile):
+            DesktopUserDetail(initialProfile: profile)
         case let .chart(_, title, subtitle, tracks):
             DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
         }
+    }
+}
+
+private struct DesktopOpenShareLinkSheet: View {
+    @Environment(DesktopAppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+
+    @State private var inputText = ""
+    @State private var isResolving = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("打开汽水分享口令或链接")
+                .font(.system(size: 16, weight: .semibold))
+
+            Text("粘贴来自汽水音乐或抖音的歌曲、歌单、专辑、歌手分享口令或短链（如 qishui.douyin.com/s/…），即可立即跳转或播放。")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            TextField("粘贴分享口令或 https:// 链接…", text: $inputText, axis: .vertical)
+                .lineLimit(2...4)
+                .textFieldStyle(.roundedBorder)
+                .onAppear {
+                    if inputText.isEmpty,
+                       let clip = NSPasteboard.general.string(forType: .string),
+                       (clip.contains("douyin.com") || clip.contains("qishui") || clip.contains("luna://")) {
+                        inputText = clip
+                    }
+                }
+
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button {
+                    let raw = inputText
+                    isResolving = true
+                    Task {
+                        await catalog.resolveAndOpenShareInput(
+                            raw,
+                            ui: model.ui,
+                            player: player,
+                            library: library
+                        )
+                        isResolving = false
+                        dismiss()
+                    }
+                } label: {
+                    Text(isResolving ? "正在解析…" : "立即打开")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MusicTint.accent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(isResolving || inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 4)
+        }
+        .padding(22)
+        .frame(width: 410)
     }
 }

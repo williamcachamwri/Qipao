@@ -18,15 +18,20 @@ public final class QishuiCatalogService: Sendable {
         try await client.get("/luna/pc/artists/\(artistID)")
     }
 
-    /// `GET /luna/pc/artists/{artist_id}/tracks` — fetches paginated songs by an artist.
+    /// `GET /luna/pc/artists/{artist_id}/tracks` — fetches paginated songs by an artist (`sortType`: `0` = 最热, `1` = 最新).
     public func listArtistTracks(
         artistID: String,
         cursor: String = "0",
-        count: Int = 50
+        count: Int = 50,
+        sortType: Int = 0
     ) async throws -> QishuiArtistTracksResponse {
         try await client.get(
             "/luna/pc/artists/\(artistID)/tracks",
-            query: ["cursor": cursor, "count": String(count)]
+            query: [
+                "cursor": cursor,
+                "count": String(count),
+                "sort_type": String(sortType)
+            ]
         )
     }
 
@@ -52,6 +57,34 @@ public final class QishuiCatalogService: Sendable {
     public func setAlbumCollected(albumID: String, collected: Bool) async throws {
         let path = collected ? "/luna/pc/me/collection/album" : "/luna/pc/me/collection/album/delete"
         _ = try await client.postDictionary(path, body: ["album_ids": [albumID]]) as QishuiEmptyResponse
+    }
+
+    /// `POST /luna/pc/me/collection/artist` or `/delete` — follows/collects or unfollows an artist on Qishui cloud.
+    public func setArtistCollected(artistID: String, collected: Bool) async throws {
+        let path = collected ? "/luna/pc/me/collection/artist" : "/luna/pc/me/collection/artist/delete"
+        _ = try await client.postDictionary(path, body: ["artist_ids": [artistID]]) as QishuiEmptyResponse
+    }
+
+    /// `GET /luna/pc/share_info` — generates official Qishui share command & URL (`itemType`: `"track"`, `"playlist"`, `"album"`, `"artist"`).
+    public func getShareInfo(itemType: String, itemID: String) async throws -> QishuiShareInfoResponse {
+        let resp: QishuiShareInfoResponse = try await client.get(
+            "/luna/pc/share_info",
+            query: [
+                "item_type": itemType,
+                "item_id": itemID,
+                "scene": "pc_share"
+            ]
+        )
+        Task.detached(priority: .utility) { [client] in
+            let _: QishuiEmptyResponse? = try? await client.postDictionary(
+                "/luna/pc/count/shared",
+                body: [
+                    "items": [["item_id": itemID, "item_type": itemType]],
+                    "share_platform": "copy_link"
+                ]
+            )
+        }
+        return resp
     }
 
     /// `POST /luna/dislike` — marks a song or video as disliked (`1`=track, `2`=ugc_video, `3`=mv, `4`=ugc_clip) to train Qishui recommendations.
