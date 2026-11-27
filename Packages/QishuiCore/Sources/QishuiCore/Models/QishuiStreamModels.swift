@@ -81,14 +81,39 @@ public struct QishuiTrackV2Response: Codable, Sendable {
 public struct QishuiTrackPlayerPayload: Codable, Sendable {
     public var mediaID: String?
     public var expireAt: Int64?
+    public var videoModelType: Int?
     public var videoModelString: String?
     public var urlPlayerInfo: String?
 
     enum CodingKeys: String, CodingKey {
         case mediaID = "media_id"
         case expireAt = "expire_at"
+        case videoModelType = "video_model_type"
         case videoModelString = "video_model"
         case urlPlayerInfo = "url_player_info"
+    }
+
+    public init(
+        mediaID: String? = nil,
+        expireAt: Int64? = nil,
+        videoModelType: Int? = nil,
+        videoModelString: String? = nil,
+        urlPlayerInfo: String? = nil
+    ) {
+        self.mediaID = mediaID
+        self.expireAt = expireAt
+        self.videoModelType = videoModelType
+        self.videoModelString = videoModelString
+        self.urlPlayerInfo = urlPlayerInfo
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.mediaID = QishuiFlexibleDecode.string(from: c, forKey: .mediaID)
+        self.expireAt = QishuiFlexibleDecode.int64(from: c, forKey: .expireAt)
+        self.videoModelType = QishuiFlexibleDecode.int(from: c, forKey: .videoModelType)
+        self.videoModelString = try? c.decodeIfPresent(String.self, forKey: .videoModelString)
+        self.urlPlayerInfo = try? c.decodeIfPresent(String.self, forKey: .urlPlayerInfo)
     }
 
     public func parsedVideoStreams() -> [QishuiVideoStreamEntry] {
@@ -98,6 +123,101 @@ public struct QishuiTrackPlayerPayload: Codable, Sendable {
             return []
         }
         return decoded.allEntries
+    }
+}
+
+/// Response from `POST /luna/pc/video_v2` (`GetVideoV2`) for `ugc_video` and `mv` entities.
+public struct QishuiVideoV2Response: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var video: QishuiVideo?
+    public var playerInfos: [QishuiTrackPlayerPayload]?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case video
+        case playerInfos = "player_infos"
+    }
+
+    public var primaryPlayerPayload: QishuiTrackPlayerPayload? {
+        if let full = playerInfos?.first(where: { $0.videoModelType == 1 }) {
+            return full
+        }
+        return playerInfos?.first
+    }
+}
+
+/// Fallback `url_player_info` response (`Result.Data.PlayInfoList[]` used by both `track_v2` and `video_v2`).
+public struct QishuiURLPlayerInfoResponse: Decodable, Sendable {
+    public struct ResultPayload: Decodable, Sendable {
+        public struct DataPayload: Decodable, Sendable {
+            public let playInfoList: [PlayInfoItem]?
+
+            enum CodingKeys: String, CodingKey {
+                case playInfoList = "PlayInfoList"
+            }
+        }
+        public let data: DataPayload?
+
+        enum CodingKeys: String, CodingKey {
+            case data = "Data"
+        }
+    }
+
+    public struct PlayInfoItem: Decodable, Sendable {
+        public let mainPlayURL: String?
+        public let backupPlayURL: String?
+        public let quality: String?
+        public let bitrate: Int?
+        public let playAuth: String?
+
+        enum CodingKeys: String, CodingKey {
+            case mainPlayURL = "MainPlayUrl"
+            case backupPlayURL = "BackupPlayUrl"
+            case quality = "Quality"
+            case bitrate = "Bitrate"
+            case playAuth = "PlayAuth"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.mainPlayURL = try? c.decodeIfPresent(String.self, forKey: .mainPlayURL)
+            self.backupPlayURL = try? c.decodeIfPresent(String.self, forKey: .backupPlayURL)
+            self.quality = try? c.decodeIfPresent(String.self, forKey: .quality)
+            self.bitrate = QishuiFlexibleDecode.int(from: c, forKey: .bitrate)
+            self.playAuth = try? c.decodeIfPresent(String.self, forKey: .playAuth)
+        }
+
+        public func asStreamEntry() -> QishuiVideoStreamEntry? {
+            guard let mainPlayURL, !mainPlayURL.isEmpty else { return nil }
+            let enc: QishuiEncryptInfo? = {
+                guard let playAuth, !playAuth.isEmpty else { return nil }
+                return QishuiEncryptInfo(encrypt: true, kid: nil, spadeA: playAuth, encryptionMethod: nil)
+            }()
+            return QishuiVideoStreamEntry(
+                mainURL: mainPlayURL,
+                backupURL: backupPlayURL,
+                backupURL1: nil,
+                videoMeta: QishuiVideoMeta(
+                    quality: quality ?? "highest",
+                    vtype: "mp4",
+                    bitrate: bitrate ?? 256_000,
+                    codecType: nil,
+                    size: nil,
+                    fileHash: nil
+                ),
+                encryptInfo: enc
+            )
+        }
+    }
+
+    public let result: ResultPayload?
+
+    enum CodingKeys: String, CodingKey {
+        case result = "Result"
+    }
+
+    public var streamEntries: [QishuiVideoStreamEntry] {
+        (result?.data?.playInfoList ?? []).compactMap { $0.asStreamEntry() }
     }
 }
 

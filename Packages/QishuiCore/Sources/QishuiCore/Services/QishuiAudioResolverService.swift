@@ -1,10 +1,11 @@
 import DoniLyrics
 import Foundation
 
-/// Resolved, ready-to-play decrypted local audio asset + parsed KRC/LRC lyrics for a Qishui track.
+/// Resolved, ready-to-play decrypted local audio/video asset + parsed KRC/LRC lyrics for a Qishui track or video.
 public struct ResolvedQishuiPlayback: Sendable {
     public let trackID: String
     public let localFileURL: URL
+    public let isVideoStream: Bool
     public let activeQuality: QishuiAudioQuality
     public let availableQualities: [QishuiAudioQuality]
     public let bitrate: Int
@@ -14,9 +15,9 @@ public struct ResolvedQishuiPlayback: Sendable {
     public let isPureMusic: Bool
 }
 
-/// Resolves `POST /luna/pc/track_v2`, selects the best stream matching the user's preferred `QishuiAudioQuality`,
-/// races `backup_url` / `main_url` CDN mirrors, decrypts ISO-BMFF `cenc` AES-128-CTR in-memory via `CencMp4Decryptor`,
-/// and caches unencrypted `.m4a` files for instant zero-latency `AVAudioPlayer` playback.
+/// Resolves `POST /luna/pc/track_v2` (for `track` and `ugc_clip`) and `POST /luna/pc/video_v2` (for `ugc_video` and `mv`),
+/// supports `url_player_info` (`PlayInfoList`) fallbacks, decrypts ISO-BMFF `cenc` AES-128-CTR via `CencMp4Decryptor`,
+/// and caches unencrypted `.m4a` / `.mp4` files for instant native playback.
 public actor QishuiAudioResolverService {
     public static let shared = QishuiAudioResolverService()
 
@@ -27,17 +28,19 @@ public actor QishuiAudioResolverService {
     public init(client: QishuiHTTPClient = .shared) {
         self.client = client
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 6.5
-        config.timeoutIntervalForResource = 45
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 60
         self.downloadSession = URLSession(configuration: config)
     }
 
     public func resolvePlayback(
         trackID: String,
+        mediaType: String = "track",
         preferredQuality: QishuiAudioQuality = .highest,
         persistToDownloads: Bool = false
     ) async throws -> ResolvedQishuiPlayback {
-        let taskKey = "\(trackID)|\(preferredQuality.rawValue)|\(persistToDownloads)"
+        let normalizedType = Self.normalizeMediaType(mediaType)
+        let taskKey = "\(trackID)|\(normalizedType)|\(preferredQuality.rawValue)|\(persistToDownloads)"
         if let existing = inFlightTasks[taskKey] {
             return try await existing.value
         }
@@ -45,6 +48,7 @@ public actor QishuiAudioResolverService {
         let task = Task<ResolvedQishuiPlayback, Error> {
             try await self.performResolve(
                 trackID: trackID,
+                mediaType: normalizedType,
                 preferredQuality: preferredQuality,
                 persistToDownloads: persistToDownloads
             )
@@ -55,12 +59,16 @@ public actor QishuiAudioResolverService {
     }
 
     /// Fetches only lyrics + track metadata from `track_v2` when audio is already cached locally.
-    public func fetchLyrics(trackID: String) async throws -> (lines: [LyricLine], isPureMusic: Bool) {
+    public func fetchLyrics(trackID: String, mediaType: String = "track") async throws -> (lines: [LyricLine], isPureMusic: Bool) {
+        let normalized = Self.normalizeMediaType(mediaType)
+        if normalized == "ugc_video" || normalized == "mv" {
+            return ([], false)
+        }
         let resp: QishuiTrackV2Response = try await client.postDictionary(
             "/luna/pc/track_v2",
             body: [
                 "track_id": trackID,
-                "media_type": "track",
+                "media_type": normalized,
                 "queue_type": "feed"
             ]
         )
@@ -95,30 +103,138 @@ public actor QishuiAudioResolverService {
         return freed
     }
 
-    private func performResolve(
-        trackID: String,
-        preferredQuality: QishuiAudioQuality,
-        persistToDownloads: Bool
-    ) async throws -> ResolvedQishuiPlayback {
+    private static func normalizeMediaType(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed {
+        case "ugc_video", "mv", "ugc_clip", "track":
+            return trimmed
+        default:
+            return "track"
+        }
+    }
+
+    private struct StreamBundle {
+        let entries: [QishuiVideoStreamEntry]
+        let isVideo: Bool
+        let trackMetadata: QishuiTrack?
+        let lyricLines: [LyricLine]
+        let isPureMusic: Bool
+    }
+
+    private func fetchStreamBundle(trackID: String, mediaType: String) async throws -> StreamBundle {
+        if mediaType == "ugc_video" || mediaType == "mv" {
+            if let videoBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: mediaType),
+               !videoBundle.entries.isEmpty {
+                return videoBundle
+            }
+            let altType = mediaType == "mv" ? "ugc_video" : "mv"
+            if let altBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: altType),
+               !altBundle.entries.isEmpty {
+                return altBundle
+            }
+        }
+
+        // Track / ugc_clip path (with automatic fallback to ugc_clip & video_v2 when unknown)
+        let candidateTrackTypes = mediaType == "ugc_clip" ? ["ugc_clip", "track"] : ["track", "ugc_clip"]
+        for tType in candidateTrackTypes {
+            if let trackBundle = try? await fetchFromTrackV2(trackID: trackID, mediaType: tType),
+               !trackBundle.entries.isEmpty {
+                return trackBundle
+            }
+        }
+
+        // Final fallback: ID might be a video (`ugc_video` / `mv`) whose mediaType wasn't tagged upstream
+        for vType in ["ugc_video", "mv"] {
+            if let videoBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: vType),
+               !videoBundle.entries.isEmpty {
+                return videoBundle
+            }
+        }
+
+        // Return lyric/meta from track_v2 even if streams were empty so public share fallback can still run
+        if let bare = try? await fetchFromTrackV2(trackID: trackID, mediaType: mediaType) {
+            return bare
+        }
+        return StreamBundle(entries: [], isVideo: mediaType == "ugc_video" || mediaType == "mv", trackMetadata: nil, lyricLines: [], isPureMusic: false)
+    }
+
+    private func fetchFromTrackV2(trackID: String, mediaType: String) async throws -> StreamBundle {
         let resp: QishuiTrackV2Response = try await client.postDictionary(
             "/luna/pc/track_v2",
             body: [
                 "track_id": trackID,
-                "media_type": "track",
+                "media_type": mediaType,
                 "queue_type": "feed"
             ]
         )
+        var entries = resp.trackPlayer?.parsedVideoStreams() ?? []
+        if entries.isEmpty, let infoURL = resp.trackPlayer?.urlPlayerInfo, !infoURL.isEmpty {
+            entries = (try? await fetchEntriesFromURLPlayerInfo(infoURL)) ?? []
+        }
+        var updatedTrack = resp.track
+        if updatedTrack?.mediaType == nil {
+            updatedTrack?.mediaType = mediaType
+        }
+        return StreamBundle(
+            entries: entries,
+            isVideo: false,
+            trackMetadata: updatedTrack,
+            lyricLines: QishuiLyricConverter.parse(resp.lyric),
+            isPureMusic: resp.lyric?.isPureMusic == true
+        )
+    }
 
-        let lyricLines = QishuiLyricConverter.parse(resp.lyric)
-        let isPure = resp.lyric?.isPureMusic == true
-        let entries = resp.trackPlayer?.parsedVideoStreams() ?? []
+    private func fetchFromVideoV2(videoID: String, videoType: String) async throws -> StreamBundle {
+        let resp: QishuiVideoV2Response = try await client.postDictionary(
+            "/luna/pc/video_v2",
+            body: [
+                "video_id": videoID,
+                "type": videoType,
+                "queue_type": "feed"
+            ]
+        )
+        let payload = resp.primaryPlayerPayload
+        var entries = payload?.parsedVideoStreams() ?? []
+        if entries.isEmpty, let infoURL = payload?.urlPlayerInfo, !infoURL.isEmpty {
+            entries = (try? await fetchEntriesFromURLPlayerInfo(infoURL)) ?? []
+        }
+        return StreamBundle(
+            entries: entries,
+            isVideo: true,
+            trackMetadata: resp.video?.asPlayableTrack(),
+            lyricLines: [],
+            isPureMusic: false
+        )
+    }
+
+    private func fetchEntriesFromURLPlayerInfo(_ urlString: String) async throws -> [QishuiVideoStreamEntry] {
+        guard let url = URL(string: urlString) else { return [] }
+        var req = URLRequest(url: url)
+        req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
+        let (data, response) = try await downloadSession.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            return []
+        }
+        let parsed = try JSONDecoder().decode(QishuiURLPlayerInfoResponse.self, from: data)
+        return parsed.streamEntries
+    }
+
+    private func performResolve(
+        trackID: String,
+        mediaType: String,
+        preferredQuality: QishuiAudioQuality,
+        persistToDownloads: Bool
+    ) async throws -> ResolvedQishuiPlayback {
+        let bundle = try await fetchStreamBundle(trackID: trackID, mediaType: mediaType)
+        let entries = bundle.entries
 
         let availableQualities: [QishuiAudioQuality] = entries.compactMap { entry in
             guard let q = entry.videoMeta?.quality else { return nil }
             return QishuiAudioQuality(rawValue: q)
         }
 
-        // Pick best matching stream entry
+        // Pick best matching stream entry (for videos, quality strings can be "720p" / "1080p" / "normal" / "high")
         var selectedEntry: QishuiVideoStreamEntry?
         var selectedQuality: QishuiAudioQuality = preferredQuality
         for candidateQuality in preferredQuality.fallbackPreferenceOrder {
@@ -129,38 +245,41 @@ public actor QishuiAudioResolverService {
             }
         }
         if selectedEntry == nil {
-            selectedEntry = entries.first
+            // For video streams where quality labels are resolution-based, pick highest bitrate
+            selectedEntry = entries.max(by: { ($0.videoMeta?.bitrate ?? 0) < ($1.videoMeta?.bitrate ?? 0) }) ?? entries.first
             if let q = selectedEntry?.videoMeta?.quality, let parsedQ = QishuiAudioQuality(rawValue: q) {
                 selectedQuality = parsedQ
             }
         }
 
+        let fileExt = bundle.isVideo ? "mp4" : "m4a"
         let targetDir = persistToDownloads ? Self.offlineDownloadsDirectory : Self.streamCacheDirectory
-        let targetFile = targetDir.appendingPathComponent("\(trackID)_\(selectedQuality.rawValue).m4a")
+        let qualityToken = selectedEntry?.videoMeta?.quality ?? selectedQuality.rawValue
+        let safeToken = qualityToken.replacingOccurrences(of: "/", with: "_")
+        let targetFile = targetDir.appendingPathComponent("\(trackID)_\(safeToken).\(fileExt)")
 
-        // Serve directly from disk if already decrypted and valid
         if FileManager.default.fileExists(atPath: targetFile.path),
            let attrs = try? FileManager.default.attributesOfItem(atPath: targetFile.path),
            let fileSize = attrs[.size] as? Int64, fileSize > 4096 {
             return ResolvedQishuiPlayback(
                 trackID: trackID,
                 localFileURL: targetFile,
+                isVideoStream: bundle.isVideo,
                 activeQuality: selectedQuality,
                 availableQualities: availableQualities,
                 bitrate: selectedEntry?.videoMeta?.bitrate ?? 256_000,
-                codec: selectedEntry?.videoMeta?.codecType ?? "aac",
-                trackMetadata: resp.track,
-                lyricLines: lyricLines,
-                isPureMusic: isPure
+                codec: selectedEntry?.videoMeta?.codecType ?? (bundle.isVideo ? "h264" : "aac"),
+                trackMetadata: bundle.trackMetadata,
+                lyricLines: bundle.lyricLines,
+                isPureMusic: bundle.isPureMusic
             )
         }
 
-        // Download & decrypt stream (with fallback to share/track if needed)
         if let entry = selectedEntry, !entry.candidateURLs.isEmpty {
             let rawBytes = try await downloadFromCandidateMirrors(entry.candidateURLs)
             let decryptedBytes: Data
-            if entry.encryptInfo?.encrypt == true,
-               let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty {
+            if let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty,
+               entry.encryptInfo?.encrypt != false {
                 guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
                     throw QishuiAPIError.decryptionFailed("Unable to decode Spade stream key.")
                 }
@@ -177,30 +296,32 @@ public actor QishuiAudioResolverService {
             return ResolvedQishuiPlayback(
                 trackID: trackID,
                 localFileURL: targetFile,
+                isVideoStream: bundle.isVideo,
                 activeQuality: selectedQuality,
                 availableQualities: availableQualities,
                 bitrate: entry.videoMeta?.bitrate ?? 256_000,
-                codec: entry.videoMeta?.codecType ?? "aac",
-                trackMetadata: resp.track,
-                lyricLines: lyricLines,
-                isPureMusic: isPure
+                codec: entry.videoMeta?.codecType ?? (bundle.isVideo ? "h264" : "aac"),
+                trackMetadata: bundle.trackMetadata,
+                lyricLines: bundle.lyricLines,
+                isPureMusic: bundle.isPureMusic
             )
         }
 
-        // Public Douyin/Qishui share page fallback (`_ROUTER_DATA` unencrypted `douyinvod.com` URL)
+        // Public Douyin/Qishui share page fallback
         if let fallbackURL = try await resolvePublicShareFallbackURL(trackID: trackID) {
             let bytes = try await downloadFromCandidateMirrors([fallbackURL])
             try bytes.write(to: targetFile, options: .atomic)
             return ResolvedQishuiPlayback(
                 trackID: trackID,
                 localFileURL: targetFile,
+                isVideoStream: bundle.isVideo,
                 activeQuality: .medium,
                 availableQualities: [.medium],
                 bitrate: 128_000,
                 codec: "aac",
-                trackMetadata: resp.track,
-                lyricLines: lyricLines,
-                isPureMusic: isPure
+                trackMetadata: bundle.trackMetadata,
+                lyricLines: bundle.lyricLines,
+                isPureMusic: bundle.isPureMusic
             )
         }
 

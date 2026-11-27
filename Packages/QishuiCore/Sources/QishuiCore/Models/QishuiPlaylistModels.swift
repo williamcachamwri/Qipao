@@ -44,14 +44,14 @@ public struct QishuiPlaylist: Codable, Equatable, Hashable, Identifiable, Sendab
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.title = (try? c.decode(String.self, forKey: .title)) ?? ""
         self.desc = try? c.decodeIfPresent(String.self, forKey: .desc)
-        self.countTracks = try? c.decodeIfPresent(Int.self, forKey: .countTracks)
+        self.countTracks = QishuiFlexibleDecode.int(from: c, forKey: .countTracks)
         self.urlCover = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlCover)
         self.owner = try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .owner)
-        self.isPrivate = try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)
-        self.type = try? c.decodeIfPresent(Int.self, forKey: .type)
+        self.isPrivate = QishuiFlexibleDecode.bool(from: c, forKey: .isPrivate)
+        self.type = QishuiFlexibleDecode.int(from: c, forKey: .type)
     }
 
     public var coverURL: URL? {

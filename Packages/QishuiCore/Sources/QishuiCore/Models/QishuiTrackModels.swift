@@ -19,15 +19,19 @@ public struct QishuiTrackLabelInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Qishui song entity (`track`).
+/// Qishui song entity (`track` / `ugc_clip` / converted `QishuiVideo`).
 public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
+    public var subName: String?
+    /// Media type from GoAPI: `"track"`, `"ugc_clip"`, `"ugc_video"`, or `"mv"`.
+    public var mediaType: String?
     /// Duration in milliseconds (`184298` = 184.298s).
     public var durationMs: Int?
     public var album: QishuiAlbum?
     public var artists: [QishuiArtist]?
     public var vid: String?
+    public var directCoverURL: QishuiURLInfo?
     public var state: QishuiTrackState?
     public var stats: QishuiTrackStats?
     public var chorus: QishuiChorus?
@@ -37,10 +41,13 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     enum CodingKeys: String, CodingKey {
         case id
         case name
+        case subName = "sub_name"
+        case mediaType = "media_type"
         case durationMs = "duration"
         case album
         case artists
         case vid
+        case directCoverURL = "cover_url"
         case state
         case stats
         case chorus
@@ -51,10 +58,13 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     public init(
         id: String,
         name: String,
+        subName: String? = nil,
+        mediaType: String? = "track",
         durationMs: Int? = nil,
         album: QishuiAlbum? = nil,
         artists: [QishuiArtist]? = nil,
         vid: String? = nil,
+        directCoverURL: QishuiURLInfo? = nil,
         state: QishuiTrackState? = nil,
         stats: QishuiTrackStats? = nil,
         chorus: QishuiChorus? = nil,
@@ -63,10 +73,13 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     ) {
         self.id = id
         self.name = name
+        self.subName = subName
+        self.mediaType = mediaType
         self.durationMs = durationMs
         self.album = album
         self.artists = artists
         self.vid = vid
+        self.directCoverURL = directCoverURL
         self.state = state
         self.stats = stats
         self.chorus = chorus
@@ -78,15 +91,28 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        self.subName = try? c.decodeIfPresent(String.self, forKey: .subName)
+        self.mediaType = (try? c.decodeIfPresent(String.self, forKey: .mediaType)) ?? "track"
         self.durationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
         self.album = try? c.decodeIfPresent(QishuiAlbum.self, forKey: .album)
         self.artists = try? c.decodeIfPresent([QishuiArtist].self, forKey: .artists)
-        self.vid = try? c.decodeIfPresent(String.self, forKey: .vid)
+        self.vid = QishuiFlexibleDecode.string(from: c, forKey: .vid)
+        self.directCoverURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .directCoverURL)
         self.state = try? c.decodeIfPresent(QishuiTrackState.self, forKey: .state)
         self.stats = try? c.decodeIfPresent(QishuiTrackStats.self, forKey: .stats)
         self.chorus = try? c.decodeIfPresent(QishuiChorus.self, forKey: .chorus)
         self.bitRates = try? c.decodeIfPresent([QishuiBitRateDescriptor].self, forKey: .bitRates)
         self.labelInfo = try? c.decodeIfPresent(QishuiTrackLabelInfo.self, forKey: .labelInfo)
+    }
+
+    public var effectiveMediaType: String {
+        let trimmed = (mediaType ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "track" : trimmed
+    }
+
+    public var isVideoEntity: Bool {
+        let mt = effectiveMediaType
+        return mt == "ugc_video" || mt == "mv"
     }
 
     public var isVIPOnly: Bool {
@@ -95,7 +121,10 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public var durationSeconds: Int? {
         guard let ms = durationMs, ms > 0 else { return nil }
-        return max(1, Int((Double(ms) / 1000.0).rounded()))
+        if ms > 1_000 {
+            return max(1, Int((Double(ms) / 1000.0).rounded()))
+        }
+        return ms
     }
 
     public var artistDisplayName: String {
@@ -108,14 +137,18 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     }
 
     public func coverURL(sidePixels: Int = 600) -> URL? {
-        album?.urlCover?.resolvedURL(sidePixels: sidePixels)
+        directCoverURL?.resolvedURL(sidePixels: sidePixels)
+            ?? album?.urlCover?.resolvedURL(sidePixels: sidePixels)
             ?? artists?.first?.urlAvatar?.resolvedURL(sidePixels: sidePixels)
     }
 
-    /// Converts a live Qishui track into Doni's `StoreTrack` schema (`fileId == 2` encodes `only_vip_playable` for cached rows).
+    /// Converts a live Qishui track or video into `StoreTrack` (`mimeType` encodes exact Qishui `media_type`).
     public func toStoreTrack(date: Int64 = Int64(Date().timeIntervalSince1970), localPath: String? = nil) -> StoreTrack {
         let maxSize = bitRates?.compactMap(\.size).max() ?? 0
         let coverStr = coverURL(sidePixels: 640)?.absoluteString
+        let mt = effectiveMediaType
+        let encodedMime = isVideoEntity ? "video/mp4;qishui=\(mt)" : "audio/mp4;qishui=\(mt)"
+        let ext = isVideoEntity ? "mp4" : "m4a"
         return StoreTrack(
             uniqueId: id,
             chatId: 386_088,
@@ -124,14 +157,122 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
             coverFileId: coverStr != nil ? 1 : nil,
             title: name,
             performer: artistDisplayName,
-            fileName: albumDisplayName.isEmpty ? "\(name).m4a" : albumDisplayName,
+            fileName: albumDisplayName.isEmpty ? "\(name).\(ext)" : albumDisplayName,
             duration: durationSeconds,
             size: maxSize,
             date: date,
             localPath: localPath,
             miniArtwork: nil,
             coverUniqueId: coverStr,
-            mimeType: "audio/mp4"
+            mimeType: encodedMime
+        )
+    }
+}
+
+/// Qishui MV / Douyin UGC music video entity (`entity.video`, `mvs[]`, `hot_mvs[]`).
+public struct QishuiVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var videoID: String
+    public var type: String?
+    public var title: String
+    public var coverURLInfo: QishuiURLInfo?
+    public var imageURLInfo: QishuiURLInfo?
+    public var artists: [QishuiArtist]?
+    public var album: QishuiAlbum?
+    public var durationMs: Int?
+    public var vid: String?
+    public var width: Int?
+    public var height: Int?
+    public var state: QishuiTrackState?
+    public var stats: QishuiTrackStats?
+    public var labelInfo: QishuiTrackLabelInfo?
+
+    public var id: String { videoID }
+
+    enum CodingKeys: String, CodingKey {
+        case videoID = "video_id"
+        case id
+        case type
+        case mediaType = "media_type"
+        case title
+        case name
+        case coverURLInfo = "cover_url"
+        case imageURLInfo = "image_url"
+        case artists
+        case album
+        case durationMs = "duration"
+        case vid
+        case width
+        case height
+        case state
+        case stats
+        case labelInfo = "label_info"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.videoID = QishuiFlexibleDecode.string(from: c, forKey: .videoID)
+            ?? QishuiFlexibleDecode.string(from: c, forKey: .id)
+            ?? ""
+        self.type = (try? c.decodeIfPresent(String.self, forKey: .type))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .mediaType))
+            ?? "ugc_video"
+        self.title = (try? c.decodeIfPresent(String.self, forKey: .title))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .name))
+            ?? ""
+        self.coverURLInfo = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .coverURLInfo)
+        self.imageURLInfo = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .imageURLInfo)
+        self.artists = try? c.decodeIfPresent([QishuiArtist].self, forKey: .artists)
+        self.album = try? c.decodeIfPresent(QishuiAlbum.self, forKey: .album)
+        self.durationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
+        self.vid = QishuiFlexibleDecode.string(from: c, forKey: .vid)
+        self.width = QishuiFlexibleDecode.int(from: c, forKey: .width)
+        self.height = QishuiFlexibleDecode.int(from: c, forKey: .height)
+        self.state = try? c.decodeIfPresent(QishuiTrackState.self, forKey: .state)
+        self.stats = try? c.decodeIfPresent(QishuiTrackStats.self, forKey: .stats)
+        self.labelInfo = try? c.decodeIfPresent(QishuiTrackLabelInfo.self, forKey: .labelInfo)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(videoID, forKey: .videoID)
+        try c.encodeIfPresent(type, forKey: .type)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(coverURLInfo, forKey: .coverURLInfo)
+        try c.encodeIfPresent(imageURLInfo, forKey: .imageURLInfo)
+        try c.encodeIfPresent(artists, forKey: .artists)
+        try c.encodeIfPresent(album, forKey: .album)
+        try c.encodeIfPresent(durationMs, forKey: .durationMs)
+        try c.encodeIfPresent(vid, forKey: .vid)
+        try c.encodeIfPresent(width, forKey: .width)
+        try c.encodeIfPresent(height, forKey: .height)
+        try c.encodeIfPresent(state, forKey: .state)
+        try c.encodeIfPresent(stats, forKey: .stats)
+        try c.encodeIfPresent(labelInfo, forKey: .labelInfo)
+    }
+
+    /// Adapts a Qishui MV or Douyin `ugc_video` into `QishuiTrack` so queues, playlists, search, and `Player` handle it uniformly.
+    public func asPlayableTrack() -> QishuiTrack? {
+        guard !videoID.isEmpty else { return nil }
+        let normalizedType: String = {
+            let raw = (type ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw == "mv" || raw == "ugc_video" { return raw }
+            return "ugc_video"
+        }()
+        return QishuiTrack(
+            id: videoID,
+            name: title.isEmpty ? "视频音乐" : title,
+            subName: nil,
+            mediaType: normalizedType,
+            durationMs: durationMs,
+            album: album,
+            artists: artists,
+            vid: vid,
+            directCoverURL: coverURLInfo ?? imageURLInfo,
+            state: state,
+            stats: stats,
+            chorus: nil,
+            bitRates: nil,
+            labelInfo: labelInfo
         )
     }
 }
@@ -181,6 +322,7 @@ public struct QishuiMediaEnvelope: Codable, Equatable, Sendable {
     public struct Entity: Codable, Equatable, Sendable {
         public var track: QishuiTrack?
         public var trackWrapper: TrackWrapper?
+        public var video: QishuiVideo?
         public var playlist: QishuiPlaylist?
         public var album: QishuiAlbum?
         public var artist: QishuiArtist?
@@ -188,6 +330,7 @@ public struct QishuiMediaEnvelope: Codable, Equatable, Sendable {
         enum CodingKeys: String, CodingKey {
             case track
             case trackWrapper = "track_wrapper"
+            case video
             case playlist
             case album
             case artist
@@ -199,6 +342,6 @@ public struct QishuiMediaEnvelope: Codable, Equatable, Sendable {
     }
 
     public var resolvedTrack: QishuiTrack? {
-        entity?.track ?? entity?.trackWrapper?.track
+        entity?.track ?? entity?.trackWrapper?.track ?? entity?.video?.asPlayableTrack()
     }
 }

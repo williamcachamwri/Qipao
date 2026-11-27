@@ -48,14 +48,14 @@ public struct QishuiAlbum: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        self.releaseDate = try? c.decodeIfPresent(Int64.self, forKey: .releaseDate)
+        self.releaseDate = QishuiFlexibleDecode.int64(from: c, forKey: .releaseDate)
         self.urlCover = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlCover)
         self.urlPlayerBg = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlPlayerBg)
         self.backgroundColor = try? c.decodeIfPresent(String.self, forKey: .backgroundColor)
         self.artists = try? c.decodeIfPresent([QishuiArtist].self, forKey: .artists)
-        self.countTracks = try? c.decodeIfPresent(Int.self, forKey: .countTracks)
+        self.countTracks = QishuiFlexibleDecode.int(from: c, forKey: .countTracks)
         self.desc = try? c.decodeIfPresent(String.self, forKey: .desc)
     }
 
@@ -73,10 +73,17 @@ public struct QishuiAlbumDetailResponse: Codable, Sendable {
     public var statusInfo: QishuiStatusInfo?
     public var album: QishuiAlbum?
     public var tracks: [QishuiTrack]?
+    public var mvs: [QishuiVideo]?
 
     enum CodingKeys: String, CodingKey {
         case statusInfo = "status_info"
         case album
         case tracks
+        case mvs
+    }
+
+    public var allPlayableTracks: [QishuiTrack] {
+        let mvTracks = (mvs ?? []).compactMap { $0.asPlayableTrack() }
+        return (tracks ?? []) + mvTracks
     }
 }

@@ -215,4 +215,52 @@ struct QishuiCoreTests {
             #expect(repliesResp.replyInfos != nil)
         }
     }
+
+    @Test("QishuiVideo envelope, ugc_clip media_type, and URLPlayerInfo PlayInfoList decode cleanly")
+    func videoAndPlayInfoDecoding() throws {
+        let envelopeJSON = """
+        {
+          "id": "7412345678901234567",
+          "type": "video_track_mix",
+          "entity": {
+            "video": {
+              "video_id": "7412345678901234567",
+              "type": "ugc_video",
+              "title": "晴天 现场版",
+              "duration": "215400",
+              "artists": [{"id": "668116", "name": "周杰伦"}]
+            }
+          }
+        }
+        """
+        let env = try JSONDecoder().decode(QishuiMediaEnvelope.self, from: Data(envelopeJSON.utf8))
+        let adapted = try #require(env.resolvedTrack)
+        #expect(adapted.id == "7412345678901234567")
+        #expect(adapted.effectiveMediaType == "ugc_video")
+        #expect(adapted.isVideoEntity == true)
+        #expect(adapted.durationSeconds == 215)
+        let store = adapted.toStoreTrack()
+        #expect(store.mimeType == "video/mp4;qishui=ugc_video")
+
+        let playInfoJSON = """
+        {
+          "Result": {
+            "Data": {
+              "PlayInfoList": [
+                {
+                  "MainPlayUrl": "https://v3-luna.douyinvod.com/example/main.mp4",
+                  "BackupPlayUrl": "https://v6-luna.douyinvod.com/example/backup.mp4",
+                  "Quality": "720p",
+                  "Bitrate": "980000",
+                  "PlayAuth": "kLwey1C3Lcx9hDX/frgy8k68NvV/uTf1fL8swWW4GPJShRqurg=="
+                }
+              ]
+            }
+          }
+        }
+        """
+        let fallback = try JSONDecoder().decode(QishuiURLPlayerInfoResponse.self, from: Data(playInfoJSON.utf8))
+        #expect(fallback.streamEntries.count == 1)
+        #expect(fallback.streamEntries.first?.encryptInfo?.spadeA == "kLwey1C3Lcx9hDX/frgy8k68NvV/uTf1fL8swWW4GPJShRqurg==")
+    }
 }

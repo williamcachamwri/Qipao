@@ -36,11 +36,11 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
         self.urlAvatar = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .urlAvatar)
-        self.countTracks = try? c.decodeIfPresent(Int.self, forKey: .countTracks)
-        self.countAlbums = try? c.decodeIfPresent(Int.self, forKey: .countAlbums)
+        self.countTracks = QishuiFlexibleDecode.int(from: c, forKey: .countTracks)
+        self.countAlbums = QishuiFlexibleDecode.int(from: c, forKey: .countAlbums)
         self.briefIntro = try? c.decodeIfPresent(String.self, forKey: .briefIntro)
     }
 
@@ -53,13 +53,35 @@ public struct QishuiArtistDetailResponse: Codable, Sendable {
     public var statusInfo: QishuiStatusInfo?
     public var artist: QishuiArtist?
     public var hotTracks: [QishuiTrack]?
+    public var hotMVs: [QishuiVideo]?
     public var albums: [QishuiAlbum]?
 
     enum CodingKeys: String, CodingKey {
         case statusInfo = "status_info"
         case artist
+        case artistInfo = "artist_info"
         case hotTracks = "hot_tracks"
+        case hotMVs = "hot_mvs"
         case albums
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.artist = (try? c.decodeIfPresent(QishuiArtist.self, forKey: .artist))
+            ?? (try? c.decodeIfPresent(QishuiArtist.self, forKey: .artistInfo))
+        self.hotTracks = try? c.decodeIfPresent([QishuiTrack].self, forKey: .hotTracks)
+        self.hotMVs = try? c.decodeIfPresent([QishuiVideo].self, forKey: .hotMVs)
+        self.albums = try? c.decodeIfPresent([QishuiAlbum].self, forKey: .albums)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(artist, forKey: .artist)
+        try c.encodeIfPresent(hotTracks, forKey: .hotTracks)
+        try c.encodeIfPresent(hotMVs, forKey: .hotMVs)
+        try c.encodeIfPresent(albums, forKey: .albums)
     }
 }
 
