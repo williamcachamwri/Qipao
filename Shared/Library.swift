@@ -20,10 +20,12 @@ final class Library: ObservableObject {
     @Published private(set) var downloadedBytes: Int64 = 0
     @Published private(set) var songsHeardCount = 0
     @Published private(set) var totalListenTime = 0
+    @Published private(set) var liveListenSeconds = 0
     @Published private(set) var disk: DoniStorage?
     @Published private(set) var storeFailure: String?
 
     private static let recentLimit = 80
+    private static let liveListenDefaultsKey = "qishui.listenSeconds.liveAccumulated"
     private let filename: String
 
     /// Optional hook wired by `QishuiCatalogController` so heart toggles sync straight to Qishui Cloud!
@@ -32,6 +34,7 @@ final class Library: ObservableObject {
     init(filename: String = "library.db") {
         self.filename = filename
         store = LibraryStore(path: Self.supportDirectory.appendingPathComponent(filename).path)
+        liveListenSeconds = max(0, UserDefaults.standard.integer(forKey: Self.liveListenDefaultsKey))
         refresh()
         Task { await self.verifyFiles() }
     }
@@ -63,7 +66,7 @@ final class Library: ObservableObject {
         downloadedBytes = store.downloadedBytes()
         trackCount = store.trackCount()
         songsHeardCount = store.songsHeardCount()
-        totalListenTime = store.totalListenTime()
+        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
         storedTracks = store.tracks()
         recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
     }
@@ -121,12 +124,14 @@ final class Library: ObservableObject {
         store.markPlayed(row, at: Int64(Date().timeIntervalSince1970))
         recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
         songsHeardCount = store.songsHeardCount()
-        totalListenTime = store.totalListenTime()
+        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
     }
 
     func recordListenSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
-        totalListenTime = store.totalListenTime()
+        liveListenSeconds += seconds
+        UserDefaults.standard.set(liveListenSeconds, forKey: Self.liveListenDefaultsKey)
+        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
     }
 
     // MARK: Favorites
@@ -238,6 +243,8 @@ final class Library: ObservableObject {
         }
         _ = DiskUsage.clear(QishuiAudioResolverService.offlineDownloadsDirectory)
         _ = QishuiAudioResolverService.clearStreamCache()
+        liveListenSeconds = 0
+        UserDefaults.standard.removeObject(forKey: Self.liveListenDefaultsKey)
         store.reopen()
         refresh()
         return true

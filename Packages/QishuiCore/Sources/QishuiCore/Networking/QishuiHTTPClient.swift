@@ -36,9 +36,16 @@ public final class QishuiHTTPClient: Sendable {
     /// Performs a signed `GET` request to `/luna/pc/...` and decodes JSON into `T`.
     public func get<T: Decodable>(
         _ path: String,
-        query: [String: String] = [:]
+        query: [String: String] = [:],
+        extraQueryItems: [URLQueryItem] = []
     ) async throws -> T {
-        let data = try await sendRaw(method: "GET", path: path, query: query, jsonBody: nil)
+        let data = try await sendRaw(
+            method: "GET",
+            path: path,
+            query: query,
+            extraQueryItems: extraQueryItems,
+            jsonBody: nil
+        )
         return try Self.makeDecoder().decode(T.self, from: data)
     }
 
@@ -69,6 +76,7 @@ public final class QishuiHTTPClient: Sendable {
         method: String,
         path: String,
         query: [String: String] = [:],
+        extraQueryItems: [URLQueryItem] = [],
         jsonBody: Data? = nil
     ) async throws -> Data {
         guard var components = URLComponents(url: QishuiConstants.apiOrigin, resolvingAgainstBaseURL: false) else {
@@ -80,9 +88,11 @@ public final class QishuiHTTPClient: Sendable {
         for (k, v) in query {
             mergedQuery[k] = v
         }
-        components.queryItems = mergedQuery
+        var items = mergedQuery
             .sorted { $0.key < $1.key }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
+        items.append(contentsOf: extraQueryItems)
+        components.queryItems = items
 
         guard let url = components.url else {
             throw QishuiAPIError.invalidURL(path)

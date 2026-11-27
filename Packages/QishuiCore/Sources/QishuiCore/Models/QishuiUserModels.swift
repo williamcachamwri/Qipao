@@ -19,6 +19,11 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
     public var isVIP: Bool?
     public var vipStage: String?
     public var artistBrief: QishuiArtist?
+    public var gender: String?
+    public var age: Int?
+    public var displayLocations: [String]?
+    public var school: String?
+    public var lunaRegisterTime: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -31,6 +36,11 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         case isVIP = "is_vip"
         case vipStage = "vip_stage"
         case artistBrief = "artist_brief"
+        case gender
+        case age
+        case displayLocations = "display_locations"
+        case school
+        case lunaRegisterTime = "luna_register_time"
     }
 
     public init(
@@ -43,7 +53,12 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         thumbAvatarURL: QishuiURLInfo? = nil,
         isVIP: Bool? = nil,
         vipStage: String? = nil,
-        artistBrief: QishuiArtist? = nil
+        artistBrief: QishuiArtist? = nil,
+        gender: String? = nil,
+        age: Int? = nil,
+        displayLocations: [String]? = nil,
+        school: String? = nil,
+        lunaRegisterTime: Int64? = nil
     ) {
         self.id = id
         self.nickname = nickname
@@ -55,6 +70,11 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         self.isVIP = isVIP
         self.vipStage = vipStage
         self.artistBrief = artistBrief
+        self.gender = gender
+        self.age = age
+        self.displayLocations = displayLocations
+        self.school = school
+        self.lunaRegisterTime = lunaRegisterTime
     }
 
     public init(from decoder: Decoder) throws {
@@ -69,6 +89,11 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         self.isVIP = QishuiFlexibleDecode.bool(from: c, forKey: .isVIP)
         self.vipStage = try? c.decodeIfPresent(String.self, forKey: .vipStage)
         self.artistBrief = try? c.decodeIfPresent(QishuiArtist.self, forKey: .artistBrief)
+        self.gender = try? c.decodeIfPresent(String.self, forKey: .gender)
+        self.age = QishuiFlexibleDecode.int(from: c, forKey: .age)
+        self.displayLocations = try? c.decodeIfPresent([String].self, forKey: .displayLocations)
+        self.school = try? c.decodeIfPresent(String.self, forKey: .school)
+        self.lunaRegisterTime = QishuiFlexibleDecode.int64(from: c, forKey: .lunaRegisterTime)
     }
 
     public var displayName: String {
@@ -126,6 +151,7 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
     public var countCreatedPlaylists: Int?
     public var countCollectedPlaylists: Int?
     public var allCommentsLikedDetail: QishuiCommentsLikedDetail?
+    public var listenDurationSeconds: Int?
 
     enum CodingKeys: String, CodingKey {
         case countFollower = "count_follower"
@@ -134,6 +160,9 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         case countCreatedPlaylists = "count_created_playlists"
         case countCollectedPlaylists = "count_collected_playlists"
         case allCommentsLikedDetail = "all_comments_liked_detail"
+        case totalListenDuration = "total_listen_duration"
+        case listenDuration = "listen_duration"
+        case totalListenTime = "total_listen_time"
     }
 
     public init(
@@ -142,7 +171,8 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         countCollectedTracks: Int? = nil,
         countCreatedPlaylists: Int? = nil,
         countCollectedPlaylists: Int? = nil,
-        allCommentsLikedDetail: QishuiCommentsLikedDetail? = nil
+        allCommentsLikedDetail: QishuiCommentsLikedDetail? = nil,
+        listenDurationSeconds: Int? = nil
     ) {
         self.countFollower = countFollower
         self.countFollowing = countFollowing
@@ -150,6 +180,7 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         self.countCreatedPlaylists = countCreatedPlaylists
         self.countCollectedPlaylists = countCollectedPlaylists
         self.allCommentsLikedDetail = allCommentsLikedDetail
+        self.listenDurationSeconds = listenDurationSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +191,20 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         self.countCreatedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCreatedPlaylists)
         self.countCollectedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCollectedPlaylists)
         self.allCommentsLikedDetail = try? c.decodeIfPresent(QishuiCommentsLikedDetail.self, forKey: .allCommentsLikedDetail)
+        self.listenDurationSeconds = QishuiFlexibleDecode.int(from: c, forKey: .totalListenDuration)
+            ?? QishuiFlexibleDecode.int(from: c, forKey: .listenDuration)
+            ?? QishuiFlexibleDecode.int(from: c, forKey: .totalListenTime)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(countFollower, forKey: .countFollower)
+        try c.encodeIfPresent(countFollowing, forKey: .countFollowing)
+        try c.encodeIfPresent(countCollectedTracks, forKey: .countCollectedTracks)
+        try c.encodeIfPresent(countCreatedPlaylists, forKey: .countCreatedPlaylists)
+        try c.encodeIfPresent(countCollectedPlaylists, forKey: .countCollectedPlaylists)
+        try c.encodeIfPresent(allCommentsLikedDetail, forKey: .allCommentsLikedDetail)
+        try c.encodeIfPresent(listenDurationSeconds, forKey: .totalListenDuration)
     }
 }
 

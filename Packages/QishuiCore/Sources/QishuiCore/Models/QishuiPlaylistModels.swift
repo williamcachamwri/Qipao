@@ -109,3 +109,37 @@ public struct QishuiCreatePlaylistResponse: Codable, Sendable {
         case playlist
     }
 }
+
+/// Collected playlist or album item returned by `GET /luna/pc/me/collection/mixed` (`GetMyMixedCollections`).
+public struct QishuiMixedCollectionItem: Codable, Equatable, Identifiable, Sendable {
+    public var playlist: QishuiPlaylist?
+    public var album: QishuiAlbum?
+
+    public var id: String {
+        if let pid = playlist?.id, !pid.isEmpty { return "playlist:\(pid)" }
+        if let aid = album?.id, !aid.isEmpty { return "album:\(aid)" }
+        return UUID().uuidString
+    }
+}
+
+public struct QishuiMixedCollectionsResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var mixedCollections: [QishuiMixedCollectionItem]?
+    public var hasMore: Bool?
+    public var nextCursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case mixedCollections = "mixed_collections"
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.mixedCollections = try? c.decodeIfPresent([QishuiMixedCollectionItem].self, forKey: .mixedCollections)
+        self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
+        self.nextCursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
+    }
+}

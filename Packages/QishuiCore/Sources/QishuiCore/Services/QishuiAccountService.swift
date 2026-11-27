@@ -24,13 +24,29 @@ public final class QishuiAccountService: Sendable {
     }
 
     /// `GET /luna/pc/me/recently-played-media` — returns recently played songs on the cloud account.
-    public func getRecentlyPlayed(cursor: String = "0", count: Int = 50) async throws -> QishuiRecentMediaResponse {
+    public func getRecentlyPlayed(cursor: String = "", count: Int = 200) async throws -> QishuiRecentMediaResponse {
         try await client.get(
             "/luna/pc/me/recently-played-media",
             query: [
                 "cursor": cursor,
                 "count": String(count),
-                "media_type": "track"
+                "media_type": "track",
+                "scene": ""
+            ]
+        )
+    }
+
+    /// `GET /luna/pc/me/collection/mixed` — returns playlists and albums collected by the signed-in user (`Me` page).
+    public func getMyMixedCollections(cursor: String = "", count: Int = 200) async throws -> QishuiMixedCollectionsResponse {
+        try await client.get(
+            "/luna/pc/me/collection/mixed",
+            query: [
+                "cursor": cursor,
+                "count": String(count)
+            ],
+            extraQueryItems: [
+                URLQueryItem(name: "item_types", value: "album"),
+                URLQueryItem(name: "item_types", value: "playlist")
             ]
         )
     }

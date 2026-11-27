@@ -13,6 +13,8 @@ final class QishuiCatalogController: ObservableObject {
     @Published private(set) var likedPlaylistID: String?
     @Published private(set) var likedTracks: [QishuiTrack] = []
     @Published private(set) var cloudRecentTracks: [QishuiTrack] = []
+    @Published private(set) var mixedCollections: [QishuiMixedCollectionItem] = []
+    @Published private(set) var cloudHistoryListenSeconds: Int = 0
 
     @Published private(set) var isReading = false
     @Published private(set) var statusLine: String?
@@ -58,10 +60,11 @@ final class QishuiCatalogController: ObservableObject {
             async let feedTask = try? feedService.fetchFeedSongTab(count: 24, isFirstRequest: true)
             async let discoverTask = try? feedService.fetchDiscover(firstRequest: true)
             async let playlistsTask = try? playlistService.getMyPlaylists(count: 60)
-            async let recentTask = try? accountService.getRecentlyPlayed(count: 40)
+            async let recentTask = try? accountService.getRecentlyPlayed(count: 300)
+            async let mixedTask = try? accountService.getMyMixedCollections(count: 200)
 
-            let (fetchedFeed, fetchedDiscover, fetchedPlaylists, fetchedRecent) =
-                await (feedTask, discoverTask, playlistsTask, recentTask)
+            let (fetchedFeed, fetchedDiscover, fetchedPlaylists, fetchedRecent, fetchedMixed) =
+                await (feedTask, discoverTask, playlistsTask, recentTask, mixedTask)
             guard !Task.isCancelled else { return }
 
             if let fetchedFeed, !fetchedFeed.isEmpty {
@@ -72,11 +75,14 @@ final class QishuiCatalogController: ObservableObject {
                 discoverPlaylists = fetchedDiscover.featuredPlaylists
                 chartSections = fetchedDiscover.chartSections
             }
+            if let fetchedMixed {
+                mixedCollections = fetchedMixed.mixedCollections ?? []
+            }
             if let fetchedPlaylists {
                 cloudPlaylists = fetchedPlaylists
                 if let favList = fetchedPlaylists.first(where: \.isFavoritePlaylist) ?? fetchedPlaylists.first {
                     likedPlaylistID = favList.id
-                    if let detail = try? await playlistService.getPlaylistDetail(playlistID: favList.id, count: 100) {
+                    if let detail = try? await playlistService.getPlaylistDetail(playlistID: favList.id, count: 200) {
                         likedTracks = detail.tracks
                         library.upsertQishuiTracks(detail.tracks, syncFavorites: true)
                     }
@@ -86,6 +92,16 @@ final class QishuiCatalogController: ObservableObject {
                 cloudRecentTracks = recent
                 library.upsertQishuiTracks(recent)
             }
+
+            // Compute cloud listening baseline from recent + liked catalog history
+            var uniqueDurations: [String: Int] = [:]
+            for track in cloudRecentTracks {
+                uniqueDurations[track.id] = track.durationSeconds ?? 210
+            }
+            for track in likedTracks where uniqueDurations[track.id] == nil {
+                uniqueDurations[track.id] = track.durationSeconds ?? 210
+            }
+            cloudHistoryListenSeconds = uniqueDurations.values.reduce(0, +)
 
             if feedTracks.isEmpty && discoverPlaylists.isEmpty && cloudPlaylists.isEmpty {
                 failureLine = "无法加载汽水音乐数据，请检查网络连接"
@@ -133,6 +149,8 @@ final class QishuiCatalogController: ObservableObject {
         likedPlaylistID = nil
         likedTracks = []
         cloudRecentTracks = []
+        mixedCollections = []
+        cloudHistoryListenSeconds = 0
         isReading = false
         statusLine = nil
         failureLine = nil
