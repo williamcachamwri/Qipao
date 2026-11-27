@@ -3,10 +3,19 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Dedicated native macOS Profile workspace (`个人主页`), inspired by Qishui Music's `Me` screen and Apple Music HIG.
-/// Displays user identity, authentic VIP / SVIP badge, social metrics, cumulative listening duration (`X 小时 Y 分钟`),
-/// recent listening grid, created playlists, and collected playlists/albums.
+/// Native macOS Profile page (`个人主页`), faithful to Qishui Music (`Me`) and Apple Music HIG.
+/// Open canvas header without boxed hero cards, colored-icon KPI bento grids, or pill clutter.
 struct DesktopProfilePane: View {
+    private enum SectionTab: String, CaseIterable, Identifiable {
+        case playlists = "歌单"
+        case collections = "收藏"
+        case recent = "历史播放"
+        case following = "关注"
+        case followers = "粉丝"
+
+        var id: String { rawValue }
+    }
+
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var catalog: QishuiCatalogController
@@ -14,8 +23,16 @@ struct DesktopProfilePane: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var selectedTab: SectionTab = .playlists
     @State private var confirmsLogout = false
+    @State private var showsLikedPraiseAlert = false
     @State private var isRefreshing = false
+
+    @State private var followingItems: [QishuiFollowItem] = []
+    @State private var followerItems: [QishuiFollowItem] = []
+    @State private var isLoadingFollows = false
+
+    private let accountService = QishuiAccountService()
 
     private var totalListenSeconds: Int {
         let serverOrCloudBase = max(
@@ -29,13 +46,6 @@ struct DesktopProfilePane: View {
     private var listenHoursAndMinutes: (hours: Int, minutes: Int) {
         let secs = max(0, totalListenSeconds)
         return (secs / 3600, (secs % 3600) / 60)
-    }
-
-    private var heardSongsCount: Int {
-        var ids = Set<String>()
-        for t in catalog.cloudRecentTracks { ids.insert(t.id) }
-        for t in library.recentlyPlayed { ids.insert(t.uniqueId) }
-        return max(ids.count, library.songsHeardCount)
     }
 
     private var favorites: [any Playable] {
@@ -57,65 +67,29 @@ struct DesktopProfilePane: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                heroHeaderCard
+            VStack(alignment: .leading, spacing: 0) {
+                profileHeader
+                    .padding(.bottom, 22)
 
-                listeningInsightsRow
+                tabBar
+                    .padding(.bottom, 24)
 
-                if !recentTracks.isEmpty {
-                    recentTracksSection
-                }
-
-                if !createdPlaylists.isEmpty {
-                    DesktopShelf(
-                        title: "创建的歌单",
-                        showsSeeAll: createdPlaylists.count > 6,
-                        seeAll: { model.ui.selection = .playlists }
-                    ) {
-                        ForEach(createdPlaylists.prefix(12)) { pl in
-                            DesktopMediaCard(
-                                title: pl.title,
-                                subtitle: pl.countTracks.map { "\($0) 首" },
-                                artwork: .url(pl.coverURL)
-                            ) {
-                                model.ui.navigate(to: .cloudPlaylist(pl))
-                            } playAction: {
-                                Task { await playCloudPlaylist(pl) }
-                            }
-                        }
-                    }
-                }
-
-                if !catalog.mixedCollections.isEmpty {
-                    DesktopShelf(title: "收藏的歌单与专辑") {
-                        ForEach(catalog.mixedCollections.prefix(12)) { item in
-                            if let pl = item.playlist {
-                                DesktopMediaCard(
-                                    title: pl.title,
-                                    subtitle: pl.countTracks.map { "歌单 · \($0) 首" } ?? "收藏歌单",
-                                    artwork: .url(pl.coverURL)
-                                ) {
-                                    model.ui.navigate(to: .cloudPlaylist(pl))
-                                } playAction: {
-                                    Task { await playCloudPlaylist(pl) }
-                                }
-                            } else if let alb = item.album {
-                                DesktopMediaCard(
-                                    title: alb.name,
-                                    subtitle: alb.artistDisplayName.isEmpty ? "收藏专辑" : "专辑 · \(alb.artistDisplayName)",
-                                    artwork: .url(alb.coverURL)
-                                ) {
-                                    model.ui.navigate(to: .album(alb))
-                                }
-                            }
-                        }
-                    }
-                }
+                tabContent
             }
-            .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.horizontal, 36)
+            .padding(.top, 26)
+            .padding(.bottom, 36)
         }
         .navigationTitle("个人主页")
+        .task(id: "\(selectedTab.rawValue)|\(session.profile?.id ?? "")") {
+            await loadFollowTabIfNeeded()
+        }
+        .alert("获赞详情", isPresented: $showsLikedPraiseAlert) {
+            Button("知道啦", role: .cancel) {}
+        } message: {
+            let praised = session.stats?.allCommentsLikedDetail?.count ?? 0
+            Text("你分享的音乐及评论共获得了 \(praised) 次赞。")
+        }
         .confirmationDialog(
             "确定要退出汽水音乐登录吗？",
             isPresented: $confirmsLogout,
@@ -131,275 +105,435 @@ struct DesktopProfilePane: View {
         }
     }
 
-    // MARK: - 1. Hero Identity Card
+    // MARK: - Open Canvas Header (No Container Box, No Pill Clutter)
 
-    private var heroHeaderCard: some View {
-        HStack(alignment: .center, spacing: 24) {
-            DesktopAccountMark(size: 88)
+    private var profileHeader: some View {
+        HStack(alignment: .center, spacing: 22) {
+            DesktopAccountMark(size: 80)
                 .overlay {
                     Circle()
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
                 }
-                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 8) {
                     Text(session.profile?.displayName ?? "汽水音乐用户")
-                        .font(.system(size: 26, weight: .bold))
-                        .kerning(-0.3)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     if session.vipTier != .none {
-                        QishuiProfileVIPBadge(tier: session.vipTier, size: .normal)
+                        QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
                     }
+                }
+
+                statsAndListeningLine
+
+                let metaText = metadataSummaryLine
+                if !metaText.isEmpty {
+                    Text(metaText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
 
                 if let sig = session.profile?.signature?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !sig.isEmpty {
                     Text(sig)
-                        .font(.system(size: 13))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .padding(.top, 1)
                 }
+            }
 
-                HStack(spacing: 20) {
-                    socialMetric(title: "关注", value: session.stats?.countFollowing ?? 0)
-                    socialMetric(title: "粉丝", value: session.stats?.countFollower ?? 0)
-                    socialMetric(title: "获赞", value: session.stats?.allCommentsLikedDetail?.count ?? 0)
-                }
-                .padding(.top, 2)
+            Spacer(minLength: 16)
 
-                let badges = profileBadgeChips
-                if !badges.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(badges, id: \.text) { chip in
-                            HStack(spacing: 4) {
-                                if let symbol = chip.symbol, let tint = chip.tint {
-                                    Text(symbol)
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(tint)
-                                }
-                                Text(chip.text)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(Color.primary.opacity(0.055), in: .capsule)
-                        }
+            HStack(spacing: 8) {
+                Button {
+                    guard !isRefreshing else { return }
+                    isRefreshing = true
+                    Task {
+                        await session.verifySessionAndLoadProfile()
+                        catalog.syncAll(into: library)
+                        await loadFollowTabIfNeeded(force: true)
+                        try? await Task.sleep(for: .milliseconds(450))
+                        isRefreshing = false
                     }
-                    .padding(.top, 2)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isRefreshing ? 360 : 0))
+                        .animation(
+                            isRefreshing && !reduceMotion
+                                ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                                : .default,
+                            value: isRefreshing
+                        )
+                        .frame(width: 28, height: 28)
+                        .contentShape(.circle)
                 }
-            }
+                .buttonStyle(.plain)
+                .help("刷新资料")
 
-            Spacer(minLength: 12)
-
-            VStack(alignment: .trailing, spacing: 10) {
-                HStack(spacing: 8) {
-                    Button {
-                        guard !isRefreshing else { return }
-                        isRefreshing = true
-                        Task {
-                            await session.verifySessionAndLoadProfile()
-                            catalog.syncAll(into: library)
-                            try? await Task.sleep(for: .milliseconds(500))
-                            isRefreshing = false
-                        }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                            .animation(
-                                isRefreshing && !reduceMotion
-                                    ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: isRefreshing
-                            )
-                            .frame(width: 30, height: 30)
-                            .background(Color.primary.opacity(0.06), in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .help("刷新个人资料")
-
-                    Button("退出登录") {
-                        confirmsLogout = true
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
+                Button("退出登录") {
+                    confirmsLogout = true
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-        }
-        .padding(24)
-        .background(
-            Color.primary.opacity(0.038),
-            in: .rect(cornerRadius: 18, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.065), lineWidth: 0.5)
         }
     }
 
-    private func socialMetric(title: String, value: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(Self.formatCompactCount(value))
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-            Text(title)
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private struct BadgeChip {
-        let symbol: String?
-        let tint: Color?
-        let text: String
-    }
-
-    private var profileBadgeChips: [BadgeChip] {
-        var out: [BadgeChip] = []
-        if let profile = session.profile {
-            let g = profile.gender?.uppercased()
-            let ageStr = profile.age.map { "\($0)岁" } ?? ""
-            if g == "MALE" {
-                out.append(BadgeChip(symbol: "♂", tint: Color(rgb: 0x19A3FE), text: ageStr.isEmpty ? "男生" : ageStr))
-            } else if g == "FEMALE" {
-                out.append(BadgeChip(symbol: "♀", tint: Color(rgb: 0xE65240), text: ageStr.isEmpty ? "女生" : ageStr))
-            } else if !ageStr.isEmpty {
-                out.append(BadgeChip(symbol: nil, tint: nil, text: ageStr))
-            }
-
-            if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
-                out.append(BadgeChip(symbol: nil, tint: nil, text: locs.joined(separator: " · ")))
-            }
-
-            if let school = profile.school, !school.isEmpty {
-                out.append(BadgeChip(symbol: nil, tint: nil, text: school))
-            }
-
-            if let douyinID = profile.douyinID, !douyinID.isEmpty {
-                out.append(BadgeChip(symbol: nil, tint: nil, text: "抖音号：\(douyinID)"))
-            }
-
-            if let reg = profile.lunaRegisterTime, reg > 1_500_000_000 {
-                let days = max(1, Int((Date().timeIntervalSince1970 - Double(reg)) / 86_400))
-                out.append(BadgeChip(symbol: nil, tint: nil, text: "相伴 \(days) 天"))
-            }
-        }
-        return out
-    }
-
-    // MARK: - 2. Listening Insights Row (`累计听歌时长`: `X 小时 Y 分钟`)
-
-    private var listeningInsightsRow: some View {
+    private var statsAndListeningLine: some View {
         let hm = listenHoursAndMinutes
 
-        return HStack(spacing: 16) {
-            // Card 1: Cumulative Listening Time (`X 小时 Y 分钟`)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "headphones")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(QishuiBrandTokens.sodaMint)
-                    Text("累计听歌时长")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+        return HStack(alignment: .firstTextBaseline, spacing: 18) {
+            clickableStat(
+                count: session.stats?.countFollowing ?? 0,
+                label: "关注"
+            ) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    selectedTab = .following
+                }
+            }
+
+            clickableStat(
+                count: session.stats?.countFollower ?? 0,
+                label: "粉丝"
+            ) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    selectedTab = .followers
+                }
+            }
+
+            clickableStat(
+                count: session.stats?.allCommentsLikedDetail?.count ?? 0,
+                label: "获赞"
+            ) {
+                showsLikedPraiseAlert = true
+            }
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: 1, height: 11)
+                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 1 }
+
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("累计听歌")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 2)
+
+                Text("\(hm.hours)")
+                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .contentTransition(.numericText(value: Double(hm.hours)))
+                Text("小时")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 2)
+
+                Text("\(hm.minutes)")
+                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .contentTransition(.numericText(value: Double(hm.minutes)))
+                Text("分钟")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("累计听歌 \(hm.hours) 小时 \(hm.minutes) 分钟")
+        }
+    }
+
+    private func clickableStat(count: Int, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(Self.formatCompactCount(count))
+                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.primary)
+                Text(label)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var metadataSummaryLine: String {
+        guard let profile = session.profile else { return "" }
+        var parts: [String] = []
+
+        let g = profile.gender?.uppercased()
+        if let age = profile.age, age > 0 {
+            if g == "MALE" {
+                parts.append("男 · \(age)岁")
+            } else if g == "FEMALE" {
+                parts.append("女 · \(age)岁")
+            } else {
+                parts.append("\(age)岁")
+            }
+        } else if g == "MALE" {
+            parts.append("男")
+        } else if g == "FEMALE" {
+            parts.append("女")
+        }
+
+        if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
+            parts.append(locs.joined(separator: " "))
+        }
+        if let school = profile.school, !school.isEmpty {
+            parts.append(school)
+        }
+        if let douyinID = profile.douyinID, !douyinID.isEmpty {
+            parts.append("抖音号 \(douyinID)")
+        }
+        if let reg = profile.lunaRegisterTime, reg > 1_500_000_000 {
+            let days = max(1, Int((Date().timeIntervalSince1970 - Double(reg)) / 86_400))
+            parts.append("村龄 \(days) 天")
+        }
+        return parts.joined(separator: "  ·  ")
+    }
+
+    // MARK: - Underline Tab Strip
+
+    private var tabBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 26) {
+                ForEach(SectionTab.allCases) { tab in
+                    let isSelected = selectedTab == tab
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                            selectedTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 8) {
+                            HStack(spacing: 4) {
+                                Text(tab.rawValue)
+                                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+
+                                if let countText = badgeCount(for: tab) {
+                                    Text(countText)
+                                        .font(.system(size: 11.5).monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+
+                            Capsule()
+                                .fill(isSelected ? MusicTint.accent : Color.clear)
+                                .frame(width: 20, height: 2.5)
+                        }
+                        .padding(.top, 2)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+                .opacity(0.6)
+        }
+    }
+
+    private func badgeCount(for tab: SectionTab) -> String? {
+        switch tab {
+        case .playlists:
+            let total = createdPlaylists.count + (createdPlaylists.contains(where: \.isFavoritePlaylist) ? 0 : 1)
+            return total > 0 ? "\(total)" : nil
+        case .collections:
+            return catalog.mixedCollections.isEmpty ? nil : "\(catalog.mixedCollections.count)"
+        case .recent:
+            return recentTracks.isEmpty ? nil : "\(recentTracks.count)"
+        case .following:
+            let c = session.stats?.countFollowing ?? followingItems.count
+            return c > 0 ? "\(c)" : nil
+        case .followers:
+            let c = session.stats?.countFollower ?? followerItems.count
+            return c > 0 ? "\(c)" : nil
+        }
+    }
+
+    // MARK: - Tab Contents
+
+    @ViewBuilder private var tabContent: some View {
+        switch selectedTab {
+        case .playlists:
+            playlistsSection
+        case .collections:
+            collectionsSection
+        case .recent:
+            recentTracksSection
+        case .following:
+            followListSection(items: followingItems, emptyTitle: "暂无关注")
+        case .followers:
+            followListSection(items: followerItems, emptyTitle: "暂无粉丝")
+        }
+    }
+
+    private var playlistsSection: some View {
+        let nonFavoritePlaylists = createdPlaylists.filter { !$0.isFavoritePlaylist }
+        let favPlaylist = createdPlaylists.first(where: \.isFavoritePlaylist)
+
+        return LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
+            alignment: .leading,
+            spacing: 22
+        ) {
+            // Built-in "我喜欢的音乐" card first, matching Qishui `Me` (`is-favorite: z.type === 1`)
+            DesktopMediaCard(
+                title: "我喜欢的音乐",
+                subtitle: "\(max(favorites.count, favPlaylist?.countTracks ?? 0)) 首",
+                artwork: favPlaylist?.coverURL != nil
+                    ? .url(favPlaylist?.coverURL)
+                    : (favorites.first.map { .track($0) } ?? .glyph("heart.fill"))
+            ) {
+                model.ui.selection = .liked
+            } playAction: {
+                if let first = favorites.first {
+                    player.play(first, in: favorites)
+                }
+            }
+
+            ForEach(nonFavoritePlaylists) { pl in
+                DesktopMediaCard(
+                    title: pl.title,
+                    subtitle: pl.countTracks.map { "\($0) 首" },
+                    artwork: .url(pl.coverURL)
+                ) {
+                    model.ui.navigate(to: .cloudPlaylist(pl))
+                } playAction: {
+                    Task { await playCloudPlaylist(pl) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var collectionsSection: some View {
+        if catalog.mixedCollections.isEmpty {
+            ContentUnavailableView(
+                "暂无收藏的歌单与专辑",
+                systemImage: "square.stack",
+                description: Text("你在汽水音乐收藏的歌单与专辑将自动同步到这里。")
+            )
+            .padding(.top, 48)
+        } else {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
+                alignment: .leading,
+                spacing: 22
+            ) {
+                ForEach(catalog.mixedCollections) { item in
+                    if let pl = item.playlist {
+                        DesktopMediaCard(
+                            title: pl.title,
+                            subtitle: pl.countTracks.map { "歌单 · \($0) 首" } ?? "收藏歌单",
+                            artwork: .url(pl.coverURL)
+                        ) {
+                            model.ui.navigate(to: .cloudPlaylist(pl))
+                        } playAction: {
+                            Task { await playCloudPlaylist(pl) }
+                        }
+                    } else if let alb = item.album {
+                        DesktopMediaCard(
+                            title: alb.name,
+                            subtitle: alb.artistDisplayName.isEmpty ? "收藏专辑" : "专辑 · \(alb.artistDisplayName)",
+                            artwork: .url(alb.coverURL)
+                        ) {
+                            model.ui.navigate(to: .album(alb))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var recentTracksSection: some View {
+        if recentTracks.isEmpty {
+            ContentUnavailableView(
+                "暂无播放记录",
+                systemImage: "clock"
+            )
+            .padding(.top, 48)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Button {
+                        if let first = recentTracks.first {
+                            player.play(first, in: recentTracks)
+                        }
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MusicTint.accent)
+                    .controlSize(.regular)
+
                     Spacer()
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(hm.hours)")
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .contentTransition(.numericText(value: Double(hm.hours)))
-                    Text("小时")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, 4)
-
-                    Text("\(hm.minutes)")
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .contentTransition(.numericText(value: Double(hm.minutes)))
-                    Text("分钟")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-
-                Text("累计播放 \(heardSongsCount) 首歌曲")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.038), in: .rect(cornerRadius: 15, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("累计听歌时长 \(hm.hours) 小时 \(hm.minutes) 分钟")
-
-            // Card 2: Liked Music
-            ProfileInteractiveMetricCard(
-                icon: "heart.fill",
-                iconTint: MusicTint.accent,
-                label: "我喜欢的音乐",
-                primaryNumber: "\(favorites.count)",
-                unit: "首",
-                footnote: favorites.first.map { "最近喜欢：《\($0.displayTitle)》" } ?? "同步红心单曲",
-                canPlay: !favorites.isEmpty,
-                action: { model.ui.selection = .liked },
-                playAction: {
-                    if let first = favorites.first {
-                        player.play(first, in: favorites)
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(recentTracks.prefix(100).enumerated()), id: \.element.uniqueId) { idx, track in
+                        DesktopTrackRow(
+                            track: track,
+                            index: idx,
+                            tracks: recentTracks,
+                            showsArtwork: true
+                        )
                     }
                 }
-            )
-
-            // Card 3: Playlists & Collections
-            ProfileInteractiveMetricCard(
-                icon: "music.note.list",
-                iconTint: .teal,
-                label: "歌单与收藏",
-                primaryNumber: "\(createdPlaylists.count + catalog.mixedCollections.count)",
-                unit: "个",
-                footnote: "创建 \(createdPlaylists.count) 个 · 收藏 \(catalog.mixedCollections.count) 个",
-                canPlay: false,
-                action: { model.ui.selection = .playlists },
-                playAction: nil
-            )
+            }
         }
     }
 
-    // MARK: - 3. Recent Listening Quick Section
-
-    private var recentTracksSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("最近常听")
-                    .font(.system(size: 17, weight: .bold))
-                Spacer()
-                if recentTracks.count > 6 {
-                    Button("查看全部") {
-                        model.ui.selection = .recent
-                    }
-                    .buttonStyle(.link)
-                    .controlSize(.small)
-                }
-            }
-
+    @ViewBuilder private func followListSection(items: [QishuiFollowItem], emptyTitle: String) -> some View {
+        if isLoadingFollows && items.isEmpty {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 56)
+        } else if items.isEmpty {
+            ContentUnavailableView(emptyTitle, systemImage: "person.2")
+                .padding(.top, 48)
+        } else {
             LazyVStack(spacing: 2) {
-                ForEach(Array(recentTracks.prefix(6).enumerated()), id: \.element.uniqueId) { idx, track in
-                    DesktopTrackRow(
-                        track: track,
-                        index: idx,
-                        tracks: recentTracks,
-                        showsArtwork: true
-                    )
+                ForEach(items) { item in
+                    ProfileFollowRow(item: item) {
+                        if let art = item.navigableArtist, !art.id.isEmpty {
+                            model.ui.navigate(to: .artist(art))
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    // MARK: - Data Loading
+
+    private func loadFollowTabIfNeeded(force: Bool = false) async {
+        guard let userID = session.profile?.id, !userID.isEmpty else { return }
+        switch selectedTab {
+        case .following:
+            guard force || followingItems.isEmpty else { return }
+            isLoadingFollows = true
+            defer { isLoadingFollows = false }
+            if let resp = try? await accountService.getFollowingList(userID: userID, count: 60) {
+                followingItems = resp.followItems ?? []
+            }
+        case .followers:
+            guard force || followerItems.isEmpty else { return }
+            isLoadingFollows = true
+            defer { isLoadingFollows = false }
+            if let resp = try? await accountService.getFollowerList(userID: userID, count: 60) {
+                followerItems = resp.followItems ?? []
+            }
+        default:
+            break
         }
     }
 
@@ -421,82 +555,59 @@ struct DesktopProfilePane: View {
     }
 }
 
-private struct ProfileInteractiveMetricCard: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    let icon: String
-    let iconTint: Color
-    let label: String
-    let primaryNumber: String
-    let unit: String
-    let footnote: String
-    let canPlay: Bool
+private struct ProfileFollowRow: View {
+    let item: QishuiFollowItem
     let action: () -> Void
-    let playAction: (() -> Void)?
 
     @State private var isHovered = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Button(action: action) {
-                VStack(alignment: .leading, spacing: 10) {
+        let isNavigable = item.navigableArtist != nil
+
+        Button(action: action) {
+            HStack(spacing: 12) {
+                DesktopArtworkView(url: item.avatarURL, side: 44, cornerRadius: 22)
+                    .frame(width: 44, height: 44)
+                    .clipShape(.circle)
+
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Image(systemName: icon)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(iconTint)
-                        Text(label)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(primaryNumber)
-                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                        Text(item.displayName)
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
-                        Text(unit)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        if let vip = item.user?.vipTier, vip != .none {
+                            QishuiProfileVIPBadge(tier: vip, size: .compact)
+                        }
                     }
 
-                    Text(footnote)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                    if let sub = item.subtitle, !sub.isEmpty {
+                        Text(sub)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
 
-            if canPlay, let playAction, isHovered {
-                Button(action: playAction) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(MusicTint.accent, in: .circle)
-                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                Spacer(minLength: 12)
+
+                if isNavigable {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.plain)
-                .padding(14)
-                .help("立即播放")
-                .transition(.scale.combined(with: .opacity))
             }
+            .padding(.horizontal, 12)
+            .frame(height: 58)
+            .background(
+                isHovered ? Color.primary.opacity(0.045) : Color.clear,
+                in: .rect(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(.rect)
         }
-        .background(
-            Color.primary.opacity(isHovered ? 0.06 : 0.038),
-            in: .rect(cornerRadius: 15, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(Color.primary.opacity(isHovered ? 0.10 : 0.06), lineWidth: 0.5)
-        }
-        .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                isHovered = hovering
-            }
-        }
+        .buttonStyle(.plain)
+        .disabled(!isNavigable)
+        .onHover { isHovered = $0 }
     }
 }

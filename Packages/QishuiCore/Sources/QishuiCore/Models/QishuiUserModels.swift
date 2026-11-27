@@ -264,3 +264,73 @@ public struct QishuiCommerceInfoResponse: Codable, Equatable, Sendable {
         case membership
     }
 }
+
+/// Follow / follower list item returned by `GET /luna/pc/users/{user_id}/following` and `/follower`.
+public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
+    public var user: QishuiUserProfile?
+    public var artist: QishuiArtist?
+    public var userArtistInfo: QishuiCommentUserArtistInfo?
+
+    enum CodingKeys: String, CodingKey {
+        case user
+        case artist
+        case userArtistInfo = "user_artist_info"
+    }
+
+    public var id: String {
+        if let aid = artist?.id, !aid.isEmpty { return "artist:\(aid)" }
+        if let uid = user?.id, !uid.isEmpty { return "user:\(uid)" }
+        return UUID().uuidString
+    }
+
+    public var displayName: String {
+        if let name = artist?.name, !name.isEmpty { return name }
+        if let name = userArtistInfo?.artistBrief?.name, !name.isEmpty { return name }
+        return user?.displayName ?? "汽水用户"
+    }
+
+    public var subtitle: String? {
+        if let count = artist?.countTracks, count > 0 {
+            return "音乐人 · \(count) 首单曲"
+        }
+        if userArtistInfo?.artistBrief != nil {
+            return "汽水音乐人"
+        }
+        if let sig = user?.signature?.trimmingCharacters(in: .whitespacesAndNewlines), !sig.isEmpty {
+            return sig
+        }
+        return nil
+    }
+
+    public var avatarURL: URL? {
+        artist?.avatarURL
+            ?? userArtistInfo?.artistBrief?.avatarURL
+            ?? user?.bestAvatarURL
+    }
+
+    public var navigableArtist: QishuiArtist? {
+        artist ?? userArtistInfo?.artistBrief
+    }
+}
+
+public struct QishuiFollowListResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var followItems: [QishuiFollowItem]?
+    public var hasMore: Bool?
+    public var cursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case followItems = "follow_items"
+        case hasMore = "has_more"
+        case cursor
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.followItems = try? c.decodeIfPresent([QishuiFollowItem].self, forKey: .followItems)
+        self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
+        self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+    }
+}

@@ -23,14 +23,14 @@ public final class QishuiAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/me/recently-played-media` — returns recently played songs on the cloud account.
+    /// `GET /luna/pc/me/recently-played-media` — returns recently played songs and videos on the cloud account.
     public func getRecentlyPlayed(cursor: String = "", count: Int = 200) async throws -> QishuiRecentMediaResponse {
         try await client.get(
             "/luna/pc/me/recently-played-media",
             query: [
                 "cursor": cursor,
                 "count": String(count),
-                "media_type": "track",
+                "media_type": "",
                 "scene": ""
             ]
         )
@@ -51,11 +51,36 @@ public final class QishuiAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/me/recently-played-media` — records a song play on the Qishui cloud account.
-    public func appendRecentlyPlayed(trackID: String) async throws {
+    /// `GET /luna/pc/users/{user_id}/following` — returns followed artists and users (`scene = 1` Luna).
+    public func getFollowingList(userID: String, cursor: String = "", count: Int = 50) async throws -> QishuiFollowListResponse {
+        try await client.get(
+            "/luna/pc/users/\(userID)/following",
+            query: [
+                "cursor": cursor,
+                "count": String(count),
+                "scene": "1"
+            ]
+        )
+    }
+
+    /// `GET /luna/pc/users/{user_id}/follower` — returns followers (`scene = 1` Luna).
+    public func getFollowerList(userID: String, cursor: String = "", count: Int = 50) async throws -> QishuiFollowListResponse {
+        try await client.get(
+            "/luna/pc/users/\(userID)/follower",
+            query: [
+                "cursor": cursor,
+                "count": String(count),
+                "scene": "1"
+            ]
+        )
+    }
+
+    /// `POST /luna/pc/me/recently-played-media` — records a song or video play on the Qishui cloud account.
+    public func appendRecentlyPlayed(trackID: String, mediaType: String = "track") async throws {
+        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv") ? "video" : "track"
         let body: [String: Any] = [
             "media": [
-                ["id": trackID, "type": "track"]
+                ["id": trackID, "type": normalizedType]
             ]
         ]
         _ = try await client.postDictionary("/luna/pc/me/recently-played-media", body: body) as QishuiEmptyResponse
