@@ -398,7 +398,7 @@ struct DesktopAlbumDetail: View {
             defer { isLoading = false }
             if let resp = try? await catalog.catalogService.getAlbumDetail(albumID: album.id) {
                 fullAlbum = resp.album ?? album
-                tracks = resp.tracks ?? []
+                tracks = resp.allPlayableTracks
                 library.upsertQishuiTracks(tracks)
             }
         }
@@ -477,7 +477,14 @@ struct DesktopArtistDetail: View {
             async let albumsTask = try? catalog.catalogService.listArtistAlbums(artistID: artist.id, count: 24)
             let (det, trk, alb) = await (detailTask, tracksTask, albumsTask)
             fullArtist = det?.artist ?? artist
-            tracks = trk?.tracks ?? det?.hotTracks ?? []
+            let songList = trk?.tracks ?? det?.hotTracks ?? []
+            let mvList = (det?.hotMVs ?? []).compactMap { $0.asPlayableTrack() }
+            var merged: [QishuiTrack] = []
+            var seen = Set<String>()
+            for item in songList + mvList where seen.insert(item.id).inserted {
+                merged.append(item)
+            }
+            tracks = merged
             albums = alb?.albums ?? det?.albums ?? []
             library.upsertQishuiTracks(tracks)
         }

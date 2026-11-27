@@ -60,6 +60,18 @@ struct DesktopTrackRow: View {
                         .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
                         .lineLimit(1)
 
+                    if track.isVideoMedia {
+                        Text(track.qishuiMediaType == "mv" ? "MV" : "视频")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.75)
+                            }
+                    }
+
                     if track.isVIPTrack {
                         QishuiTrackVIPBadge()
                     }

@@ -25,11 +25,24 @@ protocol Playable {
     var coverUniqueId: String? { get }
     /// Whether Qishui marks this track as `only_vip_playable`.
     var isVIPTrack: Bool { get }
+    /// Underlying Qishui media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
+    var qishuiMediaType: String { get }
 }
 
 extension StoreTrack: Playable {
     var isVIPTrack: Bool {
         chatId == 386_088 && fileId == 2
+    }
+
+    var qishuiMediaType: String {
+        if let range = mimeType.range(of: "qishui=") {
+            let extracted = String(mimeType[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !extracted.isEmpty { return extracted }
+        }
+        if mimeType.hasPrefix("video/") || fileName.lowercased().hasSuffix(".mp4") {
+            return "ugc_video"
+        }
+        return "track"
     }
     var isDownloaded: Bool {
         guard let localPath, !localPath.isEmpty else { return false }
@@ -61,12 +74,13 @@ extension QishuiTrack: Playable {
     var displayTitle: String { name }
     var displayPerformer: String { artistDisplayName }
     var fileName: String { albumDisplayName }
-    var fileExtension: String { "m4a" }
-    var mimeType: String { "audio/mp4" }
+    var fileExtension: String { isVideoEntity ? "mp4" : "m4a" }
+    var mimeType: String { isVideoEntity ? "video/mp4;qishui=\(effectiveMediaType)" : "audio/mp4;qishui=\(effectiveMediaType)" }
     var miniArtwork: Data? { nil }
     var coverFileId: Int? { coverUniqueId != nil ? 1 : nil }
     var coverUniqueId: String? { coverURL(sidePixels: 640)?.absoluteString }
     var isVIPTrack: Bool { isVIPOnly }
+    var qishuiMediaType: String { effectiveMediaType }
 }
 
 extension StoreTrack {
@@ -92,9 +106,18 @@ extension StoreTrack {
 }
 
 extension Playable {
+    var isVideoMedia: Bool {
+        let mt = qishuiMediaType
+        return mt == "ugc_video" || mt == "mv"
+    }
+
     var albumSubtitle: String? {
         let raw = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, !raw.lowercased().hasSuffix(".m4a"), !raw.lowercased().hasSuffix(".mp3") else {
+        let lower = raw.lowercased()
+        guard !raw.isEmpty,
+              !lower.hasSuffix(".m4a"),
+              !lower.hasSuffix(".mp4"),
+              !lower.hasSuffix(".mp3") else {
             return nil
         }
         return raw

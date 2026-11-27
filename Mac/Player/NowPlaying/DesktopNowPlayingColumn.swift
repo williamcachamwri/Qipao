@@ -1,10 +1,47 @@
+import AppKit
+import AVFoundation
 import QishuiCore
 import SwiftUI
 import TelegramDesignSystem
 
+/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qishui MV / Douyin `ugc_video` streams inside Now Playing.
+private struct DesktopInlineVideoSurface: NSViewRepresentable {
+    let avPlayer: AVPlayer
+
+    func makeNSView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.playerLayer.player = avPlayer
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerLayerView, context: Context) {
+        if nsView.playerLayer.player !== avPlayer {
+            nsView.playerLayer.player = avPlayer
+        }
+    }
+
+    final class PlayerLayerView: NSView {
+        let playerLayer = AVPlayerLayer()
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            playerLayer.videoGravity = .resizeAspectFill
+            playerLayer.backgroundColor = NSColor.black.cgColor
+            layer = playerLayer
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError()
+        }
+    }
+}
+
 struct DesktopNowPlayingArtwork: View {
     private static let pausedArtworkScale: CGFloat = 0.74
 
+    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: (any Playable)?
     let pausedSize: CGFloat
@@ -12,9 +49,23 @@ struct DesktopNowPlayingArtwork: View {
 
     @State private var bounceScale: CGFloat = 1
 
+    private var showsVideo: Bool {
+        player.activeVideoPlayer != nil && player.prefersVideoDisplay
+    }
+
     var body: some View {
         Group {
-            if let track {
+            if showsVideo, let avPlayer = player.activeVideoPlayer {
+                DesktopInlineVideoSurface(avPlayer: avPlayer)
+                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                    }
+                    .onTapGesture {
+                        player.toggle()
+                    }
+            } else if let track {
                 DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 11)
             } else {
                 Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
@@ -22,7 +73,7 @@ struct DesktopNowPlayingArtwork: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .frame(width: pausedSize, height: pausedSize)
-        .scaleEffect(expansionScale * bounceScale)
+        .scaleEffect(showsVideo ? (1 / Self.pausedArtworkScale) : (expansionScale * bounceScale))
         .shadow(
             color: .black.opacity(isPlaying ? 0.34 : 0.18),
             radius: isPlaying ? 26 : 14,
@@ -232,6 +283,21 @@ struct DesktopNowPlayingColumn: View {
                 metadata(elementScale: elementScale)
 
                 Spacer(minLength: 6 * elementScale)
+
+                if player.activeVideoPlayer != nil {
+                    Button {
+                        player.prefersVideoDisplay.toggle()
+                    } label: {
+                        Text(player.prefersVideoDisplay ? "封面" : "视频")
+                            .font(.system(size: 11 * elementScale, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .padding(.horizontal, 9 * elementScale)
+                            .frame(height: 28 * elementScale)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(DesktopNowPlayingCircularGlass())
+                }
 
                 favouriteButton(elementScale: elementScale)
                 rowMenu(elementScale: elementScale)

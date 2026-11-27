@@ -44,6 +44,8 @@ final class Player: ObservableObject {
     }
     @Published private(set) var activeQuality: QishuiAudioQuality?
     @Published private(set) var availableQualities: [QishuiAudioQuality] = QishuiAudioQuality.allCases
+    @Published private(set) var activeVideoPlayer: AVPlayer?
+    @Published var prefersVideoDisplay = true
 
     @Published var volume: Float = 1 {
         didSet {
@@ -264,6 +266,7 @@ final class Player: ObservableObject {
         do {
             let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
                 trackID: track.uniqueId,
+                mediaType: track.qishuiMediaType,
                 preferredQuality: preferredQuality,
                 persistToDownloads: true
             )
@@ -306,6 +309,7 @@ final class Player: ObservableObject {
         ticker = nil
         engine?.stop()
         engine = nil
+        activeVideoPlayer = nil
         current = nil
         queue = []
         source = []
@@ -339,6 +343,7 @@ final class Player: ObservableObject {
         ticker = nil
         engine?.stop()
         engine = nil
+        activeVideoPlayer = nil
 
         current = track
         elapsed = initialPosition
@@ -359,6 +364,7 @@ final class Player: ObservableObject {
         loading = Task { [weak self] in
             guard let self else { return }
             let targetID = track.uniqueId
+            let targetMediaType = track.qishuiMediaType
 
             // 1. Check offline local file first when quality matches or file is local import
             if let localPath = track.localPath,
@@ -367,16 +373,18 @@ final class Player: ObservableObject {
                 await self.mountLocalEngine(
                     path: localPath,
                     for: track,
+                    preferAVPlayer: track.isVideoMedia,
                     autoPlay: autoPlay,
                     initialPosition: initialPosition
                 )
                 return
             }
 
-            // 2. Resolve & decrypt Qishui CENC stream
+            // 2. Resolve & decrypt Qishui CENC audio/video stream (`track_v2` or `video_v2`)
             do {
                 let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
                     trackID: targetID,
+                    mediaType: targetMediaType,
                     preferredQuality: self.preferredQuality,
                     persistToDownloads: false
                 )
@@ -398,13 +406,17 @@ final class Player: ObservableObject {
                 await self.mountLocalEngine(
                     path: resolved.localFileURL.path,
                     for: track,
+                    preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
                     autoPlay: autoPlay,
                     initialPosition: initialPosition
                 )
 
                 // Cloud recently played report (fire-and-forget)
                 Task.detached(priority: .utility) {
-                    try? await QishuiAccountService().appendRecentlyPlayed(trackID: targetID)
+                    try? await QishuiAccountService().appendRecentlyPlayed(
+                        trackID: targetID,
+                        mediaType: targetMediaType
+                    )
                 }
             } catch {
                 guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
@@ -413,6 +425,7 @@ final class Player: ObservableObject {
                     await self.mountLocalEngine(
                         path: localPath,
                         for: track,
+                        preferAVPlayer: track.isVideoMedia,
                         autoPlay: autoPlay,
                         initialPosition: initialPosition
                     )
@@ -432,20 +445,24 @@ final class Player: ObservableObject {
     private func mountLocalEngine(
         path: String,
         for track: any Playable,
+        preferAVPlayer: Bool,
         autoPlay: Bool,
         initialPosition: TimeInterval
     ) async {
-        guard let loaded = await FileSongEngine.load(path: path) else {
+        guard let loaded = await LocalMediaEngineLoader.load(path: path, preferAVPlayer: preferAVPlayer) else {
             isFetchingFile = false
             isBuffering = false
             isPlaying = false
             playbackProblem = PlaybackProblem(
-                message: "无法打开解密后的音频流",
+                message: "无法打开解密后的媒体流",
                 symbol: "waveform.slash"
             )
             return
         }
-        guard !Task.isCancelled, current?.uniqueId == track.uniqueId else { return }
+        guard !Task.isCancelled, current?.uniqueId == track.uniqueId else {
+            loaded.stop()
+            return
+        }
 
         loaded.volume = volume
         loaded.onEnd = { [weak self] in
@@ -457,6 +474,7 @@ final class Player: ObservableObject {
         }
 
         engine = loaded
+        activeVideoPlayer = loaded.videoPlayer
         duration = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
         elapsed = loaded.currentTime
         isFetchingFile = false
@@ -531,9 +549,11 @@ final class Player: ObservableObject {
         prefetchingID = upcoming.uniqueId
         prefetchTask?.cancel()
         let quality = preferredQuality
+        let mediaType = upcoming.qishuiMediaType
         prefetchTask = Task {
             _ = try? await QishuiAudioResolverService.shared.resolvePlayback(
                 trackID: upcoming.uniqueId,
+                mediaType: mediaType,
                 preferredQuality: quality,
                 persistToDownloads: false
             )
