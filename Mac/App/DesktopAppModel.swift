@@ -1,0 +1,56 @@
+import Foundation
+import Observation
+
+/// Desktop root state owner shared across scenes, menu commands, Dock menu, and floating `NSPanel` lyrics.
+@MainActor
+@Observable
+final class DesktopAppModel {
+    let session = QishuiSession()
+    let catalog = QishuiCatalogController()
+    let library = Library.shared
+    let artwork = CoverArtwork.shared
+    let player = Player(library: .shared)
+    let lyrics = Lyrics.shared
+    let lyricsPrefs = LyricsPreferences.shared
+    let ui = DesktopUIState()
+    let floatingLyrics = DesktopFloatingLyricsController()
+
+    @ObservationIgnored private var hasBootstrapped = false
+
+    init() {
+        floatingLyrics.bind(player: player, lyrics: lyrics, prefs: lyricsPrefs)
+    }
+
+    func bootstrap() async {
+        guard !hasBootstrapped else { return }
+        hasBootstrapped = true
+        player.restore()
+        floatingLyrics.syncVisibility()
+    }
+
+    func sessionDidBecomeAuthorized() {
+        catalog.syncAll(into: library)
+        floatingLyrics.syncVisibility()
+    }
+
+    private func endSession() async -> Bool {
+        catalog.reset()
+        player.stop()
+        floatingLyrics.hide()
+        let wiped = await library.wipe()
+        _ = artwork.clearCache()
+        return wiped
+    }
+
+    func installTeardown() {
+        session.onSessionEnded = { [weak self] in
+            guard let self else { return }
+            _ = await self.endSession()
+        }
+    }
+
+    func signOut() async {
+        _ = await endSession()
+        session.logOut()
+    }
+}
