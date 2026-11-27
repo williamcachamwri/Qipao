@@ -1,0 +1,71 @@
+name: QishuiMac
+options:
+  bundleIdPrefix: local.qishuimac
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  developmentLanguage: vi
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "9010000"
+    LD_RUNPATH_SEARCH_PATHS:
+      - "$(inherited)"
+      - "@executable_path/../Frameworks"
+
+packages:
+  Support:
+    path: Packages/Support
+  TelegramDesignSystem:
+    path: Packages/TelegramDesignSystem
+  DoniLyrics:
+    path: Packages/DoniLyrics
+  DoniLyricsDesktop:
+    path: Packages/DoniLyricsDesktop
+  QishuiCore:
+    path: Packages/QishuiCore
+
+targets:
+  QishuiMac:
+    type: application
+    platform: macOS
+    sources:
+      - Mac
+      - path: Shared
+    info:
+      path: Mac/Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: QishuiMac
+        PRODUCT_BUNDLE_IDENTIFIER: local.qishuimac.desktop
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: Support
+      - package: TelegramDesignSystem
+      - package: DoniLyrics
+      - package: DoniLyricsDesktop
+      - package: QishuiCore
+    postBuildScripts:
+      - name: Embed libMetaSecML Dylib
+        basedOnDependencyAnalysis: false
+        script: |
+          DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Frameworks"
+          mkdir -p "$DEST"
+          cp -f "$SRCROOT/Frameworks/libMetaSecML.dylib" "$DEST/libMetaSecML.dylib"
+          chmod 755 "$DEST/libMetaSecML.dylib"
+
+schemes:
+  QishuiMac:
+    build:
+      targets:
+        QishuiMac: all
+    run:
+      config: Debug
