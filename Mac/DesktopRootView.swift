@@ -237,6 +237,7 @@ struct DesktopTabPage: View {
     var body: some View {
         @Bindable var ui = model.ui
         let isInspectorPresented = ui.inspector != nil
+        let isFullBleedStream = (section == .stream && !ui.isProfilePresented && ui.path.isEmpty)
 
         let pageContent = Group {
             if ui.isProfilePresented {
@@ -247,6 +248,9 @@ struct DesktopTabPage: View {
                         }
                 }
                 .transition(.opacity)
+            } else if isFullBleedStream {
+                DesktopStreamFeedPane()
+                    .transition(.opacity)
             } else {
                 NavigationStack(path: $ui.path) {
                     DesktopSectionContentView(section: section)
@@ -259,10 +263,14 @@ struct DesktopTabPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
-        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : section.title))
+        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : (isFullBleedStream ? "" : section.title)))
         .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: ui.isProfilePresented)
 
         ZStack(alignment: .trailing) {
+            if isFullBleedStream {
+                DesktopStreamAmbientBackdrop()
+            }
+
             pageContent
                 .onGeometryChange(for: CGFloat.self) { geometry in
                     geometry.frame(in: .global).minX

@@ -4,28 +4,62 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Immersive Qishui Personalized Music & Video Stream (`漫游` — `/player-feed` in Apple HIG style).
-///
-/// Combines Qishui's Douyin-powered `POST /luna/pc/feed/song-tab` infinite stream (`played_media`, scene modes,
-/// inline `ugc_video` / `mv` video playback, live comment count, 1-click cloud playlist collect, song radio, and dislike)
-/// with `QishuiMac`'s clean typography, atmospheric cover backdrop, and word-synced KRC lyrics.
-struct DesktopStreamFeedPane: View {
-    private enum RightInspectorTab: String, CaseIterable, Identifiable {
-        case lyrics
-        case comments
-        case upcoming
+/// Full-bleed atmospheric backdrop for `漫游` (`DesktopStreamFeedPane`), mounted behind `NavigationStack` and
+/// `DesktopTabBottomPlayer` in `DesktopTabPage` so there are zero top titlebar or bottom player seams.
+struct DesktopStreamAmbientBackdrop: View {
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var artwork: CoverArtwork
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .lyrics: "歌词"
-            case .comments: "评论"
-            case .upcoming: "待播漫游"
-            }
-        }
+    private var activeTrack: (any Playable)? {
+        player.current ?? catalog.streamTracks.first
     }
 
+    var body: some View {
+        let _ = artwork.revision
+        let resolvedImg = activeTrack.flatMap { artwork.largest(for: $0) }
+
+        GeometryReader { proxy in
+            ZStack {
+                Color(red: 0.07, green: 0.07, blue: 0.085)
+
+                if let resolvedImg {
+                    Image(doni: resolvedImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width * 1.35, height: proxy.size.height * 1.35)
+                        .blur(radius: 96)
+                        .saturation(1.12)
+                        .opacity(0.50)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: activeTrack?.uniqueId)
+                }
+
+                Color.black.opacity(0.22)
+
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.18),
+                        Color.black.opacity(0.30),
+                        Color.black.opacity(0.58)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// Official Qishui `/player-feed` (`PlayerBox` + `MusicPickbar`) translated into native Apple HIG for `QishuiMac`.
+///
+/// Edge-to-edge atmospheric canvas, a single quiet scene-mode selector in the top-left, a centered cover/video +
+/// minimalist icon-only action row paired with pure word-synced KRC lyrics, and a subtle vertical `MusicPickbar` on the right.
+struct DesktopStreamFeedPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var player: Player
@@ -33,14 +67,20 @@ struct DesktopStreamFeedPane: View {
     @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var rightTab: RightInspectorTab = .lyrics
-    @State private var isOverLeftStage = false
+    @State private var isModePopoverPresented = false
+    @State private var isOverLyricsArea = false
+    @State private var isCoverHovered = false
+    @State private var slideDirection: CGFloat = 1
     @State private var scrollMonitor: Any?
     @State private var lastWheelStepAt: Date = .distantPast
     @State private var wheelAccumulator: CGFloat = 0
 
     private var activeTrack: (any Playable)? {
         player.current ?? catalog.streamTracks.first
+    }
+
+    private var activeMode: QishuiSceneModeItem? {
+        catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
     }
 
     private var activeCommentCount: Int {
@@ -51,28 +91,26 @@ struct DesktopStreamFeedPane: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                ambientBackdrop(size: proxy.size)
+                // Centered `PlayerBox` stage
+                centeredPlayerStage(viewport: proxy.size)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                VStack(spacing: 0) {
-                    topModeStrip
-                        .padding(.horizontal, 30)
-                        .padding(.top, 14)
-                        .padding(.bottom, 10)
+                // Top-left quiet mode pill
+                topLeadingModeTrigger
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.leading, 32)
+                    .padding(.top, 8)
 
-                    Divider()
-                        .overlay(Color.white.opacity(0.08))
-
-                    mainStage(viewport: CGSize(
-                        width: proxy.size.width,
-                        height: max(proxy.size.height - 66, 320)
-                    ))
-                }
+                // Right-edge vertical `MusicPickbar`
+                verticalPickbar
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.trailing, 20)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
         }
         .environment(\.colorScheme, .dark)
-        .navigationTitle("漫游")
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .navigationTitle("")
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.downArrow) {
@@ -91,7 +129,7 @@ struct DesktopStreamFeedPane: View {
         }
         .task(id: player.current?.uniqueId) {
             guard let track = player.current else { return }
-            await artwork.load(track: track, side: 420)
+            await artwork.load(track: track, side: 440)
             await catalog.prefetchCommentCount(for: track.uniqueId)
             await prefetchMoreStreamIfNeeded(currentID: track.uniqueId)
         }
@@ -103,254 +141,257 @@ struct DesktopStreamFeedPane: View {
         }
     }
 
-    // MARK: - Ambient Cover Backdrop
+    // MARK: - Top-Left Quiet Mode Selector
 
-    private func ambientBackdrop(size: CGSize) -> some View {
-        let _ = artwork.revision
-        let resolvedImg = activeTrack.flatMap { artwork.largest(for: $0) }
-
-        return ZStack {
-            Color(red: 0.06, green: 0.06, blue: 0.075)
-
-            if let resolvedImg {
-                Image(doni: resolvedImg)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width * 1.25, height: size.height * 1.25)
-                    .blur(radius: 88)
-                    .opacity(0.46)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: activeTrack?.uniqueId)
-            }
-
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.42),
-                    Color.black.opacity(0.56),
-                    Color.black.opacity(0.76)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .frame(width: size.width, height: size.height)
-        .allowsHitTesting(false)
-    }
-
-    // MARK: - Top Scene Mode Strip & Stream Controls
-
-    private var topModeStrip: some View {
-        HStack(spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    modePill(
-                        title: "个性推荐",
-                        iconURL: nil,
-                        systemIcon: "sparkles",
-                        isSelected: catalog.activeSceneModeID == nil && catalog.activeRadioID == nil
-                    ) {
-                        Task {
-                            await catalog.clearActiveSceneMode(player: player, library: library)
-                        }
-                    }
-
-                    ForEach(catalog.sceneModes.prefix(14)) { mode in
-                        modePill(
-                            title: mode.title,
-                            iconURL: mode.iconURL,
-                            systemIcon: nil,
-                            isSelected: catalog.activeSceneModeID == mode.id
-                        ) {
-                            Task {
-                                await catalog.playSceneMode(mode, player: player, library: library)
+    private var topLeadingModeTrigger: some View {
+        HStack(spacing: 8) {
+            Button {
+                isModePopoverPresented.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    if let iconURL = activeMode?.iconURL {
+                        AsyncImage(url: iconURL) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
+                            } else {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 11, weight: .semibold))
                             }
                         }
+                        .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(MusicTint.accent)
                     }
+
+                    Text(activeMode?.title ?? "个性推荐")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.52))
                 }
-                .padding(.vertical, 2)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(.white.opacity(0.10), in: .capsule)
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                }
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
+                streamModePopover
             }
 
-            Spacer(minLength: 8)
-
-            HStack(spacing: 6) {
+            if player.isChorusPreviewMode {
                 Button {
-                    player.isChorusPreviewMode.toggle()
+                    player.isChorusPreviewMode = false
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.horizontal.fill")
                             .font(.system(size: 10, weight: .bold))
-                        Text("副歌巡航")
+                        Text("副歌巡航中")
                             .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.72))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(
-                        player.isChorusPreviewMode ? MusicTint.accent : Color.white.opacity(0.10),
-                        in: .capsule
-                    )
+                    .frame(height: 30)
+                    .background(MusicTint.accent.opacity(0.85), in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .help("开启后切歌自动直达高潮副歌段落")
-
-                streamNavButton(symbol: "chevron.up", helpText: "上一首漫游（↑）", disabled: !player.hasPrevious) {
-                    stepStream(forward: false)
-                }
-
-                streamNavButton(symbol: "chevron.down", helpText: "下一首漫游（↓）", disabled: false) {
-                    stepStream(forward: true)
-                }
-
-                streamNavButton(
-                    symbol: "arrow.trianglehead.2.clockwise",
-                    helpText: "换一批推荐歌曲",
-                    disabled: catalog.isLoadingStream
-                ) {
-                    Task {
-                        let currentMode = catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
-                        _ = await catalog.loadMoreStreamTracks(
-                            library: library,
-                            player: player,
-                            resetForMode: .some(currentMode)
-                        )
-                        catalog.showToast("已为你刷新漫游推荐流")
-                    }
-                }
+                .help("点击关闭副歌巡航")
             }
         }
     }
 
-    private func modePill(
+    private var streamModePopover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("切换漫游模式")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                Toggle("副歌巡航", isOn: $player.isChorusPreviewMode)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.system(size: 11.5))
+            }
+
+            Divider()
+
+            ScrollView {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
+                    modeGridCell(
+                        title: "个性推荐",
+                        iconURL: nil,
+                        isSelected: catalog.activeSceneModeID == nil
+                    ) {
+                        isModePopoverPresented = false
+                        Task { await catalog.clearActiveSceneMode(player: player, library: library) }
+                    }
+
+                    ForEach(catalog.sceneModes) { mode in
+                        modeGridCell(
+                            title: mode.title,
+                            iconURL: mode.iconURL,
+                            isSelected: catalog.activeSceneModeID == mode.id
+                        ) {
+                            isModePopoverPresented = false
+                            Task { await catalog.playSceneMode(mode, player: player, library: library) }
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 280)
+        }
+        .padding(14)
+        .frame(width: 308)
+    }
+
+    private func modeGridCell(
         title: String,
         iconURL: URL?,
-        systemIcon: String?,
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 8) {
                 if let iconURL {
                     AsyncImage(url: iconURL) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
+                        if let img = phase.image {
+                            img.resizable().scaledToFit()
                         } else {
-                            Circle().fill(Color.white.opacity(0.16))
+                            Image(systemName: "music.note")
+                                .font(.system(size: 11))
                         }
                     }
-                    .frame(width: 14, height: 14)
-                } else if let systemIcon {
-                    Image(systemName: systemIcon)
-                        .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : MusicTint.accent)
+                        .frame(width: 18, height: 18)
                 }
 
                 Text(title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? .white : .white.opacity(0.74))
-            .padding(.horizontal, 11)
-            .frame(height: 28)
+            .foregroundStyle(isSelected ? .white : .primary)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
             .background(
-                isSelected ? MusicTint.accent : Color.white.opacity(0.09),
-                in: .capsule
+                isSelected ? MusicTint.accent : Color.primary.opacity(0.06),
+                in: .rect(cornerRadius: 8, style: .continuous)
             )
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color.white.opacity(isSelected ? 0.22 : 0.08), lineWidth: 0.5)
-            }
-            .contentShape(.capsule)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
 
-    private func streamNavButton(
-        symbol: String,
-        helpText: String,
-        disabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(disabled ? .white.opacity(0.30) : .white.opacity(0.88))
-                .frame(width: 28, height: 28)
-                .background(Color.white.opacity(0.10), in: .circle)
-                .overlay {
-                    Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                }
-                .contentShape(.circle)
+    // MARK: - Centered `PlayerBox` Stage (`Cover + TrackRow` | `Lyrics`)
+
+    private func centeredPlayerStage(viewport: CGSize) -> some View {
+        let usableWidth = max(viewport.width - 148, 480)
+        let gap = min(max(usableWidth * 0.065, 36), 64)
+        let coverSide = min(
+            max(usableWidth * 0.36, 248),
+            min(max(viewport.height - 140, 220), 348)
+        )
+        let lyricsWidth = min(max(usableWidth - coverSide - gap, 280), 460)
+        let lyricsHeight = min(max(viewport.height * 0.78, 280), 490)
+
+        return HStack(alignment: .center, spacing: gap) {
+            leftCoverAndInfoColumn(side: coverSide)
+                .frame(width: coverSide)
+                .id(activeTrack?.uniqueId ?? "empty")
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .offset(y: slideDirection * 44).combined(with: .opacity),
+                            removal: .offset(y: -slideDirection * 44).combined(with: .opacity)
+                        )
+                )
+
+            DesktopLyricsPane(
+                isActive: true,
+                isPresented: true,
+                keepsPlaybackFocusSynchronized: false,
+                compact: false,
+                allowsLyricBlur: true
+            )
+            .frame(width: lyricsWidth, height: lyricsHeight)
+            .onHover { isOverLyricsArea = $0 }
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .help(helpText)
+        .animation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.06), value: activeTrack?.uniqueId)
+        .padding(.leading, 44)
+        .padding(.trailing, 72)
     }
 
-    // MARK: - Main Two-Column Immersive Stage
-
-    private func mainStage(viewport: CGSize) -> some View {
-        let horizontalPad = min(max(viewport.width * 0.045, 28), 56)
-        let columnGap = min(max(viewport.width * 0.045, 28), 54)
-        let availableWidth = max(viewport.width - horizontalPad * 2 - columnGap, 520)
-        let leftWidth = min(max(availableWidth * 0.42, 276), 390)
-        let coverSide = min(leftWidth, max(viewport.height - 190, 200))
-
-        return HStack(alignment: .center, spacing: columnGap) {
-            leftMediaStage(width: leftWidth, coverSide: coverSide)
-                .frame(width: leftWidth)
-                .onHover { isOverLeftStage = $0 }
-
-            rightStage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(.horizontal, horizontalPad)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func leftMediaStage(width: CGFloat, coverSide: CGFloat) -> some View {
+    private func leftCoverAndInfoColumn(side: CGFloat) -> some View {
         let track = activeTrack
         let showsVideo = player.activeVideoPlayer != nil && player.prefersVideoDisplay
         let isLiked = track.map { library.isFavorite($0.uniqueId) } == true
 
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 22) {
             ZStack(alignment: .topTrailing) {
                 Group {
                     if showsVideo, let avPlayer = player.activeVideoPlayer {
                         DesktopInlineVideoSurface(avPlayer: avPlayer)
-                            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                            .clipShape(.rect(cornerRadius: 12, style: .continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
                             }
-                            .onTapGesture {
-                                player.toggle()
-                            }
+                            .onTapGesture { player.toggle() }
                     } else if let track {
-                        DesktopArtworkView(track: track, side: 380, cornerRadius: 14)
+                        DesktopArtworkView(track: track, side: 400, cornerRadius: 12)
                             .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
                             }
-                            .scaleEffect(player.isPlaying ? 1.0 : 0.95)
-                            .animation(reduceMotion ? nil : .smooth(duration: 0.36), value: player.isPlaying)
-                            .onTapGesture {
-                                player.toggle()
-                            }
+                            .onTapGesture { player.toggle() }
                     } else {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.07))
                     }
                 }
-                .frame(width: coverSide, height: coverSide)
-                .shadow(color: .black.opacity(0.32), radius: 22, y: 12)
+                .frame(width: side, height: side)
+                .shadow(color: .black.opacity(0.32), radius: 28, y: 16)
 
-                if player.activeVideoPlayer != nil {
+                if !player.isPlaying, track != nil {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 50, height: 50)
+                        .background(.black.opacity(0.45), in: .circle)
+                        .overlay {
+                            Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
+                        }
+                        .frame(width: side, height: side)
+                        .allowsHitTesting(false)
+                }
+
+                if player.activeVideoPlayer != nil, isCoverHovered {
                     Button {
                         player.prefersVideoDisplay.toggle()
                     } label: {
-                        Text(player.prefersVideoDisplay ? "切换封面" : "观看视频")
+                        Text(player.prefersVideoDisplay ? "封面" : "视频")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.92))
                             .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
+                            .padding(.vertical, 4)
                             .background(.black.opacity(0.52), in: .capsule)
                             .overlay {
                                 Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
@@ -358,32 +399,29 @@ struct DesktopStreamFeedPane: View {
                     }
                     .buttonStyle(.plain)
                     .padding(10)
+                    .transition(.opacity)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(track?.displayTitle ?? "正在为你准备汽水推荐流…")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-
-                    if track?.isVIPTrack == true {
-                        QishuiTrackVIPBadge()
-                    }
-
-                    if let track, track.isVideoMedia {
-                        Text(track.qishuiMediaType == "mv" ? "MV" : "视频")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.78))
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(Color.white.opacity(0.14), in: .rect(cornerRadius: 4, style: .continuous))
-                    }
+            .onHover { hovering in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    isCoverHovered = hovering
                 }
+            }
 
-                HStack(spacing: 6) {
+            // Authentic Qishui `PlayerBoxAudioFrame` bottom row: Title/Artist on left, clean icons on right
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(track?.displayTitle ?? "正在加载漫游推荐…")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        if track?.isVIPTrack == true {
+                            QishuiTrackVIPBadge()
+                        }
+                    }
+
                     if let qTrack = track as? QishuiTrack,
                        let firstArtist = qTrack.artists?.first,
                        !firstArtist.id.isEmpty {
@@ -391,311 +429,155 @@ struct DesktopStreamFeedPane: View {
                             model.ui.navigate(to: .artist(firstArtist))
                         } label: {
                             Text(track?.displayPerformer ?? "")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.74))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
-                        .help("查看歌手主页")
+                        .help("查看歌手详情")
                     } else {
                         Text(track?.displayPerformer ?? "")
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.70))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
+                }
 
-                    if let qTrack = track as? QishuiTrack,
-                       let album = qTrack.album,
-                       !album.id.isEmpty,
-                       !album.name.isEmpty {
-                        Text("·")
-                            .foregroundStyle(.white.opacity(0.38))
+                Spacer(minLength: 4)
+
+                if let track {
+                    HStack(spacing: 12) {
+                        // 1. Heart
                         Button {
-                            model.ui.navigate(to: .album(album))
+                            library.toggleFavorite(track)
                         } label: {
-                            Text("《\(album.name)》")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.54))
-                                .lineLimit(1)
+                            Image(systemName: isLiked ? "heart.fill" : "heart")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(isLiked ? MusicTint.accent : .white.opacity(0.82))
+                                .frame(width: 30, height: 30)
+                                .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
-                        .help("查看专辑详情")
-                    }
-                }
-            }
+                        .help(isLiked ? "取消喜欢" : "喜欢")
 
-            if let track {
-                actionDock(for: track, isLiked: isLiked)
-            }
-        }
-    }
+                        // 2. Comment with superscript count (opens native side inspector!)
+                        Button {
+                            model.ui.toggleInspector(.comments)
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: "bubble.left")
+                                    .font(.system(size: 17.5, weight: .semibold))
+                                    .foregroundStyle(
+                                        model.ui.inspector == .comments ? MusicTint.accent : .white.opacity(0.82)
+                                    )
+                                    .frame(width: 30, height: 30)
 
-    private func actionDock(for track: any Playable, isLiked: Bool) -> some View {
-        HStack(spacing: 10) {
-            streamActionPill(
-                symbol: isLiked ? "heart.fill" : "heart",
-                label: isLiked ? "已喜欢" : "喜欢",
-                tint: isLiked ? MusicTint.accent : .white,
-                isEmphasized: isLiked
-            ) {
-                library.toggleFavorite(track)
-            }
-
-            streamActionPill(
-                symbol: "bubble.left.and.bubble.right",
-                label: activeCommentCount > 0 ? Self.abbreviate(activeCommentCount) : "评论",
-                tint: rightTab == .comments ? MusicTint.accent : .white,
-                isEmphasized: rightTab == .comments
-            ) {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.20)) {
-                    rightTab = (rightTab == .comments) ? .lyrics : .comments
-                }
-            }
-
-            Menu {
-                DesktopPlaylistMenuItems(track: track)
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("收藏")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(.white.opacity(0.90))
-                .padding(.horizontal, 11)
-                .frame(height: 32)
-                .background(Color.white.opacity(0.10), in: .capsule)
-                .overlay {
-                    Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                }
-                .contentShape(.capsule)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("收藏到汽水云端歌单")
-
-            streamActionIconButton(
-                symbol: "sparkles",
-                helpText: "以当前歌曲开启相似歌曲漫游"
-            ) {
-                Task {
-                    await catalog.startRelatedRadio(seedTrack: track, player: player, library: library)
-                }
-            }
-
-            streamActionIconButton(
-                symbol: "hand.thumbsdown",
-                helpText: "不喜欢此内容并切至下一首"
-            ) {
-                Task {
-                    await catalog.dislike(track, player: player)
-                }
-            }
-        }
-    }
-
-    private func streamActionPill(
-        symbol: String,
-        label: String,
-        tint: Color,
-        isEmphasized: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-                Text(label)
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.92))
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(
-                isEmphasized ? tint.opacity(0.20) : Color.white.opacity(0.10),
-                in: .capsule
-            )
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        isEmphasized ? tint.opacity(0.45) : Color.white.opacity(0.10),
-                        lineWidth: 0.5
-                    )
-            }
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func streamActionIconButton(
-        symbol: String,
-        helpText: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.84))
-                .frame(width: 32, height: 32)
-                .background(Color.white.opacity(0.10), in: .circle)
-                .overlay {
-                    Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                }
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .help(helpText)
-    }
-
-    // MARK: - Right Stage (`歌词` | `评论` | `待播漫游`)
-
-    private var rightStage: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 18) {
-                ForEach(RightInspectorTab.allCases) { tab in
-                    let selected = rightTab == tab
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                            rightTab = tab
-                        }
-                    } label: {
-                        VStack(spacing: 5) {
-                            HStack(spacing: 4) {
-                                Text(tab.title)
-                                    .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-                                if tab == .comments, activeCommentCount > 0 {
+                                if activeCommentCount > 0 {
                                     Text(Self.abbreviate(activeCommentCount))
-                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(selected ? MusicTint.accent : .white.opacity(0.48))
+                                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(.white.opacity(0.86))
+                                        .offset(x: 6, y: 1)
                                 }
                             }
-                            .foregroundStyle(selected ? .white : .white.opacity(0.55))
-
-                            Capsule()
-                                .fill(selected ? MusicTint.accent : .clear)
-                                .frame(width: 18, height: 2.5)
+                            .contentShape(.rect)
                         }
-                        .contentShape(.rect)
+                        .buttonStyle(.plain)
+                        .help("歌曲评论")
+
+                        // 3. Clean More Menu (Cloud Playlist / Similar Radio / Chorus / Dislike)
+                        Menu {
+                            Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                                Task {
+                                    await catalog.startRelatedRadio(seedTrack: track, player: player, library: library)
+                                }
+                            }
+                            Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
+                                slideDirection = 1
+                                Task { await catalog.dislike(track, player: player) }
+                            }
+                            Divider()
+                            DesktopPlaylistMenuItems(track: track)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .frame(width: 28, height: 28)
+                                .contentShape(.circle)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .tint(.white)
                     }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer()
-
-                Text("双指上下滑动封面或按 ↑↓ 键切换漫游歌曲")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.38))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-
-            Group {
-                switch rightTab {
-                case .lyrics:
-                    DesktopLyricsPane(
-                        isActive: true,
-                        isPresented: true,
-                        keepsPlaybackFocusSynchronized: false,
-                        compact: false,
-                        allowsLyricBlur: true
-                    )
-                case .comments:
-                    DesktopCommentsPane(presentation: .nowPlaying)
-                case .upcoming:
-                    upcomingStreamList
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var upcomingStreamList: some View {
-        let items = catalog.streamTracks.isEmpty ? catalog.feedTracks : catalog.streamTracks
+    // MARK: - Right-Edge Vertical `MusicPickbar`
 
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, track in
-                    let isCurrent = player.current?.uniqueId == track.id
-                    Button {
-                        player.play(track, in: items)
-                    } label: {
-                        HStack(spacing: 12) {
-                            DesktopArtworkView(track: track, side: 42, cornerRadius: 6)
-                                .frame(width: 42, height: 42)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 5) {
-                                    Text(track.name)
-                                        .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
-                                        .foregroundStyle(isCurrent ? MusicTint.accent : .white)
-                                        .lineLimit(1)
-
-                                    if track.isVIPTrack {
-                                        QishuiTrackVIPBadge()
-                                    }
-                                    if track.isVideoMedia {
-                                        Text(track.qishuiMediaType == "mv" ? "MV" : "视频")
-                                            .font(.system(size: 9.5, weight: .medium))
-                                            .foregroundStyle(.white.opacity(0.66))
-                                            .padding(.horizontal, 4)
-                                            .padding(.vertical, 0.5)
-                                            .overlay {
-                                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                                    .strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
-                                            }
-                                    }
-                                }
-
-                                Text(track.artistDisplayName)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.56))
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            if isCurrent {
-                                Image(systemName: player.isPlaying ? "waveform" : "pause.fill")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(MusicTint.accent)
-                            } else {
-                                Text("\(idx + 1)")
-                                    .font(.system(size: 11.5).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.34))
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            isCurrent ? Color.white.opacity(0.10) : Color.clear,
-                            in: .rect(cornerRadius: 8, style: .continuous)
-                        )
+    private var verticalPickbar: some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 0) {
+                Button {
+                    stepStream(forward: false)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(player.hasPrevious ? .white.opacity(0.86) : .white.opacity(0.28))
+                        .frame(width: 34, height: 36)
                         .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
                 }
+                .buttonStyle(.plain)
+                .disabled(!player.hasPrevious)
+                .help("上一首（↑）")
 
-                if catalog.isLoadingStream {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("正在加载更多个性化好歌…")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                Rectangle()
+                    .fill(.white.opacity(0.12))
+                    .frame(width: 16, height: 0.5)
+
+                Button {
+                    stepStream(forward: true)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .frame(width: 34, height: 36)
+                        .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .help("下一首（↓）")
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
+            .background(.white.opacity(0.09), in: .capsule)
+            .overlay {
+                Capsule().strokeBorder(.white.opacity(0.11), lineWidth: 0.5)
+            }
+
+            if let track = activeTrack {
+                Button {
+                    slideDirection = 1
+                    Task { await catalog.dislike(track, player: player) }
+                } label: {
+                    Image(systemName: "hand.thumbsdown")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .frame(width: 34, height: 34)
+                        .background(.white.opacity(0.08), in: .circle)
+                        .overlay {
+                            Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+                        }
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .help("不喜欢并切至下一首")
+            }
         }
     }
 
-    // MARK: - Paging & Trackpad Gesture Handling
+    // MARK: - Stream Paging & Trackpad Vertical Swipe
 
     private func stepStream(forward: Bool) {
+        slideDirection = forward ? 1 : -1
         let items = catalog.streamTracks
         if player.queue.isEmpty, let first = items.first {
             player.play(first, in: items)
@@ -723,7 +605,9 @@ struct DesktopStreamFeedPane: View {
     private func installTrackpadWheelMonitor() {
         guard scrollMonitor == nil else { return }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            guard isOverLeftStage else { return event }
+            guard !isOverLyricsArea, !isModePopoverPresented, model.ui.inspector == nil else {
+                return event
+            }
             if event.phase == .began {
                 wheelAccumulator = 0
             }
@@ -759,7 +643,7 @@ struct DesktopStreamFeedPane: View {
             return String(format: "%.1f亿", Double(count) / 100_000_000.0)
         }
         if count >= 10_000 {
-            return String(format: "%.1fw", Double(count) / 10_000.0)
+            return String(format: "%.0fw+", floor(Double(count) / 10_000.0))
         }
         return "\(count)"
     }
