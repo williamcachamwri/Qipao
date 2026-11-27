@@ -1,3 +1,4 @@
+import Combine
 import DoniLyrics
 import DoniLyricsDesktop
 import SwiftUI
@@ -15,7 +16,9 @@ struct DesktopLyricsPane: View {
     var focusLift: CGFloat = 0
 
     var body: some View {
-        DesktopLyricsPaneBody(
+        // Pass plain references (NOT `@ObservedObject`) so `Player.elapsed` 5Hz ticks
+        // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt 120Hz lyric cascades!
+        DesktopLyricsPaneIsolator(
             player: player,
             lyrics: lyrics,
             isActive: isActive,
@@ -28,9 +31,9 @@ struct DesktopLyricsPane: View {
     }
 }
 
-private struct DesktopLyricsPaneBody: View {
-    @ObservedObject var player: Player
-    @ObservedObject var lyrics: Lyrics
+private struct DesktopLyricsPaneIsolator: View {
+    let player: Player
+    let lyrics: Lyrics
 
     let isActive: Bool
     let isPresented: Bool
@@ -69,7 +72,7 @@ private struct DesktopLyricsPaneBody: View {
 
         let seededStore = PlayerStore()
         let seededWords = DesktopLyricsModel()
-        Self.synchronize(store: seededStore, words: seededWords, player: player, lyrics: lyrics)
+        Self.synchronizeAll(store: seededStore, words: seededWords, player: player, lyrics: lyrics, forceProgress: true)
         let seededFocusID = Self.resolveFocusID(lines: seededWords.lyrics, store: seededStore)
 
         _store = State(initialValue: seededStore)
@@ -90,44 +93,67 @@ private struct DesktopLyricsPaneBody: View {
             lyrics: words,
             settings: Lyrics.settings
         )
-        .onAppear(perform: publish)
+        .onAppear {
+            publishAll(forceProgress: true)
+        }
         .onChange(of: isPresented) { _, presented in
-            if presented { publish() }
+            if presented { publishAll(forceProgress: true) }
         }
         .onChange(of: isActive) { _, active in
-            if active { publish() }
+            if active { publishAll(forceProgress: true) }
         }
-        .onChange(of: player.elapsed) { _, seconds in
-            store.progress = seconds + LyricsPreferences.shared.offset
+        .onReceive(player.$elapsed) { seconds in
+            let target = seconds + LyricsPreferences.shared.offset
+            let estimated = store.estimatedProgress()
+            let drift = abs(target - estimated)
+            // During normal 1.0x playback, `store.estimatedProgress()` extrapolates smoothly at 120Hz.
+            // Only re-anchor `store.progress` when drift exceeds 75ms (seek, stall, or startup)
+            // so syllable karaoke sweeps never jump or reset their `sampledAt` clock 5x/sec!
+            if !store.isPlaying || drift > 0.075 {
+                store.progress = target
+                if drift > 0.35 {
+                    store.seekRevision += 1
+                }
+            }
         }
-        .onChange(of: player.isPlaying) { _, playing in
+        .onReceive(player.$isPlaying) { playing in
+            store.progress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
             store.isPlaying = playing
             store.rate = playing ? 1 : 0
         }
-        .onChange(of: player.current?.uniqueId) { _, _ in publish() }
-        .onChange(of: lyrics.lines.count) { _, _ in publish() }
-        .onChange(of: lyrics.errorMessage) { _, _ in publish() }
-        .task(id: player.current?.uniqueId) {
-            guard let track = player.current else { return }
-            lyrics.load(track)
-            publish()
+        .onReceive(player.$current) { track in
+            if let track {
+                lyrics.load(track)
+            }
+            publishAll(forceProgress: true)
+        }
+        .onReceive(lyrics.$lines) { lines in
+            words.lyrics = lines
+            initialFocusID = Self.resolveFocusID(lines: lines, store: store)
+        }
+        .onReceive(lyrics.$isLoading) { loading in
+            words.isLoading = loading
+        }
+        .onReceive(lyrics.$errorMessage) { err in
+            words.errorMessage = err
         }
     }
 
     @MainActor
-    private func publish() {
-        Self.synchronize(store: store, words: words, player: player, lyrics: lyrics)
+    private func publishAll(forceProgress: Bool) {
+        Self.synchronizeAll(store: store, words: words, player: player, lyrics: lyrics, forceProgress: forceProgress)
         initialFocusID = Self.resolveFocusID(lines: words.lyrics, store: store)
     }
 
     @MainActor
-    private static func synchronize(
+    private static func synchronizeAll(
         store: PlayerStore,
         words: DesktopLyricsModel,
         player: Player,
-        lyrics: Lyrics
+        lyrics: Lyrics,
+        forceProgress: Bool
     ) {
-        store.currentSong = player.current.map {
+        let nextSong = player.current.map {
             Song(
                 id: $0.uniqueId,
                 name: $0.displayTitle,
@@ -137,17 +163,37 @@ private struct DesktopLyricsPaneBody: View {
                     ?? URL(string: "https://www.qishui.com/")!
             )
         }
-        store.progress = player.elapsed + LyricsPreferences.shared.offset
-        store.isPlaying = player.isPlaying
-        store.rate = player.isPlaying ? 1 : 0
+        if store.currentSong != nextSong {
+            store.currentSong = nextSong
+        }
+
+        let targetProgress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
+        if forceProgress || abs(targetProgress - store.estimatedProgress()) > 0.075 {
+            store.progress = targetProgress
+        }
+        if store.isPlaying != player.isPlaying {
+            store.isPlaying = player.isPlaying
+        }
+        let targetRate: Double = player.isPlaying ? 1 : 0
+        if store.rate != targetRate {
+            store.rate = targetRate
+        }
         store.onSeek = { [weak store, player] seconds in
             player.seek(to: max(0, seconds - LyricsPreferences.shared.offset))
             store?.seekRevision += 1
         }
-        words.lyrics = lyrics.lines
-        words.isLoading = lyrics.isLoading
-        words.errorMessage = lyrics.errorMessage
-        words.songID = player.current?.uniqueId
+        if words.lyrics != lyrics.lines {
+            words.lyrics = lyrics.lines
+        }
+        if words.isLoading != lyrics.isLoading {
+            words.isLoading = lyrics.isLoading
+        }
+        if words.errorMessage != lyrics.errorMessage {
+            words.errorMessage = lyrics.errorMessage
+        }
+        if words.songID != player.current?.uniqueId {
+            words.songID = player.current?.uniqueId
+        }
     }
 
     @MainActor

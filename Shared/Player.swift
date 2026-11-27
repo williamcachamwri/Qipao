@@ -157,6 +157,8 @@ final class Player: ObservableObject {
     private var prefetchingID: String?
     private var heldOutputDevice: AudioDeviceID?
     private var lastPersistedSecond = -1
+    private var lastSampledElapsed: TimeInterval = 0
+    private var lastSampledDate: Date = .now
     private var hasRestoredPlayback = false
     private var cachedNowPlayingArtwork: (trackID: String, pixelWidth: Int, artwork: MPMediaItemArtwork)?
     private var sessionObservers: [Task<Void, Never>] = []
@@ -291,6 +293,13 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        if let engine {
+            elapsed = engine.currentTime
+        lastSampledElapsed = elapsed
+        lastSampledDate = .now
+        }
+        lastSampledElapsed = elapsed
+        lastSampledDate = .now
         engine?.pause()
         isPlaying = false
         isBuffering = false
@@ -311,6 +320,8 @@ final class Player: ObservableObject {
         playbackProblem = nil
         heldOutputDevice = OutputDeviceMonitor.current()
         engine?.volume = volume
+        lastSampledElapsed = engine?.currentTime ?? elapsed
+        lastSampledDate = .now
         engine?.play()
         isPlaying = true
         armTicker()
@@ -423,9 +434,18 @@ final class Player: ObservableObject {
     func seek(to time: TimeInterval) {
         let clamped = max(0, min(time, max(duration, time)))
         elapsed = clamped
+        lastSampledElapsed = clamped
+        lastSampledDate = .now
         engine?.currentTime = clamped
         publishNowPlaying(elapsed: clamped)
         persist()
+    }
+
+    /// Sub-millisecond extrapolated playback time for 60/120Hz karaoke & floating desktop lyrics.
+    func smoothPlaybackTime(at date: Date = .now) -> TimeInterval {
+        guard isPlaying, engine != nil else { return elapsed }
+        let extrapolated = lastSampledElapsed + max(0, date.timeIntervalSince(lastSampledDate))
+        return duration > 0 ? min(extrapolated, duration) : extrapolated
     }
 
     func seekToChorus() {
@@ -524,6 +544,8 @@ final class Player: ObservableObject {
 
         current = track
         elapsed = initialPosition
+        lastSampledElapsed = initialPosition
+        lastSampledDate = .now
         duration = Double(track.duration ?? 0)
         playbackProblem = nil
         isFetchingFile = true
@@ -670,6 +692,8 @@ final class Player: ObservableObject {
         activeVideoPlayer = loaded.videoPlayer
         duration = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
         elapsed = loaded.currentTime
+        lastSampledElapsed = elapsed
+        lastSampledDate = .now
         isFetchingFile = false
         isBuffering = false
 
@@ -747,6 +771,8 @@ final class Player: ObservableObject {
             return
         }
         elapsed = engine.currentTime
+        lastSampledElapsed = elapsed
+        lastSampledDate = .now
         if engine.duration > 0 {
             duration = engine.duration
         }

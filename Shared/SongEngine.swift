@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Foundation
 import QishuiCore
 import Support
@@ -163,7 +164,15 @@ final class TunedAudioSongEngine: SongEngine {
             if let nodeTime = playerNode.lastRenderTime,
                nodeTime.isSampleTimeValid,
                let playerTime = playerNode.playerTime(forNodeTime: nodeTime) {
-                let played = Double(playerTime.sampleTime) / sampleRate
+                var played = Double(playerTime.sampleTime) / sampleRate
+                if isPlayingDesired, nodeTime.isHostTimeValid {
+                    let nowHostSec = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+                    let renderHostSec = AVAudioTime.seconds(forHostTime: nodeTime.hostTime)
+                    let hostDelta = nowHostSec - renderHostSec
+                    if hostDelta > 0, hostDelta < 0.25 {
+                        played += hostDelta
+                    }
+                }
                 return min(max(0, anchorSeconds + max(0, played)), fileDuration)
             }
             return min(max(0, anchorSeconds), fileDuration)

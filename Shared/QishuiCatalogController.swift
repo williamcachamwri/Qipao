@@ -170,12 +170,29 @@ final class QishuiCatalogController: ObservableObject {
         }
         guard !streamTracks.isEmpty else { return }
 
-        if let current = player.current as? QishuiTrack {
-            if !streamTracks.contains(where: { $0.id == current.id }) {
-                streamTracks.insert(current, at: 0)
+        // Never interrupt or reload if ANY track (`QishuiTrack` or `StoredTrack`) is already loaded!
+        if let current = player.current {
+            if let qCurrent = current as? QishuiTrack,
+               !streamTracks.contains(where: { $0.id == qCurrent.id }) {
+                streamTracks.insert(qCurrent, at: 0)
             }
-        } else if autoStartIfIdle, let first = streamTracks.first {
+            return
+        }
+
+        if autoStartIfIdle, let first = streamTracks.first {
             player.play(first, in: streamTracks)
+        }
+    }
+
+    func refreshStreamFeed(player: Player, library: Library) async {
+        let currentMode = sceneModes.first { $0.id == activeSceneModeID }
+        let fetched = await loadMoreStreamTracks(
+            library: library,
+            player: player,
+            resetForMode: .some(currentMode)
+        )
+        if !fetched.isEmpty {
+            showToast("已为你换一批漫游推荐")
         }
     }
 

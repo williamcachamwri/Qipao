@@ -19,8 +19,6 @@ struct DesktopFloatingLyricsView: View {
     }
 
     var body: some View {
-        let snap = lyrics.activeSnapshot(at: player.elapsed)
-
         VStack(spacing: 6) {
             if isHovered && !prefs.desktopLyricsLocked {
                 hoverToolbar
@@ -29,8 +27,13 @@ struct DesktopFloatingLyricsView: View {
                 Spacer().frame(height: QishuiDesktopLyricsTokens.controlBarHeight)
             }
 
-            lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying)) { context in
+                let smoothTime = player.smoothPlaybackTime(at: context.date)
+                let snap = lyrics.activeSnapshot(at: smoothTime)
+                lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(.spring(duration: 0.28, bounce: 0.0), value: snap.active?.id)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)

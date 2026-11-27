@@ -226,6 +226,27 @@ struct DesktopRootView: View {
                         )
                     }
 
+                    Button {
+                        Task { await catalog.refreshStreamFeed(player: player, library: library) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
+                            .animation(
+                                catalog.isLoadingStream
+                                    ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                                    : .default,
+                                value: catalog.isLoadingStream
+                            )
+                            .frame(width: 36, height: 36)
+                            .contentShape(.circle)
+                            .modifier(DesktopNowPlayingGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(catalog.isLoadingStream)
+                    .help("刷新漫游推荐歌曲")
+
                     Spacer()
 
                     DesktopNowPlayingVolumeControl()

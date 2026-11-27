@@ -103,6 +103,11 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 close: close,
                 toggleModePopover: { [weak self] in
                     self?.togglePopover(catalog: catalog, player: player, library: library)
+                },
+                refreshStream: {
+                    Task {
+                        await catalog.refreshStreamFeed(player: player, library: library)
+                    }
                 }
             )
             .environment(\.colorScheme, .dark)
@@ -112,7 +117,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 hostingView.isInteractive = isPresented
                 hostingView.rootView = root
                 let fitting = hostingView.fittingSize
-                let targetWidth = max(fitting.width, 184)
+                let targetWidth = max(fitting.width, 232)
                 if abs(hostingView.frame.width - targetWidth) > 1 {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 36)
                 }
@@ -121,7 +126,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 created.isInteractive = isPresented
                 created.layoutSubtreeIfNeeded()
                 let fitting = created.fittingSize
-                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 184), height: 36)
+                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 232), height: 36)
                 self.hostingView = created
             }
 
@@ -199,6 +204,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
     @ObservedObject var catalog: QishuiCatalogController
     let close: () -> Void
     let toggleModePopover: () -> Void
+    let refreshStream: () -> Void
 
     private var activeMode: QishuiSceneModeItem? {
         catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
@@ -244,6 +250,25 @@ private struct DesktopNowPlayingLeadingBarView: View {
             }
             .buttonStyle(.plain)
             .help("切换漫游听歌模式")
+
+            Button(action: refreshStream) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
+                    .animation(
+                        catalog.isLoadingStream
+                            ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                            : .default,
+                        value: catalog.isLoadingStream
+                    )
+                    .frame(width: 36, height: 36)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(catalog.isLoadingStream)
+            .help("刷新漫游推荐歌曲")
         }
         .padding(.leading, 4)
         .opacity(isPresented ? 1 : 0)
