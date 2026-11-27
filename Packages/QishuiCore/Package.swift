@@ -32,7 +32,8 @@ let package = Package(
                 .product(name: "Support", package: "Support")
             ],
             resources: [
-                .copy("Resources/SecurityHost")
+                .copy("Resources/SecurityHost"),
+                .copy("Resources/QishuiEmojis")
             ],
             linkerSettings: [
                 .linkedFramework("Security"),
