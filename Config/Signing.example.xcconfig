@@ -1,0 +1,3 @@
+// Copy to Config/Signing.xcconfig for Apple Developer ID / local team signing.
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
