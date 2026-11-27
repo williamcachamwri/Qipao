@@ -27,6 +27,8 @@ protocol Playable {
     var isVIPTrack: Bool { get }
     /// Underlying Qishui media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
     var qishuiMediaType: String { get }
+    /// Chorus / highlight segment `(startSeconds, durationSeconds)` when available.
+    var chorusSegment: (start: TimeInterval, duration: TimeInterval)? { get }
 }
 
 extension StoreTrack: Playable {
@@ -36,13 +38,29 @@ extension StoreTrack: Playable {
 
     var qishuiMediaType: String {
         if let range = mimeType.range(of: "qishui=") {
-            let extracted = String(mimeType[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !extracted.isEmpty { return extracted }
+            let tail = String(mimeType[range.upperBound...])
+            let token = tail.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !token.isEmpty { return token }
         }
         if mimeType.hasPrefix("video/") || fileName.lowercased().hasSuffix(".mp4") {
             return "ugc_video"
         }
         return "track"
+    }
+
+    var chorusSegment: (start: TimeInterval, duration: TimeInterval)? {
+        guard let range = mimeType.range(of: "chorus=") else { return nil }
+        let tail = String(mimeType[range.upperBound...])
+        let token = tail.split(separator: ";").first.map(String.init) ?? ""
+        let parts = token.split(separator: ",")
+        guard parts.count == 2,
+              let startMs = Double(parts[0]),
+              let durMs = Double(parts[1]),
+              startMs >= 0,
+              durMs > 1_000 else {
+            return nil
+        }
+        return (startMs / 1000.0, durMs / 1000.0)
     }
     var isDownloaded: Bool {
         guard let localPath, !localPath.isEmpty else { return false }
@@ -81,6 +99,12 @@ extension QishuiTrack: Playable {
     var coverUniqueId: String? { coverURL(sidePixels: 640)?.absoluteString }
     var isVIPTrack: Bool { isVIPOnly }
     var qishuiMediaType: String { effectiveMediaType }
+    var chorusSegment: (start: TimeInterval, duration: TimeInterval)? {
+        guard let s = chorus?.startTimeMs, let d = chorus?.durationMs, s >= 0, d > 1_000 else {
+            return nil
+        }
+        return (Double(s) / 1000.0, Double(d) / 1000.0)
+    }
 }
 
 extension StoreTrack {

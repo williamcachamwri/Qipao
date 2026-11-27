@@ -47,6 +47,25 @@ final class Player: ObservableObject {
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published var prefersVideoDisplay = true
 
+    /// Real-time `AVAudioEngine` DSP preset (`汽水音效`).
+    @Published var audioEffect: QishuiAudioEffect {
+        didSet {
+            UserDefaults.standard.set(audioEffect.rawValue, forKey: Self.audioEffectDefaultsKey)
+            engine?.applyAudioEffect(audioEffect)
+        }
+    }
+
+    /// Chorus / highlight segment `(start, duration)` in seconds for the active song.
+    @Published private(set) var activeChorus: (start: TimeInterval, duration: TimeInterval)?
+    /// When `true` (`副歌巡航`), newly started tracks jump directly into their chorus and advance when the chorus ends.
+    @Published var isChorusPreviewMode = false {
+        didSet {
+            if isChorusPreviewMode, let chorus = activeChorus, elapsed < chorus.start {
+                seek(to: chorus.start)
+            }
+        }
+    }
+
     @Published var volume: Float = 1 {
         didSet {
             engine?.volume = volume
@@ -56,6 +75,7 @@ final class Player: ObservableObject {
     }
 
     private static let qualityDefaultsKey = "qishui.preferredQuality"
+    private static let audioEffectDefaultsKey = "qishui.audioEffect"
 
     private var source: [any Playable] = []
     private let commands = MPRemoteCommandCenter.shared()
@@ -96,6 +116,12 @@ final class Player: ObservableObject {
             self.preferredQuality = parsedQ
         } else {
             self.preferredQuality = .highest
+        }
+        if let rawE = UserDefaults.standard.string(forKey: Self.audioEffectDefaultsKey),
+           let parsedE = QishuiAudioEffect(rawValue: rawE) {
+            self.audioEffect = parsedE
+        } else {
+            self.audioEffect = .off
         }
 
         Self.installRemoteCommandTargets(center: commands, box: WeakPlayerBox(self))
@@ -261,6 +287,14 @@ final class Player: ObservableObject {
         persist()
     }
 
+    func seekToChorus() {
+        guard let chorus = activeChorus else { return }
+        seek(to: chorus.start)
+        if !isPlaying {
+            resume()
+        }
+    }
+
     func download(_ track: any Playable) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
         do {
@@ -310,6 +344,7 @@ final class Player: ObservableObject {
         engine?.stop()
         engine = nil
         activeVideoPlayer = nil
+        activeChorus = nil
         current = nil
         queue = []
         source = []
@@ -344,6 +379,7 @@ final class Player: ObservableObject {
         engine?.stop()
         engine = nil
         activeVideoPlayer = nil
+        activeChorus = track.chorusSegment
 
         current = track
         elapsed = initialPosition
@@ -400,6 +436,9 @@ final class Player: ObservableObject {
                     isPureMusic: resolved.isPureMusic
                 )
                 if let updatedTrack = resolved.trackMetadata {
+                    if let updatedChorus = updatedTrack.chorusSegment {
+                        self.activeChorus = updatedChorus
+                    }
                     self.library.upsertQishuiTracks([updatedTrack])
                 }
 
@@ -449,7 +488,11 @@ final class Player: ObservableObject {
         autoPlay: Bool,
         initialPosition: TimeInterval
     ) async {
-        guard let loaded = await LocalMediaEngineLoader.load(path: path, preferAVPlayer: preferAVPlayer) else {
+        guard let loaded = await LocalMediaEngineLoader.load(
+            path: path,
+            preferAVPlayer: preferAVPlayer,
+            initialEffect: audioEffect
+        ) else {
             isFetchingFile = false
             isBuffering = false
             isPlaying = false
@@ -469,8 +512,15 @@ final class Player: ObservableObject {
             self?.handleSongEnded()
         }
         loaded.prime()
-        if initialPosition > 0, initialPosition < loaded.duration {
-            loaded.currentTime = initialPosition
+        let effectiveStart: TimeInterval = {
+            if initialPosition > 0 { return initialPosition }
+            if isChorusPreviewMode, let chorus = activeChorus, chorus.start > 0 {
+                return chorus.start
+            }
+            return 0
+        }()
+        if effectiveStart > 0, effectiveStart < loaded.duration {
+            loaded.currentTime = effectiveStart
         }
 
         engine = loaded
@@ -528,6 +578,12 @@ final class Player: ObservableObject {
         elapsed = engine.currentTime
         if engine.duration > 0 {
             duration = engine.duration
+        }
+        if isPlaying, isChorusPreviewMode, repeatMode != .one,
+           let chorus = activeChorus,
+           elapsed >= chorus.start + chorus.duration {
+            next()
+            return
         }
         let sec = Int(elapsed)
         if sec != lastPersistedSecond {

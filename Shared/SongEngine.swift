@@ -1,9 +1,10 @@
 import AVFoundation
 import Foundation
+import QishuiCore
 import Support
 
-/// Audio and video playback engine abstraction over `AVAudioPlayer` (low-overhead audio files)
-/// and `AVPlayer` (video-muxed `.mp4` MVs, Douyin `ugc_video`s, `ugc_clip`s, and fallback containers).
+/// Audio and video playback engine abstraction over `TunedAudioSongEngine` (`AVAudioEngine` + real-time 6-band EQ + Reverb)
+/// and `AVPlayerSongEngine` (video-muxed `.mp4` MVs, Douyin `ugc_video`s, and fallback containers).
 @MainActor
 protocol SongEngine: AnyObject {
     var duration: TimeInterval { get }
@@ -16,6 +17,7 @@ protocol SongEngine: AnyObject {
     var transportFailure: AudioStreamError? { get }
     var isReadyToPlay: Bool { get }
     var videoPlayer: AVPlayer? { get }
+    func applyAudioEffect(_ effect: QishuiAudioEffect)
     func play()
     func pause()
     func stop()
@@ -24,17 +26,228 @@ protocol SongEngine: AnyObject {
 
 @MainActor
 enum LocalMediaEngineLoader {
-    static func load(path: String, preferAVPlayer: Bool) async -> (any SongEngine)? {
+    static func load(
+        path: String,
+        preferAVPlayer: Bool,
+        initialEffect: QishuiAudioEffect
+    ) async -> (any SongEngine)? {
         if preferAVPlayer || path.lowercased().hasSuffix(".mp4") {
             if let avEngine = await AVPlayerSongEngine.load(path: path) {
                 return avEngine
             }
+        }
+        if let tuned = await TunedAudioSongEngine.load(path: path, initialEffect: initialEffect) {
+            return tuned
         }
         if let audioEngine = await FileSongEngine.load(path: path) {
             return audioEngine
         }
         return await AVPlayerSongEngine.load(path: path)
     }
+}
+
+/// Real-time DSP audio engine powered by `AVAudioEngine` (`AVAudioPlayerNode` -> `AVAudioUnitEQ` -> `AVAudioUnitReverb` -> Output).
+/// Supports zero-latency `QishuiAudioEffect` switching without restarting or glitching playback.
+@MainActor
+final class TunedAudioSongEngine: SongEngine {
+    private static let bandFrequencies: [Float] = [60, 150, 400, 1_600, 4_500, 11_000]
+
+    private let audioFile: AVAudioFile
+    private let engine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
+    private let eqNode = AVAudioUnitEQ(numberOfBands: 6)
+    private let reverbNode = AVAudioUnitReverb()
+
+    private let sampleRate: Double
+    private let totalFrames: AVAudioFramePosition
+    private let fileDuration: TimeInterval
+
+    private var anchorSeconds: TimeInterval = 0
+    private var scheduleGeneration: UInt64 = 0
+    private var isPlayingDesired = false
+
+    var onEnd: (@MainActor () -> Void)?
+    var videoPlayer: AVPlayer? { nil }
+
+    private init?(audioFile: AVAudioFile, initialEffect: QishuiAudioEffect) {
+        let format = audioFile.processingFormat
+        let sr = format.sampleRate
+        let len = audioFile.length
+        guard sr > 0, len > 0 else { return nil }
+
+        self.audioFile = audioFile
+        self.sampleRate = sr
+        self.totalFrames = len
+        self.fileDuration = Double(len) / sr
+
+        configureEQBands()
+        reverbNode.loadFactoryPreset(.largeHall2)
+        reverbNode.wetDryMix = 0
+
+        engine.attach(playerNode)
+        engine.attach(eqNode)
+        engine.attach(reverbNode)
+
+        engine.connect(playerNode, to: eqNode, format: format)
+        engine.connect(eqNode, to: reverbNode, format: format)
+        engine.connect(reverbNode, to: engine.mainMixerNode, format: format)
+
+        applyAudioEffect(initialEffect)
+
+        do {
+            engine.prepare()
+            try engine.start()
+            scheduleFrom(seconds: 0)
+        } catch {
+            return nil
+        }
+    }
+
+    static func load(path: String, initialEffect: QishuiAudioEffect) async -> TunedAudioSongEngine? {
+        let url = URL(fileURLWithPath: path)
+        let box = await Task.detached(priority: .userInitiated) {
+            AudioFileHandoff(file: try? AVAudioFile(forReading: url))
+        }.value
+        guard let file = box.file else { return nil }
+        return TunedAudioSongEngine(audioFile: file, initialEffect: initialEffect)
+    }
+
+    private func configureEQBands() {
+        for (idx, freq) in Self.bandFrequencies.enumerated() where idx < eqNode.bands.count {
+            let band = eqNode.bands[idx]
+            if idx == 0 {
+                band.filterType = .lowShelf
+            } else if idx == Self.bandFrequencies.count - 1 {
+                band.filterType = .highShelf
+            } else {
+                band.filterType = .parametric
+                band.bandwidth = 1.0
+            }
+            band.frequency = freq
+            band.gain = 0
+            band.bypass = false
+        }
+    }
+
+    func applyAudioEffect(_ effect: QishuiAudioEffect) {
+        let gains = effect.eqGainsDB
+        for idx in 0..<min(gains.count, eqNode.bands.count) {
+            eqNode.bands[idx].gain = gains[idx]
+        }
+        switch effect {
+        case .off:
+            reverbNode.wetDryMix = 0
+        case .intelligent:
+            reverbNode.loadFactoryPreset(.smallRoom)
+            reverbNode.wetDryMix = effect.reverbWetDryMix
+        case .spatial:
+            reverbNode.loadFactoryPreset(.largeHall2)
+            reverbNode.wetDryMix = effect.reverbWetDryMix
+        case .superBass:
+            reverbNode.loadFactoryPreset(.mediumRoom)
+            reverbNode.wetDryMix = effect.reverbWetDryMix
+        case .pureVocal:
+            reverbNode.loadFactoryPreset(.mediumChamber)
+            reverbNode.wetDryMix = effect.reverbWetDryMix
+        case .vinylRetro:
+            reverbNode.loadFactoryPreset(.plate)
+            reverbNode.wetDryMix = effect.reverbWetDryMix
+        }
+    }
+
+    var duration: TimeInterval { fileDuration }
+    var durationIsExact: Bool { true }
+
+    var currentTime: TimeInterval {
+        get {
+            if let nodeTime = playerNode.lastRenderTime,
+               nodeTime.isSampleTimeValid,
+               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) {
+                let played = Double(playerTime.sampleTime) / sampleRate
+                return min(max(0, anchorSeconds + max(0, played)), fileDuration)
+            }
+            return min(max(0, anchorSeconds), fileDuration)
+        }
+        set {
+            let clamped = min(max(0, newValue), max(0, fileDuration - 0.05))
+            let wasPlaying = isPlayingDesired
+            scheduleFrom(seconds: clamped)
+            if wasPlaying {
+                ensureEngineRunning()
+                playerNode.play()
+            }
+        }
+    }
+
+    var volume: Float {
+        get { engine.mainMixerNode.outputVolume }
+        set { engine.mainMixerNode.outputVolume = newValue }
+    }
+
+    func play() {
+        isPlayingDesired = true
+        ensureEngineRunning()
+        if !playerNode.isPlaying {
+            playerNode.play()
+        }
+    }
+
+    func pause() {
+        anchorSeconds = currentTime
+        isPlayingDesired = false
+        playerNode.pause()
+    }
+
+    func stop() {
+        isPlayingDesired = false
+        scheduleGeneration &+= 1
+        playerNode.stop()
+        engine.stop()
+    }
+
+    func prime() {
+        ensureEngineRunning()
+    }
+
+    var isProducingSound: Bool { playerNode.isPlaying }
+    var isWaitingForData: Bool { false }
+    var transportFailure: AudioStreamError? { nil }
+    var isReadyToPlay: Bool { true }
+
+    private func ensureEngineRunning() {
+        if !engine.isRunning {
+            try? engine.start()
+        }
+    }
+
+    private func scheduleFrom(seconds: TimeInterval) {
+        scheduleGeneration &+= 1
+        let gen = scheduleGeneration
+        playerNode.stop()
+        anchorSeconds = seconds
+
+        let startFrame = min(max(0, AVAudioFramePosition(seconds * sampleRate)), totalFrames)
+        let remaining = totalFrames - startFrame
+        guard remaining > 0 else { return }
+
+        playerNode.scheduleSegment(
+            audioFile,
+            startingFrame: startFrame,
+            frameCount: AVAudioFrameCount(min(remaining, AVAudioFramePosition(UInt32.max))),
+            at: nil,
+            completionCallbackType: .dataPlayedBack
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.scheduleGeneration == gen, self.isPlayingDesired else { return }
+                self.isPlayingDesired = false
+                self.onEnd?()
+            }
+        }
+    }
+}
+
+private struct AudioFileHandoff: @unchecked Sendable {
+    let file: AVAudioFile?
 }
 
 @MainActor
@@ -58,6 +271,8 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
         player.delegate = engine
         return engine
     }
+
+    func applyAudioEffect(_ effect: QishuiAudioEffect) {}
 
     var duration: TimeInterval { player.duration }
     var durationIsExact: Bool { true }
@@ -140,6 +355,8 @@ final class AVPlayerSongEngine: SongEngine {
             return nil
         }
     }
+
+    func applyAudioEffect(_ effect: QishuiAudioEffect) {}
 
     var duration: TimeInterval {
         if let itemDur = avPlayer.currentItem?.duration, itemDur.isNumeric {

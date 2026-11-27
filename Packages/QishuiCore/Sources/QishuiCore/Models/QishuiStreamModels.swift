@@ -1,5 +1,79 @@
 import Foundation
 
+/// Native Qishui DSP audio effect presets (`汽水音效` rendered zero-latency via `AVAudioEngine`).
+public enum QishuiAudioEffect: String, CaseIterable, Identifiable, Codable, Sendable {
+    case off = "off"
+    case intelligent = "intelligent"
+    case spatial = "spatial"
+    case superBass = "super_bass"
+    case pureVocal = "pure_vocal"
+    case vinylRetro = "vinyl_retro"
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .off: return "原声关闭"
+        case .intelligent: return "智能音效"
+        case .spatial: return "空间环绕"
+        case .superBass: return "超重低音"
+        case .pureVocal: return "清澈人声"
+        case .vinylRetro: return "黑胶复古"
+        }
+    }
+
+    public var shortBadge: String {
+        switch self {
+        case .off: return "音效"
+        case .intelligent: return "智能"
+        case .spatial: return "环绕"
+        case .superBass: return "重低音"
+        case .pureVocal: return "人声"
+        case .vinylRetro: return "黑胶"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .off: return "直通原盘无染回放"
+        case .intelligent: return "曲风自适应均衡与声场微调"
+        case .spatial: return "沉浸式立体声厅堂混响"
+        case .superBass: return "饱满下潜与鼓点弹性增强"
+        case .pureVocal: return "突出主唱结像与呼吸细节"
+        case .vinylRetro: return "温暖模拟磁带与高频柔化"
+        }
+    }
+
+    /// 6-band EQ gains in dB at `[60, 150, 400, 1600, 4500, 11000]` Hz.
+    public var eqGainsDB: [Float] {
+        switch self {
+        case .off:
+            return [0, 0, 0, 0, 0, 0]
+        case .intelligent:
+            return [3.2, 1.5, -1.2, 1.4, 2.2, 3.0]
+        case .spatial:
+            return [2.4, 0.8, -0.8, 1.0, 2.6, 3.5]
+        case .superBass:
+            return [6.5, 4.0, -1.5, 0.0, 1.2, 1.8]
+        case .pureVocal:
+            return [-2.0, -0.8, 0.6, 3.6, 4.0, 2.0]
+        case .vinylRetro:
+            return [3.4, 2.4, 1.2, 0.4, -2.5, -5.2]
+        }
+    }
+
+    public var reverbWetDryMix: Float {
+        switch self {
+        case .off: return 0
+        case .intelligent: return 8
+        case .spatial: return 27
+        case .superBass: return 5
+        case .pureVocal: return 11
+        case .vinylRetro: return 14
+        }
+    }
+}
+
 /// Selectable Qishui audio quality tiers (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
 public enum QishuiAudioQuality: String, CaseIterable, Identifiable, Codable, Sendable {
     case medium = "medium"
