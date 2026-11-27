@@ -1,0 +1,397 @@
+import QishuiCore
+import SwiftUI
+import TelegramDesignSystem
+
+struct DesktopNowPlayingArtwork: View {
+    private static let pausedArtworkScale: CGFloat = 0.74
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let track: (any Playable)?
+    let pausedSize: CGFloat
+    let isPlaying: Bool
+
+    @State private var bounceScale: CGFloat = 1
+
+    var body: some View {
+        Group {
+            if let track {
+                DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 11)
+            } else {
+                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .frame(width: pausedSize, height: pausedSize)
+        .scaleEffect(expansionScale * bounceScale)
+        .shadow(
+            color: .black.opacity(isPlaying ? 0.34 : 0.18),
+            radius: isPlaying ? 26 : 14,
+            y: isPlaying ? 15 : 8
+        )
+        .animation(reduceMotion ? nil : .smooth(duration: 0.48), value: isPlaying)
+        .task(id: isPlaying) {
+            await animateBounce(whenPlaying: isPlaying)
+        }
+    }
+
+    private var expansionScale: CGFloat {
+        isPlaying ? 1 / Self.pausedArtworkScale : 1
+    }
+
+    private func animateBounce(whenPlaying: Bool) async {
+        bounceScale = 1
+        guard whenPlaying, !reduceMotion else { return }
+        await Task.yield()
+        withAnimation(.easeOut(duration: 0.17)) {
+            bounceScale = 1.055
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(170))
+        } catch {
+            return
+        }
+        withAnimation(.spring(duration: 0.42, bounce: 0.24)) {
+            bounceScale = 1
+        }
+    }
+}
+
+struct DesktopNowPlayingProgress: View {
+    private static let idleTrackHeight: CGFloat = 8
+    private static let expandedTrackHeight: CGFloat = 18
+    private static let expansionAnimation = Animation.timingCurve(0.25, 0.10, 0.25, 1, duration: 0.32)
+    private static let collapseAnimation = Animation.timingCurve(0.20, 0.80, 0.20, 1, duration: 0.40)
+
+    @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isTrackExpanded = false
+    @State private var scrubbedProgress: TimeInterval?
+    @State private var inactiveProgress: TimeInterval = 0
+
+    let tint: Color
+    let isActive: Bool
+    var scale: CGFloat = 1
+
+    private var contentScale: CGFloat { max(scale, 1) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            progressSlider
+
+            HStack {
+                Text(clock(elapsedSecond))
+                    .contentTransition(.numericText(value: Double(elapsedSecond)))
+
+                Spacer()
+
+                if let activeQ = player.activeQuality {
+                    Text(activeQ.badgeLabel)
+                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.76))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(.white.opacity(0.14), in: .capsule)
+
+                    Spacer()
+                }
+
+                Text("−" + clock(remainingSecond))
+                    .contentTransition(.numericText(value: Double(remainingSecond)))
+            }
+            .font(.system(size: 10 * contentScale).monospacedDigit())
+            .foregroundStyle(tint.opacity(0.82))
+            .padding(.top, 3 * contentScale)
+        }
+        .onChange(of: isActive, initial: true) { _, active in
+            guard !active else { return }
+            inactiveProgress = player.elapsed
+        }
+    }
+
+    private var progressSlider: some View {
+        ZStack {
+            GeometryReader { geometry in
+                progressTrack(width: geometry.size.width)
+                    .frame(maxHeight: .infinity, alignment: .center)
+            }
+            .allowsHitTesting(false)
+
+            hiddenInteractionSlider
+                .opacity(0.001)
+                .allowsHitTesting(true)
+        }
+        .frame(height: Self.expandedTrackHeight * contentScale)
+        .contentShape(.rect)
+    }
+
+    private func progressTrack(width: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(tint.opacity(0.22))
+
+            Rectangle()
+                .fill(tint)
+                .frame(width: width * progressFraction)
+        }
+        .clipShape(.capsule)
+        .frame(width: width, height: trackHeight)
+    }
+
+    @ViewBuilder private var hiddenInteractionSlider: some View {
+        if #available(macOS 26.0, *) {
+            interactionSlider.sliderThumbVisibility(.hidden)
+        } else {
+            interactionSlider
+        }
+    }
+
+    private var interactionSlider: some View {
+        Slider(
+            value: Binding(
+                get: { displayedProgress },
+                set: { value in
+                    scrubbedProgress = value
+                    player.seek(to: value)
+                }
+            ),
+            in: 0...maximumProgress,
+            onEditingChanged: setScrubbing
+        )
+        .controlSize(.large)
+    }
+
+    private var displayedProgress: TimeInterval {
+        min(max(scrubbedProgress ?? (isActive ? player.elapsed : inactiveProgress), 0),
+            max(player.duration, 0))
+    }
+
+    private var maximumProgress: TimeInterval { max(player.duration, 1) }
+
+    private var progressFraction: CGFloat {
+        guard maximumProgress > 0 else { return 0 }
+        return CGFloat(min(max(displayedProgress / maximumProgress, 0), 1))
+    }
+
+    private var trackHeight: CGFloat {
+        (isTrackExpanded ? Self.expandedTrackHeight : Self.idleTrackHeight) * contentScale
+    }
+
+    private var elapsedSecond: Int { max(Int(displayedProgress), 0) }
+    private var remainingSecond: Int { max(Int(max(player.duration - displayedProgress, 0)), 0) }
+
+    private func setScrubbing(_ scrubbing: Bool) {
+        if scrubbing {
+            scrubbedProgress = displayedProgress
+            setTrackExpanded(true)
+        } else {
+            if let scrubbedProgress {
+                player.seek(to: scrubbedProgress)
+            }
+            scrubbedProgress = nil
+            setTrackExpanded(false)
+        }
+    }
+
+    private func setTrackExpanded(_ expanded: Bool) {
+        guard isTrackExpanded != expanded else { return }
+        guard !reduceMotion else {
+            isTrackExpanded = expanded
+            return
+        }
+        withAnimation(expanded ? Self.expansionAnimation : Self.collapseAnimation) {
+            isTrackExpanded = expanded
+        }
+    }
+
+    private func clock(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+struct DesktopNowPlayingColumn: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+
+    let layout: DesktopNowPlayingLayout
+    let tint: Color
+    let isActive: Bool
+
+    var body: some View {
+        let elementScale = layout.elementScale
+
+        VStack(alignment: .leading, spacing: 0) {
+            DesktopNowPlayingArtwork(
+                track: player.current,
+                pausedSize: layout.artworkSize,
+                isPlaying: player.isPlaying
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.top, layout.artworkTopInset)
+
+            HStack(alignment: .bottom, spacing: 10 * elementScale) {
+                metadata(elementScale: elementScale)
+
+                Spacer(minLength: 6 * elementScale)
+
+                favouriteButton(elementScale: elementScale)
+                rowMenu(elementScale: elementScale)
+            }
+            .padding(.top, layout.metadataTopInset)
+
+            DesktopNowPlayingProgress(tint: tint, isActive: isActive, scale: elementScale)
+                .padding(.top, 23 * elementScale)
+
+            DesktopNowPlayingControls(
+                prominentWidth: layout.playerWidth,
+                prominentScale: elementScale
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.top, 22 * elementScale)
+
+            Spacer()
+        }
+    }
+
+    private func metadata(elementScale: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 5 * elementScale) {
+            Text(player.current?.displayTitle ?? localized("Chưa phát bài nào."))
+                .font(.system(size: 18 * elementScale, weight: .bold))
+                .lineLimit(1)
+            Text(player.current?.displayPerformer ?? "")
+                .font(.system(size: 14 * elementScale, weight: .medium))
+                .foregroundStyle(.white.opacity(0.60))
+                .lineLimit(1)
+        }
+    }
+
+    private func favouriteButton(elementScale: CGFloat) -> some View {
+        let kept = player.current.map { library.isFavorite($0.uniqueId) } == true
+
+        return Button {
+            guard let track = player.current else { return }
+            library.toggleFavorite(track)
+        } label: {
+            Image(systemName: kept ? "heart.fill" : "heart")
+                .font(.system(size: 13 * elementScale, weight: .semibold))
+                .foregroundStyle(kept ? MusicTint.accent : .white)
+                .frame(width: 28 * elementScale, height: 28 * elementScale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+    }
+
+    private func rowMenu(elementScale: CGFloat) -> some View {
+        Menu {
+            if let track = player.current {
+                Section("Chất lượng âm thanh") {
+                    ForEach(QishuiAudioQuality.allCases) { q in
+                        Button {
+                            player.preferredQuality = q
+                        } label: {
+                            HStack {
+                                Text(q.displayTitle)
+                                if player.preferredQuality == q {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider()
+                if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
+                    Button("Tải offline về máy", systemImage: "arrow.down.circle") {
+                        let sound = player, held = track
+                        Task { await sound.download(held) }
+                    }
+                }
+                Button("Lời bài hát nổi trên Desktop", systemImage: "captions.bubble") {
+                    model.floatingLyrics.toggle()
+                }
+                Divider()
+                DesktopPlaylistMenuItems(track: track)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13 * elementScale, weight: .semibold))
+                .frame(width: 28 * elementScale, height: 28 * elementScale)
+                .contentShape(.circle)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .tint(.white)
+        .foregroundStyle(.white)
+        .modifier(DesktopNowPlayingCircularGlass())
+    }
+}
+
+struct DesktopNowPlayingControls: View {
+    @EnvironmentObject private var player: Player
+    var prominentWidth: CGFloat
+    var prominentScale: CGFloat = 1
+
+    private var scale: CGFloat { max(prominentScale, 1) }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                player.setShuffled(!player.isShuffled)
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 14 * scale, weight: .semibold))
+                    .foregroundStyle(player.isShuffled ? MusicTint.accent : .white.opacity(0.62))
+                    .frame(width: 28 * scale, height: 28 * scale)
+            }
+
+            Spacer()
+
+            Button {
+                player.previous()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 22 * scale, weight: .semibold))
+                    .frame(width: 36 * scale, height: 36 * scale)
+            }
+            .disabled(!player.hasPrevious)
+
+            Spacer()
+
+            Button {
+                player.toggle()
+            } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 34 * scale, weight: .bold))
+                    .contentTransition(
+                        .symbolEffect(.replace, options: .speed(DesktopPlayerMotion.playbackSymbolSpeed))
+                    )
+                    .frame(width: 48 * scale, height: 48 * scale)
+            }
+
+            Spacer()
+
+            Button {
+                player.next()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 22 * scale, weight: .semibold))
+                    .frame(width: 36 * scale, height: 36 * scale)
+            }
+            .disabled(!player.hasNext)
+
+            Spacer()
+
+            Button {
+                player.cycleRepeatMode()
+            } label: {
+                Image(systemName: player.repeatSystemImage)
+                    .font(.system(size: 14 * scale, weight: .semibold))
+                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.62) : MusicTint.accent)
+                    .frame(width: 28 * scale, height: 28 * scale)
+            }
+        }
+        .frame(width: prominentWidth)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+    }
+}
