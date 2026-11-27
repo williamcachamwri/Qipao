@@ -62,8 +62,10 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     var transportFailure: AudioStreamError? { nil }
     var isReadyToPlay: Bool { true }
 
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        onEnd?()
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            self?.onEnd?()
+        }
     }
 }
 
