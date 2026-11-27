@@ -23,9 +23,9 @@ public enum QishuiBrandTokens {
 /// Layout and motion tokens for the minimalist Apple HIG native QR Code Login container.
 public enum QishuiLoginMetrics {
     public static let windowWidth: CGFloat = 376
-    public static let windowHeight: CGFloat = 468
+    public static let windowHeight: CGFloat = 416
     public static let cardWidth: CGFloat = 376
-    public static let cardHeight: CGFloat = 468
+    public static let cardHeight: CGFloat = 416
     public static let cardCornerRadius: CGFloat = 24
     public static let qrBoxSide: CGFloat = 220
     public static let qrImageSide: CGFloat = 184
