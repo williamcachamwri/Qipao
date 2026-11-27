@@ -8,7 +8,6 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     case discover
     case liked
     case playlists
-    case localMusic
     case downloaded
     case recent
 
@@ -21,7 +20,6 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .discover: "发现"
         case .liked: "我喜欢的音乐"
         case .playlists: "歌单"
-        case .localMusic: "本地音乐"
         case .downloaded: "下载管理"
         case .recent: "历史播放"
         }
@@ -34,7 +32,6 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .discover: "sparkles.rectangle.stack"
         case .liked: "heart"
         case .playlists: "music.note.list"
-        case .localMusic: "OpticalDisc" == "" ? "music.quarternote.3" : "internaldrive"
         case .downloaded: "arrow.down.circle"
         case .recent: "clock"
         }
@@ -42,7 +39,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
     var alwaysVisible: Bool {
         switch self {
-        case .search, .home, .discover, .liked, .playlists, .localMusic: true
+        case .search, .home, .discover, .liked, .playlists: true
         case .recent, .downloaded: false
         }
     }
@@ -102,9 +99,15 @@ enum DesktopSheet: Identifiable {
 @Observable
 final class DesktopUIState {
     var selection: DesktopSection = .home {
-        didSet { path.removeAll() }
+        didSet {
+            path.removeAll()
+            isProfilePresented = false
+            profilePath.removeAll()
+        }
     }
     var path: [DesktopRoute] = []
+    var isProfilePresented = false
+    var profilePath: [DesktopRoute] = []
     var inspector: DesktopInspector?
     var sheet: DesktopSheet?
     var openSettingsAtAbout = false
@@ -118,8 +121,26 @@ final class DesktopUIState {
         tabLeadingInset = inset
     }
 
+    func openProfile() {
+        if isProfilePresented {
+            profilePath.removeAll()
+        } else {
+            isProfilePresented = true
+        }
+    }
+
+    func dismissProfile() {
+        guard isProfilePresented else { return }
+        isProfilePresented = false
+        profilePath.removeAll()
+    }
+
     func navigate(to route: DesktopRoute) {
-        path.append(route)
+        if isProfilePresented {
+            profilePath.append(route)
+        } else {
+            path.append(route)
+        }
     }
 
     func toggleInspector(_ requested: DesktopInspector) {

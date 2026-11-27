@@ -113,8 +113,11 @@ private struct DesktopNavigationCommands: Commands {
                 .keyboardShortcut("3", modifiers: .command)
             Button("歌单") { model.ui.selection = .playlists }
                 .keyboardShortcut("4", modifiers: .command)
-            Button("本地音乐") { model.ui.selection = .localMusic }
-                .keyboardShortcut("5", modifiers: .command)
+
+            Divider()
+
+            Button("个人主页") { model.ui.openProfile() }
+                .keyboardShortcut("0", modifiers: .command)
         }
     }
 }

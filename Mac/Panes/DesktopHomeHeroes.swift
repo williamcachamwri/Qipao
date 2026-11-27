@@ -24,7 +24,7 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
         case .liked: "我喜欢的音乐"
         case .discover: "发现音乐"
         case .playlists: "我的歌单"
-        case .downloaded: "本地与下载"
+        case .downloaded: "离线下载"
         }
     }
 

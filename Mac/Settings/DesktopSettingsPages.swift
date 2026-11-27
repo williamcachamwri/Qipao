@@ -25,7 +25,7 @@ struct DesktopStoragePage: View {
                     SettingsDivider()
                     SettingsRow(
                         symbol: "arrow.down.circle.fill",
-                        title: "已下载与本地导入音乐",
+                        title: "已下载离线歌曲",
                         subtitle: "持久保存在磁盘中，支持无网络离线播放"
                     ) {
                         SettingsValue(DataSize.string(usage?.offlineBytes ?? 0))

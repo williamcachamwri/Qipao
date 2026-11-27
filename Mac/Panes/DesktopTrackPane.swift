@@ -14,7 +14,6 @@ struct DesktopTrackPane: View {
     var emptyPrompt: String?
     var openDoor: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
-    var onUpload: (() -> Void)?
 
     private static let coverWarm = 40
     private static let rowArtworkSide: CGFloat = 42
@@ -28,14 +27,6 @@ struct DesktopTrackPane: View {
                             .font(.system(size: 32, weight: .bold))
                         Spacer()
                         if !tracks.isEmpty { headerActions }
-                        else if let onUpload {
-                            Button(action: onUpload) {
-                                Label("导入本地音乐", systemImage: "plus")
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MusicTint.accent)
-                            .controlSize(.large)
-                        }
                     }
 
                     if let subtitle, !subtitle.isEmpty {
@@ -93,13 +84,6 @@ struct DesktopTrackPane: View {
                 Label("随机播放", systemImage: "shuffle")
             }
             .buttonStyle(.bordered)
-
-            if let onUpload {
-                Button(action: onUpload) {
-                    Label("导入音频", systemImage: "plus")
-                }
-                .buttonStyle(.bordered)
-            }
         }
         .controlSize(.large)
     }
