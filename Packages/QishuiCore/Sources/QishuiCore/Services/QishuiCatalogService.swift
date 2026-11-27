@@ -44,7 +44,32 @@ public final class QishuiCatalogService: Sendable {
 
     /// `POST /luna/me/collection/track` or `/luna/me/collection/track/delete` — likes or unlikes a track on Qishui cloud.
     public func setTrackLiked(trackID: String, liked: Bool) async throws {
-        let path = liked ? "/luna/me/collection/track" : "/luna/me/collection/track/delete"
+        let path = liked ? "/luna/pc/me/collection/track" : "/luna/pc/me/collection/track/delete"
         _ = try await client.postDictionary(path, body: ["track_ids": [trackID]]) as QishuiEmptyResponse
+    }
+
+    /// `POST /luna/pc/me/collection/album` or `/delete` — collects or uncollects an album on Qishui cloud.
+    public func setAlbumCollected(albumID: String, collected: Bool) async throws {
+        let path = collected ? "/luna/pc/me/collection/album" : "/luna/pc/me/collection/album/delete"
+        _ = try await client.postDictionary(path, body: ["album_ids": [albumID]]) as QishuiEmptyResponse
+    }
+
+    /// `POST /luna/dislike` — marks a song or video as disliked (`1`=track, `2`=ugc_video, `3`=mv, `4`=ugc_clip) to train Qishui recommendations.
+    public func dislikeMedia(itemID: String, mediaType: String = "track", authorIDs: [String] = []) async throws {
+        let dislikeType: Int = {
+            switch mediaType {
+            case "mv": return 3
+            case "ugc_video": return 2
+            case "ugc_clip": return 4
+            default: return 1
+            }
+        }()
+        let body: [String: Any] = [
+            "item_id": itemID,
+            "author_ids": authorIDs,
+            "dislike_item_type": dislikeType,
+            "action_type": 1
+        ]
+        _ = try await client.postDictionary("/luna/dislike", body: body) as QishuiEmptyResponse
     }
 }

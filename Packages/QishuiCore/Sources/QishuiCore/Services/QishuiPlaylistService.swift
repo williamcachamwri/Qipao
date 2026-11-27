@@ -80,12 +80,13 @@ public final class QishuiPlaylistService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/playlist/media/append", body: body) as QishuiEmptyResponse
     }
 
-    /// `POST /luna/pc/me/playlist/media/delete` — removes tracks from a cloud playlist.
-    public func removeTracks(playlistID: String, trackIDs: [String]) async throws {
+    /// `POST /luna/pc/me/playlist/media/delete` — removes tracks or videos from a cloud playlist.
+    public func removeTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
+        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv") ? "video" : "track"
         let body: [String: Any] = [
             "playlist_id": playlistID,
-            "media": trackIDs.map { ["id": $0, "type": "track"] }
+            "media": trackIDs.map { ["id": $0, "type": normalizedType] }
         ]
         _ = try await client.postDictionary("/luna/pc/me/playlist/media/delete", body: body) as QishuiEmptyResponse
     }

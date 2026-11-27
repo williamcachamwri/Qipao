@@ -115,6 +115,11 @@ public struct QishuiMixedCollectionItem: Codable, Equatable, Identifiable, Senda
     public var playlist: QishuiPlaylist?
     public var album: QishuiAlbum?
 
+    public init(playlist: QishuiPlaylist? = nil, album: QishuiAlbum? = nil) {
+        self.playlist = playlist
+        self.album = album
+    }
+
     public var id: String {
         if let pid = playlist?.id, !pid.isEmpty { return "playlist:\(pid)" }
         if let aid = album?.id, !aid.isEmpty { return "album:\(aid)" }
