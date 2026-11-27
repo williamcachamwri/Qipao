@@ -122,11 +122,30 @@ struct DesktopRootView: View {
         )
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
-            DesktopMainWindowConfiguration(
-                isPlayerSidePanelPresented: ui.inspector != nil,
-                isPlayerPresented: ui.isNowPlayingPresented,
-                isFullScreen: $isWindowFullScreen
-            )
+            ZStack {
+                DesktopMainWindowConfiguration(
+                    isPlayerSidePanelPresented: ui.inspector != nil,
+                    isPlayerPresented: ui.isNowPlayingPresented,
+                    isFullScreen: $isWindowFullScreen
+                )
+
+                DesktopNowPlayingLeadingAccessoryInstaller(
+                    isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
+                    catalog: catalog,
+                    player: player,
+                    library: library,
+                    close: {
+                        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                            model.ui.isNowPlayingPresented = false
+                        }
+                    }
+                )
+
+                DesktopNowPlayingTrailingAccessoryInstaller(
+                    isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
+                    player: player
+                )
+            }
             .allowsHitTesting(false)
         }
         .onExitCommand {
@@ -153,158 +172,69 @@ struct DesktopRootView: View {
 
             DesktopNowPlayingWindow(isActive: isPresented, isRenderingActive: isRenderingActive)
 
-            HStack(spacing: 10) {
-                DesktopNowPlayingWindowControls(
-                    close: {
-                        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
-                            ui.isNowPlayingPresented = false
-                        }
-                    },
-                    openMiniPlayer: nil
-                )
-
-                Button {
-                    isModePopoverPresented.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        if let iconURL = activeMode?.iconURL {
-                            AsyncImage(url: iconURL) { phase in
-                                if let image = phase.image {
-                                    image.resizable().scaledToFit()
-                                } else {
-                                    Image(systemName: "waveform")
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                }
+            if isWindowFullScreen {
+                HStack(spacing: 10) {
+                    DesktopNowPlayingWindowControls(
+                        close: {
+                            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                ui.isNowPlayingPresented = false
                             }
-                            .frame(width: 14, height: 14)
-                        } else {
-                            Image(systemName: "waveform")
-                                .font(.system(size: 11.5, weight: .semibold))
+                        },
+                        openMiniPlayer: nil
+                    )
+
+                    Button {
+                        isModePopoverPresented.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if let iconURL = activeMode?.iconURL {
+                                AsyncImage(url: iconURL) { phase in
+                                    if let image = phase.image {
+                                        image.resizable().scaledToFit()
+                                    } else {
+                                        Image(systemName: "waveform")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                }
+                                .frame(width: 14, height: 14)
+                            } else {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+
+                            Text(activeMode?.title ?? "个性推荐")
+                                .font(.system(size: 12.5, weight: .semibold))
+
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .opacity(0.66)
                         }
-
-                        Text(activeMode?.title ?? "个性推荐")
-                            .font(.system(size: 12.5, weight: .semibold))
-
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .opacity(0.66)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .contentShape(.capsule)
+                        .modifier(DesktopNowPlayingGlassCapsule())
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
-                    .contentShape(.capsule)
-                    .modifier(DesktopNowPlayingGlassCapsule())
-                }
-                .buttonStyle(.plain)
-                .help("切换漫游听歌模式")
-                .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
-                    nowPlayingModePopover
-                }
+                    .buttonStyle(.plain)
+                    .help("切换漫游听歌模式")
+                    .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
+                        DesktopNowPlayingModePopoverView(
+                            catalog: catalog,
+                            player: player,
+                            library: library,
+                            dismissPopover: { isModePopoverPresented = false }
+                        )
+                    }
 
-                Spacer()
+                    Spacer()
 
-                DesktopNowPlayingVolumeControl()
+                    DesktopNowPlayingVolumeControl()
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
             }
-            .padding(.leading, isWindowFullScreen ? 14 : 84)
-            .padding(.trailing, 16)
-            .padding(.top, isWindowFullScreen ? 10 : 7)
         }
         .environment(\.colorScheme, .dark)
-    }
-
-    private var nowPlayingModePopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("切换漫游模式")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                Toggle("副歌巡航", isOn: Binding(
-                    get: { player.isChorusPreviewMode },
-                    set: { player.isChorusPreviewMode = $0 }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.system(size: 11.5))
-            }
-
-            Divider()
-
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                    spacing: 8
-                ) {
-                    modePopoverCell(
-                        title: "个性推荐",
-                        iconURL: nil,
-                        isSelected: catalog.activeSceneModeID == nil
-                    ) {
-                        isModePopoverPresented = false
-                        Task { await catalog.clearActiveSceneMode(player: player, library: library) }
-                    }
-
-                    ForEach(catalog.sceneModes) { mode in
-                        modePopoverCell(
-                            title: mode.title,
-                            iconURL: mode.iconURL,
-                            isSelected: catalog.activeSceneModeID == mode.id
-                        ) {
-                            isModePopoverPresented = false
-                            Task { await catalog.playSceneMode(mode, player: player, library: library) }
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: 280)
-        }
-        .padding(14)
-        .frame(width: 308)
-    }
-
-    private func modePopoverCell(
-        title: String,
-        iconURL: URL?,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let iconURL {
-                    AsyncImage(url: iconURL) { phase in
-                        if let img = phase.image {
-                            img.resizable().scaledToFit()
-                        } else {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 11))
-                        }
-                    }
-                    .frame(width: 18, height: 18)
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : MusicTint.accent)
-                        .frame(width: 18, height: 18)
-                }
-
-                Text(title)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(isSelected ? .white : .primary)
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(
-                isSelected ? MusicTint.accent : Color.primary.opacity(0.06),
-                in: .rect(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 
     private func updateNowPlayingLifecycle(isPresented: Bool) async {

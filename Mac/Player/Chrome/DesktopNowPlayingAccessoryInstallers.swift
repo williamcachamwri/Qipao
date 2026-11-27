@@ -1,17 +1,38 @@
 import AppKit
+import QishuiCore
 import SwiftUI
+import TelegramDesignSystem
 
-/// The player's chrome, installed into the window's real titlebar.
-///
-/// SwiftUI's `.toolbar` puts a `.navigation` item *after* the sidebar's tracking separator, so a button
-/// that belongs beside the traffic lights cannot be put there from SwiftUI. A left
-/// `NSTitlebarAccessoryViewController` is the AppKit slot that is immediately next to the window
-/// controls, and the toolbar itself stays SwiftUI's (`DesktopNowPlayingLeadingAccessoryInstaller.swift:4-11`).
-///
-/// Both installers are mounted in the root's background, where a zero-size probe can see the window
-/// without being in the layout.
+/// `NSHostingView` subclass for `NSTitlebarAccessoryViewController` that:
+/// 1. Prevents `NSWindow` titlebar dragging from stealing clicks when interactive (`mouseDownCanMoveWindow == false`).
+/// 2. Accepts clicks immediately even on inactive windows (`acceptsFirstMouse == true`).
+/// 3. Passes all mouse events cleanly through to the window drag region when hidden (`hitTest == nil`),
+///    allowing the accessory controller to remain permanently attached so `NSTitlebar` height never jumps!
+final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
+    var isInteractive = false
+
+    override var mouseDownCanMoveWindow: Bool {
+        !isInteractive
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        isInteractive
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isInteractive else { return nil }
+        return super.hitTest(point)
+    }
+}
+
+/// Hosts the `[×]` close button and `[个性推荐 ▾]` scene-mode capsule in the window's real left titlebar slot
+/// right next to the macOS traffic lights (`NSTitlebarAccessoryViewController`), kept permanently attached
+/// so opening/closing Now Playing never mutates `NSTitlebar` height while receiving 100% reliable clicks.
 struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
+    let catalog: QishuiCatalogController
+    let player: Player
+    let library: Library
     let close: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -23,12 +44,24 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         probe.windowDidChange = { [weak coordinator = context.coordinator] window in
             coordinator?.attach(to: window)
         }
-        context.coordinator.update(isPresented: isPresented, close: close)
+        context.coordinator.update(
+            isPresented: isPresented,
+            catalog: catalog,
+            player: player,
+            library: library,
+            close: close
+        )
         return probe
     }
 
     func updateNSView(_ nsView: DesktopNowPlayingAccessoryProbe, context: Context) {
-        context.coordinator.update(isPresented: isPresented, close: close)
+        context.coordinator.update(
+            isPresented: isPresented,
+            catalog: catalog,
+            player: player,
+            library: library,
+            close: close
+        )
         context.coordinator.attach(to: nsView.window)
     }
 
@@ -39,66 +72,289 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator {
+    final class Coordinator: NSObject {
         private weak var installedWindow: NSWindow?
         private var isPresented = false
         private var accessoryController: NSTitlebarAccessoryViewController?
-        private let hostingView: NSHostingView<DesktopNowPlayingWindowControls>
+        private var hostingView: DesktopTitlebarHostingView<AnyView>?
+        private let modePopover = NSPopover()
 
-        init() {
-            hostingView = NSHostingView(rootView: DesktopNowPlayingWindowControls(
-                close: {}, openMiniPlayer: nil))
-            hostingView.frame = NSRect(x: 0, y: 0, width: 36, height: 36)
+        override init() {
+            super.init()
+            modePopover.behavior = .transient
+            modePopover.animates = true
         }
 
-        func update(isPresented: Bool, close: @escaping () -> Void) {
+        func update(
+            isPresented: Bool,
+            catalog: QishuiCatalogController,
+            player: Player,
+            library: Library,
+            close: @escaping () -> Void
+        ) {
+            if !isPresented, modePopover.isShown {
+                modePopover.performClose(nil)
+            }
             self.isPresented = isPresented
-            hostingView.rootView = DesktopNowPlayingWindowControls(
-                close: close, openMiniPlayer: nil)
-            reconcileInstallation()
+
+            let root = DesktopNowPlayingLeadingBarView(
+                isPresented: isPresented,
+                catalog: catalog,
+                close: close,
+                toggleModePopover: { [weak self] in
+                    self?.togglePopover(catalog: catalog, player: player, library: library)
+                }
+            )
+            .environment(\.colorScheme, .dark)
+            .eraseToAnyView()
+
+            if let hostingView {
+                hostingView.isInteractive = isPresented
+                hostingView.rootView = root
+                let fitting = hostingView.fittingSize
+                let targetWidth = max(fitting.width, 184)
+                if abs(hostingView.frame.width - targetWidth) > 1 {
+                    hostingView.frame.size = NSSize(width: targetWidth, height: 36)
+                }
+            } else {
+                let created = DesktopTitlebarHostingView(rootView: root)
+                created.isInteractive = isPresented
+                created.layoutSubtreeIfNeeded()
+                let fitting = created.fittingSize
+                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 184), height: 36)
+                self.hostingView = created
+            }
+
+            ensureInstalled()
         }
 
         func attach(to window: NSWindow?) {
             guard installedWindow !== window else {
-                reconcileInstallation()
+                ensureInstalled()
                 return
             }
             detach()
             installedWindow = window
-            reconcileInstallation()
+            ensureInstalled()
         }
 
         func detach() {
+            if modePopover.isShown {
+                modePopover.performClose(nil)
+            }
             accessoryController?.removeFromParent()
             accessoryController = nil
             installedWindow = nil
         }
 
-        private func reconcileInstallation() {
-            guard let window = installedWindow else { return }
-            let isInstalled = accessoryController.map { controller in
+        private func ensureInstalled() {
+            guard let window = installedWindow, let hostingView else { return }
+            let isAlreadyInstalled = accessoryController.map { controller in
                 window.titlebarAccessoryViewControllers.contains { $0 === controller }
             } ?? false
 
-            if isPresented, !isInstalled {
+            if !isAlreadyInstalled {
                 let controller = NSTitlebarAccessoryViewController()
                 controller.layoutAttribute = .left
                 controller.view = hostingView
                 window.addTitlebarAccessoryViewController(controller)
                 accessoryController = controller
-            } else if !isPresented {
-                accessoryController?.removeFromParent()
-                accessoryController = nil
             }
+        }
+
+        private func togglePopover(
+            catalog: QishuiCatalogController,
+            player: Player,
+            library: Library
+        ) {
+            if modePopover.isShown {
+                modePopover.performClose(nil)
+                return
+            }
+            guard let hostingView else { return }
+            let popoverView = DesktopNowPlayingModePopoverView(
+                catalog: catalog,
+                player: player,
+                library: library,
+                dismissPopover: { [weak self] in
+                    self?.modePopover.performClose(nil)
+                }
+            )
+            let vc = NSHostingController(rootView: popoverView)
+            modePopover.contentSize = NSSize(width: 312, height: 340)
+            modePopover.contentViewController = vc
+            let anchorRect = NSRect(
+                x: min(46, hostingView.bounds.width * 0.5),
+                y: hostingView.bounds.minY,
+                width: max(hostingView.bounds.width - 46, 80),
+                height: hostingView.bounds.height
+            )
+            modePopover.show(relativeTo: anchorRect, of: hostingView, preferredEdge: .maxY)
         }
     }
 }
 
-/// The volume capsule, in the titlebar's right slot.
-///
-/// The reference rebuilds the hosting view on every presentation rather than reusing one: an accessory
-/// controller that has been `removeFromParent()`ed comes back laid out with a stale full-height frame,
-/// and a fresh one always lands where the first one did (`DesktopNowPlayingTrailingAccessoryInstaller.swift:95-99`).
+private struct DesktopNowPlayingLeadingBarView: View {
+    let isPresented: Bool
+    @ObservedObject var catalog: QishuiCatalogController
+    let close: () -> Void
+    let toggleModePopover: () -> Void
+
+    private var activeMode: QishuiSceneModeItem? {
+        catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            DesktopNowPlayingWindowControls(
+                close: close,
+                openMiniPlayer: nil
+            )
+
+            Button(action: toggleModePopover) {
+                HStack(spacing: 6) {
+                    if let iconURL = activeMode?.iconURL {
+                        AsyncImage(url: iconURL) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
+                            } else {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                        }
+                        .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+
+                    Text(activeMode?.title ?? "个性推荐")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .opacity(0.68)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(.plain)
+            .help("切换漫游听歌模式")
+        }
+        .padding(.leading, 4)
+        .opacity(isPresented ? 1 : 0)
+        .allowsHitTesting(isPresented)
+        .animation(.easeOut(duration: 0.20), value: isPresented)
+    }
+}
+
+struct DesktopNowPlayingModePopoverView: View {
+    @ObservedObject var catalog: QishuiCatalogController
+    @ObservedObject var player: Player
+    let library: Library
+    let dismissPopover: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("切换漫游模式")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                Toggle("副歌巡航", isOn: Binding(
+                    get: { player.isChorusPreviewMode },
+                    set: { player.isChorusPreviewMode = $0 }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.system(size: 11.5))
+            }
+
+            Divider()
+
+            ScrollView {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
+                    modeCell(
+                        title: "个性推荐",
+                        iconURL: nil,
+                        isSelected: catalog.activeSceneModeID == nil
+                    ) {
+                        dismissPopover()
+                        Task { await catalog.clearActiveSceneMode(player: player, library: library) }
+                    }
+
+                    ForEach(catalog.sceneModes) { mode in
+                        modeCell(
+                            title: mode.title,
+                            iconURL: mode.iconURL,
+                            isSelected: catalog.activeSceneModeID == mode.id
+                        ) {
+                            dismissPopover()
+                            Task { await catalog.playSceneMode(mode, player: player, library: library) }
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 276)
+        }
+        .padding(14)
+        .frame(width: 312)
+    }
+
+    private func modeCell(
+        title: String,
+        iconURL: URL?,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let iconURL {
+                    AsyncImage(url: iconURL) { phase in
+                        if let img = phase.image {
+                            img.resizable().scaledToFit()
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 11))
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : MusicTint.accent)
+                        .frame(width: 18, height: 18)
+                }
+
+                Text(title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isSelected ? .white : .primary)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(
+                isSelected ? MusicTint.accent : Color.primary.opacity(0.06),
+                in: .rect(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The volume capsule in the titlebar's right slot, also kept permanently attached so `NSTitlebar` height never jumps.
 struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
     let player: Player
@@ -132,23 +388,33 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
         private weak var installedWindow: NSWindow?
         private var isPresented = false
         private var accessoryController: NSTitlebarAccessoryViewController?
-        private var hostingView: NSHostingView<AnyView>?
+        private var hostingView: DesktopTitlebarHostingView<AnyView>?
 
         func update(isPresented: Bool, player: Player) {
             self.isPresented = isPresented
+            let root = content(player: player, isPresented: isPresented).eraseToAnyView()
             if let hostingView {
-                hostingView.rootView = content(player: player).eraseToAnyView()
+                hostingView.isInteractive = isPresented
+                hostingView.rootView = root
+            } else {
+                let view = DesktopTitlebarHostingView(rootView: root)
+                view.isInteractive = isPresented
+                view.layoutSubtreeIfNeeded()
+                let fitting = view.fittingSize
+                view.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 174), height: 36)
+                hostingView = view
             }
-            reconcileInstallation(player: player)
+            ensureInstalled()
         }
 
         func attach(to window: NSWindow?) {
             guard installedWindow !== window else {
-                reconcileInstallation(player: nil)
+                ensureInstalled()
                 return
             }
             detach()
             installedWindow = window
+            ensureInstalled()
         }
 
         func detach() {
@@ -158,39 +424,28 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
             installedWindow = nil
         }
 
-        private func reconcileInstallation(player: Player?) {
-            guard let window = installedWindow else { return }
+        private func ensureInstalled() {
+            guard let window = installedWindow, let hostingView else { return }
             let isInstalled = accessoryController.map { controller in
                 window.titlebarAccessoryViewControllers.contains { $0 === controller }
             } ?? false
 
-            if isPresented, !isInstalled, let player {
-                accessoryController?.removeFromParent()
-                let view = NSHostingView(rootView: content(player: player).eraseToAnyView())
-                view.layoutSubtreeIfNeeded()
-                let fitting = view.fittingSize
-                view.frame = NSRect(x: 0, y: 0,
-                                    width: max(fitting.width, 150), height: 36)
+            if !isInstalled {
                 let controller = NSTitlebarAccessoryViewController()
                 controller.layoutAttribute = .right
-                controller.view = view
+                controller.view = hostingView
                 window.addTitlebarAccessoryViewController(controller)
-                hostingView = view
                 accessoryController = controller
-            } else if !isPresented {
-                accessoryController?.removeFromParent()
-                accessoryController = nil
-                hostingView = nil
             }
         }
 
-        private func content(player: Player) -> some View {
+        private func content(player: Player, isPresented: Bool) -> some View {
             DesktopNowPlayingVolumeControl()
                 .environmentObject(player)
                 .environment(\.colorScheme, .dark)
-                .transaction { transaction in
-                    transaction.animation = nil
-                }
+                .opacity(isPresented ? 1 : 0)
+                .allowsHitTesting(isPresented)
+                .animation(.easeOut(duration: 0.20), value: isPresented)
         }
     }
 }
