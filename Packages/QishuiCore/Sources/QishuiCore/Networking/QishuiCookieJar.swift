@@ -7,7 +7,7 @@ public final class QishuiCookieJar: @unchecked Sendable {
 
     private static let keychainAccount = "qishui.cookies.v1"
     private static let authCookieKeys: Set<String> = [
-        "sessionid", "sessionid_ss", "sid_tt", "ssid_ucp_v1", "sid_ucp_v1"
+        "sessionid", "sessionid_ss", "sid_guard", "sid_tt", "ssid_ucp_v1", "sid_ucp_v1"
     ]
 
     private let lock = NSLock()
@@ -102,7 +102,11 @@ public final class QishuiCookieJar: @unchecked Sendable {
         lock.lock()
         for cookie in httpCookies {
             let domain = cookie.domain.lowercased()
-            guard domain.contains("qishui.com") || domain.contains("douyin.com") || domain.isEmpty else {
+            guard domain.contains("qishui.com")
+                || domain.contains("douyin.com")
+                || domain.contains("zijieapi.com")
+                || domain.contains("snssdk.com")
+                || domain.isEmpty else {
                 continue
             }
             if cookie.value.isEmpty || cookie.value == "deleted" {
