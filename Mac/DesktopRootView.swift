@@ -16,9 +16,10 @@ struct DesktopRootView: View {
         @Bindable var ui = model.ui
 
         content
-            .containerBackground(for: .window) {
-                Color(nsColor: .windowBackgroundColor)
-            }
+            .containerBackground(
+                session.isAuthorized ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.thickMaterial),
+                for: .window
+            )
             .tint(MusicTint.accent)
             .desktopLaunchExperience()
             .sheet(item: $ui.sheet) { sheet in
@@ -47,10 +48,15 @@ struct DesktopRootView: View {
 
     @ViewBuilder private var content: some View {
         if !session.hasAnswered {
-            QishuiBrandTokens.loginCanvas
-                .ignoresSafeArea()
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if session.isAuthorized {
             shell
+                .frame(
+                    minWidth: DesktopMainWindowMetrics.minimumContentWidth,
+                    minHeight: DesktopMainWindowMetrics.minimumContentHeight
+                )
         } else {
             DesktopLoginView(session: session)
         }
