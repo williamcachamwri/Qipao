@@ -1,0 +1,189 @@
+import QishuiCore
+import SwiftUI
+import TelegramDesignSystem
+
+struct DesktopTrackRow: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let track: any Playable
+    let index: Int
+    let tracks: [any Playable]
+    var showsArtwork = false
+    var source: String?
+    var displayNumber: String?
+    var onRemove: ((any Playable) -> Void)?
+
+    @State private var isHovered = false
+
+    private var isCurrent: Bool {
+        player.current?.uniqueId == track.uniqueId
+    }
+
+    private var isKept: Bool {
+        library.isFavorite(track.uniqueId)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                player.play(track, in: tracks)
+            } label: {
+                ZStack {
+                    if isHovered || isCurrent {
+                        Image(systemName: isCurrent && player.isPlaying ? "waveform" : "play.fill")
+                            .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+                    } else {
+                        Text(displayNumber ?? (index + 1).formatted())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 24)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+            }
+            .buttonStyle(.plain)
+            .help(localized("Phát “%@”", track.displayTitle))
+
+            if showsArtwork {
+                DesktopArtworkView(track: track, side: 42, cornerRadius: 6)
+                    .frame(width: 42, height: 42)
+                    .scaleEffect(isHovered ? 1.025 : 1)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.displayTitle)
+                    .font(.system(size: 13.5, weight: isCurrent ? .semibold : .regular))
+                    .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+                    .lineLimit(1)
+                Text(track.displayPerformer)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 12)
+
+            if let albumCol = source ?? track.albumSubtitle, !albumCol.isEmpty {
+                Text(albumCol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 190, alignment: .leading)
+            }
+
+            if track.isDownloaded {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityLabel("Đã tải về máy")
+            }
+
+            Button {
+                library.toggleFavorite(track)
+            } label: {
+                Image(systemName: isKept ? "heart.fill" : "heart")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isKept ? MusicTint.accent : .secondary)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .opacity(isKept || isHovered ? 1 : 0)
+
+            Text(clock(Double(track.duration ?? 0)))
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .trailing)
+
+            rowMenu
+                .opacity(isHovered || isCurrent ? 1 : 0.16)
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: showsArtwork ? 54 : 46)
+        .background(
+            isHovered ? Color.primary.opacity(0.045) : Color.clear,
+            in: .rect(cornerRadius: 8)
+        )
+        .contentShape(.rect)
+        .onTapGesture(count: 2) {
+            player.play(track, in: tracks)
+        }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+        .contextMenu { rowMenuContent }
+    }
+
+    private var rowMenu: some View {
+        Menu {
+            rowMenuContent
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 28, height: 28)
+                .contentShape(.circle)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    @ViewBuilder private var rowMenuContent: some View {
+        Button("Phát ngay", systemImage: "play.fill") {
+            player.play(track, in: tracks)
+        }
+
+        Button("Phát tiếp theo", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            player.playNext(track)
+        }
+
+        Divider()
+
+        Button(isKept ? "Bỏ yêu thích" : "Yêu thích", systemImage: isKept ? "heart.slash" : "heart") {
+            library.toggleFavorite(track)
+        }
+
+        if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
+            Button("Tải offline về máy", systemImage: "arrow.down.circle") {
+                let sound = player, held = track
+                Task { await sound.download(held) }
+            }
+        }
+
+        if let qTrack = track as? QishuiTrack {
+            if let album = qTrack.album, !album.id.isEmpty {
+                Button("Xem album “\(album.name)”", systemImage: "square.stack") {
+                    model.ui.navigate(to: .album(album))
+                }
+            }
+            if let firstArtist = qTrack.artists?.first, !firstArtist.id.isEmpty {
+                Button("Xem nghệ sĩ “\(firstArtist.name)”", systemImage: "music.mic") {
+                    model.ui.navigate(to: .artist(firstArtist))
+                }
+            }
+        }
+
+        Button("Xem bình luận bài hát", systemImage: "bubble.left.and.bubble.right") {
+            if player.current?.uniqueId != track.uniqueId {
+                player.play(track, in: tracks)
+            }
+            model.ui.inspector = .comments
+        }
+
+        Divider()
+        DesktopPlaylistMenuItems(track: track)
+
+        if let onRemove {
+            Divider()
+            Button("Xoá khỏi danh sách", systemImage: "minus.circle", role: .destructive) {
+                onRemove(track)
+            }
+        }
+    }
+
+    private func clock(_ time: TimeInterval) -> String {
+        guard time.isFinite else { return "0:00" }
+        let seconds = max(Int(time), 0)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
