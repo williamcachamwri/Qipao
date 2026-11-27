@@ -78,6 +78,7 @@ struct DesktopBottomPlayer: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @State private var isVolumeExpanded = false
+    @State private var showsEffectPopover = false
 
     var body: some View {
         surfacedPlayer
@@ -137,6 +138,10 @@ struct DesktopBottomPlayer: View {
                 Color.clear.frame(width: DesktopBottomPlayerMetrics.clusterSpacing)
 
                 if !isVolumeExpanded {
+                    audioEffectButton
+
+                    Color.clear.frame(width: 4)
+
                     qualityMenuPill
 
                     Color.clear.frame(width: 4)
@@ -161,6 +166,29 @@ struct DesktopBottomPlayer: View {
                 width: DesktopBottomPlayerMetrics.outerWidth,
                 height: DesktopBottomPlayerMetrics.outerHeight
             )
+        }
+    }
+
+    private var audioEffectButton: some View {
+        let isActive = player.audioEffect != .off || player.isChorusPreviewMode
+        return Button {
+            showsEffectPopover.toggle()
+        } label: {
+            Text(player.audioEffect.shortBadge)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isActive ? MusicTint.accent : Color.primary.opacity(0.76))
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 3)
+                .background(
+                    (isActive ? MusicTint.accent : Color.primary).opacity(0.11),
+                    in: .capsule
+                )
+        }
+        .buttonStyle(.plain)
+        .help("汽水音效与副歌巡航")
+        .popover(isPresented: $showsEffectPopover, arrowEdge: .top) {
+            QishuiAudioEffectPopover()
+                .environmentObject(player)
         }
     }
 

@@ -161,6 +161,10 @@ struct DesktopTrackRow: View {
             library.toggleFavorite(track)
         }
 
+        Button("不喜欢", systemImage: "hand.thumbsdown") {
+            Task { await model.catalog.dislike(track, player: player) }
+        }
+
         if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
             Button("下载到本地", systemImage: "arrow.down.circle") {
                 let sound = player, held = track

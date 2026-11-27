@@ -32,7 +32,7 @@ struct DesktopShelf<Content: View>: View {
     }
 }
 
-// MARK: - Home Pane
+// MARK: - Home Pane (`推荐` + `听歌模式` + `个性电台`)
 
 struct DesktopHomePane: View {
     @Environment(DesktopAppModel.self) private var model
@@ -43,10 +43,19 @@ struct DesktopHomePane: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                HStack(alignment: .firstTextBaseline) {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("推荐")
-                        .font(.system(size: 32, weight: .bold))
+                        .font(.system(size: 28, weight: .bold))
+
+                    if let modeID = catalog.activeSceneModeID,
+                       let active = catalog.sceneModes.first(where: { $0.id == modeID }) {
+                        Text("正在播放：\(active.title)")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(MusicTint.accent)
+                            .padding(.leading, 4)
+                    }
+
                     Spacer()
 
                     Button {
@@ -62,7 +71,7 @@ struct DesktopHomePane: View {
                         )
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.large)
+                    .controlSize(.regular)
                     .disabled(isRefreshingRadio)
 
                     if !catalog.feedTracks.isEmpty {
@@ -73,11 +82,11 @@ struct DesktopHomePane: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(MusicTint.accent)
-                        .controlSize(.large)
+                        .controlSize(.regular)
                     }
                 }
 
-                DesktopHomeHeroes()
+                DesktopSceneModeSection()
 
                 if !catalog.feedTracks.isEmpty {
                     DesktopShelf(title: "今日为你推荐") {
@@ -117,7 +126,7 @@ struct DesktopHomePane: View {
 
                 if !recent.isEmpty {
                     DesktopShelf(
-                        title: "历史播放",
+                        title: "继续收听",
                         showsSeeAll: recent.count > 6,
                         seeAll: { model.ui.selection = .recent }
                     ) {
@@ -134,29 +143,9 @@ struct DesktopHomePane: View {
                         }
                     }
                 }
-
-                if !catalog.cloudPlaylists.isEmpty {
-                    DesktopShelf(
-                        title: "创建的歌单",
-                        showsSeeAll: catalog.cloudPlaylists.count > 6,
-                        seeAll: { model.ui.selection = .playlists }
-                    ) {
-                        ForEach(catalog.cloudPlaylists.prefix(6)) { pl in
-                            DesktopMediaCard(
-                                title: pl.title,
-                                subtitle: pl.countTracks.map { "\($0) 首" },
-                                artwork: .url(pl.coverURL)
-                            ) {
-                                model.ui.navigate(to: .cloudPlaylist(pl))
-                            } playAction: {
-                                Task { await playCloudPlaylist(pl) }
-                            }
-                        }
-                    }
-                }
             }
             .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.vertical, 26)
         }
         .navigationTitle("推荐")
     }
@@ -171,22 +160,27 @@ struct DesktopHomePane: View {
     }
 }
 
-// MARK: - Discover & Charts Pane
+// MARK: - Discover & Playlist Square Pane (`发现` + `官方排行榜` + `歌单广场`)
 
 struct DesktopDiscoverPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var displayedSquarePlaylists: [QishuiPlaylist] {
+        if !catalog.squarePlaylists.isEmpty {
+            return catalog.squarePlaylists
+        }
+        return catalog.discoverPlaylists
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("发现")
-                        .font(.system(size: 32, weight: .bold))
-                    Spacer()
-                }
+                Text("发现")
+                    .font(.system(size: 28, weight: .bold))
 
                 if !catalog.chartSections.isEmpty {
                     DesktopShelf(title: "官方排行榜") {
@@ -214,21 +208,40 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                if !catalog.discoverPlaylists.isEmpty {
-                    DesktopShelf(title: "精选心情歌单") {
-                        ForEach(catalog.discoverPlaylists) { pl in
-                            DesktopMediaCard(
-                                title: pl.title,
-                                subtitle: pl.desc ?? pl.countTracks.map { "\($0) 首" },
-                                artwork: .url(pl.coverURL)
-                            ) {
-                                model.ui.navigate(to: .cloudPlaylist(pl))
-                            } playAction: {
-                                Task {
-                                    if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
-                                       let first = detail.tracks.first {
-                                        library.upsertQishuiTracks(detail.tracks)
-                                        player.play(first, in: detail.tracks)
+                // Official Qishui `歌单广场` (`FeedPlaylistSquare` 14 Genre/Mood Categories)
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("歌单广场")
+                        .font(.system(size: 17, weight: .bold))
+
+                    if !catalog.squareCategories.isEmpty {
+                        squareCategoryStrip
+                    }
+
+                    if catalog.isLoadingSquare {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 44)
+                    } else if !displayedSquarePlaylists.isEmpty {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 145, maximum: 205), spacing: 24)],
+                            alignment: .leading,
+                            spacing: 20
+                        ) {
+                            ForEach(displayedSquarePlaylists) { pl in
+                                DesktopMediaCard(
+                                    title: pl.title,
+                                    subtitle: pl.desc ?? pl.countTracks.map { "\($0) 首" },
+                                    artwork: .url(pl.coverURL)
+                                ) {
+                                    model.ui.navigate(to: .cloudPlaylist(pl))
+                                } playAction: {
+                                    Task {
+                                        if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
+                                           let first = detail.tracks.first {
+                                            library.upsertQishuiTracks(detail.tracks)
+                                            player.play(first, in: detail.tracks)
+                                        }
                                     }
                                 }
                             }
@@ -237,13 +250,50 @@ struct DesktopDiscoverPane: View {
                 }
             }
             .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.vertical, 26)
         }
         .navigationTitle("发现")
+        .task {
+            if catalog.squareCategories.isEmpty {
+                await catalog.selectSquareCategory(0)
+            }
+        }
+    }
+
+    private var squareCategoryStrip: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 22) {
+                    ForEach(catalog.squareCategories) { cat in
+                        let isSelected = catalog.selectedSquareCategoryID == cat.id
+                        Button {
+                            guard catalog.selectedSquareCategoryID != cat.id else { return }
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                                Task { await catalog.selectSquareCategory(cat.id) }
+                            }
+                        } label: {
+                            VStack(spacing: 8) {
+                                Text(cat.name)
+                                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+
+                                Capsule()
+                                    .fill(isSelected ? MusicTint.accent : Color.clear)
+                                    .frame(width: 18, height: 2.5)
+                            }
+                            .padding(.top, 2)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Divider().opacity(0.6)
+        }
     }
 }
 
-// MARK: - Playlists Pane (Cloud + Local)
+// MARK: - Playlists Pane (Cloud + Collected + Local)
 
 struct DesktopPlaylistsPane: View {
     @Environment(DesktopAppModel.self) private var model
@@ -253,12 +303,16 @@ struct DesktopPlaylistsPane: View {
     @State private var showsCreation = false
     @State private var name = ""
 
+    private var collectedPlaylists: [QishuiPlaylist] {
+        catalog.mixedCollections.compactMap(\.playlist)
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("歌单")
-                        .font(.system(size: 32, weight: .bold))
+                        .font(.system(size: 28, weight: .bold))
                     Spacer()
                     Button {
                         name = ""
@@ -266,20 +320,42 @@ struct DesktopPlaylistsPane: View {
                     } label: {
                         Label("新建歌单", systemImage: "plus")
                     }
-                    .controlSize(.large)
+                    .controlSize(.regular)
                 }
 
-                if catalog.cloudPlaylists.isEmpty && library.playlists.isEmpty {
+                if catalog.cloudPlaylists.isEmpty && collectedPlaylists.isEmpty && library.playlists.isEmpty {
                     ContentUnavailableView(
                         "暂无歌单",
                         systemImage: "music.note.list",
-                        description: Text("创建新歌单，或从汽水音乐收藏你喜爱的歌单。")
+                        description: Text("创建新歌单，或从歌单广场收藏你喜爱的歌单。")
                     )
                     .padding(.top, 60)
                 } else {
                     if !catalog.cloudPlaylists.isEmpty {
                         DesktopShelf(title: "创建的歌单") {
                             ForEach(catalog.cloudPlaylists) { pl in
+                                DesktopMediaCard(
+                                    title: pl.title,
+                                    subtitle: pl.countTracks.map { "\($0) 首" },
+                                    artwork: .url(pl.coverURL)
+                                ) {
+                                    model.ui.navigate(to: .cloudPlaylist(pl))
+                                } playAction: {
+                                    Task {
+                                        if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
+                                           let first = detail.tracks.first {
+                                            library.upsertQishuiTracks(detail.tracks)
+                                            player.play(first, in: detail.tracks)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !collectedPlaylists.isEmpty {
+                        DesktopShelf(title: "收藏的歌单") {
+                            ForEach(collectedPlaylists) { pl in
                                 DesktopMediaCard(
                                     title: pl.title,
                                     subtitle: pl.countTracks.map { "\($0) 首" },
@@ -321,7 +397,7 @@ struct DesktopPlaylistsPane: View {
                 }
             }
             .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.vertical, 26)
         }
         .navigationTitle("歌单")
         .sheet(isPresented: $showsCreation) {
@@ -339,6 +415,8 @@ struct DesktopPlaylistsPane: View {
 // MARK: - Cloud Playlist, Local Playlist, Album, and Artist Detail Pages
 
 struct DesktopCloudPlaylistDetail: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
@@ -348,9 +426,26 @@ struct DesktopCloudPlaylistDetail: View {
     @State private var tracks: [QishuiTrack] = []
     @State private var fullPlaylist: QishuiPlaylist?
     @State private var isLoading = true
+    @State private var showsEditSheet = false
+    @State private var confirmsDelete = false
+    @State private var editTitle = ""
+    @State private var editDesc = ""
+
+    private var info: QishuiPlaylist {
+        fullPlaylist ?? playlist
+    }
+
+    private var isOwned: Bool {
+        catalog.isOwnedPlaylist(info, myUserID: session.profile?.id)
+    }
+
+    private var isEditableOwned: Bool {
+        isOwned && !info.isFavoritePlaylist
+    }
 
     var body: some View {
-        let info = fullPlaylist ?? playlist
+        let collected = catalog.isPlaylistCollected(info.id)
+
         DesktopCollectionHeroPage(
             eyebrow: "歌单",
             title: info.title,
@@ -358,7 +453,23 @@ struct DesktopCloudPlaylistDetail: View {
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             tracks: tracks,
-            isLoading: isLoading
+            isLoading: isLoading,
+            isCollected: isOwned ? nil : collected,
+            onToggleCollect: isOwned ? nil : {
+                Task { await catalog.togglePlaylistCollected(info) }
+            },
+            onEditOwned: isEditableOwned ? {
+                editTitle = info.title
+                editDesc = info.desc ?? ""
+                showsEditSheet = true
+            } : nil,
+            onDeleteOwned: isEditableOwned ? {
+                confirmsDelete = true
+            } : nil,
+            onRemove: isOwned ? { removed in
+                tracks.removeAll { $0.id == removed.uniqueId }
+                Task { await catalog.removeTrack(removed, fromCloudPlaylist: info.id) }
+            } : nil
         )
         .task(id: playlist.id) {
             isLoading = true
@@ -368,6 +479,37 @@ struct DesktopCloudPlaylistDetail: View {
                 tracks = resp.tracks
                 library.upsertQishuiTracks(resp.tracks)
             }
+        }
+        .sheet(isPresented: $showsEditSheet) {
+            DesktopEditPlaylistSheet(
+                title: $editTitle,
+                descriptionText: $editDesc
+            ) {
+                let updatedName = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                let updatedDesc = editDesc.trimmingCharacters(in: .whitespacesAndNewlines)
+                showsEditSheet = false
+                guard !updatedName.isEmpty else { return }
+                var copy = info
+                copy.title = updatedName
+                copy.desc = updatedDesc
+                fullPlaylist = copy
+                Task {
+                    await catalog.updateCloudPlaylist(
+                        playlistID: info.id,
+                        name: updatedName,
+                        description: updatedDesc
+                    )
+                }
+            }
+        }
+        .confirmationDialog("确定要删除歌单「\(info.title)」吗？", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("删除歌单", role: .destructive) {
+                Task {
+                    await catalog.deleteCloudPlaylist(playlistID: info.id)
+                    dismiss()
+                }
+            }
+            Button("取消", role: .cancel) {}
         }
     }
 }
@@ -384,6 +526,8 @@ struct DesktopAlbumDetail: View {
 
     var body: some View {
         let info = fullAlbum ?? album
+        let collected = catalog.isAlbumCollected(info.id)
+
         DesktopCollectionHeroPage(
             eyebrow: "专辑",
             title: info.name,
@@ -391,7 +535,11 @@ struct DesktopAlbumDetail: View {
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             tracks: tracks,
-            isLoading: isLoading
+            isLoading: isLoading,
+            isCollected: collected,
+            onToggleCollect: {
+                Task { await catalog.toggleAlbumCollected(info) }
+            }
         )
         .task(id: album.id) {
             isLoading = true
@@ -436,8 +584,8 @@ struct DesktopArtistDetail: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else if !tracks.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("热门单曲")
-                            .font(.system(size: 19, weight: .bold))
+                        Text("热门单曲与视频")
+                            .font(.system(size: 18, weight: .bold))
                         LazyVStack(spacing: 2) {
                             ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
                                 DesktopTrackRow(
@@ -513,7 +661,7 @@ struct DesktopPlaylistDetail: View {
     }
 }
 
-// MARK: - Shared Doni Collection Hero Page (`278pt` cover + metadata baseline)
+// MARK: - Shared Collection Hero Page (`256pt` cover + 2-way actions)
 
 private struct DesktopCollectionHeroPage: View {
     let eyebrow: String
@@ -523,18 +671,26 @@ private struct DesktopCollectionHeroPage: View {
     let artworkURL: URL?
     let tracks: [any Playable]
     let isLoading: Bool
+    var isCollected: Bool?
+    var onToggleCollect: (() -> Void)?
+    var onEditOwned: (() -> Void)?
+    var onDeleteOwned: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
+            VStack(alignment: .leading, spacing: 32) {
                 DesktopCollectionHeaderView(
                     eyebrow: eyebrow,
                     title: title,
                     authorLine: authorLine,
                     descriptionLine: descriptionLine,
                     artworkURL: artworkURL,
-                    tracks: tracks
+                    tracks: tracks,
+                    isCollected: isCollected,
+                    onToggleCollect: onToggleCollect,
+                    onEditOwned: onEditOwned,
+                    onDeleteOwned: onDeleteOwned
                 )
 
                 Divider()
@@ -563,7 +719,7 @@ private struct DesktopCollectionHeroPage: View {
                 }
             }
             .padding(.horizontal, 42)
-            .padding(.vertical, 34)
+            .padding(.vertical, 32)
         }
         .navigationTitle(Text(title))
     }
@@ -577,34 +733,38 @@ private struct DesktopCollectionHeaderView: View {
     let descriptionLine: String?
     let artworkURL: URL?
     let tracks: [any Playable]
+    var isCollected: Bool?
+    var onToggleCollect: (() -> Void)?
+    var onEditOwned: (() -> Void)?
+    var onDeleteOwned: (() -> Void)?
 
     @State private var isCoverHovered = false
 
-    private static let coverSide: CGFloat = 256
+    private static let coverSide: CGFloat = 240
     private static let coverRadius: CGFloat = 11
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 34) {
+        HStack(alignment: .bottom, spacing: 32) {
             DesktopArtworkView(url: artworkURL, side: Self.coverSide, cornerRadius: Self.coverRadius)
                 .frame(width: Self.coverSide, height: Self.coverSide)
                 .scaleEffect(isCoverHovered ? 1.012 : 1)
-                .shadow(color: .black.opacity(isCoverHovered ? 0.24 : 0.20),
-                        radius: isCoverHovered ? 22 : 18, y: isCoverHovered ? 12 : 10)
+                .shadow(color: .black.opacity(isCoverHovered ? 0.24 : 0.18),
+                        radius: isCoverHovered ? 22 : 16, y: isCoverHovered ? 10 : 8)
                 .onHover { isCoverHovered = $0 }
                 .animation(.snappy(duration: 0.25, extraBounce: 0.04), value: isCoverHovered)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 9) {
                 Text(eyebrow)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
 
                 Text(title)
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .lineLimit(2)
 
                 if !authorLine.isEmpty {
                     Text(authorLine)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(MusicTint.accent)
                         .lineLimit(1)
                 }
@@ -617,10 +777,10 @@ private struct DesktopCollectionHeaderView: View {
                 }
 
                 Text("共 \(tracks.count) 首")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.tertiary)
 
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Button {
                         guard let first = tracks.first else { return }
                         player.play(first, in: tracks)
@@ -640,11 +800,36 @@ private struct DesktopCollectionHeaderView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(tracks.isEmpty)
+
+                    if let isCollected, let onToggleCollect {
+                        Button(action: onToggleCollect) {
+                            Label(
+                                isCollected ? "已收藏" : "收藏",
+                                systemImage: isCollected ? "checkmark" : "plus.square.on.square"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let onEditOwned {
+                        Button(action: onEditOwned) {
+                            Label("编辑", systemImage: "pencil")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let onDeleteOwned {
+                        Button(role: .destructive, action: onDeleteOwned) {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                        .help("删除歌单")
+                    }
                 }
-                .controlSize(.large)
+                .controlSize(.regular)
                 .padding(.top, 4)
             }
-            .frame(maxWidth: 620, alignment: .leading)
+            .frame(maxWidth: 640, alignment: .leading)
 
             Spacer(minLength: 0)
         }
@@ -675,5 +860,49 @@ struct DesktopNameSheet: View {
         }
         .padding(20)
         .frame(width: 320)
+    }
+}
+
+private struct DesktopEditPlaylistSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var title: String
+    @Binding var descriptionText: String
+    let commit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("编辑歌单资料")
+                .font(.system(size: 16, weight: .semibold))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("歌单名称")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField("输入歌单名称", text: $title)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("歌单简介")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField("选填：添加歌单简介", text: $descriptionText, axis: .vertical)
+                    .lineLimit(3...5)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("保存", action: commit)
+                    .buttonStyle(.borderedProminent)
+                    .tint(MusicTint.accent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 4)
+        }
+        .padding(22)
+        .frame(width: 360)
     }
 }

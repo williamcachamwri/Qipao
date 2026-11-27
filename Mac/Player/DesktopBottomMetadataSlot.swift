@@ -31,6 +31,15 @@ struct DesktopBottomSeekBar: View {
         ZStack(alignment: .leading) {
             Capsule().fill(.primary.opacity(trackOpacity))
 
+            if let chorus = player.activeChorus, player.duration > 0 {
+                let startFrac = CGFloat(min(max(chorus.start / player.duration, 0), 1))
+                let lenFrac = CGFloat(min(max(chorus.duration / player.duration, 0.015), 1 - Double(startFrac)))
+                Capsule()
+                    .fill(MusicTint.accent.opacity(isExpanded ? 0.52 : 0.38))
+                    .frame(width: max(4, width * lenFrac), height: trackHeight)
+                    .offset(x: width * startFrac)
+            }
+
             Rectangle()
                 .fill(.primary.opacity(fillOpacity))
                 .frame(width: width * progressFraction)
@@ -190,8 +199,16 @@ struct DesktopBottomMetadataSlot: View {
     private var progressOverlay: some View {
         VStack(spacing: 4) {
             if isProgressExpanded {
-                HStack {
+                HStack(spacing: 6) {
                     Text(clock(player.elapsed))
+                    if player.activeChorus != nil {
+                        Button("跳至副歌") {
+                            player.seekToChorus()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(MusicTint.accent)
+                    }
                     Spacer()
                     Text("−" + clock(max(player.duration - player.elapsed, 0)))
                 }
@@ -223,6 +240,14 @@ struct DesktopBottomMetadataSlot: View {
             Button(isKept ? "取消喜欢" : "喜欢",
                    systemImage: isKept ? "heart.slash" : "heart") {
                 library.toggleFavorite(track)
+            }
+            if player.activeChorus != nil {
+                Button("跳至副歌高潮", systemImage: "sparkles") {
+                    player.seekToChorus()
+                }
+            }
+            Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
+                Task { await model.catalog.dislike(track, player: player) }
             }
             if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
                 Button("下载到本地", systemImage: "arrow.down.circle") {

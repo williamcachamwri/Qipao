@@ -135,6 +135,23 @@ struct DesktopNowPlayingProgress: View {
 
                 Spacer()
 
+                if player.activeChorus != nil {
+                    Button {
+                        player.seekToChorus()
+                    } label: {
+                        Text("副歌")
+                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.86))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(MusicTint.accent.opacity(0.38), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help("跳至副歌高潮")
+
+                    Spacer()
+                }
+
                 if let activeQ = player.activeQuality {
                     Text(activeQ.badgeLabel)
                         .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
@@ -178,6 +195,15 @@ struct DesktopNowPlayingProgress: View {
     private func progressTrack(width: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             Capsule().fill(tint.opacity(0.22))
+
+            if let chorus = player.activeChorus, maximumProgress > 0 {
+                let startFrac = CGFloat(min(max(chorus.start / maximumProgress, 0), 1))
+                let lenFrac = CGFloat(min(max(chorus.duration / maximumProgress, 0.015), 1 - Double(startFrac)))
+                Capsule()
+                    .fill(MusicTint.accent.opacity(0.58))
+                    .frame(width: max(5, width * lenFrac), height: trackHeight)
+                    .offset(x: width * startFrac)
+            }
 
             Rectangle()
                 .fill(tint)
@@ -356,6 +382,20 @@ struct DesktopNowPlayingColumn: View {
     private func rowMenu(elementScale: CGFloat) -> some View {
         Menu {
             if let track = player.current {
+                Section("汽水音效") {
+                    ForEach(QishuiAudioEffect.allCases) { preset in
+                        Button {
+                            player.audioEffect = preset
+                        } label: {
+                            HStack {
+                                Text(preset.displayTitle)
+                                if player.audioEffect == preset {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
                 Section("音质选择") {
                     ForEach(QishuiAudioQuality.allCases) { q in
                         Button {
@@ -369,6 +409,14 @@ struct DesktopNowPlayingColumn: View {
                             }
                         }
                     }
+                }
+                Divider()
+                Toggle("副歌巡航模式", isOn: Binding(
+                    get: { player.isChorusPreviewMode },
+                    set: { player.isChorusPreviewMode = $0 }
+                ))
+                Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
+                    Task { await model.catalog.dislike(track, player: player) }
                 }
                 Divider()
                 if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {

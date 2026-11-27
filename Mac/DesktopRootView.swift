@@ -68,6 +68,24 @@ struct DesktopRootView: View {
         return ZStack {
             DesktopSidebar()
 
+            if let toast = model.catalog.modeToastMessage {
+                Text(toast)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.regularMaterial, in: .capsule)
+                    .overlay {
+                        Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                    }
+                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                    .padding(.top, 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(0.8)
+            }
+
             DesktopTabBottomPlayer()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .zIndex(0.5)
