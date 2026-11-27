@@ -106,8 +106,8 @@ struct DesktopSettingsView: View {
 
                 SettingsRow(
                     symbol: "music.note",
-                    title: "菜单栏同步显示当前歌名",
-                    subtitle: "在状态栏图标旁紧凑显示正在播放的歌曲标题"
+                    title: "菜单栏同步显示歌名与歌手",
+                    subtitle: "在状态栏图标旁实时显示正在播放的歌曲与歌手名称"
                 ) {
                     Toggle("", isOn: $mbPrefs.showsSongTitleInMenuBar)
                         .labelsHidden()

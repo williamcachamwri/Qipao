@@ -13,7 +13,7 @@ final class DesktopMenuBarPreferences {
     static let shared = DesktopMenuBarPreferences()
 
     private static let enabledKey = "qishui.menubar.enabled"
-    private static let showTitleKey = "qishui.menubar.showSongTitle"
+    private static let showTitleKey = "qishui.menubar.showTrackAndArtist"
     private static let globalHotKeysKey = "qishui.hotkeys.enabled"
 
     var isMenuBarEnabled: Bool {
@@ -42,7 +42,7 @@ final class DesktopMenuBarPreferences {
     private init() {
         let defaults = UserDefaults.standard
         self.isMenuBarEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
-        self.showsSongTitleInMenuBar = defaults.object(forKey: Self.showTitleKey) as? Bool ?? false
+        self.showsSongTitleInMenuBar = defaults.object(forKey: Self.showTitleKey) as? Bool ?? true
         self.isGlobalHotKeysEnabled = defaults.object(forKey: Self.globalHotKeysKey) as? Bool ?? true
     }
 }
@@ -130,15 +130,41 @@ final class DesktopMenuBarController: NSObject {
     private func updateStatusButtonAppearance() {
         guard let button = statusItem?.button, let model = appModel else { return }
         button.image = Self.makeTemplateStatusIcon(isPlaying: model.player.isPlaying)
+        button.font = .menuBarFont(ofSize: 12.5)
 
-        if DesktopMenuBarPreferences.shared.showsSongTitleInMenuBar,
-           let current = model.player.current {
-            let raw = current.displayTitle
-            let clipped = raw.count > 12 ? String(raw.prefix(12)) + "…" : raw
-            button.title = " " + clipped
+        if let current = model.player.current {
+            let fullTitle = current.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fullArtist = current.displayPerformer.trimmingCharacters(in: .whitespacesAndNewlines)
+            button.toolTip = fullArtist.isEmpty ? fullTitle : "\(fullTitle) — \(fullArtist)"
+
+            if DesktopMenuBarPreferences.shared.showsSongTitleInMenuBar {
+                let cleanTitle = Self.stripTrailingHashtags(from: fullTitle)
+                let clippedTitle = Self.clip(cleanTitle, limit: 15)
+                let clippedArtist = Self.clip(fullArtist, limit: 10)
+                if !clippedArtist.isEmpty {
+                    button.title = " \(clippedTitle) - \(clippedArtist)"
+                } else {
+                    button.title = " \(clippedTitle)"
+                }
+            } else {
+                button.title = ""
+            }
         } else {
             button.title = ""
+            button.toolTip = "汽水音乐迷你播放器"
         }
+    }
+
+    private static func stripTrailingHashtags(from raw: String) -> String {
+        guard raw.contains("#") else { return raw }
+        let prefix = raw.components(separatedBy: "#").first?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return prefix.isEmpty ? raw : prefix
+    }
+
+    private static func clip(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit)) + "…"
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
