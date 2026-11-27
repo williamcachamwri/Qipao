@@ -1,0 +1,245 @@
+import CryptoKit
+import Foundation
+import QishuiCore
+import Support
+import SwiftUI
+
+/// Local SQLite library backing offline tracks, favorites, custom playlists, listening stats, and imported audio files.
+@MainActor
+final class Library: ObservableObject {
+    static let shared = Library()
+
+    let store: LibraryStore
+
+    @Published private(set) var storedTracks: [StoreTrack] = []
+    @Published private(set) var recentlyPlayed: [StoreTrack] = []
+    @Published private(set) var favorites: [StoredFavorite] = []
+    @Published private(set) var playlists: [StoredPlaylist] = []
+    @Published private(set) var downloadedCount = 0
+    @Published private(set) var trackCount = 0
+    @Published private(set) var downloadedBytes: Int64 = 0
+    @Published private(set) var songsHeardCount = 0
+    @Published private(set) var totalListenTime = 0
+    @Published private(set) var disk: DoniStorage?
+    @Published private(set) var storeFailure: String?
+
+    private static let recentLimit = 80
+    private let filename: String
+
+    /// Optional hook wired by `QishuiCatalogController` so heart toggles sync straight to Qishui Cloud!
+    var onCloudFavoriteChanged: ((String, Bool) -> Void)?
+
+    init(filename: String = "library.db") {
+        self.filename = filename
+        store = LibraryStore(path: Self.supportDirectory.appendingPathComponent(filename).path)
+        refresh()
+        Task { await self.verifyFiles() }
+    }
+
+    nonisolated static var supportDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("QishuiMac", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    nonisolated static var musicDirectory: URL {
+        let dir = supportDirectory.appendingPathComponent("ImportedMusic", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    nonisolated static var coverDirectory: URL {
+        let dir = supportDirectory.appendingPathComponent("PlaylistCovers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func refresh() {
+        storeFailure = store.failure
+        favorites = store.favorites()
+        playlists = store.playlists()
+        downloadedCount = store.downloadedCount()
+        downloadedBytes = store.downloadedBytes()
+        trackCount = store.trackCount()
+        songsHeardCount = store.songsHeardCount()
+        totalListenTime = store.totalListenTime()
+        storedTracks = store.tracks()
+        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
+    }
+
+    func refreshFavorites() {
+        storeFailure = store.failure
+        favorites = store.favorites()
+    }
+
+    func verifyFiles() async {
+        let db = self.store
+        let stale = await Task.detached(priority: .utility) { () -> [String] in
+            let missing = db.localPaths()
+                .filter { !FileManager.default.fileExists(atPath: $0.path) }
+                .map(\.uniqueId)
+            for id in missing { db.setLocalPath(nil, uniqueId: id) }
+            return missing
+        }.value
+        guard !stale.isEmpty else { return }
+        refresh()
+    }
+
+    func upsertQishuiTracks(_ tracks: [QishuiTrack], syncFavorites: Bool = false) {
+        guard !tracks.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970)
+        let rows = tracks.enumerated().map { idx, item in
+            item.toStoreTrack(date: now - Int64(idx))
+        }
+        store.appendTracks(rows)
+        if syncFavorites {
+            for (idx, item) in tracks.enumerated() where !store.isFavorite(item.id) {
+                _ = store.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
+            }
+        }
+        refresh()
+    }
+
+    func rememberTrack(_ track: any Playable) {
+        store.appendTracks([StoreTrack(track)])
+    }
+
+    func markOfflineFile(path: String, for track: any Playable) {
+        rememberTrack(track)
+        store.setLocalPath(path, uniqueId: track.uniqueId)
+        refresh()
+    }
+
+    func forgetLocalPath(uniqueId: String) {
+        store.setLocalPath(nil, uniqueId: uniqueId)
+        refresh()
+    }
+
+    func notePlayed(_ track: any Playable) {
+        let row = StoreTrack(track)
+        store.markPlayed(row, at: Int64(Date().timeIntervalSince1970))
+        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
+        songsHeardCount = store.songsHeardCount()
+        totalListenTime = store.totalListenTime()
+    }
+
+    func recordListenSeconds(_ seconds: Int) {
+        guard seconds > 0 else { return }
+        totalListenTime = store.totalListenTime()
+    }
+
+    // MARK: Favorites
+
+    func isFavorite(_ uniqueId: String) -> Bool {
+        favorites.contains { $0.track.uniqueId == uniqueId }
+    }
+
+    func toggleFavorite(_ track: any Playable) {
+        rememberTrack(track)
+        let nowFav = store.toggleFavorite(uniqueId: track.uniqueId, segment: nil)
+        refreshFavorites()
+        onCloudFavoriteChanged?(track.uniqueId, nowFav)
+    }
+
+    // MARK: Local Playlists
+
+    @discardableResult
+    func createPlaylist(named name: String) -> StoredPlaylist? {
+        let created = store.createPlaylist(name: name)
+        refresh()
+        return created
+    }
+
+    func renamePlaylist(id: Int64, name: String) {
+        _ = store.renamePlaylist(id: id, name: name)
+        refresh()
+    }
+
+    func deletePlaylist(id: Int64) {
+        store.deletePlaylist(id: id)
+        refresh()
+    }
+
+    func add(_ track: any Playable, to playlistId: Int64) {
+        _ = store.add(track: StoreTrack(track), to: playlistId)
+        refresh()
+    }
+
+    func remove(_ track: any Playable, from playlistId: Int64) {
+        store.removeTrack(uniqueId: track.uniqueId, from: playlistId)
+        refresh()
+    }
+
+    func tracks(in playlistId: Int64) -> [StoreTrack] {
+        store.playlistTracks(playlistId: playlistId)
+    }
+
+    func firstTrack(in playlistId: Int64) -> StoreTrack? {
+        store.playlistTracks(playlistId: playlistId).first
+    }
+
+    // MARK: Local File Import
+
+    func importAudioFiles(urls: [URL]) async {
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { continue }
+            let hash = SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
+            let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension.lowercased()
+            let dest = Self.musicDirectory.appendingPathComponent("\(hash).\(ext)")
+            try? data.write(to: dest, options: .atomic)
+            let tags = await AudioTags.read(path: dest.path)
+            let dur = await AudioDuration.seconds(ofPath: dest.path)
+            let row = StoreTrack(
+                uniqueId: "local:\(hash)",
+                chatId: 0,
+                messageId: 0,
+                fileId: 0,
+                title: tags.title.isEmpty ? url.deletingPathExtension().lastPathComponent : tags.title,
+                performer: tags.performer.isEmpty ? "Local Audio" : tags.performer,
+                fileName: url.lastPathComponent,
+                duration: dur,
+                size: Int64(data.count),
+                date: Int64(Date().timeIntervalSince1970),
+                localPath: dest.path,
+                mimeType: "audio/\(ext)"
+            )
+            store.appendTracks([row])
+        }
+        refresh()
+    }
+
+    // MARK: Disk & Wipe
+
+    func remeasureDisk() async {
+        disk = await StorageTally.measure()
+    }
+
+    func clearOfflineDownloads() -> Int {
+        let paths = store.localPaths()
+        var removed = 0
+        for entry in paths where !entry.uniqueId.hasPrefix("local:") {
+            try? FileManager.default.removeItem(atPath: entry.path)
+            store.setLocalPath(nil, uniqueId: entry.uniqueId)
+            removed += 1
+        }
+        _ = DiskUsage.clear(QishuiAudioResolverService.offlineDownloadsDirectory)
+        refresh()
+        return removed
+    }
+
+    func wipe() async -> Bool {
+        store.close()
+        let base = Self.supportDirectory
+        for name in [filename, "\(filename)-wal", "\(filename)-shm"] {
+            try? FileManager.default.removeItem(at: base.appendingPathComponent(name))
+        }
+        _ = DiskUsage.clear(QishuiAudioResolverService.offlineDownloadsDirectory)
+        _ = QishuiAudioResolverService.clearStreamCache()
+        store.reopen()
+        refresh()
+        return true
+    }
+}
