@@ -1,0 +1,45 @@
+import Foundation
+
+/// Account, profile, subscription, and recent playback endpoints (`/luna/pc/me/*`).
+public final class QishuiAccountService: Sendable {
+    public let client: QishuiHTTPClient
+
+    public init(client: QishuiHTTPClient = .shared) {
+        self.client = client
+    }
+
+    /// `GET /luna/pc/me` — returns the signed-in Qishui user profile and library statistics.
+    public func getMyInfo() async throws -> QishuiMyInfoResponse {
+        try await client.get("/luna/pc/me")
+    }
+
+    /// `GET /luna/pc/me/recently-played-media` — returns recently played songs on the cloud account.
+    public func getRecentlyPlayed(cursor: String = "0", count: Int = 50) async throws -> QishuiRecentMediaResponse {
+        try await client.get(
+            "/luna/pc/me/recently-played-media",
+            query: [
+                "cursor": cursor,
+                "count": String(count),
+                "media_type": "track"
+            ]
+        )
+    }
+
+    /// `POST /luna/pc/me/recently-played-media` — records a song play on the Qishui cloud account.
+    public func appendRecentlyPlayed(trackID: String) async throws {
+        let body: [String: Any] = [
+            "media": [
+                ["id": trackID, "type": "track"]
+            ]
+        ]
+        _ = try await client.postDictionary("/luna/pc/me/recently-played-media", body: body) as QishuiEmptyResponse
+    }
+}
+
+public struct QishuiEmptyResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+    }
+}
