@@ -16,6 +16,11 @@ struct DesktopSearchPane: View {
     @State private var query = ""
     @State private var scope: QishuiSearchType = .all
     @State private var suggestions: [QishuiSugItem] = []
+    @State private var recentQueries: [String] = Self.loadHistory()
+    @State private var hoveredHistoryItem: String?
+
+    private static let historyDefaultsKey = "qishui.search.history"
+    private static let maxHistoryItems = 12
 
     @State private var tracks: [QishuiTrack] = []
     @State private var playlists: [QishuiPlaylist] = []
@@ -59,9 +64,13 @@ struct DesktopSearchPane: View {
         }
         .navigationTitle("搜索")
         .onAppear {
+            recentQueries = Self.loadHistory()
             DispatchQueue.main.async {
                 isSearchFieldFocused = true
             }
+        }
+        .task(id: trimmedQuery) {
+            await runFastSuggestionLookup()
         }
         .task(id: "\(trimmedQuery)|\(scope.rawValue)") {
             await runDebouncedSearch()
@@ -85,6 +94,7 @@ struct DesktopSearchPane: View {
                     .font(.system(size: 13.5))
                     .focused($isSearchFieldFocused)
                     .onSubmit {
+                        recordHistory(trimmedQuery)
                         activeSearchSessionID = UUID().uuidString
                         Task { await performImmediateSearch() }
                     }
@@ -152,25 +162,110 @@ struct DesktopSearchPane: View {
     }
 
     private var suggestionStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(suggestions.prefix(8)) { item in
-                    Button {
-                        query = item.suggestion
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                            Text(item.suggestion)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("搜索建议")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.tertiary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(suggestions.prefix(10)) { item in
+                        Button {
+                            applySuggestedItem(item)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: Self.sugSymbol(for: item.contentType))
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(MusicTint.accent)
+
+                                Text(item.suggestion)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+
+                                if let badge = Self.sugBadge(for: item.contentType) {
+                                    Text(badge)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 4.5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 3.5, style: .continuous))
+                                }
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
+                            .background(Color.primary.opacity(0.055), in: .capsule)
+                            .overlay {
+                                Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.primary.opacity(0.055), in: .capsule)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var recentSearchHistorySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("搜索历史")
+                    .font(.system(size: 15, weight: .semibold))
+
+                Spacer()
+
+                Button("清空") {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        clearHistory()
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(recentQueries, id: \.self) { term in
+                        HStack(spacing: 5) {
+                            Button {
+                                query = term
+                                recordHistory(term)
+                                activeSearchSessionID = UUID().uuidString
+                                Task { await performImmediateSearch() }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "clock.arrow.circlepath")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                    Text(term)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            if hoveredHistoryItem == term {
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                                        removeHistory(term)
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("移除此条记录")
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                        .background(Color.primary.opacity(0.055), in: .capsule)
+                        .onHover { hovering in
+                            hoveredHistoryItem = hovering ? term : (hoveredHistoryItem == term ? nil : hoveredHistoryItem)
+                        }
+                    }
                 }
             }
         }
@@ -229,6 +324,10 @@ struct DesktopSearchPane: View {
         switch scope {
         case .all:
             VStack(alignment: .leading, spacing: 28) {
+                if !recentQueries.isEmpty {
+                    recentSearchHistorySection
+                }
+
                 if !pool.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
@@ -529,7 +628,77 @@ struct DesktopSearchPane: View {
             .padding(.top, 50)
     }
 
-    // MARK: - Search Execution
+    // MARK: - Search Execution & History
+
+    private func runFastSuggestionLookup() async {
+        let currentQuery = trimmedQuery
+        guard !currentQuery.isEmpty else {
+            suggestions = []
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        guard !Task.isCancelled else { return }
+        if let sugs = try? await catalog.searchService.suggest(query: currentQuery), !Task.isCancelled {
+            suggestions = sugs
+        }
+    }
+
+    private func applySuggestedItem(_ item: QishuiSugItem) {
+        if let ct = item.contentType?.lowercased() {
+            if ct.contains("artist") { scope = .artist }
+            else if ct.contains("album") { scope = .album }
+            else if ct.contains("playlist") { scope = .playlist }
+            else if ct.contains("track") || ct.contains("song") { scope = .track }
+        }
+        query = item.suggestion
+        recordHistory(item.suggestion)
+        activeSearchSessionID = UUID().uuidString
+        Task { await performImmediateSearch() }
+    }
+
+    private static func sugSymbol(for contentType: String?) -> String {
+        guard let ct = contentType?.lowercased() else { return "magnifyingglass" }
+        if ct.contains("artist") { return "music.mic" }
+        if ct.contains("album") { return "square.stack" }
+        if ct.contains("playlist") { return "music.note.list" }
+        if ct.contains("track") || ct.contains("song") { return "music.note" }
+        return "magnifyingglass"
+    }
+
+    private static func sugBadge(for contentType: String?) -> String? {
+        guard let ct = contentType?.lowercased() else { return nil }
+        if ct.contains("artist") { return "歌手" }
+        if ct.contains("album") { return "专辑" }
+        if ct.contains("playlist") { return "歌单" }
+        if ct.contains("track") || ct.contains("song") { return "单曲" }
+        return nil
+    }
+
+    private static func loadHistory() -> [String] {
+        UserDefaults.standard.stringArray(forKey: historyDefaultsKey) ?? []
+    }
+
+    private func recordHistory(_ raw: String) {
+        let term = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        var updated = recentQueries.filter { $0.caseInsensitiveCompare(term) != .orderedSame }
+        updated.insert(term, at: 0)
+        if updated.count > Self.maxHistoryItems {
+            updated = Array(updated.prefix(Self.maxHistoryItems))
+        }
+        recentQueries = updated
+        UserDefaults.standard.set(updated, forKey: Self.historyDefaultsKey)
+    }
+
+    private func removeHistory(_ term: String) {
+        recentQueries.removeAll { $0 == term }
+        UserDefaults.standard.set(recentQueries, forKey: Self.historyDefaultsKey)
+    }
+
+    private func clearHistory() {
+        recentQueries = []
+        UserDefaults.standard.removeObject(forKey: Self.historyDefaultsKey)
+    }
 
     private func runDebouncedSearch() async {
         let currentQuery = trimmedQuery
@@ -544,8 +713,9 @@ struct DesktopSearchPane: View {
             return
         }
 
-        try? await Task.sleep(for: .milliseconds(220))
+        try? await Task.sleep(for: .milliseconds(260))
         guard !Task.isCancelled else { return }
+        recordHistory(currentQuery)
         await performImmediateSearch()
     }
 

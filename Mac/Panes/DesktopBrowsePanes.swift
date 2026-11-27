@@ -575,7 +575,17 @@ struct DesktopArtistDetail: View {
                     authorLine: info.countTracks.map { "\($0) 首歌曲" } ?? "汽水音乐人",
                     descriptionLine: info.briefIntro,
                     artworkURL: info.avatarURL,
-                    tracks: tracks
+                    tracks: tracks,
+                    onStartRadio: {
+                        Task {
+                            await catalog.startArtistRadio(
+                                artist: info,
+                                seedTracks: tracks,
+                                player: model.player,
+                                library: library
+                            )
+                        }
+                    }
                 )
 
                 Divider()
@@ -673,6 +683,7 @@ private struct DesktopCollectionHeroPage: View {
     let isLoading: Bool
     var isCollected: Bool?
     var onToggleCollect: (() -> Void)?
+    var onStartRadio: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
@@ -735,6 +746,7 @@ private struct DesktopCollectionHeaderView: View {
     let tracks: [any Playable]
     var isCollected: Bool?
     var onToggleCollect: (() -> Void)?
+    var onStartRadio: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
 
@@ -800,6 +812,13 @@ private struct DesktopCollectionHeaderView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(tracks.isEmpty)
+
+                    if let onStartRadio {
+                        Button(action: onStartRadio) {
+                            Label("歌手电台", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                        .buttonStyle(.bordered)
+                    }
 
                     if let isCollected, let onToggleCollect {
                         Button(action: onToggleCollect) {

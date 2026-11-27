@@ -13,6 +13,41 @@ struct PlaybackProblem: Equatable, Sendable {
     let symbol: String
 }
 
+enum QishuiSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case afterCurrentTrack
+    case minutes15
+    case minutes30
+    case minutes45
+    case minutes60
+    case minutes90
+
+    var id: String { rawValue }
+
+    var displayTitle: String {
+        switch self {
+        case .off: "关闭定时"
+        case .afterCurrentTrack: "播完当前歌曲后暂停"
+        case .minutes15: "15 分钟后"
+        case .minutes30: "30 分钟后"
+        case .minutes45: "45 分钟后"
+        case .minutes60: "60 分钟后"
+        case .minutes90: "90 分钟后"
+        }
+    }
+
+    var durationSeconds: Int? {
+        switch self {
+        case .off, .afterCurrentTrack: nil
+        case .minutes15: 15 * 60
+        case .minutes30: 30 * 60
+        case .minutes45: 45 * 60
+        case .minutes60: 60 * 60
+        case .minutes90: 90 * 60
+        }
+    }
+}
+
 /// Native macOS audio player driving Qishui CENC-decrypted AAC / Lossless FLAC streams via `AVAudioPlayer`,
 /// publishing macOS Now Playing Center metadata, media keys, CoreAudio output device monitoring, and queue persistence.
 @MainActor
@@ -66,6 +101,37 @@ final class Player: ObservableObject {
         }
     }
 
+    /// Endless taste-based autoplay (`无限漫游`) when reaching the end of a queue.
+    @Published var isAutoplayEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isAutoplayEnabled, forKey: Self.autoplayDefaultsKey)
+            if isAutoplayEnabled {
+                requestAutoplayExtensionIfNeeded()
+            }
+        }
+    }
+
+    /// Sleep Timer (`睡眠定时`) state & live countdown.
+    @Published private(set) var sleepTimerOption: QishuiSleepTimerOption = .off
+    @Published private(set) var sleepTimerRemainingSeconds: Int?
+
+    var sleepTimerStatusLabel: String? {
+        switch sleepTimerOption {
+        case .off:
+            return nil
+        case .afterCurrentTrack:
+            return "本首后停"
+        default:
+            guard let secs = sleepTimerRemainingSeconds, secs > 0 else { return nil }
+            return String(format: "%d:%02d", secs / 60, secs % 60)
+        }
+    }
+
+    /// Hook invoked when `isAutoplayEnabled` needs personalized continuation tracks.
+    var onRequestAutoplayTracks: (@MainActor (_ seed: any Playable) async -> [any Playable])?
+    /// Hook invoked whenever a track starts so the recommendation controller can record `played_media`.
+    var onTrackStarted: ((_ track: any Playable) -> Void)?
+
     @Published var volume: Float = 1 {
         didSet {
             engine?.volume = volume
@@ -76,11 +142,16 @@ final class Player: ObservableObject {
 
     private static let qualityDefaultsKey = "qishui.preferredQuality"
     private static let audioEffectDefaultsKey = "qishui.audioEffect"
+    private static let autoplayDefaultsKey = "qishui.autoplay.enabled"
 
     private var source: [any Playable] = []
     private let commands = MPRemoteCommandCenter.shared()
     private var engine: (any SongEngine)?
     private var ticker: Timer?
+    private var sleepTimerTicker: Timer?
+    private var sleepTimerDeadline: Date?
+    private var autoplayTask: Task<Void, Never>?
+    private var isFetchingAutoplay = false
     private var loading: Task<Void, Never>?
     private var prefetchTask: Task<Void, Never>?
     private var prefetchingID: String?
@@ -92,7 +163,9 @@ final class Player: ObservableObject {
     private let network = Network.shared
     private let library: Library
 
-    var hasNext: Bool { !queue.isEmpty && (index + 1 < queue.count || repeatMode != .off) }
+    var hasNext: Bool {
+        !queue.isEmpty && (index + 1 < queue.count || repeatMode != .off || isAutoplayEnabled)
+    }
     var hasPrevious: Bool { !queue.isEmpty && (index > 0 || repeatMode != .off) }
 
     var upcomingIndices: [Int] {
@@ -123,6 +196,7 @@ final class Player: ObservableObject {
         } else {
             self.audioEffect = .off
         }
+        self.isAutoplayEnabled = UserDefaults.standard.object(forKey: Self.autoplayDefaultsKey) as? Bool ?? true
 
         Self.installRemoteCommandTargets(center: commands, box: WeakPlayerBox(self))
 
@@ -256,9 +330,76 @@ final class Player: ObservableObject {
         } else if repeatMode != .off {
             index = 0
             startCurrent(autoPlay: true)
+        } else if isAutoplayEnabled, let seed = current ?? queue.last, let provider = onRequestAutoplayTracks {
+            guard !isFetchingAutoplay else { return }
+            isFetchingAutoplay = true
+            autoplayTask?.cancel()
+            autoplayTask = Task { [weak self] in
+                guard let self else { return }
+                defer { self.isFetchingAutoplay = false }
+                let fetched = await provider(seed)
+                guard !Task.isCancelled else { return }
+                let priorCount = self.queue.count
+                self.appendTracksToQueue(fetched)
+                if self.queue.count > priorCount {
+                    self.index = priorCount
+                    self.startCurrent(autoPlay: true)
+                } else {
+                    self.pause()
+                    self.seek(to: 0)
+                }
+            }
         } else {
             pause()
             seek(to: 0)
+        }
+    }
+
+    func appendTracksToQueue(_ newTracks: [any Playable]) {
+        guard !newTracks.isEmpty else { return }
+        var seen = Set(queue.map(\.uniqueId))
+        let unique = newTracks.filter { seen.insert($0.uniqueId).inserted }
+        guard !unique.isEmpty else { return }
+        queue.append(contentsOf: unique)
+        var sourceSeen = Set(source.map(\.uniqueId))
+        source.append(contentsOf: unique.filter { sourceSeen.insert($0.uniqueId).inserted })
+        persist()
+        prefetchNextTrackIfNeeded()
+    }
+
+    func setSleepTimer(_ option: QishuiSleepTimerOption) {
+        sleepTimerTicker?.invalidate()
+        sleepTimerTicker = nil
+        sleepTimerOption = option
+
+        guard let durationSecs = option.durationSeconds else {
+            sleepTimerDeadline = nil
+            sleepTimerRemainingSeconds = nil
+            return
+        }
+
+        let deadline = Date().addingTimeInterval(TimeInterval(durationSecs))
+        sleepTimerDeadline = deadline
+        sleepTimerRemainingSeconds = durationSecs
+
+        sleepTimerTicker = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.tickSleepTimer()
+            }
+        }
+    }
+
+    private func tickSleepTimer() {
+        guard let deadline = sleepTimerDeadline else {
+            setSleepTimer(.off)
+            return
+        }
+        let remaining = Int(ceil(deadline.timeIntervalSinceNow))
+        if remaining <= 0 {
+            setSleepTimer(.off)
+            pause()
+        } else {
+            sleepTimerRemainingSeconds = remaining
         }
     }
 
@@ -389,6 +530,8 @@ final class Player: ObservableObject {
         isBuffering = autoPlay
         isPlaying = autoPlay
 
+        onTrackStarted?(track)
+        requestAutoplayExtensionIfNeeded()
         Lyrics.shared.load(track)
         Task { [weak self] in
             await CoverArtwork.shared.load(track: track, side: 300)
@@ -546,12 +689,40 @@ final class Player: ObservableObject {
     }
 
     private func handleSongEnded() {
+        if sleepTimerOption == .afterCurrentTrack {
+            setSleepTimer(.off)
+            pause()
+            seek(to: 0)
+            return
+        }
         if repeatMode == .one {
             seek(to: 0)
             resume()
             return
         }
         next()
+    }
+
+    private func requestAutoplayExtensionIfNeeded() {
+        guard isAutoplayEnabled,
+              repeatMode == .off,
+              !isFetchingAutoplay,
+              !queue.isEmpty,
+              queue.count - 1 - index <= 2,
+              let seed = queue.last ?? current,
+              !seed.uniqueId.hasPrefix("local:"),
+              let provider = onRequestAutoplayTracks else {
+            return
+        }
+        isFetchingAutoplay = true
+        autoplayTask?.cancel()
+        autoplayTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.isFetchingAutoplay = false }
+            let more = await provider(seed)
+            guard !Task.isCancelled else { return }
+            self.appendTracksToQueue(more)
+        }
     }
 
     private func armTicker() {

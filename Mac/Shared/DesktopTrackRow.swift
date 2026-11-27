@@ -155,6 +155,15 @@ struct DesktopTrackRow: View {
             player.playNext(track)
         }
 
+        if !track.uniqueId.hasPrefix("local:") {
+            Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                let held = track
+                Task {
+                    await model.catalog.startRelatedRadio(seedTrack: held, player: player, library: library)
+                }
+            }
+        }
+
         Divider()
 
         Button(isKept ? "取消喜欢" : "喜欢", systemImage: isKept ? "heart.slash" : "heart") {

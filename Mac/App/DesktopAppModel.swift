@@ -20,6 +20,17 @@ final class DesktopAppModel {
     @ObservationIgnored private var hasBootstrapped = false
 
     init() {
+        player.onTrackStarted = { [weak self] track in
+            self?.catalog.noteMediaExposed(track)
+        }
+        player.onRequestAutoplayTracks = { [weak self] seed in
+            guard let self else { return [] }
+            return await self.catalog.fetchAutoplayContinuation(
+                after: seed,
+                existingQueue: self.player.queue,
+                library: self.library
+            )
+        }
         floatingLyrics.bind(player: player, lyrics: lyrics, prefs: lyricsPrefs)
         menuBar.bind(model: self)
     }

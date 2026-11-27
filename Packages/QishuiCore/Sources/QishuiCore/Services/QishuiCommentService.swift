@@ -67,7 +67,15 @@ public final class QishuiCommentService: Sendable {
         _ = try await client.postDictionary("/luna/pc/comments/action", body: body) as QishuiEmptyResponse
     }
 
-    /// `POST /luna/pc/comments/create` — posts a top-level comment or reply on a song (`CommentModel.requestCreateComment`).
+    /// Quick lightweight query returning total comment count for a media item (`count=1`).
+    public func fetchCommentCount(trackID: String, groupType: Int = 0) async -> Int {
+        guard !trackID.isEmpty, !trackID.hasPrefix("local:") else { return 0 }
+        let resp = try? await listComments(trackID: trackID, groupType: groupType, cursor: "", count: 1)
+        return resp?.count ?? resp?.comments?.count ?? 0
+    }
+
+    /// `POST /luna/pc/comments/create` — posts a top-level comment or reply on a song (`CommentModel.requestCreateComment`),
+    /// including Qishui native emoji `[比心]` `text_extra` spans (`type = 65280`).
     public func createComment(
         trackID: String,
         groupType: Int = 0,
@@ -78,6 +86,40 @@ public final class QishuiCommentService: Sendable {
     ) async throws -> QishuiComment? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+
+        let segments = QishuiEmojiCatalog.shared.tokenize(trimmed, textExtra: nil)
+        var textExtraDicts: [[String: Any]] = []
+        var typedExtras: [QishuiCommentTextExtra] = []
+        var utf16Cursor = 0
+        for seg in segments {
+            switch seg {
+            case .text(let str):
+                utf16Cursor += str.utf16.count
+            case .mention(let str, _, _):
+                utf16Cursor += str.utf16.count
+            case .emoji(let name, _, _):
+                let token = "[\(name)]"
+                let len = token.utf16.count
+                let start = utf16Cursor
+                let end = utf16Cursor + len
+                utf16Cursor = end
+                textExtraDicts.append([
+                    "start": start,
+                    "end": end,
+                    "type": 65280,
+                    "emoji_name": name
+                ])
+                typedExtras.append(
+                    QishuiCommentTextExtra(
+                        start: start,
+                        end: end,
+                        type: 65280,
+                        emojiName: name
+                    )
+                )
+            }
+        }
+
         let body: [String: Any] = [
             "group_id": trackID,
             "group_type": groupType,
@@ -87,7 +129,7 @@ public final class QishuiCommentService: Sendable {
             "reply_to_reply_id": replyToReply?.id ?? "",
             "reply_to_user_id": replyToReply?.user?.id ?? "",
             "text": trimmed,
-            "text_extra": [[String: Any]]()
+            "text_extra": textExtraDicts
         ]
         let resp: QishuiCreateCommentResponse = try await client.postDictionary(
             "/luna/pc/comments/create",
@@ -108,6 +150,7 @@ public final class QishuiCommentService: Sendable {
             timeCreated: Int64(Date().timeIntervalSince1970),
             canDelete: true,
             user: author,
+            textExtra: typedExtras.isEmpty ? nil : typedExtras,
             replyTo: replyToReply
         )
     }

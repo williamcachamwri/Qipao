@@ -553,6 +553,30 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
+                Menu {
+                    ForEach(QishuiSleepTimerOption.allCases) { opt in
+                        Button {
+                            player.setSleepTimer(opt)
+                        } label: {
+                            HStack {
+                                Text(opt.displayTitle)
+                                if player.sleepTimerOption == opt {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(
+                        player.sleepTimerStatusLabel ?? "定时",
+                        systemImage: player.sleepTimerOption == .off ? "moon.zzz" : "moon.zzz.fill"
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(player.sleepTimerOption == .off ? Color.secondary : MusicTint.accent)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
                 Spacer()
 
                 Button {

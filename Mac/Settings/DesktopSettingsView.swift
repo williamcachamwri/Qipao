@@ -148,6 +148,18 @@ struct DesktopSettingsView: View {
             SettingsDivider()
 
             SettingsRow(
+                symbol: "sparkles",
+                title: "无限漫游续播",
+                subtitle: "歌单或队列播放完毕后，自动根据你的听歌口味续播相似好歌"
+            ) {
+                Toggle("", isOn: $player.isAutoplayEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+
+            SettingsDivider()
+
+            SettingsRow(
                 symbol: "captions.bubble.fill",
                 title: "开启桌面歌词",
                 subtitle: "置顶显示逐字卡拉 OK 歌词，支持全屏空间（⌘⇧D）"

@@ -10,7 +10,7 @@ struct DesktopSidebar: View {
     @EnvironmentObject private var player: Player
     @State private var sidebarFrame = CGRect(x: 8, y: 8, width: 199, height: 0)
 
-    private let primarySections: [DesktopSection] = [.search, .home, .discover]
+    private let primarySections: [DesktopSection] = [.search, .home, .stream, .discover]
     private let librarySections: [DesktopSection] = [
         .liked, .playlists, .downloaded, .recent
     ]

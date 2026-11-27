@@ -2,11 +2,13 @@ import Foundation
 import QishuiCore
 import SwiftUI
 
-/// Synchronizes Qishui Music cloud shelves (`Discover`, `SceneModes`, `DiscoverRadios`, `PlaylistSquare`, `MyPlaylists`, `Liked`, `Recent`, `Charts`)
-/// and 2-way cloud mutations (`Collect`, `Dislike`, `UpdatePlaylist`, `DeletePlaylist`) with the desktop UI and SQLite `Library`.
+/// Synchronizes Qishui Music cloud shelves (`Discover`, `StreamFeed`, `SceneModes`, `DiscoverRadios`, `PlaylistSquare`, `MyPlaylists`, `Liked`, `Recent`, `Charts`),
+/// endless personalized radio (`FeedSongTab` + `GetRelatedMedia`), and 2-way cloud mutations (`Collect`, `AppendMedia`, `DeleteMedia`, `Dislike`, `UpdatePlaylist`, `DeletePlaylist`).
 @MainActor
 final class QishuiCatalogController: ObservableObject {
     @Published private(set) var feedTracks: [QishuiTrack] = []
+    @Published private(set) var streamTracks: [QishuiTrack] = []
+    @Published private(set) var isLoadingStream = false
     @Published private(set) var sceneModes: [QishuiSceneModeItem] = QishuiSceneModeItem.builtInTopModes
     @Published private(set) var activeSceneModeID: String?
     @Published private(set) var discoverRadios: [QishuiDiscoverRadio] = []
@@ -24,6 +26,7 @@ final class QishuiCatalogController: ObservableObject {
     @Published private(set) var cloudRecentTracks: [QishuiTrack] = []
     @Published private(set) var mixedCollections: [QishuiMixedCollectionItem] = []
     @Published private(set) var cloudHistoryListenSeconds: Int = 0
+    @Published private(set) var commentCountCache: [String: Int] = [:]
     @Published var modeToastMessage: String?
 
     @Published private(set) var isReading = false
@@ -39,6 +42,8 @@ final class QishuiCatalogController: ObservableObject {
 
     private var syncTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
+    private var streamRequestCount = 0
+    private var sessionPlayedMedia: [(id: String, type: String)] = []
 
     init(client: QishuiHTTPClient = .shared) {
         self.feedService = QishuiFeedService(client: client)
@@ -47,6 +52,15 @@ final class QishuiCatalogController: ObservableObject {
         self.searchService = QishuiSearchService(client: client)
         self.commentService = QishuiCommentService(client: client)
         self.accountService = QishuiAccountService(client: client)
+    }
+
+    func noteMediaExposed(_ track: any Playable) {
+        guard !track.uniqueId.hasPrefix("local:") else { return }
+        sessionPlayedMedia.removeAll { $0.id == track.uniqueId }
+        sessionPlayedMedia.append((id: track.uniqueId, type: track.qishuiMediaType))
+        if sessionPlayedMedia.count > 80 {
+            sessionPlayedMedia.removeFirst(sessionPlayedMedia.count - 80)
+        }
     }
 
     func syncAll(into library: Library) {
@@ -68,7 +82,12 @@ final class QishuiCatalogController: ObservableObject {
                 statusLine = nil
             }
 
-            async let feedTask = try? feedService.fetchFeedSongTab(count: 24, isFirstRequest: true)
+            async let feedTask = try? feedService.fetchFeedSongTab(
+                count: 24,
+                isFirstRequest: true,
+                playedMedia: sessionPlayedMedia,
+                totalRequestCount: 1
+            )
             async let modesTask = try? feedService.fetchFeedModes()
             async let discoverTask = try? feedService.fetchDiscover(firstRequest: true)
             async let squareTask = try? feedService.fetchPlaylistSquare(categoryID: 0, includeCategories: true)
@@ -84,7 +103,11 @@ final class QishuiCatalogController: ObservableObject {
                 sceneModes = fetchedModes
             }
             if let fetchedFeed, !fetchedFeed.isEmpty {
+                streamRequestCount = 1
                 feedTracks = fetchedFeed
+                if streamTracks.isEmpty {
+                    streamTracks = fetchedFeed
+                }
                 library.upsertQishuiTracks(fetchedFeed)
             }
             if let fetchedDiscover {
@@ -133,7 +156,186 @@ final class QishuiCatalogController: ObservableObject {
         }
     }
 
+    // MARK: - Personalized Immersive Stream (`漫游` / `FeedSongTab`) & Endless Radio
+
+    func ensureStreamReady(player: Player, library: Library, autoStartIfIdle: Bool = true) async {
+        if streamTracks.isEmpty {
+            if !feedTracks.isEmpty {
+                streamTracks = feedTracks
+            } else {
+                _ = await loadMoreStreamTracks(library: library)
+            }
+        }
+        guard !streamTracks.isEmpty else { return }
+
+        if let current = player.current as? QishuiTrack {
+            if !streamTracks.contains(where: { $0.id == current.id }) {
+                streamTracks.insert(current, at: 0)
+            }
+        } else if autoStartIfIdle, let first = streamTracks.first {
+            player.play(first, in: streamTracks)
+        }
+    }
+
+    @discardableResult
+    func loadMoreStreamTracks(
+        library: Library,
+        player: Player? = nil,
+        resetForMode mode: QishuiSceneModeItem?? = nil
+    ) async -> [QishuiTrack] {
+        guard !isLoadingStream else { return [] }
+        isLoadingStream = true
+        defer { isLoadingStream = false }
+
+        if let explicitMode = mode {
+            activeSceneModeID = explicitMode?.id
+            activeRadioID = nil
+        }
+        let activeMode = sceneModes.first { $0.id == activeSceneModeID }
+        streamRequestCount += 1
+
+        let fetched = (try? await feedService.fetchFeedSongTab(
+            count: 18,
+            isFirstRequest: streamRequestCount == 1,
+            sceneMode: activeMode,
+            playedMedia: sessionPlayedMedia,
+            totalRequestCount: streamRequestCount
+        )) ?? []
+
+        guard !fetched.isEmpty else { return [] }
+        library.upsertQishuiTracks(fetched)
+
+        if mode != nil {
+            streamTracks = fetched
+            feedTracks = fetched
+            if let player, let first = fetched.first {
+                player.play(first, in: fetched)
+            }
+            return fetched
+        }
+
+        let existingIDs = Set(streamTracks.map(\.id))
+        let fresh = fetched.filter { !existingIDs.contains($0.id) }
+        let appended = fresh.isEmpty ? fetched : fresh
+        streamTracks.append(contentsOf: appended)
+        if let player {
+            player.appendTracksToQueue(appended)
+        }
+        return appended
+    }
+
+    func fetchAutoplayContinuation(
+        after seed: any Playable,
+        existingQueue: [any Playable],
+        library: Library
+    ) async -> [any Playable] {
+        let existingIDs = Set(existingQueue.map(\.uniqueId))
+        let related = (try? await feedService.fetchRelatedTracks(
+            seedTrackID: seed.uniqueId,
+            seedMediaType: seed.qishuiMediaType,
+            playedMedia: sessionPlayedMedia,
+            sceneName: "autoplay_continuation"
+        )) ?? []
+
+        var candidates = related.filter { !existingIDs.contains($0.id) }
+        if candidates.isEmpty {
+            streamRequestCount += 1
+            let activeMode = sceneModes.first { $0.id == activeSceneModeID }
+            let fallback = (try? await feedService.fetchFeedSongTab(
+                count: 16,
+                isFirstRequest: false,
+                sceneMode: activeMode,
+                playedMedia: sessionPlayedMedia,
+                totalRequestCount: streamRequestCount
+            )) ?? []
+            candidates = fallback.filter { !existingIDs.contains($0.id) }
+        }
+
+        if !candidates.isEmpty {
+            library.upsertQishuiTracks(candidates)
+            let streamExisting = Set(streamTracks.map(\.id))
+            streamTracks.append(contentsOf: candidates.filter { !streamExisting.contains($0.id) })
+        }
+        return candidates
+    }
+
+    func startRelatedRadio(seedTrack: any Playable, player: Player, library: Library) async {
+        guard !seedTrack.uniqueId.hasPrefix("local:") else { return }
+        showToast("正在开启《\(seedTrack.displayTitle)》相似歌曲漫游…")
+        let related = (try? await feedService.fetchRelatedTracks(
+            seedTrackID: seedTrack.uniqueId,
+            seedMediaType: seedTrack.qishuiMediaType,
+            playedMedia: sessionPlayedMedia,
+            sceneName: "track_radio"
+        )) ?? []
+        let filtered = related.filter { $0.id != seedTrack.uniqueId }
+        if !filtered.isEmpty {
+            library.upsertQishuiTracks(filtered)
+        }
+        var queueList: [any Playable] = [seedTrack]
+        queueList.append(contentsOf: filtered)
+        if let qSeed = seedTrack as? QishuiTrack {
+            streamTracks = [qSeed] + filtered
+        } else if !filtered.isEmpty {
+            streamTracks = filtered
+        }
+        player.play(seedTrack, in: queueList)
+        showToast("已开启《\(seedTrack.displayTitle)》相似歌曲漫游")
+    }
+
+    func startArtistRadio(
+        artist: QishuiArtist,
+        seedTracks: [QishuiTrack] = [],
+        player: Player,
+        library: Library
+    ) async {
+        guard !artist.id.isEmpty else { return }
+        showToast("正在开启「\(artist.name)」歌手电台…")
+        let related = (try? await feedService.fetchRelatedTracks(
+            seedTrackID: seedTracks.first?.id,
+            seedMediaType: seedTracks.first?.qishuiMediaType ?? "track",
+            artistIDs: [artist.id],
+            playedMedia: sessionPlayedMedia,
+            sceneName: "artist_radio"
+        )) ?? []
+        var merged: [QishuiTrack] = []
+        var seen = Set<String>()
+        for item in related + seedTracks where seen.insert(item.id).inserted {
+            merged.append(item)
+        }
+        guard let first = merged.first else {
+            showToast("暂无可用电台曲目")
+            return
+        }
+        library.upsertQishuiTracks(merged)
+        streamTracks = merged
+        player.play(first, in: merged)
+        showToast("已开启「\(artist.name)」歌手电台")
+    }
+
+    func prefetchCommentCount(for trackID: String) async {
+        guard !trackID.isEmpty,
+              !trackID.hasPrefix("local:"),
+              commentCountCache[trackID] == nil else { return }
+        let count = await commentService.fetchCommentCount(trackID: trackID)
+        commentCountCache[trackID] = count
+    }
+
+    func updateCachedCommentCount(for trackID: String, count: Int) {
+        guard !trackID.isEmpty else { return }
+        commentCountCache[trackID] = max(0, count)
+    }
+
     // MARK: - Scene Modes, Discover Radios & Playlist Square
+
+    func clearActiveSceneMode(player: Player, library: Library) async {
+        guard activeSceneModeID != nil else {
+            await refreshDailyRadio(into: library)
+            return
+        }
+        showToast("已切换回个性推荐漫游")
+        _ = await loadMoreStreamTracks(library: library, player: player, resetForMode: .some(nil))
+    }
 
     func playSceneMode(_ mode: QishuiSceneModeItem, player: Player, library: Library) async {
         if activeSceneModeID == mode.id, player.current != nil {
@@ -144,9 +346,16 @@ final class QishuiCatalogController: ObservableObject {
         activeRadioID = nil
         showToast(mode.cutoverToast ?? "已为你开启\(mode.title)")
 
-        guard let tracks = try? await feedService.fetchFeedSongTab(count: 24, isFirstRequest: true, sceneMode: mode),
-              let first = tracks.first else { return }
+        streamRequestCount += 1
+        guard let tracks = try? await feedService.fetchFeedSongTab(
+            count: 24,
+            isFirstRequest: true,
+            sceneMode: mode,
+            playedMedia: sessionPlayedMedia,
+            totalRequestCount: streamRequestCount
+        ), let first = tracks.first else { return }
         feedTracks = tracks
+        streamTracks = tracks
         library.upsertQishuiTracks(tracks)
         player.play(first, in: tracks)
     }
@@ -160,8 +369,11 @@ final class QishuiCatalogController: ObservableObject {
         activeSceneModeID = nil
         showToast("已为你开启「\(radio.title)」电台")
 
-        guard let tracks = try? await feedService.fetchRadioTracks(radioID: radio.radioID),
-              let first = tracks.first else { return }
+        guard let tracks = try? await feedService.fetchRadioTracks(
+            radioID: radio.radioID,
+            playedMedia: sessionPlayedMedia
+        ), let first = tracks.first else { return }
+        streamTracks = tracks
         library.upsertQishuiTracks(tracks)
         player.play(first, in: tracks)
     }
@@ -195,16 +407,23 @@ final class QishuiCatalogController: ObservableObject {
 
     func refreshDailyRadio(into library: Library) async {
         let activeMode = sceneModes.first { $0.id == activeSceneModeID }
-        guard let fresh = try? await feedService.fetchFeedSongTab(count: 20, isFirstRequest: false, sceneMode: activeMode),
-              !fresh.isEmpty else { return }
+        streamRequestCount += 1
+        guard let fresh = try? await feedService.fetchFeedSongTab(
+            count: 20,
+            isFirstRequest: false,
+            sceneMode: activeMode,
+            playedMedia: sessionPlayedMedia,
+            totalRequestCount: streamRequestCount
+        ), !fresh.isEmpty else { return }
         var combined = fresh
         let freshIDs = Set(fresh.map(\.id))
         combined.append(contentsOf: feedTracks.filter { !freshIDs.contains($0.id) })
         feedTracks = Array(combined.prefix(80))
+        streamTracks = feedTracks
         library.upsertQishuiTracks(fresh)
     }
 
-    // MARK: - 2-Way Cloud Library Actions (Collect / Dislike / Edit / Delete)
+    // MARK: - 2-Way Cloud Library Actions (Collect / Dislike / Edit / Delete / Track Membership)
 
     func isPlaylistCollected(_ playlistID: String) -> Bool {
         mixedCollections.contains { $0.playlist?.id == playlistID }
@@ -217,7 +436,17 @@ final class QishuiCatalogController: ObservableObject {
     func isOwnedPlaylist(_ playlist: QishuiPlaylist, myUserID: String?) -> Bool {
         if playlist.isFavoritePlaylist { return true }
         if let myUserID, !myUserID.isEmpty, playlist.owner?.id == myUserID { return true }
-        return cloudPlaylists.contains { $0.id == playlist.id }
+        return cloudPlaylists.contains { $0.id == playlist.id } && !isPlaylistCollected(playlist.id)
+    }
+
+    func editableCloudPlaylists(myUserID: String?) -> [QishuiPlaylist] {
+        cloudPlaylists.filter { pl in
+            if pl.isFavoritePlaylist { return true }
+            if let myUserID, !myUserID.isEmpty, let ownerID = pl.owner?.id, !ownerID.isEmpty {
+                return ownerID == myUserID
+            }
+            return !isPlaylistCollected(pl.id)
+        }
     }
 
     func togglePlaylistCollected(_ playlist: QishuiPlaylist) async {
@@ -250,10 +479,12 @@ final class QishuiCatalogController: ObservableObject {
         let trackIDs = initialTrack.map { [$0.uniqueId].filter { !$0.hasPrefix("local:") } } ?? []
         if let created = try? await playlistService.createPlaylist(name: trimmed, initialTrackIDs: trackIDs) {
             cloudPlaylists.insert(created, at: 0)
+            showToast("已创建云端歌单「\(trimmed)」")
+        } else if let local = library.createPlaylist(named: trimmed) {
+            if let initialTrack {
+                library.add(initialTrack, to: local.id)
+            }
             showToast("已创建歌单「\(trimmed)」")
-        }
-        if let local = library.createPlaylist(named: trimmed), let initialTrack {
-            library.add(initialTrack, to: local.id)
         }
     }
 
@@ -276,26 +507,54 @@ final class QishuiCatalogController: ObservableObject {
 
     func addTrack(_ track: any Playable, toCloudPlaylist playlistID: String) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
-        try? await playlistService.appendTracks(playlistID: playlistID, trackIDs: [track.uniqueId])
-        if let updated = try? await playlistService.getMyPlaylists(count: 60) {
-            cloudPlaylists = updated
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        do {
+            try await playlistService.appendTracks(
+                playlistID: playlistID,
+                trackIDs: [track.uniqueId],
+                mediaType: track.qishuiMediaType
+            )
+            if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlistID }) {
+                cloudPlaylists[idx].countTracks = (cloudPlaylists[idx].countTracks ?? 0) + 1
+            }
+            if playlistID == likedPlaylistID, let qTrack = track as? QishuiTrack,
+               !likedTracks.contains(where: { $0.id == qTrack.id }) {
+                likedTracks.insert(qTrack, at: 0)
+            }
+            if let updated = try? await playlistService.getMyPlaylists(count: 60) {
+                cloudPlaylists = updated
+            }
+            showToast("已添加到「\(targetTitle)」")
+        } catch {
+            showToast("添加失败，请稍后重试")
         }
-        showToast("已添加到歌单")
     }
 
     func removeTrack(_ track: any Playable, fromCloudPlaylist playlistID: String) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
-        try? await playlistService.removeTracks(
-            playlistID: playlistID,
-            trackIDs: [track.uniqueId],
-            mediaType: track.qishuiMediaType
-        )
-        showToast("已从歌单移除")
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        do {
+            try await playlistService.removeTracks(
+                playlistID: playlistID,
+                trackIDs: [track.uniqueId],
+                mediaType: track.qishuiMediaType
+            )
+            if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlistID }) {
+                cloudPlaylists[idx].countTracks = max(0, (cloudPlaylists[idx].countTracks ?? 1) - 1)
+            }
+            if playlistID == likedPlaylistID {
+                likedTracks.removeAll { $0.id == track.uniqueId }
+            }
+            showToast("已从「\(targetTitle)」移除")
+        } catch {
+            showToast("移除失败，请稍后重试")
+        }
     }
 
     func dislike(_ track: any Playable, player: Player) async {
         let authorIDs = (track as? QishuiTrack)?.artists?.map(\.id).filter { !$0.isEmpty } ?? []
         feedTracks.removeAll { $0.id == track.uniqueId }
+        streamTracks.removeAll { $0.id == track.uniqueId }
         if player.current?.uniqueId == track.uniqueId {
             player.next()
         }
@@ -327,6 +586,10 @@ final class QishuiCatalogController: ObservableObject {
         toastDismissTask?.cancel()
         toastDismissTask = nil
         feedTracks = []
+        streamTracks = []
+        isLoadingStream = false
+        streamRequestCount = 0
+        sessionPlayedMedia = []
         sceneModes = QishuiSceneModeItem.builtInTopModes
         activeSceneModeID = nil
         discoverRadios = []
@@ -342,6 +605,7 @@ final class QishuiCatalogController: ObservableObject {
         cloudRecentTracks = []
         mixedCollections = []
         cloudHistoryListenSeconds = 0
+        commentCountCache = [:]
         modeToastMessage = nil
         isReading = false
         statusLine = nil

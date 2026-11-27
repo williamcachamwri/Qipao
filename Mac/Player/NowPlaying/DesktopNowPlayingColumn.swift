@@ -4,8 +4,8 @@ import QishuiCore
 import SwiftUI
 import TelegramDesignSystem
 
-/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qishui MV / Douyin `ugc_video` streams inside Now Playing.
-private struct DesktopInlineVideoSurface: NSViewRepresentable {
+/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qishui MV / Douyin `ugc_video` streams inside Now Playing and Stream Feed.
+struct DesktopInlineVideoSurface: NSViewRepresentable {
     let avPlayer: AVPlayer
 
     func makeNSView(context: Context) -> PlayerLayerView {
@@ -415,6 +415,33 @@ struct DesktopNowPlayingColumn: View {
                     get: { player.isChorusPreviewMode },
                     set: { player.isChorusPreviewMode = $0 }
                 ))
+                Toggle("无限漫游续播", isOn: Binding(
+                    get: { player.isAutoplayEnabled },
+                    set: { player.isAutoplayEnabled = $0 }
+                ))
+                Menu {
+                    ForEach(QishuiSleepTimerOption.allCases) { opt in
+                        Button {
+                            player.setSleepTimer(opt)
+                        } label: {
+                            HStack {
+                                Text(opt.displayTitle)
+                                if player.sleepTimerOption == opt {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    if let badge = player.sleepTimerStatusLabel {
+                        Label("睡眠定时（\(badge)）", systemImage: "moon.zzz.fill")
+                    } else {
+                        Label("睡眠定时", systemImage: "moon.zzz")
+                    }
+                }
+                Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                    Task { await model.catalog.startRelatedRadio(seedTrack: track, player: player, library: library) }
+                }
                 Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
                     Task { await model.catalog.dislike(track, player: player) }
                 }

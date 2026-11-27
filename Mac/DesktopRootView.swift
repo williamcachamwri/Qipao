@@ -302,6 +302,8 @@ struct DesktopSectionContentView: View {
             DesktopSearchPane()
         case .home:
             DesktopHomePane()
+        case .stream:
+            DesktopStreamFeedPane()
         case .discover:
             DesktopDiscoverPane()
         case .liked:

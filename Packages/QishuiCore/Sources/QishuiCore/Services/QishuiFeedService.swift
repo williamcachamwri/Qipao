@@ -1,11 +1,16 @@
 import Foundation
 
-/// Home recommendations, scene/mood modes (`FeedMode`), discover mix radios, playlist square, and charts.
+/// Home recommendations, personalized infinite stream (`FeedSongTab`), scene/mood modes (`FeedMode`),
+/// discover mix radios, playlist square, and seed-based song/artist radio (`GetRelatedMedia`).
 public final class QishuiFeedService: Sendable {
     public let client: QishuiHTTPClient
 
     public init(client: QishuiHTTPClient = .shared) {
         self.client = client
+    }
+
+    public static func normalizedMediaType(_ raw: String) -> String {
+        (raw == "ugc_video" || raw == "mv" || raw == "video") ? "video" : "track"
     }
 
     /// `POST /luna/pc/discover` — fetches featured playlists, mood radios, and Qishui top charts.
@@ -59,17 +64,29 @@ public final class QishuiFeedService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/feed/song-tab` — fetches personalized Qishui radio or a specific `QishuiSceneModeItem` (`熟悉模式`, `新鲜模式`, `深夜 EMO`, etc.).
+    /// `POST /luna/pc/feed/song-tab` — fetches personalized Qishui stream or a specific `QishuiSceneModeItem`,
+    /// passing `played_media` and `total_request_count` so Qishui's recommendation engine never repeats tracks.
     public func fetchFeedSongTab(
         count: Int = 18,
         isFirstRequest: Bool = false,
-        sceneMode: QishuiSceneModeItem? = nil
+        sceneMode: QishuiSceneModeItem? = nil,
+        playedMedia: [(id: String, type: String)] = [],
+        totalRequestCount: Int = 1
     ) async throws -> [QishuiTrack] {
         var body: [String: Any] = [
             "count": count,
             "is_first_request": isFirstRequest,
+            "total_request_count": max(1, totalRequestCount),
             "full_media": true
         ]
+        if !playedMedia.isEmpty {
+            let capped = Array(playedMedia.suffix(60))
+            body["played_tracks"] = capped.map(\.id)
+            body["played_media"] = capped.map { [
+                "id": $0.id,
+                "type": Self.normalizedMediaType($0.type)
+            ] }
+        }
         if let sceneMode {
             if sceneMode.sceneModeID == -1 {
                 body["feed_preference"] = ["preference_mode": sceneMode.subQueueType]
@@ -85,7 +102,12 @@ public final class QishuiFeedService: Sendable {
     }
 
     /// `POST /luna/pc/feed/radio/tracks` — fetches tracks for a `QishuiDiscoverRadio` station (`flow_type = 2`).
-    public func fetchRadioTracks(radioID: String = "", cursor: String = "", flowType: Int = 2) async throws -> [QishuiTrack] {
+    public func fetchRadioTracks(
+        radioID: String = "",
+        cursor: String = "",
+        flowType: Int = 2,
+        playedMedia: [(id: String, type: String)] = []
+    ) async throws -> [QishuiTrack] {
         var payload: [String: Any] = [
             "cursor": cursor,
             "flow_type": flowType,
@@ -94,6 +116,14 @@ public final class QishuiFeedService: Sendable {
         if !radioID.isEmpty {
             payload["radio_id"] = radioID
         }
+        if !playedMedia.isEmpty {
+            let capped = Array(playedMedia.suffix(50))
+            payload["played_tracks"] = capped.map(\.id)
+            payload["played_media"] = capped.map { [
+                "id": $0.id,
+                "type": Self.normalizedMediaType($0.type)
+            ] }
+        }
         let resp: QishuiFeedSongTabResponse = try await client.postDictionary(
             "/luna/pc/feed/radio/tracks",
             body: payload
@@ -101,14 +131,37 @@ public final class QishuiFeedService: Sendable {
         return resp.tracks
     }
 
-    /// `POST /luna/pc/media/related` — fetches related songs for infinite autoplay / radio continuation.
-    public func fetchRelatedTracks(seedTrackID: String) async throws -> [QishuiTrack] {
+    /// `POST /luna/pc/media/related` — fetches related songs for endless autoplay, Song Radio (`相似歌曲漫游`), or Artist Radio (`歌手电台`).
+    public func fetchRelatedTracks(
+        seedTrackID: String? = nil,
+        seedMediaType: String = "track",
+        artistIDs: [String] = [],
+        playedMedia: [(id: String, type: String)] = [],
+        sceneName: String = "track_radio"
+    ) async throws -> [QishuiTrack] {
+        var body: [String: Any] = [
+            "scene_name": sceneName,
+            "full_media": true
+        ]
+        if let seedTrackID, !seedTrackID.isEmpty {
+            body["media_list"] = [[
+                "id": seedTrackID,
+                "type": Self.normalizedMediaType(seedMediaType)
+            ]]
+        }
+        if !artistIDs.isEmpty {
+            body["artist_ids"] = artistIDs
+        }
+        if !playedMedia.isEmpty {
+            let capped = Array(playedMedia.suffix(50))
+            body["played_media"] = capped.map { [
+                "id": $0.id,
+                "type": Self.normalizedMediaType($0.type)
+            ] }
+        }
         let resp: QishuiFeedSongTabResponse = try await client.postDictionary(
             "/luna/pc/media/related",
-            body: [
-                "media_list": [["id": seedTrackID, "type": "track"]],
-                "full_media": true
-            ]
+            body: body
         )
         return resp.tracks
     }

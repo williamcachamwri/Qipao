@@ -242,8 +242,36 @@ struct DesktopBottomMetadataSlot: View {
                 library.toggleFavorite(track)
             }
             if player.activeChorus != nil {
-                Button("跳至副歌高潮", systemImage: "sparkles") {
+                Button("跳至副歌高潮", systemImage: "bolt.horizontal") {
                     player.seekToChorus()
+                }
+            }
+            if !track.uniqueId.hasPrefix("local:") {
+                Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                    let held = track
+                    Task {
+                        await model.catalog.startRelatedRadio(seedTrack: held, player: player, library: library)
+                    }
+                }
+            }
+            Menu {
+                ForEach(QishuiSleepTimerOption.allCases) { opt in
+                    Button {
+                        player.setSleepTimer(opt)
+                    } label: {
+                        HStack {
+                            Text(opt.displayTitle)
+                            if player.sleepTimerOption == opt {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                if let badge = player.sleepTimerStatusLabel {
+                    Label("睡眠定时（\(badge)）", systemImage: "moon.zzz.fill")
+                } else {
+                    Label("睡眠定时", systemImage: "moon.zzz")
                 }
             }
             Button("不喜欢此内容", systemImage: "hand.thumbsdown") {

@@ -70,12 +70,13 @@ public final class QishuiPlaylistService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/playlist/update", body: body) as QishuiEmptyResponse
     }
 
-    /// `POST /luna/pc/me/playlist/media/append` — appends tracks into a cloud playlist.
-    public func appendTracks(playlistID: String, trackIDs: [String]) async throws {
+    /// `POST /luna/pc/me/playlist/media/append` — appends tracks or videos into a cloud playlist.
+    public func appendTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
+        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv" || mediaType == "video") ? "video" : "track"
         let body: [String: Any] = [
             "playlist_id": playlistID,
-            "media": trackIDs.map { ["id": $0, "type": "track"] }
+            "media": trackIDs.map { ["id": $0, "type": normalizedType] }
         ]
         _ = try await client.postDictionary("/luna/pc/me/playlist/media/append", body: body) as QishuiEmptyResponse
     }

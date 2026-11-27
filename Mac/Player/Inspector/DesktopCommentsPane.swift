@@ -648,6 +648,7 @@ struct DesktopCommentsPane: View {
             guard !Task.isCancelled else { return }
             comments = resp.comments ?? []
             totalCount = resp.count ?? comments.count
+            catalog.updateCachedCommentCount(for: track.uniqueId, count: totalCount)
             cursor = resp.cursor ?? ""
             hasMore = resp.hasMore ?? false
             if let prompts = resp.prompts, let picked = prompts.randomElement(), !picked.isEmpty {
@@ -766,7 +767,10 @@ struct DesktopCommentsPane: View {
             replyToCommentID: targetParentID,
             replyToReply: targetReply,
             author: session.profile
-        ) else { return }
+        ) else {
+            catalog.showToast("评论发布失败，请稍后重试")
+            return
+        }
 
         if activeReplyParent != nil, let parentID = targetParentID {
             level2Replies.insert(created, at: 0)
@@ -788,8 +792,10 @@ struct DesktopCommentsPane: View {
         }
 
         totalCount += 1
+        catalog.updateCachedCommentCount(for: trackID, count: totalCount)
         composerText = ""
         clearQuote()
+        catalog.showToast("评论已发布")
     }
 
     private func deleteComment(
@@ -820,8 +826,12 @@ struct DesktopCommentsPane: View {
                     closeReplyThread()
                 }
             }
+            if let trackID = player.current?.uniqueId {
+                catalog.updateCachedCommentCount(for: trackID, count: totalCount)
+            }
+            catalog.showToast("评论已删除")
         } catch {
-            // Ignore transient delete error
+            catalog.showToast("删除失败，请稍后重试")
         }
     }
 

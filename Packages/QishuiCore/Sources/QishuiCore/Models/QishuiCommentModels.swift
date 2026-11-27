@@ -1,22 +1,35 @@
 import Foundation
 
-/// Inline `@mention` span inside a Qishui comment (`text_extra[]`).
+/// Inline `@mention` or native `[比心]` emoji span inside a Qishui comment (`text_extra[]`).
 public struct QishuiCommentTextExtra: Codable, Equatable, Hashable, Sendable {
     public var start: Int?
     public var end: Int?
+    public var type: Int?
+    public var emojiName: String?
     public var userID: String?
     public var artistID: String?
 
     enum CodingKeys: String, CodingKey {
         case start
         case end
+        case type
+        case emojiName = "emoji_name"
         case userID = "user_id"
         case artistID = "artist_id"
     }
 
-    public init(start: Int? = nil, end: Int? = nil, userID: String? = nil, artistID: String? = nil) {
+    public init(
+        start: Int? = nil,
+        end: Int? = nil,
+        type: Int? = nil,
+        emojiName: String? = nil,
+        userID: String? = nil,
+        artistID: String? = nil
+    ) {
         self.start = start
         self.end = end
+        self.type = type
+        self.emojiName = emojiName
         self.userID = userID
         self.artistID = artistID
     }
@@ -25,6 +38,8 @@ public struct QishuiCommentTextExtra: Codable, Equatable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.start = QishuiFlexibleDecode.int(from: c, forKey: .start)
         self.end = QishuiFlexibleDecode.int(from: c, forKey: .end)
+        self.type = QishuiFlexibleDecode.int(from: c, forKey: .type)
+        self.emojiName = try? c.decodeIfPresent(String.self, forKey: .emojiName)
         self.userID = QishuiFlexibleDecode.string(from: c, forKey: .userID)
         self.artistID = QishuiFlexibleDecode.string(from: c, forKey: .artistID)
     }

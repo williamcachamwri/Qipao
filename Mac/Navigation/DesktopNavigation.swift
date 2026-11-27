@@ -5,6 +5,7 @@ import QishuiCore
 enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     case search
     case home
+    case stream
     case discover
     case liked
     case playlists
@@ -17,6 +18,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "搜索"
         case .home: "推荐"
+        case .stream: "漫游"
         case .discover: "发现"
         case .liked: "我喜欢的音乐"
         case .playlists: "歌单"
@@ -29,6 +31,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .search: "magnifyingglass"
         case .home: "house"
+        case .stream: "waveform"
         case .discover: "sparkles.rectangle.stack"
         case .liked: "heart"
         case .playlists: "music.note.list"
@@ -39,7 +42,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
     var alwaysVisible: Bool {
         switch self {
-        case .search, .home, .discover, .liked, .playlists: true
+        case .search, .home, .stream, .discover, .liked, .playlists: true
         case .recent, .downloaded: false
         }
     }
