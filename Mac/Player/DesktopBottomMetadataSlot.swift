@@ -135,7 +135,10 @@ struct DesktopBottomMetadataSlot: View {
     private var metadataContent: some View {
         HStack(spacing: 4) {
             Button {
-                model.ui.isNowPlayingPresented = true
+                model.ui.inspector = nil
+                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                    model.ui.isNowPlayingPresented = true
+                }
             } label: {
                 HStack(spacing: 9) {
                     artwork

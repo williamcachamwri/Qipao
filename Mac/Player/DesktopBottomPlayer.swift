@@ -24,8 +24,7 @@ enum DesktopPlayerMotion {
     static let progressPress = Animation.spring(duration: 0.20, bounce: 0.12)
     static let volumeExpand = Animation.easeInOut(duration: 0.25)
     static let volumeCollapse = Animation.easeInOut(duration: 0.25)
-    static let nowPlayingPresentation = Animation.spring(duration: 0.30, bounce: 0.02)
-    static let streamSidebarTransition = Animation.spring(duration: 0.44, bounce: 0.0)
+    static let nowPlayingPresentation = Animation.spring(duration: 0.40, bounce: 0.0)
 
     static func progress(expanded: Bool) -> Animation {
         expanded ? progressExpand : progressCollapse
@@ -42,7 +41,7 @@ struct DesktopTabBottomPlayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let effectiveLeadingInset = model.ui.isStreamFullWindow ? 0 : model.ui.tabLeadingInset
+        let isHiddenByNowPlaying = model.ui.isNowPlayingPresented
 
         if player.current != nil {
             HStack(spacing: 0) {
@@ -52,11 +51,18 @@ struct DesktopTabBottomPlayer: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
-            .padding(.leading, 24 + effectiveLeadingInset)
+            .padding(.leading, 24 + model.ui.tabLeadingInset)
             .padding(.trailing, 24 + reservedTrailingWidth)
             .padding(.bottom, 10)
-            .animation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition, value: model.ui.isStreamFullWindow)
-            .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation, value: model.ui.inspector != nil)
+            .opacity(isHiddenByNowPlaying ? 0 : 1)
+            .offset(y: isHiddenByNowPlaying ? 26 : 0)
+            .scaleEffect(isHiddenByNowPlaying ? 0.96 : 1.0, anchor: .bottom)
+            .allowsHitTesting(!isHiddenByNowPlaying)
+            .accessibilityHidden(isHiddenByNowPlaying)
+            .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
+                       value: isHiddenByNowPlaying)
+            .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
+                       value: model.ui.inspector != nil)
         }
     }
 

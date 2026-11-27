@@ -288,10 +288,18 @@ struct DesktopNowPlayingColumn: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let layout: DesktopNowPlayingLayout
     let tint: Color
     let isActive: Bool
+    @Binding var activePage: DesktopInspector
+
+    private var activeCommentCount: Int {
+        guard let id = player.current?.uniqueId else { return 0 }
+        return catalog.commentCountCache[id] ?? 0
+    }
 
     var body: some View {
         let elementScale = layout.elementScale
@@ -326,6 +334,7 @@ struct DesktopNowPlayingColumn: View {
                 }
 
                 favouriteButton(elementScale: elementScale)
+                commentButton(elementScale: elementScale)
                 rowMenu(elementScale: elementScale)
             }
             .padding(.top, layout.metadataTopInset)
@@ -355,11 +364,75 @@ struct DesktopNowPlayingColumn: View {
                     QishuiTrackVIPBadge()
                 }
             }
-            Text(player.current?.displayPerformer ?? "")
-                .font(.system(size: 14 * elementScale, weight: .medium))
-                .foregroundStyle(.white.opacity(0.60))
-                .lineLimit(1)
+            if let qTrack = player.current as? QishuiTrack,
+               let firstArtist = qTrack.artists?.first,
+               !firstArtist.id.isEmpty {
+                Button {
+                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                        model.ui.isNowPlayingPresented = false
+                    }
+                    model.ui.navigate(to: .artist(firstArtist))
+                } label: {
+                    Text(player.current?.displayPerformer ?? "")
+                        .font(.system(size: 14 * elementScale, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.64))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help("查看歌手详情")
+            } else {
+                Text(player.current?.displayPerformer ?? "")
+                    .font(.system(size: 14 * elementScale, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.60))
+                    .lineLimit(1)
+            }
         }
+    }
+
+    private func commentButton(elementScale: CGFloat) -> some View {
+        let isShowingComments = activePage == .comments
+        let count = activeCommentCount
+
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                activePage = isShowingComments ? .lyrics : .comments
+            }
+        } label: {
+            if count > 0 {
+                HStack(spacing: 4.5 * elementScale) {
+                    Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
+                        .font(.system(size: 12.5 * elementScale, weight: .semibold))
+                        .foregroundStyle(isShowingComments ? MusicTint.accent : .white)
+
+                    Text(Self.abbreviateCount(count))
+                        .font(.system(size: 11.5 * elementScale, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(isShowingComments ? MusicTint.accent : .white.opacity(0.92))
+                }
+                .padding(.horizontal, 9.5 * elementScale)
+                .frame(height: 28 * elementScale)
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
+            } else {
+                Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
+                    .font(.system(size: 13 * elementScale, weight: .semibold))
+                    .foregroundStyle(isShowingComments ? MusicTint.accent : .white)
+                    .frame(width: 28 * elementScale, height: 28 * elementScale)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+        }
+        .buttonStyle(.plain)
+        .help("查看评论")
+    }
+
+    private static func abbreviateCount(_ count: Int) -> String {
+        if count >= 100_000_000 {
+            return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+        }
+        if count >= 10_000 {
+            return String(format: "%.1fw", Double(count) / 10_000.0)
+        }
+        return "\(count)"
     }
 
     private func favouriteButton(elementScale: CGFloat) -> some View {

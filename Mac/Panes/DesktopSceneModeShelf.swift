@@ -53,10 +53,11 @@ struct DesktopSceneModeSection: View {
                     }
                 }
 
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 148, maximum: 196), spacing: 12)],
-                    alignment: .leading,
-                    spacing: 12
+                DesktopAdaptiveGridLayout(
+                    minItemWidth: 148,
+                    maxItemWidth: 215,
+                    horizontalSpacing: 12,
+                    verticalSpacing: 12
                 ) {
                     ForEach(displayedModes) { mode in
                         let isActive = catalog.activeSceneModeID == mode.id
@@ -71,6 +72,7 @@ struct DesktopSceneModeSection: View {
                         }
                     }
                 }
+                .clipped()
             }
 
             // 2. Official Qishui Discover Mix Radios (`探索更多新模式`)
@@ -87,10 +89,11 @@ struct DesktopSceneModeSection: View {
                         .controlSize(.small)
                     }
 
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 175, maximum: 235), spacing: 16)],
-                        alignment: .leading,
-                        spacing: 16
+                    DesktopAdaptiveGridLayout(
+                        minItemWidth: 175,
+                        maxItemWidth: 250,
+                        horizontalSpacing: 16,
+                        verticalSpacing: 16
                     ) {
                         ForEach(catalog.discoverRadios.prefix(12)) { radio in
                             let isActive = catalog.activeRadioID == radio.id
@@ -107,6 +110,68 @@ struct DesktopSceneModeSection: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Synchronous single-pass adaptive grid (`SwiftUI.Layout`) so expanding/collapsing `听歌模式` (`全部 / 收起`)
+/// updates `ScrollView` content height instantaneously on every frame without `LazyVGrid`'s delayed blank gap.
+private struct DesktopAdaptiveGridLayout: Layout {
+    var minItemWidth: CGFloat
+    var maxItemWidth: CGFloat
+    var horizontalSpacing: CGFloat
+    var verticalSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let containerWidth = max(proposal.width ?? 640, minItemWidth)
+        let cols = max(1, Int((containerWidth + horizontalSpacing) / (minItemWidth + horizontalSpacing)))
+        let rawWidth = (containerWidth - CGFloat(cols - 1) * horizontalSpacing) / CGFloat(cols)
+        let itemWidth = min(max(rawWidth, minItemWidth), maxItemWidth)
+        let rows = (subviews.count + cols - 1) / cols
+        var totalHeight: CGFloat = 0
+
+        for r in 0..<rows {
+            let start = r * cols
+            let end = min(start + cols, subviews.count)
+            var rowHeight: CGFloat = 0
+            for idx in start..<end {
+                let h = subviews[idx].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height
+                if h > rowHeight { rowHeight = h }
+            }
+            totalHeight += rowHeight
+            if r + 1 < rows { totalHeight += verticalSpacing }
+        }
+        return CGSize(width: containerWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let containerWidth = max(bounds.width, minItemWidth)
+        let cols = max(1, Int((containerWidth + horizontalSpacing) / (minItemWidth + horizontalSpacing)))
+        let rawWidth = (containerWidth - CGFloat(cols - 1) * horizontalSpacing) / CGFloat(cols)
+        let itemWidth = min(max(rawWidth, minItemWidth), maxItemWidth)
+        let rows = (subviews.count + cols - 1) / cols
+        var y = bounds.minY
+
+        for r in 0..<rows {
+            let start = r * cols
+            let end = min(start + cols, subviews.count)
+            var rowHeight: CGFloat = 0
+            for idx in start..<end {
+                let h = subviews[idx].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height
+                if h > rowHeight { rowHeight = h }
+            }
+            for idx in start..<end {
+                let col = idx - start
+                let x = bounds.minX + CGFloat(col) * (itemWidth + horizontalSpacing)
+                subviews[idx].place(
+                    at: CGPoint(x: x, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: itemWidth, height: rowHeight)
+                )
+            }
+            y += rowHeight + verticalSpacing
         }
     }
 }

@@ -1,9 +1,12 @@
+import AppKit
 import SwiftUI
 import TelegramDesignSystem
 
 struct DesktopNowPlayingWindow: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var library: Library
     @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -11,6 +14,10 @@ struct DesktopNowPlayingWindow: View {
     let isRenderingActive: Bool
 
     @State private var page: DesktopInspector = .lyrics
+    @State private var isOverLeftPlayerColumn = false
+    @State private var scrollMonitor: Any?
+    @State private var lastWheelStepAt: Date = .distantPast
+    @State private var wheelAccumulator: CGFloat = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -26,9 +33,29 @@ struct DesktopNowPlayingWindow: View {
             minHeight: DesktopMainWindowMetrics.minimumContentHeight
         )
         .environment(\.colorScheme, .dark)
+        .focusable(isActive && page == .lyrics)
+        .focusEffectDisabled()
+        .onKeyPress(.downArrow) {
+            guard isActive, page == .lyrics else { return .ignored }
+            stepStream(forward: true)
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            guard isActive, page == .lyrics else { return .ignored }
+            stepStream(forward: false)
+            return .handled
+        }
         .task(id: player.current?.uniqueId) {
             guard let track = player.current else { return }
             await artwork.load(track: track, side: MusicArtworkMetrics.heroSide)
+            await catalog.prefetchCommentCount(for: track.uniqueId)
+            await prefetchMoreStreamIfNeeded(currentID: track.uniqueId)
+        }
+        .onAppear {
+            installTrackpadWheelMonitor()
+        }
+        .onDisappear {
+            removeTrackpadWheelMonitor()
         }
     }
 
@@ -36,9 +63,15 @@ struct DesktopNowPlayingWindow: View {
         let panelWidth = max(proxy.size.width - layout.panelLeading - layout.trailing, 1)
 
         return ZStack(alignment: .topLeading) {
-            DesktopNowPlayingColumn(layout: layout, tint: .white, isActive: isActive)
-                .frame(width: layout.playerWidth, height: layout.contentHeight, alignment: .top)
-                .offset(x: layout.leading, y: layout.chromeHeight)
+            DesktopNowPlayingColumn(
+                layout: layout,
+                tint: .white,
+                isActive: isActive,
+                activePage: $page
+            )
+            .frame(width: layout.playerWidth, height: layout.contentHeight, alignment: .top)
+            .onHover { isOverLeftPlayerColumn = $0 }
+            .offset(x: layout.leading, y: layout.chromeHeight)
 
             panel(width: panelWidth, layout: layout)
                 .frame(width: panelWidth, height: layout.contentHeight, alignment: .top)
@@ -114,5 +147,66 @@ struct DesktopNowPlayingWindow: View {
         .buttonStyle(.plain)
         .foregroundStyle(page == destination ? MusicTint.accent : Color.white)
         .help(LocalizedStringKey(destination.title))
+    }
+
+    // MARK: - Stream Swipe & Infinite Prefetch
+
+    private func stepStream(forward: Bool) {
+        let items = catalog.streamTracks
+        if player.queue.isEmpty, let first = items.first {
+            player.play(first, in: items)
+            return
+        }
+        if forward {
+            player.next()
+            if let id = player.current?.uniqueId {
+                Task { await prefetchMoreStreamIfNeeded(currentID: id) }
+            }
+        } else {
+            player.previous()
+        }
+    }
+
+    private func prefetchMoreStreamIfNeeded(currentID: String) async {
+        let list = catalog.streamTracks
+        guard !list.isEmpty else { return }
+        if let idx = list.firstIndex(where: { $0.id == currentID }),
+           list.count - 1 - idx <= 3 {
+            _ = await catalog.loadMoreStreamTracks(library: library, player: player)
+        }
+    }
+
+    private func installTrackpadWheelMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard isActive, isOverLeftPlayerColumn else { return event }
+            if event.phase == .began {
+                wheelAccumulator = 0
+            }
+            guard event.momentumPhase == [] else { return event }
+            wheelAccumulator += event.scrollingDeltaY
+
+            let now = Date()
+            guard now.timeIntervalSince(lastWheelStepAt) > 0.42 else { return event }
+
+            let threshold: CGFloat = event.hasPreciseScrollingDeltas ? 48 : 3
+            if wheelAccumulator <= -threshold {
+                lastWheelStepAt = now
+                wheelAccumulator = 0
+                stepStream(forward: true)
+            } else if wheelAccumulator >= threshold {
+                lastWheelStepAt = now
+                wheelAccumulator = 0
+                stepStream(forward: false)
+            }
+            return event
+        }
+    }
+
+    private func removeTrackpadWheelMonitor() {
+        if let scrollMonitor {
+            NSEvent.removeMonitor(scrollMonitor)
+            self.scrollMonitor = nil
+        }
     }
 }

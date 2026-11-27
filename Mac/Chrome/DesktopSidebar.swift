@@ -20,7 +20,15 @@ struct DesktopSidebar: View {
         let selectionBinding = Binding<DesktopSection>(
             get: { model.ui.selection },
             set: { next in
-                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.streamSidebarTransition) {
+                if next == .stream {
+                    model.ui.inspector = nil
+                    Task {
+                        await catalog.ensureStreamReady(player: player, library: library, autoStartIfIdle: true)
+                    }
+                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                        model.ui.isNowPlayingPresented = true
+                    }
+                } else {
                     model.ui.selection = next
                 }
             }

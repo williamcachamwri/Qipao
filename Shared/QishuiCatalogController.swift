@@ -44,6 +44,7 @@ final class QishuiCatalogController: ObservableObject {
     private var toastDismissTask: Task<Void, Never>?
     private var streamRequestCount = 0
     private var sessionPlayedMedia: [(id: String, type: String)] = []
+    private var squareCategoryCache: [Int: [QishuiPlaylist]] = [:]
 
     init(client: QishuiHTTPClient = .shared) {
         self.feedService = QishuiFeedService(client: client)
@@ -121,6 +122,7 @@ final class QishuiCatalogController: ObservableObject {
                 }
                 if !fetchedSquare.playlists.isEmpty {
                     squarePlaylists = fetchedSquare.playlists
+                    squareCategoryCache[0] = fetchedSquare.playlists
                 }
             }
             if let fetchedMixed {
@@ -391,6 +393,12 @@ final class QishuiCatalogController: ObservableObject {
     func selectSquareCategory(_ categoryID: Int) async {
         guard selectedSquareCategoryID != categoryID || squarePlaylists.isEmpty else { return }
         selectedSquareCategoryID = categoryID
+
+        if let cached = squareCategoryCache[categoryID], !cached.isEmpty {
+            squarePlaylists = cached
+            return
+        }
+
         isLoadingSquare = true
         defer { isLoadingSquare = false }
 
@@ -401,7 +409,10 @@ final class QishuiCatalogController: ObservableObject {
             if let cats = resp.categories, !cats.isEmpty, squareCategories.isEmpty {
                 squareCategories = cats
             }
-            squarePlaylists = resp.playlists
+            if !resp.playlists.isEmpty {
+                squarePlaylists = resp.playlists
+                squareCategoryCache[categoryID] = resp.playlists
+            }
         }
     }
 
@@ -597,6 +608,7 @@ final class QishuiCatalogController: ObservableObject {
         squareCategories = []
         selectedSquareCategoryID = 0
         squarePlaylists = []
+        squareCategoryCache = [:]
         discoverPlaylists = []
         chartSections = []
         cloudPlaylists = []

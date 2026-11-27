@@ -1,3 +1,4 @@
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -16,13 +17,32 @@ struct DesktopNowPlayingBackdrop: View {
     let track: (any Playable)?
     let isActive: Bool
 
+    @State private var retainedImage: DoniImage?
+
+    private var liveImage: DoniImage? {
+        guard let track else { return nil }
+        return artwork.largest(for: track) ?? artwork.image(for: track, side: 300)
+    }
+
     var body: some View {
+        let _ = artwork.revision
+        let displayedImage = liveImage ?? retainedImage
+
         GeometryReader { proxy in
             ZStack {
-                Color.black
+                Color(red: 0.08, green: 0.08, blue: 0.095)
 
-                backgroundContent(in: proxy.size)
-                    .transition(.opacity)
+                if let displayedImage {
+                    Image(doni: displayedImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .scaleEffect(MusicNowPlayingMetrics.backdropScale)
+                        .blur(radius: MusicNowPlayingMetrics.backdropBlur)
+                        .saturation(0.95)
+                        .opacity(isActive ? 1 : 0.92)
+                }
 
                 Color.black.opacity(0.10)
 
@@ -32,22 +52,18 @@ struct DesktopNowPlayingBackdrop: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: track?.uniqueId)
         }
         .ignoresSafeArea()
-    }
-
-    @ViewBuilder private func backgroundContent(in size: CGSize) -> some View {
-        if let track, let image = artwork.image(for: track, side: 300) {
-            Image(doni: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                .clipped()
-                .scaleEffect(MusicNowPlayingMetrics.backdropScale)
-                .blur(radius: MusicNowPlayingMetrics.backdropBlur)
-                .saturation(0.9)
-                .opacity(isActive ? 1 : 0.85)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: track.uniqueId)
+        .onChange(of: artwork.revision, initial: true) { _, _ in
+            if let fresh = liveImage {
+                retainedImage = fresh
+            }
+        }
+        .onChange(of: track?.uniqueId, initial: true) { _, _ in
+            if let fresh = liveImage {
+                retainedImage = fresh
+            }
         }
     }
 }

@@ -210,19 +210,20 @@ struct DesktopDiscoverPane: View {
 
                 // Official Qishui `歌单广场` (`FeedPlaylistSquare` 14 Genre/Mood Categories)
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("歌单广场")
-                        .font(.system(size: 17, weight: .bold))
+                    HStack(spacing: 8) {
+                        Text("歌单广场")
+                            .font(.system(size: 17, weight: .bold))
+                        if catalog.isLoadingSquare {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                    }
 
                     if !catalog.squareCategories.isEmpty {
                         squareCategoryStrip
                     }
 
-                    if catalog.isLoadingSquare {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 44)
-                    } else if !displayedSquarePlaylists.isEmpty {
+                    if !displayedSquarePlaylists.isEmpty {
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: 145, maximum: 205), spacing: 24)],
                             alignment: .leading,
@@ -246,6 +247,13 @@ struct DesktopDiscoverPane: View {
                                 }
                             }
                         }
+                        .opacity(catalog.isLoadingSquare ? 0.58 : 1.0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: catalog.isLoadingSquare)
+                    } else if catalog.isLoadingSquare {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 44)
                     }
                 }
             }
@@ -268,9 +276,7 @@ struct DesktopDiscoverPane: View {
                         let isSelected = catalog.selectedSquareCategoryID == cat.id
                         Button {
                             guard catalog.selectedSquareCategoryID != cat.id else { return }
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                                Task { await catalog.selectSquareCategory(cat.id) }
-                            }
+                            Task { await catalog.selectSquareCategory(cat.id) }
                         } label: {
                             VStack(spacing: 8) {
                                 Text(cat.name)
