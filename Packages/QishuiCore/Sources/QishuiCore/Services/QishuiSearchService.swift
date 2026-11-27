@@ -19,12 +19,13 @@ public final class QishuiSearchService: Sendable {
         return resp.sugs ?? []
     }
 
-    /// `GET /luna/pc/search/{search_type}` — searches tracks, playlists, albums, or artists.
+    /// `GET /luna/pc/search/{search_type}` — searches all, tracks, playlists, albums, or artists.
     public func search(
         query: String,
         type: QishuiSearchType = .track,
         cursor: String = "0",
-        method: String = "input"
+        method: String = "input",
+        searchID: String = UUID().uuidString
     ) async throws -> QishuiSearchResponse {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -35,7 +36,11 @@ public final class QishuiSearchService: Sendable {
             query: [
                 "q": trimmed,
                 "cursor": cursor,
-                "search_method": method
+                "search_method": method,
+                "search_id": searchID,
+                "debug_params": "",
+                "from_search_id": "",
+                "search_scene": ""
             ]
         )
     }
