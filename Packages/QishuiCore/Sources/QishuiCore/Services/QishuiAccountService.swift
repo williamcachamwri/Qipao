@@ -13,6 +13,16 @@ public final class QishuiAccountService: Sendable {
         try await client.get("/luna/pc/me")
     }
 
+    /// `POST /luna/pc/commerce/v2/commerce_info` — returns official VIP / SVIP membership entitlement.
+    public func getCommerceInfo() async throws -> QishuiCommerceInfoResponse {
+        try await client.postDictionary(
+            "/luna/pc/commerce/v2/commerce_info",
+            body: [
+                "includes": ["membership", "benefit_base"]
+            ]
+        )
+    }
+
     /// `GET /luna/pc/me/recently-played-media` — returns recently played songs on the cloud account.
     public func getRecentlyPlayed(cursor: String = "0", count: Int = 50) async throws -> QishuiRecentMediaResponse {
         try await client.get(

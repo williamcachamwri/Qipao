@@ -1,6 +1,24 @@
 import Foundation
 import Support
 
+/// Track commercial/entitlement label metadata (`track.label_info`).
+public struct QishuiTrackLabelInfo: Codable, Equatable, Hashable, Sendable {
+    public var onlyVIPPlayable: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case onlyVIPPlayable = "only_vip_playable"
+    }
+
+    public init(onlyVIPPlayable: Bool? = nil) {
+        self.onlyVIPPlayable = onlyVIPPlayable
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.onlyVIPPlayable = QishuiFlexibleDecode.bool(from: c, forKey: .onlyVIPPlayable)
+    }
+}
+
 /// Qishui song entity (`track`).
 public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -14,6 +32,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var stats: QishuiTrackStats?
     public var chorus: QishuiChorus?
     public var bitRates: [QishuiBitRateDescriptor]?
+    public var labelInfo: QishuiTrackLabelInfo?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -26,6 +45,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         case stats
         case chorus
         case bitRates = "bit_rates"
+        case labelInfo = "label_info"
     }
 
     public init(
@@ -38,7 +58,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         state: QishuiTrackState? = nil,
         stats: QishuiTrackStats? = nil,
         chorus: QishuiChorus? = nil,
-        bitRates: [QishuiBitRateDescriptor]? = nil
+        bitRates: [QishuiBitRateDescriptor]? = nil,
+        labelInfo: QishuiTrackLabelInfo? = nil
     ) {
         self.id = id
         self.name = name
@@ -50,13 +71,14 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.stats = stats
         self.chorus = chorus
         self.bitRates = bitRates
+        self.labelInfo = labelInfo
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        self.durationMs = try? c.decodeIfPresent(Int.self, forKey: .durationMs)
+        self.durationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
         self.album = try? c.decodeIfPresent(QishuiAlbum.self, forKey: .album)
         self.artists = try? c.decodeIfPresent([QishuiArtist].self, forKey: .artists)
         self.vid = try? c.decodeIfPresent(String.self, forKey: .vid)
@@ -64,6 +86,11 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.stats = try? c.decodeIfPresent(QishuiTrackStats.self, forKey: .stats)
         self.chorus = try? c.decodeIfPresent(QishuiChorus.self, forKey: .chorus)
         self.bitRates = try? c.decodeIfPresent([QishuiBitRateDescriptor].self, forKey: .bitRates)
+        self.labelInfo = try? c.decodeIfPresent(QishuiTrackLabelInfo.self, forKey: .labelInfo)
+    }
+
+    public var isVIPOnly: Bool {
+        labelInfo?.onlyVIPPlayable == true
     }
 
     public var durationSeconds: Int? {
@@ -73,7 +100,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public var artistDisplayName: String {
         let joined = (artists ?? []).map(\.name).filter { !$0.isEmpty }.joined(separator: " / ")
-        return joined.isEmpty ? "Unknown Artist" : joined
+        return joined.isEmpty ? "未知歌手" : joined
     }
 
     public var albumDisplayName: String {
@@ -85,7 +112,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
             ?? artists?.first?.urlAvatar?.resolvedURL(sidePixels: sidePixels)
     }
 
-    /// Converts a live Qishui track into Doni's `StoreTrack` schema for seamless SQLite persistence and UI rendering.
+    /// Converts a live Qishui track into Doni's `StoreTrack` schema (`fileId == 2` encodes `only_vip_playable` for cached rows).
     public func toStoreTrack(date: Int64 = Int64(Date().timeIntervalSince1970), localPath: String? = nil) -> StoreTrack {
         let maxSize = bitRates?.compactMap(\.size).max() ?? 0
         let coverStr = coverURL(sidePixels: 640)?.absoluteString
@@ -93,7 +120,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
             uniqueId: id,
             chatId: 386_088,
             messageId: Int64(id.suffix(12)) ?? 0,
-            fileId: 1,
+            fileId: isVIPOnly ? 2 : 1,
             coverFileId: coverStr != nil ? 1 : nil,
             title: name,
             performer: artistDisplayName,

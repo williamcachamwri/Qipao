@@ -114,4 +114,105 @@ struct QishuiCoreTests {
         #expect(jar.allCookies["sessionid"] == "67adc8914afc1c1f")
         #expect(jar.allCookies["Path"] == nil)
     }
+
+    @Test("QishuiEmojiCatalog loads all 226 native Qishui emojis, PNGs, and tokenizes [表情] & @mentions")
+    func nativeEmojiCatalogAndTokenizer() throws {
+        let catalog = QishuiEmojiCatalog.shared
+        #expect(catalog.allEmojis.count == 226)
+        #expect(catalog.keyboardEmojis.count > 100)
+
+        for item in catalog.allEmojis {
+            let img = catalog.image(forName: item.name)
+            #expect(img != nil, "Missing PNG for Qishui emoji [\(item.name)] (\(item.resourceName))")
+        }
+
+        let extras = [QishuiCommentTextExtra(start: 0, end: 5, userID: "12345", artistID: nil)]
+        let segments = catalog.tokenize("@汽水君 太好听了[比心][流泪]！[未知标签]", textExtra: extras)
+        #expect(segments == [
+            .mention(text: "@汽水君 ", userID: "12345", artistID: nil),
+            .text("太好听了"),
+            .emoji(name: "比心", resourceName: "bixin", aspectRatio: 1.0),
+            .emoji(name: "流泪", resourceName: "liulei", aspectRatio: 1.0),
+            .text("！[未知标签]")
+        ])
+    }
+
+    @Test("QishuiCommentModels decodes GoAPI stringified int64s, cursor, SVIP/VIP stages, and reply_to")
+    func commentModelsFlexibleDecoding() throws {
+        let json = """
+        {
+          "status_code": 0,
+          "count": "12580",
+          "cursor": 20,
+          "has_more": 1,
+          "prompts": ["分享你的听歌心情…"],
+          "comments": [
+            {
+              "id": 7391827391827391820,
+              "content": "循环了一整晚[流泪][比心]",
+              "count_digged": "942",
+              "count_reply": "18",
+              "user_digged": "1",
+              "time_created": "1731800000",
+              "ip_label": "广东",
+              "user": {
+                "id": "998877",
+                "nickname": "夜航船",
+                "vip_stage": "svip"
+              },
+              "reply_comments": [
+                {
+                  "id": "7391827391827391999",
+                  "content": "同感[666]",
+                  "count_digged": 12,
+                  "count_reply": 0,
+                  "user": {
+                    "id": "112233",
+                    "nickname": "汽水听友",
+                    "vip_stage": "vip"
+                  },
+                  "reply_to": {
+                    "id": "7391827391827391820",
+                    "content": "循环了一整晚[流泪][比心]",
+                    "user": { "id": "998877", "nickname": "夜航船" }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """
+        let resp = try JSONDecoder().decode(QishuiCommentsResponse.self, from: Data(json.utf8))
+        #expect(resp.count == 12580)
+        #expect(resp.cursor == "20")
+        #expect(resp.hasMore == true)
+        let first = try #require(resp.comments?.first)
+        #expect(first.countDigged == 942)
+        #expect(first.countReply == 18)
+        #expect(first.isDigged == true)
+        #expect(first.authorVIPTier == .svip)
+        let reply = try #require(first.replyComments?.first)
+        #expect(reply.authorVIPTier == .vip)
+        #expect(reply.replyTo?.authorName == "夜航船")
+    }
+
+    @Test("Live QishuiCommentService fetches ListComments and ListReplies from api.qishui.com")
+    func liveListCommentsAndReplies() async throws {
+        let feed = QishuiFeedService()
+        let tracks = try await feed.fetchFeedSongTab(count: 6, isFirstRequest: true)
+        guard let track = tracks.first else { return }
+
+        let service = QishuiCommentService()
+        let page1 = try await service.listComments(trackID: track.id, count: 20)
+        let comments = page1.comments ?? []
+        #expect(page1.count != nil)
+        if let parentWithReplies = comments.first(where: { $0.countReply > 0 }) {
+            let repliesResp = try await service.listReplies(
+                commentID: parentWithReplies.id,
+                trackID: track.id,
+                count: 20
+            )
+            #expect(repliesResp.replyInfos != nil)
+        }
+    }
 }

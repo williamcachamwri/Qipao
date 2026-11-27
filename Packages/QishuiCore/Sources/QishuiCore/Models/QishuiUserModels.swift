@@ -1,5 +1,12 @@
 import Foundation
 
+/// Official Qishui Music membership tier (`vip_stage` / `membership_type`).
+public enum QishuiVIPTier: String, Codable, Equatable, Hashable, Sendable {
+    case none
+    case vip
+    case svip
+}
+
 /// Authenticated Qishui user account (`my_info` / `user_info` / `owner`).
 public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -11,6 +18,7 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
     public var thumbAvatarURL: QishuiURLInfo?
     public var isVIP: Bool?
     public var vipStage: String?
+    public var artistBrief: QishuiArtist?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -22,6 +30,7 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         case thumbAvatarURL = "thumb_avatar_url"
         case isVIP = "is_vip"
         case vipStage = "vip_stage"
+        case artistBrief = "artist_brief"
     }
 
     public init(
@@ -33,7 +42,8 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         mediumAvatarURL: QishuiURLInfo? = nil,
         thumbAvatarURL: QishuiURLInfo? = nil,
         isVIP: Bool? = nil,
-        vipStage: String? = nil
+        vipStage: String? = nil,
+        artistBrief: QishuiArtist? = nil
     ) {
         self.id = id
         self.nickname = nickname
@@ -44,25 +54,68 @@ public struct QishuiUserProfile: Codable, Equatable, Hashable, Identifiable, Sen
         self.thumbAvatarURL = thumbAvatarURL
         self.isVIP = isVIP
         self.vipStage = vipStage
+        self.artistBrief = artistBrief
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        self.id = QishuiFlexibleDecode.string(from: c, forKey: .id) ?? ""
         self.nickname = (try? c.decode(String.self, forKey: .nickname)) ?? ""
         self.douyinID = try? c.decodeIfPresent(String.self, forKey: .douyinID)
         self.signature = try? c.decodeIfPresent(String.self, forKey: .signature)
         self.largerAvatarURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .largerAvatarURL)
         self.mediumAvatarURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .mediumAvatarURL)
         self.thumbAvatarURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .thumbAvatarURL)
-        self.isVIP = try? c.decodeIfPresent(Bool.self, forKey: .isVIP)
+        self.isVIP = QishuiFlexibleDecode.bool(from: c, forKey: .isVIP)
         self.vipStage = try? c.decodeIfPresent(String.self, forKey: .vipStage)
+        self.artistBrief = try? c.decodeIfPresent(QishuiArtist.self, forKey: .artistBrief)
+    }
+
+    public var displayName: String {
+        if let artistName = artistBrief?.name, !artistName.isEmpty {
+            return artistName
+        }
+        return nickname
     }
 
     public var bestAvatarURL: URL? {
-        largerAvatarURL?.resolvedURL(sidePixels: 320)
+        artistBrief?.avatarURL
+            ?? largerAvatarURL?.resolvedURL(sidePixels: 320)
             ?? mediumAvatarURL?.resolvedURL(sidePixels: 320)
             ?? thumbAvatarURL?.resolvedURL(sidePixels: 160)
+    }
+
+    /// Matches Qishui's `CommentBlock` (`vip_stage === "svip" ? "svip" : vip_stage === "vip" || vip_stage === "free_vip" ? "vip" : null`).
+    public var vipTier: QishuiVIPTier {
+        if let stage = vipStage?.lowercased() {
+            if stage.contains("svip") {
+                return .svip
+            }
+            if stage == "vip" || stage == "free_vip" {
+                return .vip
+            }
+        }
+        if isVIP == true {
+            return .vip
+        }
+        return .none
+    }
+}
+
+public struct QishuiCommentsLikedDetail: Codable, Equatable, Sendable {
+    public var count: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case count
+    }
+
+    public init(count: Int? = nil) {
+        self.count = count
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.count = QishuiFlexibleDecode.int(from: c, forKey: .count)
     }
 }
 
@@ -72,6 +125,7 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
     public var countCollectedTracks: Int?
     public var countCreatedPlaylists: Int?
     public var countCollectedPlaylists: Int?
+    public var allCommentsLikedDetail: QishuiCommentsLikedDetail?
 
     enum CodingKeys: String, CodingKey {
         case countFollower = "count_follower"
@@ -79,6 +133,33 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         case countCollectedTracks = "count_collected_tracks"
         case countCreatedPlaylists = "count_created_playlists"
         case countCollectedPlaylists = "count_collected_playlists"
+        case allCommentsLikedDetail = "all_comments_liked_detail"
+    }
+
+    public init(
+        countFollower: Int? = nil,
+        countFollowing: Int? = nil,
+        countCollectedTracks: Int? = nil,
+        countCreatedPlaylists: Int? = nil,
+        countCollectedPlaylists: Int? = nil,
+        allCommentsLikedDetail: QishuiCommentsLikedDetail? = nil
+    ) {
+        self.countFollower = countFollower
+        self.countFollowing = countFollowing
+        self.countCollectedTracks = countCollectedTracks
+        self.countCreatedPlaylists = countCreatedPlaylists
+        self.countCollectedPlaylists = countCollectedPlaylists
+        self.allCommentsLikedDetail = allCommentsLikedDetail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.countFollower = QishuiFlexibleDecode.int(from: c, forKey: .countFollower)
+        self.countFollowing = QishuiFlexibleDecode.int(from: c, forKey: .countFollowing)
+        self.countCollectedTracks = QishuiFlexibleDecode.int(from: c, forKey: .countCollectedTracks)
+        self.countCreatedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCreatedPlaylists)
+        self.countCollectedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCollectedPlaylists)
+        self.allCommentsLikedDetail = try? c.decodeIfPresent(QishuiCommentsLikedDetail.self, forKey: .allCommentsLikedDetail)
     }
 }
 
@@ -92,5 +173,49 @@ public struct QishuiMyInfoResponse: Codable, Equatable, Sendable {
         case statusInfo = "status_info"
         case myInfo = "my_info"
         case myStats = "my_stats"
+    }
+}
+
+/// Response from `POST /luna/pc/commerce/v2/commerce_info` (`GetCommerceInfo`).
+public struct QishuiCommerceInfoResponse: Codable, Equatable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var membership: Membership?
+
+    public struct Membership: Codable, Equatable, Sendable {
+        public var isMembership: Bool?
+        public var membershipType: String?
+        public var expireTime: Int64?
+
+        enum CodingKeys: String, CodingKey {
+            case isMembership = "is_membership"
+            case membershipType = "membership_type"
+            case expireTime = "expire_time"
+        }
+
+        public init(isMembership: Bool? = nil, membershipType: String? = nil, expireTime: Int64? = nil) {
+            self.isMembership = isMembership
+            self.membershipType = membershipType
+            self.expireTime = expireTime
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.isMembership = QishuiFlexibleDecode.bool(from: c, forKey: .isMembership)
+            self.membershipType = try? c.decodeIfPresent(String.self, forKey: .membershipType)
+            self.expireTime = QishuiFlexibleDecode.int64(from: c, forKey: .expireTime)
+        }
+
+        public var vipTier: QishuiVIPTier {
+            guard isMembership == true else { return .none }
+            if let t = membershipType?.lowercased(), t.contains("svip") {
+                return .svip
+            }
+            return .vip
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case membership
     }
 }
