@@ -275,7 +275,7 @@ struct DesktopLoginView: View {
 
     private var shouldDimQR: Bool {
         switch qr.step {
-        case .scannedWaitingConfirmation, .confirming, .expired, .failed:
+        case .scannedWaitingConfirmation, .needSecondVerify, .confirming, .expired, .failed:
             return true
         case .idle, .generating, .readyToScan:
             return false
@@ -305,7 +305,7 @@ struct DesktopLoginView: View {
         switch qr.step {
         case .readyToScan:
             return QishuiBrandTokens.sodaMint
-        case .scannedWaitingConfirmation, .confirming:
+        case .scannedWaitingConfirmation, .needSecondVerify, .confirming:
             return QishuiBrandTokens.vipGold
         case .expired, .failed:
             return MusicTint.accent
@@ -322,6 +322,8 @@ struct DesktopLoginView: View {
             return "Sẵn sàng quét trên điện thoại"
         case .scannedWaitingConfirmation:
             return "Đã quét — Xác nhận trên điện thoại"
+        case .needSecondVerify:
+            return "Cần xác minh bảo mật (MFA)"
         case .confirming:
             return "Đang đồng bộ tài khoản…"
         case .expired:
@@ -349,6 +351,25 @@ struct DesktopLoginView: View {
                     .foregroundStyle(.black.opacity(0.72))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
+            }
+        case .needSecondVerify:
+            VStack(spacing: 10) {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(MusicTint.accent)
+
+                Text("Hoàn tất xác minh trên trình duyệt")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.black)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+
+                Button("Mở cửa sổ xác minh") {
+                    qr.openSecondVerifyInBrowser()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(MusicTint.accent)
             }
         case .confirming:
             VStack(spacing: 10) {
