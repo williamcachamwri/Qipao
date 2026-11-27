@@ -78,6 +78,7 @@ struct DesktopSettingsView: View {
                 .padding(.leading, 4)
 
             audioAndDesktopLyricsCard
+            menuBarAndShortcutsCard
             lyricsCard
             libraryCard
             aboutCard
@@ -85,6 +86,47 @@ struct DesktopSettingsView: View {
         .padding(24)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var menuBarAndShortcutsCard: some View {
+        @Bindable var mbPrefs = model.menuBarPrefs
+        return SettingsCard(title: "菜单栏与全局快捷键") {
+            SettingsRow(
+                symbol: "menubar.rectangle",
+                title: "显示菜单栏迷你播放器",
+                subtitle: "在 macOS 顶部状态栏常驻汽水音乐快捷控制弹窗"
+            ) {
+                Toggle("", isOn: $mbPrefs.isMenuBarEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+
+            if mbPrefs.isMenuBarEnabled {
+                SettingsDivider()
+
+                SettingsRow(
+                    symbol: "music.note",
+                    title: "菜单栏同步显示当前歌名",
+                    subtitle: "在状态栏图标旁紧凑显示正在播放的歌曲标题"
+                ) {
+                    Toggle("", isOn: $mbPrefs.showsSongTitleInMenuBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+            }
+
+            SettingsDivider()
+
+            SettingsRow(
+                symbol: "command.square",
+                title: "启用全局媒体快捷键",
+                subtitle: "后台工作时可用：⌃⌥Space 播放/暂停 · ⌃⌥←/→ 切歌 · ⌃⌥L 喜欢 · ⌃⌥D 桌面歌词 · ⌃⌥C 跳至副歌"
+            ) {
+                Toggle("", isOn: $mbPrefs.isGlobalHotKeysEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        }
     }
 
     private var audioAndDesktopLyricsCard: some View {

@@ -61,6 +61,14 @@ private struct DesktopPlaybackCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command, .option])
 
+            Menu("汽水音效") {
+                ForEach(QishuiAudioEffect.allCases) { preset in
+                    Button(preset.displayTitle) {
+                        model.player.audioEffect = preset
+                    }
+                }
+            }
+
             Menu("音质选择") {
                 ForEach(QishuiAudioQuality.allCases) { quality in
                     Button(quality.displayTitle) {
@@ -68,6 +76,12 @@ private struct DesktopPlaybackCommands: Commands {
                     }
                 }
             }
+
+            Button("跳至副歌高潮") {
+                model.player.seekToChorus()
+            }
+            .keyboardShortcut("g", modifiers: [.command, .option])
+            .disabled(model.player.activeChorus == nil)
 
             Divider()
 

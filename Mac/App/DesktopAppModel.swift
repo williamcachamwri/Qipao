@@ -14,11 +14,14 @@ final class DesktopAppModel {
     let lyricsPrefs = LyricsPreferences.shared
     let ui = DesktopUIState()
     let floatingLyrics = DesktopFloatingLyricsController()
+    let menuBar = DesktopMenuBarController()
+    let menuBarPrefs = DesktopMenuBarPreferences.shared
 
     @ObservationIgnored private var hasBootstrapped = false
 
     init() {
         floatingLyrics.bind(player: player, lyrics: lyrics, prefs: lyricsPrefs)
+        menuBar.bind(model: self)
     }
 
     func bootstrap() async {

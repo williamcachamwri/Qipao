@@ -5,6 +5,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let model = DesktopAppModel()
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.menuBar.teardown()
         model.floatingLyrics.hide()
         model.session.shutdown()
     }
