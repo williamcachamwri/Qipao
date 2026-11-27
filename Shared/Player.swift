@@ -65,6 +65,7 @@ final class Player: ObservableObject {
     private var heldOutputDevice: AudioDeviceID?
     private var lastPersistedSecond = -1
     private var hasRestoredPlayback = false
+    private var cachedNowPlayingArtwork: (trackID: String, pixelWidth: Int, artwork: MPMediaItemArtwork)?
     private var sessionObservers: [Task<Void, Never>] = []
     private let network = Network.shared
     private let library: Library
@@ -95,45 +96,7 @@ final class Player: ObservableObject {
             self.preferredQuality = .highest
         }
 
-        let center = commands
-        center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.resume() }
-            return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.pause() }
-            return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.toggle() }
-            return .success
-        }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.next() }
-            return .success
-        }
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.previous() }
-            return .success
-        }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
-                return .commandFailed
-            }
-            Task { @MainActor in self?.seek(to: event.positionTime) }
-            return .success
-        }
-        center.likeCommand.localizedTitle = "Yêu thích"
-        center.likeCommand.localizedShortTitle = "Yêu thích"
-        center.likeCommand.addTarget { [weak self] _ in
-            Task { @MainActor in
-                guard let self, let track = self.current else { return }
-                self.library.toggleFavorite(track)
-                self.publishNowPlaying(elapsed: self.elapsed)
-            }
-            return .success
-        }
-        center.likeCommand.isEnabled = true
+        Self.installRemoteCommandTargets(center: commands, box: WeakPlayerBox(self))
 
         sessionObservers = [
             Task { [weak self] in
@@ -386,7 +349,11 @@ final class Player: ObservableObject {
         isPlaying = autoPlay
 
         Lyrics.shared.load(track)
-        Task { await CoverArtwork.shared.load(track: track, side: 300) }
+        Task { [weak self] in
+            await CoverArtwork.shared.load(track: track, side: 300)
+            guard let self, self.current?.uniqueId == track.uniqueId else { return }
+            self.publishNowPlaying(elapsed: self.elapsed)
+        }
         publishNowPlaying(elapsed: initialPosition)
 
         loading = Task { [weak self] in
@@ -595,6 +562,7 @@ final class Player: ObservableObject {
 
     private func publishNowPlaying(elapsed: TimeInterval) {
         guard let track = current else {
+            cachedNowPlayingArtwork = nil
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
@@ -610,11 +578,81 @@ final class Player: ObservableObject {
         if let album = track.albumSubtitle {
             info[MPMediaItemPropertyAlbumTitle] = album
         }
-        if let image = CoverArtwork.shared.largest(for: track) {
-            let size = image.size
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: size) { _ in image }
+        if let image = CoverArtwork.shared.largest(for: track),
+           let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let pxWidth = cgImage.width
+            let artwork: MPMediaItemArtwork
+            if let cached = cachedNowPlayingArtwork,
+               cached.trackID == track.uniqueId,
+               cached.pixelWidth == pxWidth {
+                artwork = cached.artwork
+            } else {
+                let created = Self.makeNowPlayingArtwork(cgImage: cgImage, size: image.size)
+                cachedNowPlayingArtwork = (track.uniqueId, pxWidth, created)
+                artwork = created
+            }
+            info[MPMediaItemPropertyArtwork] = artwork
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Constructed in a `nonisolated` context so MediaPlayer's background `*/accessQueue` can invoke
+    /// `-[MPMediaItemArtwork jpegDataWithSize:]` without triggering a Swift 6 `@MainActor` isolation trap.
+    nonisolated private static func makeNowPlayingArtwork(
+        cgImage: CGImage,
+        size: CGSize
+    ) -> MPMediaItemArtwork {
+        let safeSize = CGSize(width: max(size.width, 64), height: max(size.height, 64))
+        return MPMediaItemArtwork(boundsSize: safeSize) { _ in
+            NSImage(cgImage: cgImage, size: safeSize)
+        }
+    }
+
+    /// Registers `MPRemoteCommandCenter` handlers from a `nonisolated` context so MediaPlayer callbacks
+    /// never carry implicit `@MainActor` runtime assertions if invoked off the main queue.
+    nonisolated private static func installRemoteCommandTargets(
+        center: MPRemoteCommandCenter,
+        box: WeakPlayerBox
+    ) {
+        center.playCommand.addTarget { _ in
+            Task { @MainActor in box.player?.resume() }
+            return .success
+        }
+        center.pauseCommand.addTarget { _ in
+            Task { @MainActor in box.player?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { _ in
+            Task { @MainActor in box.player?.toggle() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { _ in
+            Task { @MainActor in box.player?.next() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { _ in
+            Task { @MainActor in box.player?.previous() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            let targetTime = event.positionTime
+            Task { @MainActor in box.player?.seek(to: targetTime) }
+            return .success
+        }
+        center.likeCommand.localizedTitle = "Yêu thích"
+        center.likeCommand.localizedShortTitle = "Yêu thích"
+        center.likeCommand.addTarget { _ in
+            Task { @MainActor in
+                guard let player = box.player, let track = player.current else { return }
+                player.library.toggleFavorite(track)
+                player.publishNowPlaying(elapsed: player.elapsed)
+            }
+            return .success
+        }
+        center.likeCommand.isEnabled = true
     }
 
     private func persist() {
@@ -629,5 +667,12 @@ final class Player: ObservableObject {
             volume: volume
         )
         PlaybackPersistence.save(snap)
+    }
+}
+
+private final class WeakPlayerBox: @unchecked Sendable {
+    weak var player: Player?
+    init(_ player: Player) {
+        self.player = player
     }
 }
