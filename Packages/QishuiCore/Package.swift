@@ -31,6 +31,9 @@ let package = Package(
                 .product(name: "DoniLyrics", package: "DoniLyrics"),
                 .product(name: "Support", package: "Support")
             ],
+            resources: [
+                .copy("Resources/SecurityHost")
+            ],
             linkerSettings: [
                 .linkedFramework("Security"),
                 .linkedFramework("WebKit"),
