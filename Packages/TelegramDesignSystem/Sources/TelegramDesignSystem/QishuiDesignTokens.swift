@@ -20,18 +20,20 @@ public enum QishuiBrandTokens {
     public static let loginCard = Color(rgb: loginCardRGB)
 }
 
-/// Layout and motion tokens for the redesigned macOS QR Code Login experience.
+/// Layout and motion tokens for the minimalist Apple HIG native QR Code Login container.
 public enum QishuiLoginMetrics {
-    public static let cardWidth: CGFloat = 780
+    public static let windowWidth: CGFloat = 376
+    public static let windowHeight: CGFloat = 468
+    public static let cardWidth: CGFloat = 376
     public static let cardHeight: CGFloat = 468
-    public static let cardCornerRadius: CGFloat = 26
-    public static let qrBoxSide: CGFloat = 216
+    public static let cardCornerRadius: CGFloat = 24
+    public static let qrBoxSide: CGFloat = 220
     public static let qrImageSide: CGFloat = 184
-    public static let qrCornerRadius: CGFloat = 20
-    public static let columnSpacing: CGFloat = 44
-    public static let cardPadding: CGFloat = 40
-    public static let statusPillHeight: CGFloat = 30
-    public static let stateSpring = Animation.spring(duration: 0.34, bounce: 0.12)
+    public static let qrCornerRadius: CGFloat = 24
+    public static let columnSpacing: CGFloat = 24
+    public static let cardPadding: CGFloat = 28
+    public static let statusPillHeight: CGFloat = 28
+    public static let stateSpring = Animation.spring(duration: 0.28, bounce: 0.08)
 }
 
 /// Layout and typography tokens for the floating macOS Desktop Lyrics overlay (`NSPanel`).
