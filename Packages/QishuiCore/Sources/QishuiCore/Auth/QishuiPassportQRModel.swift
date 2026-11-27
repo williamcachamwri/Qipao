@@ -6,6 +6,7 @@ public enum QishuiQRLoginStep: Equatable, Sendable {
     case generating
     case readyToScan(scanURL: String, token: String)
     case scannedWaitingConfirmation(avatarURL: URL?, nickname: String?)
+    case needSecondVerify(verifyURL: URL, token: String)
     case confirming
     case expired
     case failed(String)
