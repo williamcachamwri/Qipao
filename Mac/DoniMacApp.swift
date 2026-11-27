@@ -25,10 +25,6 @@ struct QishuiMacApp: App {
                 .environmentObject(model.lyrics)
                 .environmentObject(model.lyricsPrefs)
                 .environmentObject(model.artwork)
-                .frame(
-                    minWidth: DesktopMainWindowMetrics.minimumContentWidth,
-                    minHeight: DesktopMainWindowMetrics.minimumContentHeight
-                )
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
