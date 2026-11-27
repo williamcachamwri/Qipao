@@ -410,19 +410,8 @@ struct DesktopLyricsScrollView: View {
                 // source ranking continues in the background, just like iOS.
                 if !model.lyrics.lyrics.isEmpty {
                     lyricsScrollView(viewportSize: geometry.size)
-                } else if model.lyrics.isLoading {
-                    Color.clear
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView(
-                        "暂无歌词",
-                        systemImage: "quote.bubble",
-                        description: Text(
-                            model.lyrics.errorMessage
-                                ?? L10n.string("ui.desktop.lyrics.current_unavailable")
-                        )
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    emptyOrLoadingLyricsView(viewportSize: geometry.size)
                 }
             }
             .onChange(of: geometry.size, initial: true) { _, size in
@@ -651,6 +640,69 @@ struct DesktopLyricsScrollView: View {
         withTransaction(transaction) {
             proxy.scrollTo(request.id, anchor: anchor)
         }
+    }
+
+    @ViewBuilder
+    private func emptyOrLoadingLyricsView(viewportSize: CGSize) -> some View {
+        let anchorFraction = focusPosition(
+            for: viewportSize.height,
+            viewportWidth: viewportSize.width
+        )
+        let targetCenterY: CGFloat = compact
+            ? max(viewportSize.height * 0.45, 96)
+            : min(
+                max(viewportSize.height * anchorFraction, 110),
+                max(viewportSize.height - 110, 110)
+            )
+        let isPureMusic = model.lyrics.errorMessage == "纯音乐，请欣赏"
+        let headlineText: String = isPureMusic ? "纯音乐，请欣赏" : "暂无歌词"
+        let subtitleText: String = {
+            if isPureMusic {
+                return "此曲目为纯音乐，暂无歌词显示"
+            }
+            if let msg = model.lyrics.errorMessage,
+               !msg.isEmpty,
+               msg != "暂无歌词" {
+                return msg
+            }
+            return "当前歌曲暂未提供歌词"
+        }()
+        let iconName = isPureMusic ? "music.quarternote.3" : "quote.bubble"
+
+        ZStack {
+            if model.lyrics.isLoading {
+                VStack(spacing: compact ? 8 : 12) {
+                    ProgressView()
+                        .controlSize(compact ? .small : .regular)
+                        .tint(compact ? nil : .white.opacity(0.62))
+                    Text("正在加载歌词…")
+                        .font(.system(size: compact ? 13 : 15, weight: .medium))
+                        .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white.opacity(0.52)))
+                }
+                .position(x: viewportSize.width * 0.5, y: targetCenterY)
+            } else {
+                VStack(spacing: compact ? 7 : 10) {
+                    Image(systemName: iconName)
+                        .font(.system(size: compact ? 24 : 30, weight: .medium))
+                        .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white.opacity(0.46)))
+                        .padding(.bottom, compact ? 2 : 4)
+
+                    Text(headlineText)
+                        .font(.system(size: compact ? 16 : 22, weight: .bold))
+                        .foregroundStyle(compact ? AnyShapeStyle(.primary.opacity(0.86)) : AnyShapeStyle(.white.opacity(0.86)))
+
+                    Text(subtitleText)
+                        .font(.system(size: compact ? 12.5 : 13.5, weight: .medium))
+                        .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white.opacity(0.48)))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+                .position(x: viewportSize.width * 0.5, y: targetCenterY)
+                .transition(.opacity)
+            }
+        }
+        .frame(width: viewportSize.width, height: viewportSize.height)
+        .allowsHitTesting(false)
     }
 
     private func lyricsScrollView(viewportSize: CGSize) -> some View {

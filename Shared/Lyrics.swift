@@ -70,6 +70,14 @@ final class Lyrics: ObservableObject {
     private var currentTrack: (any Playable)?
     private var qishuiMemoryCache: [String: (lines: [LyricLine], isPureMusic: Bool)] = [:]
 
+    private static let fallbackSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 2.0
+        config.timeoutIntervalForResource = 2.5
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
     private init() {
         observeSourceSettings()
     }
@@ -103,6 +111,13 @@ final class Lyrics: ObservableObject {
             isLoading = false
             self.lines = lines
             self.errorMessage = nil
+        } else {
+            // Qishui cloud confirmed this track has no native lyrics: surface "暂无歌词" immediately
+            // so Now Playing never sits blank while external providers finish their quick fallback check.
+            isLoading = false
+            if self.lines.isEmpty {
+                self.errorMessage = "暂无歌词"
+            }
         }
     }
 
@@ -110,7 +125,7 @@ final class Lyrics: ObservableObject {
         currentTrack = track
         let preference = Self.settings.lyricsSourcePreference
         let song = Self.cacheKey(track, preference: preference)
-        if !forceReload, song == key, (!lines.isEmpty || isLoading) { return }
+        if !forceReload, song == key, (!lines.isEmpty || isLoading || errorMessage != nil) { return }
         key = song
         task?.cancel()
 
@@ -137,13 +152,21 @@ final class Lyrics: ObservableObject {
         }
 
         guard prefs.networkAllowed else {
+            isLoading = false
             apply(.lrclib(.none), track: track)
             return
         }
 
-        isLoading = true
-        lines = []
-        errorMessage = nil
+        if preference == .automatic, let cachedEmpty = qishuiMemoryCache[track.uniqueId], cachedEmpty.lines.isEmpty {
+            // Already confirmed empty on Qishui; display "暂无歌词" immediately while doing fast fallback
+            isLoading = false
+            lines = []
+            errorMessage = "暂无歌词"
+        } else {
+            isLoading = true
+            lines = []
+            errorMessage = nil
+        }
 
         task = Task {
             // Try Qishui native KRC endpoint first for cloud Qishui tracks
@@ -163,24 +186,33 @@ final class Lyrics: ObservableObject {
                         errorMessage = nil
                         return
                     }
+                    // Surface "暂无歌词" immediately while checking fast external providers
+                    isLoading = false
+                    if lines.isEmpty {
+                        errorMessage = "暂无歌词"
+                    }
                 }
             }
 
-            // Fallback to Doni's 4 external providers (AMLL, NetEase, QQ Music, LRCLIB)
+            // Fast-bounded fallback to external providers (max 2.2s so UI never hangs)
             let duration = Double(track.duration ?? 0)
-            let outcome = await LyricsSources.fetch(
-                metadata: Self.metadata(track),
-                session: .shared,
-                preference: preference
+            let metadata = Self.metadata(track)
+            let outcome = await Self.fetchExternalWithTimeout(
+                metadata: metadata,
+                preference: preference,
+                timeoutSeconds: 2.2
             )
             guard !Task.isCancelled, self.key == song else { return }
             switch outcome {
             case .failed:
                 isLoading = false
-                key = nil
-                lines = []
-                errorMessage = "无法连接歌词服务，请稍后重试"
+                if lines.isEmpty {
+                    errorMessage = (preference == .automatic && qishuiMemoryCache[track.uniqueId] != nil)
+                        ? "暂无歌词"
+                        : "无法连接歌词服务，请稍后重试"
+                }
             case .none:
+                Self.write(.lrclib(.none), for: song)
                 isLoading = false
                 apply(.lrclib(.none), track: track)
             case .sources(let sources):
@@ -189,6 +221,7 @@ final class Lyrics: ObservableObject {
                     duration: duration,
                     preference: preference
                 ) else {
+                    Self.write(.lrclib(.none), for: song)
                     isLoading = false
                     apply(.lrclib(.none), track: track)
                     return
@@ -197,6 +230,29 @@ final class Lyrics: ObservableObject {
                 isLoading = false
                 apply(payload, track: track)
             }
+        }
+    }
+
+    private nonisolated static func fetchExternalWithTimeout(
+        metadata: LyricSongMetadata,
+        preference: LyricSourcePreference,
+        timeoutSeconds: Double
+    ) async -> LyricsFetchOutcome {
+        await withTaskGroup(of: LyricsFetchOutcome?.self) { group in
+            group.addTask {
+                await LyricsSources.fetch(
+                    metadata: metadata,
+                    session: Self.fallbackSession,
+                    preference: preference
+                )
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeoutSeconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? .none
         }
     }
 

@@ -161,11 +161,21 @@ struct DesktopFloatingLyricsView: View {
                 }
             }
         } else if player.current != nil {
-            Text(lyrics.errorMessage ?? player.current?.displayTitle ?? "汽水音乐")
-                .font(.system(size: prefs.desktopLyricsFontSize * 0.85, weight: .bold))
-                .foregroundStyle(palette.activeGradient)
-                .shadow(color: .black.opacity(0.88), radius: 4, y: 1.5)
-                .lineLimit(1)
+            VStack(spacing: 3) {
+                Text(lyrics.isLoading ? "正在加载歌词…" : (lyrics.errorMessage ?? "暂无歌词"))
+                    .font(.system(size: prefs.desktopLyricsFontSize * 0.82, weight: .bold))
+                    .foregroundStyle(palette.activeGradient)
+                    .shadow(color: .black.opacity(0.88), radius: 4, y: 1.5)
+                    .lineLimit(1)
+
+                if let title = player.current?.displayTitle, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: max(12.5, prefs.desktopLyricsFontSize * 0.46), weight: .medium))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .shadow(color: .black.opacity(0.82), radius: 3, y: 1)
+                        .lineLimit(1)
+                }
+            }
         } else {
             Text("汽水音乐")
                 .font(.system(size: 22, weight: .bold))
