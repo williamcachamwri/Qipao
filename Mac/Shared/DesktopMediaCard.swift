@@ -28,6 +28,7 @@ struct DesktopMediaCard: View {
                 Button(action: action) {
                     surface
                         .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
                         .scaleEffect(isHovered ? 1.018 : 1)
                         .shadow(
                             color: .black.opacity(isHovered ? 0.20 : 0.08),
@@ -65,6 +66,7 @@ struct DesktopMediaCard: View {
                     .lineLimit(1)
             }
         }
+        .frame(maxWidth: .infinity, alignment: isCircular ? .center : .leading)
         .onHover { hovering in
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.24, extraBounce: 0.08)) {
                 isHovered = hovering
@@ -81,10 +83,13 @@ struct DesktopMediaCard: View {
             DesktopArtworkView(url: url, side: 180, cornerRadius: clipRadius)
         case let .image(image):
             if let image {
-                Image(doni: image)
-                    .resizable()
-                    .scaledToFill()
-                    .background(Color.secondary.opacity(MusicArtworkMetrics.placeholderFill))
+                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+                    .overlay {
+                        Image(doni: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
                     .clipShape(.rect(cornerRadius: clipRadius, style: .continuous))
             } else {
                 glyph("music.note", radius: clipRadius)

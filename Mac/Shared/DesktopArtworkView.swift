@@ -26,30 +26,27 @@ struct DesktopArtworkView: View {
     var body: some View {
         let _ = artwork.revision
 
-        ZStack {
-            Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
-
-            if let resolvedImage {
-                Image(doni: resolvedImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: side, height: side)
-                    .clipped()
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: side * 0.36, weight: .medium))
-                    .foregroundStyle(.tertiary)
+        Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+            .overlay {
+                if let resolvedImage {
+                    Image(doni: resolvedImage)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: min(side * 0.36, 48), weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
             }
-        }
-        .frame(width: side, height: side)
-        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: taskIdentity) {
-            if let track {
-                await artwork.load(track: track, side: side)
-            } else if let remoteURL {
-                await artwork.load(url: remoteURL, side: side)
+            .clipped()
+            .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
+            .task(id: taskIdentity) {
+                if let track {
+                    await artwork.load(track: track, side: side)
+                } else if let remoteURL {
+                    await artwork.load(url: remoteURL, side: side)
+                }
             }
-        }
     }
 
     private var resolvedImage: DoniImage? {
