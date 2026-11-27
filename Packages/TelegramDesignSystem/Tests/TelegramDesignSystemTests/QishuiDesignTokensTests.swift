@@ -7,7 +7,7 @@ struct QishuiDesignTokensTests {
     func loginCardProportions() {
         #expect(QishuiLoginMetrics.qrImageSide < QishuiLoginMetrics.qrBoxSide)
         #expect(QishuiLoginMetrics.windowWidth == 376)
-        #expect(QishuiLoginMetrics.windowHeight == 468)
+        #expect(QishuiLoginMetrics.windowHeight == 416)
         #expect(QishuiLoginMetrics.cardCornerRadius == 24)
     }
 
