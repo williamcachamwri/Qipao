@@ -1,0 +1,633 @@
+import AppKit
+import AVFoundation
+import CoreAudio
+import DoniLyrics
+import MediaPlayer
+import QishuiCore
+import Support
+import SwiftUI
+import TelegramDesignSystem
+
+struct PlaybackProblem: Equatable, Sendable {
+    let message: String
+    let symbol: String
+}
+
+/// Native macOS audio player driving Qishui CENC-decrypted AAC / Lossless FLAC streams via `AVAudioPlayer`,
+/// publishing macOS Now Playing Center metadata, media keys, CoreAudio output device monitoring, and queue persistence.
+@MainActor
+final class Player: ObservableObject {
+    enum RepeatMode: String, Equatable, Sendable, Codable {
+        case off, all, one
+    }
+
+    @Published private(set) var current: (any Playable)?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var duration: TimeInterval = 0
+    @Published private(set) var isFetchingFile = false
+    @Published private(set) var isBuffering = false
+    @Published private(set) var queue: [any Playable] = []
+    @Published private(set) var index = 0
+    @Published private(set) var isShuffled = false
+    @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var playbackProblem: PlaybackProblem?
+
+    /// Active & user-preferred Qishui audio quality tier (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
+    @Published var preferredQuality: QishuiAudioQuality {
+        didSet {
+            UserDefaults.standard.set(preferredQuality.rawValue, forKey: Self.qualityDefaultsKey)
+            if current != nil {
+                reloadCurrentForQualityChange()
+            }
+        }
+    }
+    @Published private(set) var activeQuality: QishuiAudioQuality?
+    @Published private(set) var availableQualities: [QishuiAudioQuality] = QishuiAudioQuality.allCases
+
+    @Published var volume: Float = 1 {
+        didSet {
+            engine?.volume = volume
+            publishNowPlaying(elapsed: elapsed)
+            persist()
+        }
+    }
+
+    private static let qualityDefaultsKey = "qishui.preferredQuality"
+
+    private var source: [any Playable] = []
+    private let commands = MPRemoteCommandCenter.shared()
+    private var engine: (any SongEngine)?
+    private var ticker: Timer?
+    private var loading: Task<Void, Never>?
+    private var prefetchTask: Task<Void, Never>?
+    private var prefetchingID: String?
+    private var heldOutputDevice: AudioDeviceID?
+    private var lastPersistedSecond = -1
+    private var hasRestoredPlayback = false
+    private var sessionObservers: [Task<Void, Never>] = []
+    private let network = Network.shared
+    private let library: Library
+
+    var hasNext: Bool { !queue.isEmpty && (index + 1 < queue.count || repeatMode != .off) }
+    var hasPrevious: Bool { !queue.isEmpty && (index > 0 || repeatMode != .off) }
+
+    var upcomingIndices: [Int] {
+        guard !queue.isEmpty else { return [] }
+        return Array(queue.indices.dropFirst(min(index + 1, queue.count)))
+    }
+
+    var repeatSystemImage: String {
+        repeatMode == .one ? "repeat.1" : "repeat"
+    }
+
+    private var nextUp: (any Playable)? {
+        guard hasNext, repeatMode != .one else { return nil }
+        return queue[index + 1 < queue.count ? index + 1 : 0]
+    }
+
+    init(library: Library = .shared) {
+        self.library = library
+        if let rawQ = UserDefaults.standard.string(forKey: Self.qualityDefaultsKey),
+           let parsedQ = QishuiAudioQuality(rawValue: rawQ) {
+            self.preferredQuality = parsedQ
+        } else {
+            self.preferredQuality = .highest
+        }
+
+        let center = commands
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.resume() }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.toggle() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.next() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.previous() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            Task { @MainActor in self?.seek(to: event.positionTime) }
+            return .success
+        }
+        center.likeCommand.localizedTitle = "Yêu thích"
+        center.likeCommand.localizedShortTitle = "Yêu thích"
+        center.likeCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let track = self.current else { return }
+                self.library.toggleFavorite(track)
+                self.publishNowPlaying(elapsed: self.elapsed)
+            }
+            return .success
+        }
+        center.likeCommand.isEnabled = true
+
+        sessionObservers = [
+            Task { [weak self] in
+                for await _ in NotificationCenter.default.notifications(
+                    named: NSApplication.didBecomeActiveNotification
+                ) {
+                    self?.rewarmTicker()
+                }
+            }
+        ]
+        network.start()
+    }
+
+    // MARK: - Playback Entry Points
+
+    func play(_ track: any Playable, in list: [any Playable]) {
+        let effectiveList = list.isEmpty ? [track] : list
+        source = effectiveList
+        queue = effectiveList
+        index = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        if isShuffled { shuffleAhead() }
+        startCurrent(autoPlay: true)
+    }
+
+    func play(at position: Int) {
+        guard queue.indices.contains(position), position != index else { return }
+        index = position
+        startCurrent(autoPlay: true)
+    }
+
+    func playNext(_ track: any Playable) {
+        if queue.isEmpty {
+            play(track, in: [track])
+            return
+        }
+        var target = queue
+        if let already = target.firstIndex(where: { $0.uniqueId == track.uniqueId }) {
+            target.remove(at: already)
+        }
+        let place = min(index + 1, target.count)
+        target.insert(track, at: place)
+        set(order: target, pinAsSource: true)
+    }
+
+    func move(from offsets: IndexSet, to destination: Int) {
+        guard !offsets.isEmpty else { return }
+        var target = queue
+        target.move(fromOffsets: offsets, toOffset: destination)
+        set(order: target, pinAsSource: true)
+    }
+
+    func moveUpcoming(from offsets: IndexSet, to destination: Int) {
+        let ahead = min(index + 1, queue.count)
+        move(from: IndexSet(offsets.map { $0 + ahead }), to: destination + ahead)
+    }
+
+    func remove(at offsets: IndexSet) {
+        guard !offsets.isEmpty else { return }
+        let leaving = Set(offsets.map { queue[$0].uniqueId })
+        source.removeAll { leaving.contains($0.uniqueId) }
+        var target = queue
+        target.remove(atOffsets: offsets)
+        set(order: target)
+    }
+
+    func setShuffled(_ on: Bool) {
+        guard on != isShuffled else { return }
+        isShuffled = on
+        if on {
+            shuffleAhead()
+        } else {
+            let held = current?.uniqueId
+            queue = source
+            if let held { index = queue.firstIndex { $0.uniqueId == held } ?? index }
+        }
+        persist()
+    }
+
+    func cycleRepeatMode() {
+        switch repeatMode {
+        case .off: repeatMode = .all
+        case .all: repeatMode = .one
+        case .one: repeatMode = .off
+        }
+        persist()
+    }
+
+    func toggle() {
+        if isPlaying { pause() } else { resume() }
+    }
+
+    func pause() {
+        engine?.pause()
+        isPlaying = false
+        isBuffering = false
+        heldOutputDevice = nil
+        ticker?.invalidate()
+        ticker = nil
+        publishNowPlaying(elapsed: elapsed)
+        persist()
+    }
+
+    func resume() {
+        if engine == nil {
+            if current != nil, !isFetchingFile {
+                startCurrent(autoPlay: true, initialPosition: elapsed)
+            }
+            return
+        }
+        playbackProblem = nil
+        heldOutputDevice = OutputDeviceMonitor.current()
+        engine?.volume = volume
+        engine?.play()
+        isPlaying = true
+        armTicker()
+        publishNowPlaying(elapsed: elapsed)
+    }
+
+    func retry() {
+        playbackProblem = nil
+        startCurrent(autoPlay: true, initialPosition: elapsed)
+    }
+
+    func next() {
+        guard !queue.isEmpty else { return }
+        if index + 1 < queue.count {
+            index += 1
+            startCurrent(autoPlay: true)
+        } else if repeatMode != .off {
+            index = 0
+            startCurrent(autoPlay: true)
+        } else {
+            pause()
+            seek(to: 0)
+        }
+    }
+
+    func previous() {
+        guard !queue.isEmpty else { return }
+        if elapsed > 3.5 {
+            seek(to: 0)
+            return
+        }
+        if index > 0 {
+            index -= 1
+            startCurrent(autoPlay: true)
+        } else if repeatMode != .off {
+            index = max(queue.count - 1, 0)
+            startCurrent(autoPlay: true)
+        } else {
+            seek(to: 0)
+        }
+    }
+
+    func seek(to time: TimeInterval) {
+        let clamped = max(0, min(time, max(duration, time)))
+        elapsed = clamped
+        engine?.currentTime = clamped
+        publishNowPlaying(elapsed: clamped)
+        persist()
+    }
+
+    func download(_ track: any Playable) async {
+        guard !track.uniqueId.hasPrefix("local:") else { return }
+        do {
+            let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
+                trackID: track.uniqueId,
+                preferredQuality: preferredQuality,
+                persistToDownloads: true
+            )
+            library.markOfflineFile(path: resolved.localFileURL.path, for: track)
+        } catch {
+            playbackProblem = PlaybackProblem(
+                message: error.localizedDescription,
+                symbol: "exclamationmark.triangle.fill"
+            )
+        }
+    }
+
+    func restore() {
+        guard !hasRestoredPlayback else { return }
+        hasRestoredPlayback = true
+        guard let snap = PlaybackPersistence.load(), !snap.queue.isEmpty else { return }
+
+        let byID = Dictionary(uniqueKeysWithValues: library.storedTracks.map { ($0.uniqueId, $0) })
+        let restoredQueue = snap.queue.compactMap { byID[$0] }
+        guard !restoredQueue.isEmpty else { return }
+
+        let restoredSource = snap.source.compactMap { byID[$0] }
+        source = restoredSource.isEmpty ? restoredQueue : restoredSource
+        queue = restoredQueue
+        index = min(max(snap.currentIndex, 0), restoredQueue.count - 1)
+        isShuffled = snap.isShuffled
+        repeatMode = snap.repeatMode
+        volume = snap.volume
+        let targetProgress = snap.progress
+        startCurrent(autoPlay: false, initialPosition: targetProgress)
+    }
+
+    func stop() {
+        loading?.cancel()
+        loading = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchingID = nil
+        ticker?.invalidate()
+        ticker = nil
+        engine?.stop()
+        engine = nil
+        current = nil
+        queue = []
+        source = []
+        index = 0
+        isPlaying = false
+        isFetchingFile = false
+        isBuffering = false
+        elapsed = 0
+        duration = 0
+        activeQuality = nil
+        heldOutputDevice = nil
+        PlaybackPersistence.clear()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    // MARK: - Internal Resolution & Lifecycle
+
+    private func reloadCurrentForQualityChange() {
+        guard current != nil else { return }
+        let wasPlaying = isPlaying
+        let savedTime = elapsed
+        startCurrent(autoPlay: wasPlaying, initialPosition: savedTime)
+    }
+
+    private func startCurrent(autoPlay: Bool, initialPosition: TimeInterval = 0) {
+        guard queue.indices.contains(index) else { return }
+        let track = queue[index]
+
+        loading?.cancel()
+        ticker?.invalidate()
+        ticker = nil
+        engine?.stop()
+        engine = nil
+
+        current = track
+        elapsed = initialPosition
+        duration = Double(track.duration ?? 0)
+        playbackProblem = nil
+        isFetchingFile = true
+        isBuffering = autoPlay
+        isPlaying = autoPlay
+
+        Lyrics.shared.load(track)
+        Task { await CoverArtwork.shared.load(track: track, side: 300) }
+        publishNowPlaying(elapsed: initialPosition)
+
+        loading = Task { [weak self] in
+            guard let self else { return }
+            let targetID = track.uniqueId
+
+            // 1. Check offline local file first when quality matches or file is local import
+            if let localPath = track.localPath,
+               FileManager.default.fileExists(atPath: localPath),
+               track.uniqueId.hasPrefix("local:") {
+                await self.mountLocalEngine(
+                    path: localPath,
+                    for: track,
+                    autoPlay: autoPlay,
+                    initialPosition: initialPosition
+                )
+                return
+            }
+
+            // 2. Resolve & decrypt Qishui CENC stream
+            do {
+                let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
+                    trackID: targetID,
+                    preferredQuality: self.preferredQuality,
+                    persistToDownloads: false
+                )
+                guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
+
+                self.activeQuality = resolved.activeQuality
+                if !resolved.availableQualities.isEmpty {
+                    self.availableQualities = resolved.availableQualities
+                }
+                Lyrics.shared.acceptQishuiLyrics(
+                    trackID: targetID,
+                    lines: resolved.lyricLines,
+                    isPureMusic: resolved.isPureMusic
+                )
+                if let updatedTrack = resolved.trackMetadata {
+                    self.library.upsertQishuiTracks([updatedTrack])
+                }
+
+                await self.mountLocalEngine(
+                    path: resolved.localFileURL.path,
+                    for: track,
+                    autoPlay: autoPlay,
+                    initialPosition: initialPosition
+                )
+
+                // Cloud recently played report (fire-and-forget)
+                Task.detached(priority: .utility) {
+                    try? await QishuiAccountService().appendRecentlyPlayed(trackID: targetID)
+                }
+            } catch {
+                guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
+                // Fallback to offline copy if available
+                if let localPath = track.localPath, FileManager.default.fileExists(atPath: localPath) {
+                    await self.mountLocalEngine(
+                        path: localPath,
+                        for: track,
+                        autoPlay: autoPlay,
+                        initialPosition: initialPosition
+                    )
+                    return
+                }
+                self.isFetchingFile = false
+                self.isBuffering = false
+                self.isPlaying = false
+                self.playbackProblem = PlaybackProblem(
+                    message: error.localizedDescription,
+                    symbol: "wifi.exclamationmark"
+                )
+            }
+        }
+    }
+
+    private func mountLocalEngine(
+        path: String,
+        for track: any Playable,
+        autoPlay: Bool,
+        initialPosition: TimeInterval
+    ) async {
+        guard let loaded = await FileSongEngine.load(path: path) else {
+            isFetchingFile = false
+            isBuffering = false
+            isPlaying = false
+            playbackProblem = PlaybackProblem(
+                message: "Không mở được luồng âm thanh đã giải mã.",
+                symbol: "waveform.slash"
+            )
+            return
+        }
+        guard !Task.isCancelled, current?.uniqueId == track.uniqueId else { return }
+
+        loaded.volume = volume
+        loaded.onEnd = { [weak self] in
+            self?.handleSongEnded()
+        }
+        loaded.prime()
+        if initialPosition > 0, initialPosition < loaded.duration {
+            loaded.currentTime = initialPosition
+        }
+
+        engine = loaded
+        duration = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
+        elapsed = loaded.currentTime
+        isFetchingFile = false
+        isBuffering = false
+
+        if autoPlay {
+            heldOutputDevice = OutputDeviceMonitor.current()
+            loaded.play()
+            isPlaying = true
+            library.notePlayed(track)
+            armTicker()
+        } else {
+            isPlaying = false
+        }
+
+        publishNowPlaying(elapsed: elapsed)
+        persist()
+        prefetchNextTrackIfNeeded()
+    }
+
+    private func handleSongEnded() {
+        if repeatMode == .one {
+            seek(to: 0)
+            resume()
+            return
+        }
+        next()
+    }
+
+    private func armTicker() {
+        ticker?.invalidate()
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.20, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.tick()
+            }
+        }
+    }
+
+    private func rewarmTicker() {
+        if isPlaying, engine != nil {
+            armTicker()
+        }
+    }
+
+    private func tick() {
+        guard let engine else { return }
+        if isPlaying, let held = heldOutputDevice, !OutputDeviceMonitor.isPresent(held) {
+            pause()
+            return
+        }
+        elapsed = engine.currentTime
+        if engine.duration > 0 {
+            duration = engine.duration
+        }
+        let sec = Int(elapsed)
+        if sec != lastPersistedSecond {
+            if lastPersistedSecond >= 0, isPlaying {
+                library.recordListenSeconds(1)
+            }
+            lastPersistedSecond = sec
+            persist()
+            publishNowPlaying(elapsed: elapsed)
+        }
+    }
+
+    private func prefetchNextTrackIfNeeded() {
+        guard let upcoming = nextUp,
+              !upcoming.uniqueId.hasPrefix("local:"),
+              upcoming.uniqueId != prefetchingID else {
+            return
+        }
+        prefetchingID = upcoming.uniqueId
+        prefetchTask?.cancel()
+        let quality = preferredQuality
+        prefetchTask = Task {
+            _ = try? await QishuiAudioResolverService.shared.resolvePlayback(
+                trackID: upcoming.uniqueId,
+                preferredQuality: quality,
+                persistToDownloads: false
+            )
+        }
+    }
+
+    private func shuffleAhead() {
+        guard index < queue.count else { return }
+        let currentItem = queue[index]
+        var tail = Array(queue.dropFirst(index + 1))
+        tail.shuffle()
+        queue.replaceSubrange(index..<queue.count, with: [currentItem] + tail)
+    }
+
+    private func set(order: [any Playable], pinAsSource: Bool = false) {
+        let held = current?.uniqueId
+        queue = order
+        if pinAsSource { source = order }
+        if let held, let found = order.firstIndex(where: { $0.uniqueId == held }) {
+            index = found
+        } else {
+            index = min(index, max(order.count - 1, 0))
+        }
+        persist()
+    }
+
+    private func publishNowPlaying(elapsed: TimeInterval) {
+        guard let track = current else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        commands.likeCommand.isActive = library.isFavorite(track.uniqueId)
+
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.displayTitle,
+            MPMediaItemPropertyArtist: track.displayPerformer,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+        ]
+        if let album = track.albumSubtitle {
+            info[MPMediaItemPropertyAlbumTitle] = album
+        }
+        if let image = CoverArtwork.shared.largest(for: track) {
+            let size = image.size
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: size) { _ in image }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func persist() {
+        guard !queue.isEmpty else { return }
+        let snap = PlaybackSnapshot(
+            queue: queue.map(\.uniqueId),
+            source: source.map(\.uniqueId),
+            currentIndex: index,
+            progress: elapsed,
+            isShuffled: isShuffled,
+            repeatMode: repeatMode,
+            volume: volume
+        )
+        PlaybackPersistence.save(snap)
+    }
+}
