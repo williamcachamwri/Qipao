@@ -352,34 +352,34 @@ struct DesktopCommentsPane: View {
                     .textSelection(.enabled)
                 }
 
-                if let images = item.imageList, let firstImage = images.first, let previewURL = firstImage.previewURL {
-                    Button {
-                        if let full = firstImage.fullSizeURL {
-                            openURL(full)
-                        }
-                    } label: {
-                        DesktopArtworkView(url: previewURL, side: 124, cornerRadius: 8)
-                            .frame(width: 124, height: 124)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 2)
+                if let images = item.imageList, !images.isEmpty {
+                    commentImageGallery(images, authorName: item.authorName)
+                        .padding(.top, 2)
                 }
 
-                if let quoted = item.replyTo, !quoted.content.isEmpty {
-                    HStack(spacing: 7) {
-                        Capsule()
-                            .fill(Color.primary.opacity(0.28))
-                            .frame(width: 1.5)
+                if let quoted = item.replyTo, (!quoted.content.isEmpty || (quoted.imageList?.isEmpty == false)) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !quoted.content.isEmpty {
+                            HStack(spacing: 7) {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.28))
+                                    .frame(width: 1.5)
 
-                        QishuiRichCommentText(
-                            prefix: "",
-                            content: quoted.content,
-                            textExtra: quoted.textExtra,
-                            fontSize: 11.5,
-                            emojiHeight: 15,
-                            textColor: .secondary
-                        )
-                        .lineLimit(2)
+                                QishuiRichCommentText(
+                                    prefix: "",
+                                    content: quoted.content,
+                                    textExtra: quoted.textExtra,
+                                    fontSize: 11.5,
+                                    emojiHeight: 15,
+                                    textColor: .secondary
+                                )
+                                .lineLimit(2)
+                            }
+                        }
+                        if let qImages = quoted.imageList, !qImages.isEmpty {
+                            commentImageGallery(qImages, authorName: quoted.authorName, compactThumb: true)
+                                .padding(.leading, 8)
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -633,6 +633,48 @@ struct DesktopCommentsPane: View {
     private func clearQuote() {
         quoteParentComment = nil
         quoteTargetReply = nil
+    }
+
+    @ViewBuilder
+    private func commentImageGallery(
+        _ images: [QishuiCommentImage],
+        authorName: String,
+        compactThumb: Bool = false
+    ) -> some View {
+        let validImages = images.filter { $0.previewURL != nil || $0.fullSizeURL != nil }
+        if validImages.count == 1, let single = validImages.first {
+            let side: CGFloat = compactThumb ? 76 : 128
+            CommentImageThumbnailButton(
+                image: single,
+                side: side,
+                badgeCount: nil
+            ) {
+                DesktopCommentImagePreviewController.shared.present(
+                    images: validImages,
+                    initialIndex: 0,
+                    authorName: authorName
+                )
+            }
+        } else if validImages.count > 1 {
+            let tileSide: CGFloat = compactThumb ? 58 : (validImages.count == 2 || validImages.count == 4 ? 86 : 74)
+            let columnCount = (validImages.count == 2 || validImages.count == 4) ? 2 : 3
+            let cols = Array(repeating: GridItem(.fixed(tileSide), spacing: 6), count: columnCount)
+            LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
+                ForEach(Array(validImages.prefix(9).enumerated()), id: \.offset) { idx, img in
+                    CommentImageThumbnailButton(
+                        image: img,
+                        side: tileSide,
+                        badgeCount: (idx == 8 && validImages.count > 9) ? (validImages.count - 9) : nil
+                    ) {
+                        DesktopCommentImagePreviewController.shared.present(
+                            images: validImages,
+                            initialIndex: idx,
+                            authorName: authorName
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private func closeReplyThread() {
@@ -1042,5 +1084,589 @@ private struct QishuiEmojiPickerPopover: View {
             }
         }
         .frame(width: 312, height: 276)
+    }
+}
+
+// MARK: - Native Comment Image Thumbnail & In-App Lightbox (`imagePreview`)
+
+private struct CommentImageThumbnailButton: View {
+    let image: QishuiCommentImage
+    let side: CGFloat
+    let badgeCount: Int?
+    let onOpen: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onOpen) {
+            ZStack(alignment: .bottomTrailing) {
+                DesktopArtworkView(url: image.previewURL ?? image.fullSizeURL, side: side, cornerRadius: 8)
+                    .frame(width: side, height: side)
+                    .scaleEffect(isHovered ? 1.025 : 1.0)
+                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(.white.opacity(isHovered ? 0.24 : 0.08), lineWidth: 0.75)
+                    }
+
+                if isHovered {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.55), in: .circle)
+                        .padding(6)
+                        .transition(.opacity)
+                }
+
+                if let badgeCount, badgeCount > 0 {
+                    Text("+\(badgeCount)")
+                        .font(.system(size: 12, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black.opacity(0.48))
+                        .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: isHovered)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("点击查看大图")
+        .contextMenu {
+            Button("查看大图", systemImage: "magnifyingglass") {
+                onOpen()
+            }
+            if let url = image.fullSizeURL ?? image.previewURL {
+                Button("复制图片", systemImage: "doc.on.doc") {
+                    Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
+                }
+                Button("保存图片…", systemImage: "arrow.down.to.line") {
+                    Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: url) }
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+final class DesktopCommentImagePreviewController {
+    static let shared = DesktopCommentImagePreviewController()
+
+    fileprivate static let imageCache = NSCache<NSURL, NSImage>()
+    fileprivate static let dataCache = NSCache<NSURL, NSData>()
+
+    private var panel: LightboxPanel?
+
+    func present(images: [QishuiCommentImage], initialIndex: Int, authorName: String) {
+        guard !images.isEmpty else { return }
+        dismissImmediate()
+
+        let anchorRect = NSApp.mainWindow?.frame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 120, y: 80, width: 1120, height: 740)
+
+        let created = LightboxPanel(
+            contentRect: anchorRect,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        created.isOpaque = false
+        created.backgroundColor = .clear
+        created.hasShadow = false
+        created.level = .floating
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        created.isMovable = false
+
+        let safeIndex = min(max(initialIndex, 0), images.count - 1)
+        let rootView = DesktopCommentImageLightboxView(
+            images: images,
+            initialIndex: safeIndex,
+            authorName: authorName,
+            onDismiss: { [weak self] in
+                self?.dismissAnimated()
+            }
+        )
+        created.contentView = NSHostingView(rootView: rootView)
+        created.alphaValue = 0
+
+        if let parent = NSApp.mainWindow {
+            parent.addChildWindow(created, ordered: .above)
+        }
+        created.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            created.animator().alphaValue = 1
+        }
+        self.panel = created
+    }
+
+    func dismissAnimated() {
+        guard let closing = panel else { return }
+        panel = nil
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            closing.animator().alphaValue = 0
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                closing.parent?.removeChildWindow(closing)
+                closing.orderOut(nil)
+            }
+        }
+    }
+
+    private func dismissImmediate() {
+        guard let existing = panel else { return }
+        panel = nil
+        existing.parent?.removeChildWindow(existing)
+        existing.orderOut(nil)
+    }
+
+    static func fetchImageAndData(for url: URL) async -> (NSImage, Data)? {
+        if let cachedImg = imageCache.object(forKey: url as NSURL),
+           let cachedData = dataCache.object(forKey: url as NSURL) {
+            return (cachedImg, cachedData as Data)
+        }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let img = NSImage(data: data) else {
+            return nil
+        }
+        imageCache.setObject(img, forKey: url as NSURL)
+        dataCache.setObject(data as NSData, forKey: url as NSURL)
+        return (img, data)
+    }
+
+    @discardableResult
+    static func copyRemoteImage(from url: URL) async -> Bool {
+        guard let (img, _) = await fetchImageAndData(for: url) else { return false }
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.writeObjects([img])
+    }
+
+    static func saveRemoteImage(from url: URL) async {
+        guard let (img, rawData) = await fetchImageAndData(for: url) else { return }
+        let savePanel = NSSavePanel()
+        savePanel.title = "保存评论图片"
+        savePanel.prompt = "保存"
+        savePanel.nameFieldStringValue = "汽水音乐评论配图-\(Int(Date().timeIntervalSince1970)).jpg"
+        savePanel.canCreateDirectories = true
+        guard savePanel.runModal() == .OK, let dest = savePanel.url else { return }
+
+        if let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.95]) {
+            try? jpeg.write(to: dest, options: .atomic)
+        } else {
+            try? rawData.write(to: dest, options: .atomic)
+        }
+    }
+}
+
+private final class LightboxPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        DesktopCommentImagePreviewController.shared.dismissAnimated()
+    }
+}
+
+private struct DesktopCommentImageLightboxView: View {
+    let images: [QishuiCommentImage]
+    let authorName: String
+    let onDismiss: () -> Void
+
+    @State private var currentIndex: Int
+    @State private var loadedImage: NSImage?
+    @State private var loadedData: Data?
+    @State private var isLoadingFullRes = false
+    @State private var scale: CGFloat = 1.0
+    @State private var gestureMagnification: CGFloat = 1.0
+    @State private var offset: CGSize = .zero
+    @State private var dragStartOffset: CGSize = .zero
+    @State private var rotationDegrees: Double = 0
+    @State private var copiedBadge = false
+    @FocusState private var isFocused: Bool
+
+    init(
+        images: [QishuiCommentImage],
+        initialIndex: Int,
+        authorName: String,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.images = images
+        self.authorName = authorName
+        self.onDismiss = onDismiss
+        _currentIndex = State(initialValue: initialIndex)
+    }
+
+    private var activeItem: QishuiCommentImage {
+        images[min(max(currentIndex, 0), images.count - 1)]
+    }
+
+    private var effectiveScale: CGFloat {
+        min(max(scale * gestureMagnification, 0.5), 5.0)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                // Dimmed frosted backdrop — click outside image to dismiss
+                Rectangle()
+                    .fill(.black.opacity(0.76))
+                    .background(.ultraThinMaterial)
+                    .ignoresSafeArea()
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        onDismiss()
+                    }
+
+                // Main interactive image stage
+                imageStage(in: geo.size)
+
+                // Left / Right gallery arrows when comment has multiple photos
+                if images.count > 1 {
+                    HStack {
+                        navArrow(systemName: "chevron.left", enabled: currentIndex > 0) {
+                            stepImage(by: -1)
+                        }
+                        Spacer()
+                        navArrow(systemName: "chevron.right", enabled: currentIndex + 1 < images.count) {
+                            stepImage(by: 1)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+
+                // Top header bar (author + index + close button)
+                VStack {
+                    HStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text("来自 @\(authorName) 的评论配图")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(1)
+
+                            if images.count > 1 {
+                                Text("\(currentIndex + 1) / \(images.count)")
+                                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2.5)
+                                    .background(.white.opacity(0.14), in: .capsule)
+                            }
+
+                            if isLoadingFullRes {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(.white)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.45), in: .capsule)
+
+                        Spacer()
+
+                        Button(action: onDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 34, height: 34)
+                                .background(.white.opacity(0.16), in: .circle)
+                                .overlay {
+                                    Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.6)
+                                }
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .help("关闭预览（Esc）")
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 18)
+
+                    Spacer()
+
+                    bottomToolbar
+                        .padding(.bottom, 22)
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onAppear {
+            isFocused = true
+        }
+        .onKeyPress(.escape) {
+            onDismiss()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            onDismiss()
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            guard images.count > 1, currentIndex > 0 else { return .ignored }
+            stepImage(by: -1)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            guard images.count > 1, currentIndex + 1 < images.count else { return .ignored }
+            stepImage(by: 1)
+            return .handled
+        }
+        .task(id: currentIndex) {
+            await loadActiveImage()
+        }
+    }
+
+    @ViewBuilder
+    private func imageStage(in viewport: CGSize) -> some View {
+        let maxW = max(viewport.width - 140, 240)
+        let maxH = max(viewport.height - 150, 220)
+
+        if let loadedImage {
+            Image(nsImage: loadedImage)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(maxWidth: maxW, maxHeight: maxH)
+                .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.55), radius: 28, y: 12)
+                .rotationEffect(.degrees(rotationDegrees))
+                .scaleEffect(effectiveScale)
+                .offset(offset)
+                .onTapGesture(count: 2) {
+                    withAnimation(.spring(duration: 0.26, bounce: 0.06)) {
+                        if scale > 1.05 {
+                            scale = 1.0
+                            offset = .zero
+                        } else {
+                            scale = 2.2
+                        }
+                    }
+                }
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { val in
+                            gestureMagnification = val.magnification
+                        }
+                        .onEnded { val in
+                            let settled = min(max(scale * val.magnification, 1.0), 4.5)
+                            withAnimation(.spring(duration: 0.22)) {
+                                scale = settled
+                                gestureMagnification = 1.0
+                                if settled <= 1.02 { offset = .zero }
+                            }
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture()
+                        .onChanged { val in
+                            guard effectiveScale > 1.02 else { return }
+                            offset = CGSize(
+                                width: dragStartOffset.width + val.translation.width,
+                                height: dragStartOffset.height + val.translation.height
+                            )
+                        }
+                        .onEnded { _ in
+                            dragStartOffset = offset
+                            if effectiveScale <= 1.02 {
+                                withAnimation(.spring(duration: 0.22)) {
+                                    offset = .zero
+                                    dragStartOffset = .zero
+                                }
+                            }
+                        }
+                )
+                .contextMenu {
+                    Button("复制图片", systemImage: "doc.on.doc") {
+                        copyCurrentImage()
+                    }
+                    Button("保存图片…", systemImage: "arrow.down.to.line") {
+                        Task { await saveCurrentImage() }
+                    }
+                    Divider()
+                    Button("关闭预览", systemImage: "xmark") {
+                        onDismiss()
+                    }
+                }
+        } else {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(.white)
+                Text("正在加载原图…")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+    }
+
+    private func navArrow(systemName: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white.opacity(enabled ? 0.95 : 0.28))
+                .frame(width: 42, height: 42)
+                .background(.black.opacity(enabled ? 0.52 : 0.22), in: .circle)
+                .overlay {
+                    Circle().strokeBorder(.white.opacity(enabled ? 0.22 : 0.08), lineWidth: 0.6)
+                }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private var bottomToolbar: some View {
+        HStack(spacing: 14) {
+            Button {
+                withAnimation(.spring(duration: 0.22)) {
+                    scale = max(1.0, scale - 0.35)
+                    if scale <= 1.02 {
+                        offset = .zero
+                        dragStartOffset = .zero
+                    }
+                }
+            } label: {
+                Image(systemName: "minus.magnifyingglass")
+            }
+            .disabled(scale <= 1.01)
+            .help("缩小")
+
+            Button {
+                withAnimation(.spring(duration: 0.24)) {
+                    scale = 1.0
+                    offset = .zero
+                    dragStartOffset = .zero
+                    rotationDegrees = 0
+                }
+            } label: {
+                Text("\(Int((effectiveScale * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .frame(minWidth: 44)
+            }
+            .help("重置缩放与旋转")
+
+            Button {
+                withAnimation(.spring(duration: 0.22)) {
+                    scale = min(4.5, scale + 0.45)
+                }
+            } label: {
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .disabled(scale >= 4.4)
+            .help("放大")
+
+            Divider().frame(height: 14).overlay(.white.opacity(0.22))
+
+            Button {
+                withAnimation(.spring(duration: 0.26, bounce: 0.08)) {
+                    rotationDegrees += 90
+                }
+            } label: {
+                Image(systemName: "rotate.right")
+            }
+            .help("顺时针旋转 90°")
+
+            Button {
+                copyCurrentImage()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: copiedBadge ? "checkmark" : "doc.on.doc")
+                    Text(copiedBadge ? "已复制" : "复制")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(copiedBadge ? QishuiBrandTokens.sodaMint : .white)
+            }
+            .disabled(loadedImage == nil)
+            .help("复制图片到剪贴板")
+
+            Button {
+                Task { await saveCurrentImage() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.to.line")
+                    Text("保存")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .disabled(loadedImage == nil)
+            .help("保存原图到本地")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.92))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.58), in: .capsule)
+        .overlay {
+            Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.7)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+    }
+
+    private func stepImage(by delta: Int) {
+        let next = min(max(currentIndex + delta, 0), images.count - 1)
+        guard next != currentIndex else { return }
+        scale = 1.0
+        offset = .zero
+        dragStartOffset = .zero
+        rotationDegrees = 0
+        currentIndex = next
+    }
+
+    private func loadActiveImage() async {
+        let item = activeItem
+        loadedImage = nil
+        loadedData = nil
+
+        // Show fast preview thumbnail first if cached or quick, then upgrade seamlessly to full-resolution originURL
+        if let thumbURL = item.previewURL, thumbURL != item.fullSizeURL {
+            if let cachedThumb = DesktopCommentImagePreviewController.imageCache.object(forKey: thumbURL as NSURL) {
+                loadedImage = cachedThumb
+            } else if let (thumbImg, thumbData) = await DesktopCommentImagePreviewController.fetchImageAndData(for: thumbURL) {
+                if loadedImage == nil {
+                    loadedImage = thumbImg
+                    loadedData = thumbData
+                }
+            }
+        }
+
+        guard let fullURL = item.fullSizeURL ?? item.previewURL else { return }
+        isLoadingFullRes = true
+        defer { isLoadingFullRes = false }
+        if let (fullImg, fullData) = await DesktopCommentImagePreviewController.fetchImageAndData(for: fullURL) {
+            guard !Task.isCancelled else { return }
+            loadedImage = fullImg
+            loadedData = fullData
+        }
+    }
+
+    private func copyCurrentImage() {
+        guard let loadedImage else { return }
+        NSPasteboard.general.clearContents()
+        _ = NSPasteboard.general.writeObjects([loadedImage])
+        withAnimation(.easeOut(duration: 0.15)) {
+            copiedBadge = true
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    copiedBadge = false
+                }
+            }
+        }
+    }
+
+    private func saveCurrentImage() async {
+        guard let url = activeItem.fullSizeURL ?? activeItem.previewURL else { return }
+        await DesktopCommentImagePreviewController.saveRemoteImage(from: url)
     }
 }
