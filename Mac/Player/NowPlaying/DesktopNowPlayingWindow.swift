@@ -57,6 +57,8 @@ struct DesktopNowPlayingWindow: View {
             case .lyrics:
                 DesktopLyricsPane(
                     isActive: isActive && isRenderingActive,
+                    isPresented: isActive,
+                    keepsPlaybackFocusSynchronized: true,
                     compact: false,
                     focusLift: DesktopNowPlayingLayout.lyricsTopPadding
                 )

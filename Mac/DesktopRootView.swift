@@ -10,6 +10,7 @@ struct DesktopRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWindowFullScreen = false
     @State private var isNowPlayingLayerMounted = false
+    @State private var isNowPlayingLayerVisible = false
     @State private var isNowPlayingRenderingActive = false
 
     var body: some View {
@@ -98,6 +99,7 @@ struct DesktopRootView: View {
                     )
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .offset(y: ui.isNowPlayingPresented ? 0 : proxy.size.height)
+                    .opacity(ui.isNowPlayingPresented || isNowPlayingLayerVisible ? 1 : 0)
                     .allowsHitTesting(ui.isNowPlayingPresented)
                     .accessibilityHidden(!ui.isNowPlayingPresented)
                     .transition(.move(edge: .bottom))
@@ -172,6 +174,7 @@ struct DesktopRootView: View {
     private func updateNowPlayingLifecycle(isPresented: Bool) async {
         if isPresented {
             commitNowPlayingLayerMounted(true)
+            commitNowPlayingLayerVisible(true)
             guard await waitForNowPlayingTransition() else { return }
             guard model.ui.isNowPlayingPresented else { return }
             commitNowPlayingRenderingActivity(true)
@@ -182,7 +185,7 @@ struct DesktopRootView: View {
         guard isNowPlayingLayerMounted else { return }
         guard await waitForNowPlayingTransition() else { return }
         guard !model.ui.isNowPlayingPresented else { return }
-        commitNowPlayingLayerMounted(false)
+        commitNowPlayingLayerVisible(false)
     }
 
     private func waitForNowPlayingTransition() async -> Bool {
@@ -204,6 +207,15 @@ struct DesktopRootView: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             isNowPlayingLayerMounted = isMounted
+        }
+    }
+
+    private func commitNowPlayingLayerVisible(_ isVisible: Bool) {
+        guard isNowPlayingLayerVisible != isVisible else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isNowPlayingLayerVisible = isVisible
         }
     }
 

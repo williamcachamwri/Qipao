@@ -19,7 +19,10 @@ public struct DesktopLyricsColumn: View {
     private let compact: Bool
     private let allowsLyricBlur: Bool
     private let isActive: Bool
+    private let isPresented: Bool
+    private let keepsPlaybackFocusSynchronized: Bool
     private let focusLift: CGFloat
+    private let initialFocusID: LyricLine.ID?
     private let store: PlayerStore
     private let words: DesktopLyricsModel
     private let settings: AppSettings
@@ -27,14 +30,20 @@ public struct DesktopLyricsColumn: View {
     public init(compact: Bool,
                 allowsLyricBlur: Bool,
                 isActive: Bool,
+                isPresented: Bool = true,
+                keepsPlaybackFocusSynchronized: Bool = false,
                 focusLift: CGFloat = 0,
+                initialFocusID: LyricLine.ID? = nil,
                 player: PlayerStore,
                 lyrics: DesktopLyricsModel,
                 settings: AppSettings) {
         self.compact = compact
         self.allowsLyricBlur = allowsLyricBlur
         self.isActive = isActive
+        self.isPresented = isPresented
+        self.keepsPlaybackFocusSynchronized = keepsPlaybackFocusSynchronized
         self.focusLift = focusLift
+        self.initialFocusID = initialFocusID
         self.store = player
         self.words = lyrics
         self.settings = settings
@@ -44,6 +53,8 @@ public struct DesktopLyricsColumn: View {
         DesktopPlaybackPositionedLyricsView(compact: compact,
                                             allowsLyricBlur: allowsLyricBlur,
                                             isActive: isActive,
+                                            isPresented: isPresented,
+                                            keepsPlaybackFocusSynchronized: keepsPlaybackFocusSynchronized,
                                             focusLift: focusLift)
             .environment(store)
             .environment(settings)
@@ -53,6 +64,8 @@ public struct DesktopLyricsColumn: View {
     /// Built per render on purpose: `@Observable` classes are reference types, so this is a fresh
     /// wrapper over the same three objects rather than a second copy of their state.
     private var model: DesktopAppModel {
-        DesktopAppModel(player: store, lyrics: words, settings: settings)
+        let appModel = DesktopAppModel(player: store, lyrics: words, settings: settings)
+        appModel.currentLyricsFocusID = initialFocusID
+        return appModel
     }
 }

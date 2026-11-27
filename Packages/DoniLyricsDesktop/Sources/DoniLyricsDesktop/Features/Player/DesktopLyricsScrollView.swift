@@ -746,13 +746,38 @@ struct DesktopLyricsScrollView: View {
         }
     }
 
-    private func prepareFocusForPresentationIfNeeded() async -> Bool {
+    private func prepareFocusForPresentationIfNeeded(
+        targetLyricID: LyricLine.ID? = nil,
+        targetInterlude: LyricInterlude? = nil,
+        viewportHeight: CGFloat = 0,
+        scrollProxy: ScrollViewProxy? = nil,
+        viewportSize: CGSize? = nil
+    ) async -> Bool {
         switch presentationPhase {
         case .unmanaged, .active:
             return false
 
         case .opening:
-            settlePresentationTransitions()
+            if let targetInterlude {
+                prepareInitialFocus(at: targetInterlude)
+                _ = await reapplyScrollTarget(targetInterlude.id)
+            } else if let targetLyricID {
+                if positionedLyricID != targetLyricID || positionedInterludeID != nil {
+                    prepareInitialFocus(at: targetLyricID)
+                } else {
+                    settlePresentationTransitions()
+                }
+                _ = await ensureFocusAlignment(
+                    to: targetLyricID,
+                    viewportHeight: viewportHeight,
+                    animated: false,
+                    scrollProxy: scrollProxy,
+                    viewportSize: viewportSize,
+                    forcesScrollTargetReapplication: true
+                )
+            } else {
+                settlePresentationTransitions()
+            }
             return true
 
         case .hidden:
@@ -2289,6 +2314,7 @@ struct DesktopLyricsScrollView: View {
                 }
             }
             .task(id: focusRequestID) {
+                guard presentationPhase != .hidden else { return }
                 let preparesInitialFocus = !isInitialFocusPrepared
                 if let focusedInterlude {
                     if preparesInitialFocus {
@@ -2300,7 +2326,12 @@ struct DesktopLyricsScrollView: View {
                         )
                         return
                     }
-                    if await prepareFocusForPresentationIfNeeded() {
+                    if await prepareFocusForPresentationIfNeeded(
+                        targetInterlude: focusedInterlude,
+                        viewportHeight: viewportSize.height,
+                        scrollProxy: proxy,
+                        viewportSize: viewportSize
+                    ) {
                         return
                     }
                     await movePlaybackFocus(to: focusedInterlude)
@@ -2336,7 +2367,12 @@ struct DesktopLyricsScrollView: View {
                     )
                     return
                 }
-                if await prepareFocusForPresentationIfNeeded() {
+                if await prepareFocusForPresentationIfNeeded(
+                    targetLyricID: highlightedID,
+                    viewportHeight: viewportSize.height,
+                    scrollProxy: proxy,
+                    viewportSize: viewportSize
+                ) {
                     return
                 }
                 guard !Task.isCancelled,
