@@ -1,0 +1,17 @@
+# Xcode & SwiftPM build artifacts
+QishuiMac.xcodeproj/
+DerivedData/
+build/
+.build/
+Packages/*/.build/
+Packages/*/.swiftpm/
+.swiftpm/
+*.xcuserstate
+*.xcworkspace/
+
+# macOS Finder & secrets
+.DS_Store
+*.qishui-session
+session-cookies.json
+Config/*.xcconfig
+!Config/*.example.xcconfig
