@@ -63,7 +63,7 @@ struct DesktopBottomSeekBar: View {
     private var interactionSlider: some View {
         Slider(
             value: Binding(
-                get: { min(player.elapsed, max(player.duration, 0)) },
+                get: { min(player.clock.elapsed, max(player.duration, 0)) },
                 set: { player.seek(to: $0) }
             ),
             in: 0...max(player.duration, 1)
@@ -75,7 +75,7 @@ struct DesktopBottomSeekBar: View {
     private var progressFraction: CGFloat {
         let duration = max(player.duration, 0)
         guard duration > 0 else { return 0 }
-        return CGFloat(min(max(player.elapsed / duration, 0), 1))
+        return CGFloat(min(max(player.clock.elapsed / duration, 0), 1))
     }
 
     private var trackHeight: CGFloat {
@@ -223,7 +223,7 @@ struct DesktopBottomMetadataSlot: View {
         VStack(spacing: 4) {
             if isProgressExpanded {
                 HStack(spacing: 6) {
-                    Text(clock(player.elapsed))
+                    Text(clock(player.clock.elapsed))
                     if player.activeChorus != nil {
                         Button("跳至副歌") {
                             player.seekToChorus()
@@ -233,7 +233,7 @@ struct DesktopBottomMetadataSlot: View {
                         .foregroundStyle(MusicTint.accent)
                     }
                     Spacer()
-                    Text("−" + clock(max(player.duration - player.elapsed, 0)))
+                    Text("−" + clock(max(player.duration - player.clock.elapsed, 0)))
                 }
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(.primary)

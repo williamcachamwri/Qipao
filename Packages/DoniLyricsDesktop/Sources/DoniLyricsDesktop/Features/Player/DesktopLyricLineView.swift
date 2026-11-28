@@ -125,7 +125,7 @@ struct DesktopLyricLineView: View, Equatable {
             focusRadius: focusBlurRadius,
             focusAnimation: focusEffectAnimation,
             isHovered: isLineHovered
-        ) {
+        ) { targetFocusBlur in
             LyricRowPresentationTimeline(
                 lyricID: line.id,
                 focusedLyricID: visualHighlightedLyricID,
@@ -242,17 +242,16 @@ struct DesktopLyricLineView: View, Equatable {
                                     focusProgress: focusProgress.color
                                 )
                                 : 1
+                    let combinedBlur = hypot(max(targetFocusBlur, 0), max(blurRadius, 0))
+                    let effectiveBlur: CGFloat =
+                        (isLineHovered || isActiveIndependentVocalLine || combinedBlur < 0.12)
+                            ? 0
+                            : combinedBlur
                     return
                         content
-                        .blur(
-                            radius:
-                                isLineHovered
-                                    || isActiveIndependentVocalLine
-                                    ? 0
-                                    : blurRadius
-                        )
+                        .blur(radius: effectiveBlur)
                         .opacity(isLineHovered ? 1 : opacity)
-                    .offset(y: movementOffset)
+                        .offset(y: movementOffset)
                 }
             }
         }

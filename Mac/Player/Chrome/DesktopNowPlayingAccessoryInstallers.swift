@@ -75,6 +75,8 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     final class Coordinator: NSObject {
         private weak var installedWindow: NSWindow?
         private var isPresented = false
+        private var lastRenderedIsPresented: Bool?
+        private var lastRenderedModeID: String??
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
         private let modePopover = NSPopover()
@@ -96,6 +98,17 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 modePopover.performClose(nil)
             }
             self.isPresented = isPresented
+
+            let currentModeID = catalog.activeSceneModeID
+            if let hostingView,
+               lastRenderedIsPresented == isPresented,
+               lastRenderedModeID == .some(currentModeID) {
+                hostingView.isInteractive = isPresented
+                ensureInstalled()
+                return
+            }
+            lastRenderedIsPresented = isPresented
+            lastRenderedModeID = .some(currentModeID)
 
             let root = DesktopNowPlayingLeadingBarView(
                 isPresented: isPresented,
@@ -412,11 +425,18 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
     final class Coordinator {
         private weak var installedWindow: NSWindow?
         private var isPresented = false
+        private var lastRenderedIsPresented: Bool?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
 
         func update(isPresented: Bool, player: Player) {
             self.isPresented = isPresented
+            if let hostingView, lastRenderedIsPresented == isPresented {
+                hostingView.isInteractive = isPresented
+                ensureInstalled()
+                return
+            }
+            lastRenderedIsPresented = isPresented
             let root = content(player: player, isPresented: isPresented).eraseToAnyView()
             if let hostingView {
                 hostingView.isInteractive = isPresented

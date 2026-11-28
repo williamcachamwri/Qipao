@@ -459,12 +459,20 @@ struct DesktopLyricsScrollView: View {
         }
         .environment(
             \.effectiveLyricsRefreshRate,
-            model.settings.lyricsRefreshRate
+            Self.hardwareClampedRefreshRate(model.settings.lyricsRefreshRate)
         )
         .environment(
             \.lyricsRenderingIsActive,
-            isActive && acceptsGeometryUpdates && !isViewportChanging
+            isActive && isPresented && acceptsGeometryUpdates && !isViewportChanging
         )
+    }
+
+    private static func hardwareClampedRefreshRate(_ preferred: LyricsRefreshRate) -> LyricsRefreshRate {
+        let screenMax = NSScreen.main?.maximumFramesPerSecond ?? 60
+        if screenMax < 90, preferred.rawValue > 60 {
+            return .fps60
+        }
+        return preferred
     }
 
     private func resetLyricsSession() {

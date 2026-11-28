@@ -1,3 +1,4 @@
+import CommonCrypto
 import Foundation
 
 /// Decrypts ISO/IEC 23001-7 `cenc` AES-128-CTR `.m4a` / `.mp4` streams from Qishui Music into standard
@@ -38,20 +39,18 @@ public enum CencMp4Decryptor {
             throw Error.malformedSampleTable
         }
 
-        // Compute exact byte offset of every audio sample inside `mdat`
+        // Compute exact byte offset of every audio sample inside `mdat` in O(samples) time
         var sampleOffsets: [Int] = []
         sampleOffsets.reserveCapacity(layout.sampleSizes.count)
         var sampleIndex = 0
+        var stscIdx = 0
+        let stscCount = layout.sampleToChunks.count
         for (chunkZeroIdx, chunkStart) in layout.chunkOffsets.enumerated() {
             let chunkNumber = chunkZeroIdx + 1
-            var samplesPerChunk = layout.sampleToChunks[0].samplesPerChunk
-            for entry in layout.sampleToChunks {
-                if chunkNumber >= entry.firstChunk {
-                    samplesPerChunk = entry.samplesPerChunk
-                } else {
-                    break
-                }
+            while stscIdx + 1 < stscCount && chunkNumber >= layout.sampleToChunks[stscIdx + 1].firstChunk {
+                stscIdx += 1
             }
+            let samplesPerChunk = layout.sampleToChunks[stscIdx].samplesPerChunk
             var runningOffset = chunkStart
             for _ in 0..<samplesPerChunk {
                 guard sampleIndex < layout.sampleSizes.count else { break }
@@ -64,6 +63,7 @@ public enum CencMp4Decryptor {
         var output = encryptedData
         try output.withUnsafeMutableBytes { mutableRaw in
             let raw = UnsafeRawBufferPointer(mutableRaw)
+            guard let basePtr = mutableRaw.baseAddress, let rawBase = raw.baseAddress else { return }
             let sencEnd = sencOffset + layout.sencLength
             guard sencOffset + 16 <= sencEnd, sencEnd <= raw.count else {
                 throw Error.malformedSampleTable
@@ -74,65 +74,122 @@ public enum CencMp4Decryptor {
             let hasSubsamples = (sencFlags & 0x02) != 0
             let ivSize = layout.perSampleIVSize
 
+            var constantIV16 = (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                                UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)(
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            )
+            let hasConstantIV: Bool
+            if ivSize == 0, let constantIV = layout.constantIV, (constantIV.count == 8 || constantIV.count == 16) {
+                withUnsafeMutableBytes(of: &constantIV16) { dst in
+                    _ = constantIV.copyBytes(to: dst)
+                }
+                hasConstantIV = true
+            } else {
+                hasConstantIV = false
+            }
+
             var cursor = sencOffset + 16
             let totalSamples = min(sencCount, sampleOffsets.count)
 
-            for idx in 0..<totalSamples {
-                let ivData: Data
-                if ivSize > 0 {
-                    guard cursor + ivSize <= sencEnd else { throw Error.malformedSampleTable }
-                    ivData = Data(raw[cursor ..< cursor + ivSize])
-                    cursor += ivSize
-                } else if let constantIV = layout.constantIV {
-                    ivData = constantIV
-                } else {
-                    throw Error.malformedSampleTable
-                }
+            try keyBytes.withUnsafeBytes { keyBuffer in
+                guard let keyPtr = keyBuffer.baseAddress else { return }
 
-                let sampleStart = sampleOffsets[idx]
-                let sampleLen = layout.sampleSizes[idx]
-                guard sampleStart >= 0, sampleLen >= 0, sampleStart + sampleLen <= raw.count else {
-                    throw Error.sampleOutOfBounds(
-                        index: idx,
-                        offset: sampleStart,
-                        size: sampleLen,
-                        total: raw.count
-                    )
-                }
+                var iv16 = (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                            UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)(
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                )
 
-                var encryptedRanges: [Range<Int>] = []
-                if hasSubsamples {
-                    guard cursor + 2 <= sencEnd else { throw Error.malformedSampleTable }
-                    let subCount = Int(IsoBmffReader.readUInt16BE(raw, at: cursor))
-                    cursor += 2
-                    var subPos = sampleStart
-                    for _ in 0..<subCount {
-                        guard cursor + 6 <= sencEnd else { throw Error.malformedSampleTable }
-                        let clearBytes = Int(IsoBmffReader.readUInt16BE(raw, at: cursor))
-                        let encBytes = Int(IsoBmffReader.readUInt32BE(raw, at: cursor + 2))
-                        cursor += 6
-                        subPos += clearBytes
-                        if encBytes > 0 {
-                            guard subPos + encBytes <= sampleStart + sampleLen else {
-                                throw Error.malformedSampleTable
-                            }
-                            encryptedRanges.append(subPos ..< (subPos + encBytes))
+                for idx in 0..<totalSamples {
+                    if ivSize > 0 {
+                        guard (ivSize == 8 || ivSize == 16), cursor + ivSize <= sencEnd else {
+                            throw Error.malformedSampleTable
                         }
-                        subPos += encBytes
+                        iv16 = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                        withUnsafeMutableBytes(of: &iv16) { dst in
+                            dst.baseAddress?.copyMemory(from: rawBase.advanced(by: cursor), byteCount: ivSize)
+                        }
+                        cursor += ivSize
+                    } else if hasConstantIV {
+                        iv16 = constantIV16
+                    } else {
+                        throw Error.malformedSampleTable
                     }
-                } else if sampleLen > 0 {
-                    encryptedRanges.append(sampleStart ..< (sampleStart + sampleLen))
-                }
 
-                do {
-                    try AesCtrCryptor.decryptInPlace(
-                        buffer: mutableRaw,
-                        ranges: encryptedRanges,
-                        key: keyBytes,
-                        iv: ivData
-                    )
-                } catch let cryptoError as AesCtrCryptor.Failure {
-                    throw Error.cryptorFailure(cryptoError)
+                    let sampleStart = sampleOffsets[idx]
+                    let sampleLen = layout.sampleSizes[idx]
+                    guard sampleStart >= 0, sampleLen >= 0, sampleStart + sampleLen <= raw.count else {
+                        throw Error.sampleOutOfBounds(
+                            index: idx,
+                            offset: sampleStart,
+                            size: sampleLen,
+                            total: raw.count
+                        )
+                    }
+
+                    if !hasSubsamples {
+                        if sampleLen > 0 {
+                            do {
+                                try withUnsafeBytes(of: &iv16) { ivBuf in
+                                    try AesCtrCryptor.decryptContiguousInPlace(
+                                        base: basePtr,
+                                        offset: sampleStart,
+                                        length: sampleLen,
+                                        keyPtr: keyPtr,
+                                        iv16Ptr: ivBuf.baseAddress!
+                                    )
+                                }
+                            } catch let cryptoError as AesCtrCryptor.Failure {
+                                throw Error.cryptorFailure(cryptoError)
+                            }
+                        }
+                    } else {
+                        guard cursor + 2 <= sencEnd else { throw Error.malformedSampleTable }
+                        let subCount = Int(IsoBmffReader.readUInt16BE(raw, at: cursor))
+                        cursor += 2
+
+                        var cryptor: CCCryptorRef?
+                        let createStatus = withUnsafeBytes(of: &iv16) { ivBuf in
+                            CCCryptorCreateWithMode(
+                                CCOperation(kCCDecrypt),
+                                CCMode(kCCModeCTR),
+                                CCAlgorithm(kCCAlgorithmAES),
+                                CCPadding(ccNoPadding),
+                                ivBuf.baseAddress,
+                                keyPtr,
+                                kCCKeySizeAES128,
+                                nil,
+                                0,
+                                0,
+                                CCModeOptions(kCCModeOptionCTR_BE),
+                                &cryptor
+                            )
+                        }
+                        guard createStatus == kCCSuccess, let cryptor else {
+                            throw Error.cryptorFailure(.cryptorStatus(createStatus))
+                        }
+                        defer { CCCryptorRelease(cryptor) }
+
+                        var subPos = sampleStart
+                        for _ in 0..<subCount {
+                            guard cursor + 6 <= sencEnd else { throw Error.malformedSampleTable }
+                            let clearBytes = Int(IsoBmffReader.readUInt16BE(raw, at: cursor))
+                            let encBytes = Int(IsoBmffReader.readUInt32BE(raw, at: cursor + 2))
+                            cursor += 6
+                            subPos += clearBytes
+                            if encBytes > 0 {
+                                guard subPos + encBytes <= sampleStart + sampleLen else {
+                                    throw Error.malformedSampleTable
+                                }
+                                let ptr = basePtr.advanced(by: subPos)
+                                var moved = 0
+                                let status = CCCryptorUpdate(cryptor, ptr, encBytes, ptr, encBytes, &moved)
+                                if status != kCCSuccess {
+                                    throw Error.cryptorFailure(.cryptorStatus(status))
+                                }
+                            }
+                            subPos += encBytes
+                        }
+                    }
                 }
             }
 

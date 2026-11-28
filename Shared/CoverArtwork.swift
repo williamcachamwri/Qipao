@@ -27,6 +27,9 @@ final class CoverArtwork: ObservableObject {
 
     static let shared = CoverArtwork()
 
+    private nonisolated static let tokenLock = NSLock()
+    private nonisolated(unsafe) static var tokenMemo: [String: String] = [:]
+
     private let cache = NSCache<NSString, DoniImage>()
     private var pinned: [NSString: DoniImage] = [:]
     private var pinnedOrder: [NSString] = []
@@ -106,16 +109,49 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
-    func load(track: any Playable, side points: CGFloat = 60) async {
+    func cachedImage(for track: any Playable, side points: CGFloat = 60) -> DoniImage? {
+        let px = Self.pixels(forSide: points)
         let token = Self.token(for: track)
-        let remoteURL = track.coverUniqueId.flatMap(URL.init(string:))
-        await fill(token: token, remoteURL: remoteURL, localAudioPath: track.localPath, points: points)
+        let key = Self.tileKey(token: token, pixels: px)
+        if let hit = held(key) { return hit }
+        for larger in Self.tiers.reversed() where larger > px {
+            if let hit = held(Self.tileKey(token: token, pixels: larger)) {
+                return hit
+            }
+        }
+        return nil
     }
 
-    func load(url: URL?, side points: CGFloat = 60) async {
-        guard let url else { return }
+    func cachedImage(forURL url: URL?, side points: CGFloat = 60) -> DoniImage? {
+        guard let url else { return nil }
+        let px = Self.pixels(forSide: points)
         let token = Self.hashToken(url.absoluteString)
-        await fill(token: token, remoteURL: url, localAudioPath: nil, points: points)
+        let key = Self.tileKey(token: token, pixels: px)
+        if let hit = held(key) { return hit }
+        for larger in Self.tiers.reversed() where larger > px {
+            if let hit = held(Self.tileKey(token: token, pixels: larger)) {
+                return hit
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func load(track: any Playable, side points: CGFloat = 60) async -> DoniImage? {
+        if let hit = cachedImage(for: track, side: points) { return hit }
+        let token = Self.token(for: track)
+        let remoteURL = track.coverUniqueId.flatMap(URL.init(string:))
+        await fill(token: token, remoteURL: remoteURL, localAudioPath: track.localPath, points: points, notifyGlobal: false)
+        return cachedImage(for: track, side: points)
+    }
+
+    @discardableResult
+    func load(url: URL?, side points: CGFloat = 60) async -> DoniImage? {
+        guard let url else { return nil }
+        if let hit = cachedImage(forURL: url, side: points) { return hit }
+        let token = Self.hashToken(url.absoluteString)
+        await fill(token: token, remoteURL: url, localAudioPath: nil, points: points, notifyGlobal: false)
+        return cachedImage(forURL: url, side: points)
     }
 
     func prefetch(_ tracks: [any Playable], side points: CGFloat) {
@@ -174,12 +210,19 @@ final class CoverArtwork: ObservableObject {
         token: String,
         remoteURL: URL?,
         localAudioPath: String?,
-        points: CGFloat
+        points: CGFloat,
+        notifyGlobal: Bool = false
     ) async {
         let px = Self.pixels(forSide: points)
         let key = Self.tileKey(token: token, pixels: px)
         if held(key) != nil { return }
-        guard !inFlight.contains(key), !unreadableSources.contains(key) else { return }
+        if inFlight.contains(key) {
+            while inFlight.contains(key) {
+                try? await Task.sleep(for: .milliseconds(18))
+            }
+            return
+        }
+        guard !unreadableSources.contains(key) else { return }
 
         inFlight.insert(key)
         defer { inFlight.remove(key) }
@@ -209,7 +252,10 @@ final class CoverArtwork: ObservableObject {
             return
         }
         hold(decoded, forKey: key)
-        revision &+= 1
+        // Only notify global listeners (Now Playing backdrop) when needed; per-card views receive their image directly!
+        if notifyGlobal || px >= 512 {
+            revision &+= 1
+        }
     }
 
     private func warmFromDiskIfPresent(token: String, pixels: Int) {
@@ -277,10 +323,30 @@ final class CoverArtwork: ObservableObject {
     }
 
     private nonisolated static func hashToken(_ input: String) -> String {
-        SHA256.hash(data: Data(input.utf8))
-            .prefix(14)
-            .map { String(format: "%02x", $0) }
-            .joined()
+        tokenLock.lock()
+        if let cached = tokenMemo[input] {
+            tokenLock.unlock()
+            return cached
+        }
+        tokenLock.unlock()
+
+        let digest = SHA256.hash(data: Data(input.utf8))
+        var chars: [UInt8] = []
+        chars.reserveCapacity(28)
+        let hexLut: [UInt8] = Array("0123456789abcdef".utf8)
+        for byte in digest.prefix(14) {
+            chars.append(hexLut[Int(byte >> 4)])
+            chars.append(hexLut[Int(byte & 0x0f)])
+        }
+        let computed = String(decoding: chars, as: UTF8.self)
+
+        tokenLock.lock()
+        if tokenMemo.count > 4_096 {
+            tokenMemo.removeAll(keepingCapacity: true)
+        }
+        tokenMemo[input] = computed
+        tokenLock.unlock()
+        return computed
     }
 
     private nonisolated static func tileKey(token: String, pixels: Int) -> NSString {

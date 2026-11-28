@@ -59,4 +59,42 @@ public enum AesCtrCryptor {
             }
         }
     }
+
+    /// Zero-allocation single-range AES-128-CTR decryptor using raw pointers (`kCCModeOptionCTR_BE`).
+    @inline(__always)
+    static func decryptContiguousInPlace(
+        base: UnsafeMutableRawPointer,
+        offset: Int,
+        length: Int,
+        keyPtr: UnsafeRawPointer,
+        iv16Ptr: UnsafeRawPointer
+    ) throws {
+        guard length > 0 else { return }
+        var cryptor: CCCryptorRef?
+        let createStatus = CCCryptorCreateWithMode(
+            CCOperation(kCCDecrypt),
+            CCMode(kCCModeCTR),
+            CCAlgorithm(kCCAlgorithmAES),
+            CCPadding(ccNoPadding),
+            iv16Ptr,
+            keyPtr,
+            kCCKeySizeAES128,
+            nil,
+            0,
+            0,
+            CCModeOptions(kCCModeOptionCTR_BE),
+            &cryptor
+        )
+        guard createStatus == kCCSuccess, let cryptor else {
+            throw Failure.cryptorStatus(createStatus)
+        }
+        defer { CCCryptorRelease(cryptor) }
+
+        let ptr = base.advanced(by: offset)
+        var moved = 0
+        let status = CCCryptorUpdate(cryptor, ptr, length, ptr, length, &moved)
+        if status != kCCSuccess {
+            throw Failure.cryptorStatus(status)
+        }
+    }
 }

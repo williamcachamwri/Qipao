@@ -89,7 +89,7 @@ struct DesktopNowPlayingWindow: View {
             switch page {
             case .lyrics:
                 DesktopLyricsPane(
-                    isActive: isActive,
+                    isActive: isRenderingActive,
                     isPresented: isActive,
                     keepsPlaybackFocusSynchronized: true,
                     compact: false,

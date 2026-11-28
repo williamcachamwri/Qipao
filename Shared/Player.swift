@@ -1,12 +1,22 @@
 import AppKit
 import AVFoundation
+import Combine
 import CoreAudio
 import DoniLyrics
 import MediaPlayer
+import Observation
 import QishuiCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
+
+/// Isolated `@Observable` progress clock so 5Hz `elapsed` updates ONLY refresh leaf seek-bar views
+/// without firing `Player.objectWillChange` across 200+ track rows, sidebars, and titlebar controllers.
+@MainActor
+@Observable
+final class PlayerProgressClock {
+    var elapsed: TimeInterval = 0
+}
 
 struct PlaybackProblem: Equatable, Sendable {
     let message: String
@@ -88,7 +98,16 @@ final class Player: ObservableObject {
 
     @Published private(set) var current: (any Playable)?
     @Published private(set) var isPlaying = false
-    @Published private(set) var elapsed: TimeInterval = 0
+    let clock = PlayerProgressClock()
+    let elapsedSubject = PassthroughSubject<TimeInterval, Never>()
+    private(set) var elapsed: TimeInterval = 0 {
+        didSet {
+            if abs(clock.elapsed - elapsed) > 0.0005 {
+                clock.elapsed = elapsed
+            }
+            elapsedSubject.send(elapsed)
+        }
+    }
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var isFetchingFile = false
     @Published private(set) var isBuffering = false
@@ -880,8 +899,11 @@ final class Player: ObservableObject {
                 library.recordListenSeconds(1)
             }
             lastPersistedSecond = sec
-            persist()
-            publishNowPlaying(elapsed: elapsed)
+            // Persist snapshot every 15s during continuous playback (plus immediately on pause/seek/track change)
+            // and avoid redundant 1Hz XPC calls to MPNowPlayingInfoCenter (macOS extrapolates via PlaybackRate).
+            if sec % 15 == 0 {
+                persist()
+            }
         }
     }
 

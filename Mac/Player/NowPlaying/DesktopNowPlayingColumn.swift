@@ -295,7 +295,7 @@ struct DesktopNowPlayingProgress: View {
     }
 
     private var displayedProgress: TimeInterval {
-        min(max(scrubbedProgress ?? (isActive ? player.elapsed : inactiveProgress), 0),
+        min(max(scrubbedProgress ?? (isActive ? player.clock.elapsed : inactiveProgress), 0),
             max(player.duration, 0))
     }
 

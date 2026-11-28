@@ -396,7 +396,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 GeometryReader { geo in
                     let w = geo.size.width
                     let dur = max(player.duration, 1)
-                    let frac = CGFloat(min(max(player.elapsed / dur, 0), 1))
+                    let frac = CGFloat(min(max(player.clock.elapsed / dur, 0), 1))
 
                     ZStack(alignment: .leading) {
                         Capsule()
@@ -428,7 +428,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 .frame(height: 8)
 
                 HStack {
-                    Text(clock(player.elapsed))
+                    Text(clock(player.clock.elapsed))
                     if player.activeChorus != nil {
                         Button("跳至副歌") {
                             player.seekToChorus()

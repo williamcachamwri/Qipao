@@ -16,6 +16,7 @@ final class Library: ObservableObject {
     @Published private(set) var storedTracks: [StoreTrack] = []
     @Published private(set) var recentlyPlayed: [StoreTrack] = []
     @Published private(set) var favorites: [StoredFavorite] = []
+    private(set) var favoriteIDs: Set<String> = []
     @Published private(set) var playlists: [StoredPlaylist] = []
     @Published private(set) var downloadedCount = 0
     @Published private(set) var trackCount = 0
@@ -25,6 +26,8 @@ final class Library: ObservableObject {
     @Published private(set) var liveListenSeconds = 0
     @Published private(set) var disk: DoniStorage?
     @Published private(set) var storeFailure: String?
+
+    private var pendingUnpublishedListenSeconds = 0
 
     private static let recentLimit = 80
     private static let liveListenDefaultsKey = "qishui.listenSeconds.liveAccumulated"
@@ -62,20 +65,24 @@ final class Library: ObservableObject {
 
     func refresh() {
         storeFailure = store.failure
-        favorites = store.favorites()
+        let favs = store.favorites()
+        favorites = favs
+        favoriteIDs = Set(favs.map(\.track.uniqueId))
         playlists = store.playlists()
         downloadedCount = store.downloadedCount()
         downloadedBytes = store.downloadedBytes()
         trackCount = store.trackCount()
         songsHeardCount = store.songsHeardCount()
-        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
+        totalListenTime = max(store.totalListenTime(), liveListenSeconds + pendingUnpublishedListenSeconds)
         storedTracks = store.tracks()
         recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
     }
 
     func refreshFavorites() {
         storeFailure = store.failure
-        favorites = store.favorites()
+        let favs = store.favorites()
+        favorites = favs
+        favoriteIDs = Set(favs.map(\.track.uniqueId))
     }
 
     func verifyFiles() async {
@@ -97,13 +104,25 @@ final class Library: ObservableObject {
         let rows = tracks.enumerated().map { idx, item in
             item.toStoreTrack(date: now - Int64(idx))
         }
-        store.appendTracks(rows)
+        let db = store
         if syncFavorites {
-            for (idx, item) in tracks.enumerated() where !store.isFavorite(item.id) {
-                _ = store.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
+            db.appendTracks(rows)
+            var didChangeFav = false
+            for (idx, item) in tracks.enumerated() where !favoriteIDs.contains(item.id) {
+                if !db.isFavorite(item.id) {
+                    _ = db.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
+                    didChangeFav = true
+                }
+            }
+            if didChangeFav {
+                refreshFavorites()
+            }
+        } else {
+            // Write metadata cache off the main thread so browsing/opening playlists & artists never stalls 60fps UI!
+            Task.detached(priority: .utility) {
+                db.appendTracks(rows)
             }
         }
-        refresh()
     }
 
     func rememberTrack(_ track: any Playable) {
@@ -141,15 +160,24 @@ final class Library: ObservableObject {
 
     func recordListenSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
-        liveListenSeconds += seconds
-        UserDefaults.standard.set(liveListenSeconds, forKey: Self.liveListenDefaultsKey)
-        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
+        let previousMinutes = (liveListenSeconds + pendingUnpublishedListenSeconds) / 60
+        pendingUnpublishedListenSeconds += seconds
+        let updatedTotalLive = liveListenSeconds + pendingUnpublishedListenSeconds
+        let currentMinutes = updatedTotalLive / 60
+        // Flush `@Published` + UserDefaults only when displayed minutes change (every 60s),
+        // eliminating 1Hz global `Library.objectWillChange` broadcasts & SQLite SUM queries!
+        if currentMinutes != previousMinutes || pendingUnpublishedListenSeconds >= 60 {
+            liveListenSeconds = updatedTotalLive
+            pendingUnpublishedListenSeconds = 0
+            UserDefaults.standard.set(liveListenSeconds, forKey: Self.liveListenDefaultsKey)
+            totalListenTime = max(totalListenTime, liveListenSeconds)
+        }
     }
 
     // MARK: Favorites
 
     func isFavorite(_ uniqueId: String) -> Bool {
-        favorites.contains { $0.track.uniqueId == uniqueId }
+        favoriteIDs.contains(uniqueId)
     }
 
     func toggleFavorite(_ track: any Playable) {

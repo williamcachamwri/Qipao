@@ -102,7 +102,8 @@ private struct DesktopLyricsPaneIsolator: View {
         .onChange(of: isActive) { _, active in
             if active { publishAll(forceProgress: true) }
         }
-        .onReceive(player.$elapsed) { seconds in
+        .onReceive(player.elapsedSubject) { seconds in
+            guard isPresented || isActive else { return }
             let target = seconds + LyricsPreferences.shared.offset
             let estimated = store.estimatedProgress()
             let drift = abs(target - estimated)

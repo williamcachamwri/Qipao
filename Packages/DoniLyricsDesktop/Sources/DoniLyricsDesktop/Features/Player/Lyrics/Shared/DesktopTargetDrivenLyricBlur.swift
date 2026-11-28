@@ -2,14 +2,16 @@ import DoniLyrics
 import SwiftUI
 
 /// Keeps the neighbor-blur presentation outside the per-frame lyric
-/// TimelineViews so their transactions cannot replace an in-flight blur.
+/// TimelineViews so their transactions cannot replace an in-flight blur,
+/// passing the animated radius into the row's single `.visualEffect` blur pass
+/// instead of allocating a second stacked offscreen Metal blur texture.
 struct DesktopTargetDrivenLyricBlur<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let focusRadius: CGFloat
     let focusAnimation: Animation?
     let isHovered: Bool
-    @ViewBuilder let content: Content
+    let content: (CGFloat) -> Content
 
     @State private var presentationRadius: CGFloat
 
@@ -17,12 +19,12 @@ struct DesktopTargetDrivenLyricBlur<Content: View>: View {
         focusRadius: CGFloat,
         focusAnimation: Animation?,
         isHovered: Bool,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping (CGFloat) -> Content
     ) {
         self.focusRadius = focusRadius
         self.focusAnimation = focusAnimation
         self.isHovered = isHovered
-        self.content = content()
+        self.content = content
         _presentationRadius = State(
             initialValue: isHovered
                 ? 0
@@ -31,10 +33,7 @@ struct DesktopTargetDrivenLyricBlur<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .modifier(
-                DesktopLyricBlurEffect(radius: presentationRadius)
-            )
+        content(presentationRadius)
             .onChange(of: focusRadius) { _, newRadius in
                 guard !isHovered else { return }
                 updatePresentationRadius(
@@ -82,18 +81,5 @@ struct DesktopTargetDrivenLyricBlur<Content: View>: View {
     private static func normalized(_ radius: CGFloat) -> CGFloat {
         guard radius.isFinite else { return 0 }
         return max(radius, 0)
-    }
-}
-
-private struct DesktopLyricBlurEffect: AnimatableModifier {
-    var radius: CGFloat
-
-    var animatableData: CGFloat {
-        get { radius }
-        set { radius = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.blur(radius: max(radius, 0))
     }
 }
