@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Update Keyless Appcast & Publish Release
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode & Install XcodeGen
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Resolve Version & Build Number
+        id: meta
+        run: |
+          RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${RAW_TAG#v}"
+          IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
+          BUILD_NUM="$(printf "90%02d%02d%02d" "${MAJ:-0}" "${MIN:-1}" "${PAT:-0}")"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Package Tests
+        run: make test
+
+      - name: Build Ad-Hoc Release Bundle (气泡音.app)
+        run: |
+          ./Scripts/bump-version.sh "${{ steps.meta.outputs.version }}"
+          xcodebuild \
+            -project QishuiMac.xcodeproj \
+            -scheme QishuiMac \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+          APP_DIR="build/DerivedData/Build/Products/Release/气泡音.app"
+          codesign --force --deep --sign - "$APP_DIR"
+
+          mkdir -p dist
+          ZIP_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.zip"
+          DMG_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+
+          STAGE_DIR="build/dmg-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp -R "$APP_DIR" "$STAGE_DIR/气泡音.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "气泡音" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_PATH"
+
+          ./Scripts/generate-appcast.sh \
+            "${{ steps.meta.outputs.version }}" \
+            "${{ steps.meta.outputs.build }}" \
+            "$ZIP_PATH"
+
+      - name: Prepare Release Notes with Contributors
+        run: |
+          if [[ -f RELEASE_NOTES.md ]]; then
+            cp RELEASE_NOTES.md dist/release-notes.md
+          else
+            echo "## 气泡音 ${{ steps.meta.outputs.tag }}" > dist/release-notes.md
+          fi
+
+          AUTHORS="$(git log --format='%an' | sort -u | tr '\n' ', ' | sed 's/, $//')"
+          if ! grep -q "@williamcachamwri" dist/release-notes.md; then
+            {
+              echo ""
+              echo "### Contributors"
+              echo "- [@williamcachamwri](https://github.com/williamcachamwri) (${AUTHORS})"
+            } >> dist/release-notes.md
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ZIP_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.zip"
+          DMG_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" "$DMG_PATH" appcast.xml --clobber
+            gh release edit "$TAG" --title "气泡音 ${TAG}" --notes-file dist/release-notes.md
+          else
+            gh release create "$TAG" "$ZIP_PATH" "$DMG_PATH" appcast.xml \
+              --title "气泡音 ${TAG}" \
+              --notes-file dist/release-notes.md
+          fi
