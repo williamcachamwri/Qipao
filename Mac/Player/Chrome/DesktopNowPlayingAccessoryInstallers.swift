@@ -81,11 +81,15 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         private var lastRenderedChorusMode: Bool?
         private var lastRenderedTurntable: Bool?
         private var lastRenderedDanmaku: Bool?
+        private var lastRenderedSing: Bool?
+        private var lastRenderedEQ: Bool?
         private var lastRenderedIsVideo: Bool?
         private var lastRenderedLanguage: AppLanguage?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
         private let modePopover = NSPopover()
+        private let singPopover = NSPopover()
+        private let eqPopover = NSPopover()
         private var lastCatalog: QishuiCatalogController?
         private var lastPlayer: Player?
         private var lastLibrary: Library?
@@ -96,6 +100,10 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             super.init()
             modePopover.behavior = .transient
             modePopover.animates = true
+            singPopover.behavior = .transient
+            singPopover.animates = true
+            eqPopover.behavior = .transient
+            eqPopover.animates = true
             languageObserver = NotificationCenter.default.addObserver(
                 forName: .qishuiLanguageDidChange,
                 object: nil,
@@ -135,8 +143,10 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             self.lastPlayer = player
             self.lastLibrary = library
             self.lastClose = close
-            if !isPresented, modePopover.isShown {
-                modePopover.performClose(nil)
+            if !isPresented {
+                if modePopover.isShown { modePopover.performClose(nil) }
+                if singPopover.isShown { singPopover.performClose(nil) }
+                if eqPopover.isShown { eqPopover.performClose(nil) }
             }
             self.isPresented = isPresented
 
@@ -144,6 +154,8 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             let currentChorus = player.isChorusPreviewMode
             let currentTurntable = player.isVinylTurntableMode
             let currentDanmaku = player.isDanmakuEnabled
+            let currentSing = player.isVocalSingActive
+            let currentEQ = player.customEQProfile.isEnabled || player.audioEffect != .off
             let currentIsVideo = (player.activeVideoPlayer != nil || player.current?.isVideoMedia == true)
             let currentLanguage = AppLocalization.shared.language
             if let hostingView,
@@ -152,6 +164,8 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                lastRenderedChorusMode == currentChorus,
                lastRenderedTurntable == currentTurntable,
                lastRenderedDanmaku == currentDanmaku,
+               lastRenderedSing == currentSing,
+               lastRenderedEQ == currentEQ,
                lastRenderedIsVideo == currentIsVideo,
                lastRenderedLanguage == currentLanguage {
                 hostingView.isInteractive = isPresented
@@ -163,6 +177,8 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             lastRenderedChorusMode = currentChorus
             lastRenderedTurntable = currentTurntable
             lastRenderedDanmaku = currentDanmaku
+            lastRenderedSing = currentSing
+            lastRenderedEQ = currentEQ
             lastRenderedIsVideo = currentIsVideo
             lastRenderedLanguage = currentLanguage
 
@@ -173,6 +189,12 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 close: close,
                 toggleModePopover: { [weak self] in
                     self?.togglePopover(catalog: catalog, player: player, library: library)
+                },
+                toggleSingPopover: { [weak self] in
+                    self?.toggleSingControlPopover(player: player)
+                },
+                toggleEQPopover: { [weak self] in
+                    self?.toggleEqualizerPopover(player: player)
                 },
                 refreshStream: {
                     Task {
@@ -267,6 +289,45 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             )
             modePopover.show(relativeTo: anchorRect, of: hostingView, preferredEdge: .maxY)
         }
+
+        private func toggleSingControlPopover(player: Player) {
+            if singPopover.isShown {
+                singPopover.performClose(nil)
+                return
+            }
+            guard let hostingView else { return }
+            let vc = NSHostingController(rootView: DesktopNowPlayingSingPopover(player: player))
+            singPopover.contentSize = NSSize(width: 348, height: 196)
+            singPopover.contentViewController = vc
+            let anchorRect = NSRect(
+                x: max(hostingView.bounds.width - 74, 120),
+                y: hostingView.bounds.minY,
+                width: 34,
+                height: hostingView.bounds.height
+            )
+            singPopover.show(relativeTo: anchorRect, of: hostingView, preferredEdge: .maxY)
+        }
+
+        private func toggleEqualizerPopover(player: Player) {
+            if eqPopover.isShown {
+                eqPopover.performClose(nil)
+                return
+            }
+            guard let hostingView else { return }
+            let vc = NSHostingController(
+                rootView: DesktopAudioStudioView(initialTab: .equalizer)
+                    .environmentObject(player)
+            )
+            eqPopover.contentSize = NSSize(width: 428, height: 420)
+            eqPopover.contentViewController = vc
+            let anchorRect = NSRect(
+                x: max(hostingView.bounds.width - 36, 150),
+                y: hostingView.bounds.minY,
+                width: 34,
+                height: hostingView.bounds.height
+            )
+            eqPopover.show(relativeTo: anchorRect, of: hostingView, preferredEdge: .maxY)
+        }
     }
 }
 
@@ -276,6 +337,8 @@ private struct DesktopNowPlayingLeadingBarView: View {
     @ObservedObject var player: Player
     let close: () -> Void
     let toggleModePopover: () -> Void
+    let toggleSingPopover: () -> Void
+    let toggleEQPopover: () -> Void
     let refreshStream: () -> Void
 
     private var activeMode: QishuiSceneModeItem? {
@@ -414,6 +477,33 @@ private struct DesktopNowPlayingLeadingBarView: View {
             }
             .buttonStyle(.plain)
             .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
+
+            // Karaoke Vocal Sing Mode (`K歌 · 伴奏消原唱`)
+            if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                let isSingOn = player.isVocalSingActive
+                Button(action: toggleSingPopover) {
+                    Image(systemName: isSingOn ? "music.mic" : "mic")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(isSingOn ? MusicTint.accent : .white.opacity(0.84))
+                        .frame(width: 30, height: 30)
+                        .contentShape(.circle)
+                        .modifier(DesktopNowPlayingGlassCapsule())
+                }
+                .buttonStyle(.plain)
+                .help(tr("K歌 · 伴奏消原唱"))
+
+                let isEQOn = player.customEQProfile.isEnabled || player.audioEffect != .off
+                Button(action: toggleEQPopover) {
+                    Image(systemName: "slider.vertical.3")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isEQOn ? MusicTint.accent : .white.opacity(0.84))
+                        .frame(width: 30, height: 30)
+                        .contentShape(.circle)
+                        .modifier(DesktopNowPlayingGlassCapsule())
+                }
+                .buttonStyle(.plain)
+                .help(tr("自定义 10 段参量均衡器"))
+            }
         }
         .padding(.leading, 2)
         .padding(.top, 5)

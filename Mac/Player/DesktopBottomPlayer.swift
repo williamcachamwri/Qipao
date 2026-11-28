@@ -188,7 +188,15 @@ struct DesktopBottomPlayer: View {
     }
 
     private var audioEffectButton: some View {
-        let isActive = player.audioEffect != .off || player.isChorusPreviewMode
+        let isActive = player.audioEffect != .off
+            || player.customEQProfile.isEnabled
+            || player.isVocalSingActive
+            || player.isChorusPreviewMode
+        let badgeLabel: String = {
+            if player.isVocalSingActive { return tr("伴奏") }
+            if player.customEQProfile.isEnabled { return "EQ" }
+            return player.audioEffect.shortBadge
+        }()
         return Button {
             showsEffectPopover.toggle()
         } label: {
@@ -198,7 +206,7 @@ struct DesktopBottomPlayer: View {
                         .fill(MusicTint.accent)
                         .frame(width: 4.5, height: 4.5)
                 }
-                Text(player.audioEffect.shortBadge)
+                Text(badgeLabel)
                     .font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(isActive ? MusicTint.accent : Color.primary.opacity(0.76))

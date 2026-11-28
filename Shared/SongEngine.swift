@@ -22,6 +22,8 @@ protocol SongEngine: AnyObject {
     var videoPlayer: AVPlayer? { get }
     var videoAspectRatio: CGFloat? { get }
     func applyAudioEffect(_ effect: QishuiAudioEffect)
+    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect)
+    func setVocalAttenuation(_ attenuation: Float)
     func setLoudnessNormalizationEnabled(_ enabled: Bool)
     func play()
     func pause()
@@ -51,18 +53,132 @@ enum LocalMediaEngineLoader {
     }
 }
 
-/// Real-time DSP audio engine powered by `AVAudioEngine` (`AVAudioPlayerNode` -> `AVAudioUnitEQ` -> `AVAudioUnitReverb` -> Output).
-/// Supports zero-latency `QishuiAudioEffect` switching without restarting or glitching playback.
+/// Thread-safe streaming PCM chunk feeder (`4,096` frames x `3` buffers in flight = `~92ms` response)
+/// that reads `AVAudioFile` off the main thread and runs `QishuiVocalKaraokeDSP` (real-time vocal removal + stereo width).
+private final class TunedAudioDSPFeeder: @unchecked Sendable {
+    private static let chunkFrames: AVAudioFrameCount = 4_096
+    private static let buffersInFlight = 3
+
+    private let queue = DispatchQueue(label: "local.qishuimac.audioDSPFeeder", qos: .userInteractive)
+    private let paramLock = NSLock()
+    private let audioFile: AVAudioFile
+    private let format: AVAudioFormat
+    private let totalFrames: AVAudioFramePosition
+    private weak var playerNode: AVAudioPlayerNode?
+
+    private var vocalDSP: QishuiVocalKaraokeDSP
+    private var generation: UInt64 = 0
+    private var cursorFrame: AVAudioFramePosition = 0
+    private var _vocalAttenuation: Float = 0
+    private var _spatialWidth: Float = 0
+
+    var onReachedEnd: (@Sendable (UInt64) -> Void)?
+
+    init(audioFile: AVAudioFile, playerNode: AVAudioPlayerNode) {
+        self.audioFile = audioFile
+        self.format = audioFile.processingFormat
+        self.totalFrames = audioFile.length
+        self.playerNode = playerNode
+        self.vocalDSP = QishuiVocalKaraokeDSP(sampleRate: format.sampleRate)
+    }
+
+    func setParameters(vocalAttenuation: Float, spatialWidth: Float) {
+        paramLock.lock()
+        _vocalAttenuation = min(max(vocalAttenuation, 0), 1)
+        _spatialWidth = min(max(spatialWidth, 0), 1)
+        paramLock.unlock()
+    }
+
+    private func currentParameters() -> (Float, Float) {
+        paramLock.lock()
+        let v = _vocalAttenuation
+        let w = _spatialWidth
+        paramLock.unlock()
+        return (v, w)
+    }
+
+    func resetAndPrime(fromFrame startFrame: AVAudioFramePosition, generation newGen: UInt64) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.generation = newGen
+            self.cursorFrame = min(max(0, startFrame), self.totalFrames)
+            self.audioFile.framePosition = self.cursorFrame
+            self.vocalDSP.reset()
+            for _ in 0..<Self.buffersInFlight {
+                if !self.scheduleNextChunk(expectedGen: newGen) {
+                    break
+                }
+            }
+        }
+    }
+
+    func invalidate() {
+        queue.async { [weak self] in
+            self?.generation &+= 1
+        }
+    }
+
+    private func scheduleNextChunk(expectedGen: UInt64) -> Bool {
+        guard generation == expectedGen, let playerNode else { return false }
+        let remaining = totalFrames - cursorFrame
+        guard remaining > 0 else { return false }
+
+        let toRead = AVAudioFrameCount(min(AVAudioFramePosition(Self.chunkFrames), remaining))
+        guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: toRead) else {
+            return false
+        }
+        do {
+            try audioFile.read(into: pcmBuffer, frameCount: toRead)
+        } catch {
+            return false
+        }
+        let actualFrames = Int(pcmBuffer.frameLength)
+        guard actualFrames > 0 else { return false }
+
+        cursorFrame += AVAudioFramePosition(actualFrames)
+        let isFinalChunk = cursorFrame >= totalFrames
+
+        let (vocalAtten, spatialW) = currentParameters()
+        if (vocalAtten > 0.002 || spatialW > 0.002),
+           format.channelCount >= 2,
+           let ch = pcmBuffer.floatChannelData {
+            vocalDSP.processStereo(
+                left: ch[0],
+                right: ch[1],
+                frameCount: actualFrames,
+                vocalAttenuation: vocalAtten,
+                spatialWidth: spatialW
+            )
+        }
+
+        playerNode.scheduleBuffer(pcmBuffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.generation == expectedGen else { return }
+                if isFinalChunk {
+                    self.onReachedEnd?(expectedGen)
+                } else {
+                    _ = self.scheduleNextChunk(expectedGen: expectedGen)
+                }
+            }
+        }
+        return true
+    }
+}
+
+/// Real-time DSP audio engine powered by `AVAudioEngine` (`AVAudioPlayerNode` -> `AVAudioUnitTimePitch` -> `10-Band AVAudioUnitEQ` -> `AVAudioUnitReverb` -> Output).
+/// Supports zero-latency 10-band parametric EQ, `QishuiAudioEffect` presets, and real-time Vocal Sing cancellation.
 @MainActor
 final class TunedAudioSongEngine: SongEngine {
-    private static let bandFrequencies: [Float] = [60, 150, 400, 1_600, 4_500, 11_000]
+    private static let bandFrequencies: [Float] = QishuiCustomEQProfile.frequencies
 
     private let audioFile: AVAudioFile
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let timePitchNode = AVAudioUnitTimePitch()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: 6)
+    private let eqNode = AVAudioUnitEQ(numberOfBands: 10)
     private let reverbNode = AVAudioUnitReverb()
+    private var dspFeeder: TunedAudioDSPFeeder?
 
     private let sampleRate: Double
     private let totalFrames: AVAudioFramePosition
@@ -75,6 +191,9 @@ final class TunedAudioSongEngine: SongEngine {
     private var currentFadeMultiplier: Float = 1.0
     private let measuredLoudnessGainDB: Float
     private var isLoudnessEnabled = false
+    private var activeCustomEQ: QishuiCustomEQProfile = .flat
+    private var activeEffect: QishuiAudioEffect = .off
+    private var currentVocalAttenuation: Float = 0
 
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
@@ -91,6 +210,7 @@ final class TunedAudioSongEngine: SongEngine {
         self.totalFrames = len
         self.fileDuration = Double(len) / sr
         self.measuredLoudnessGainDB = measuredLoudnessGainDB
+        self.activeEffect = initialEffect
 
         configureEQBands()
         reverbNode.loadFactoryPreset(.largeHall2)
@@ -105,6 +225,16 @@ final class TunedAudioSongEngine: SongEngine {
         engine.connect(timePitchNode, to: eqNode, format: format)
         engine.connect(eqNode, to: reverbNode, format: format)
         engine.connect(reverbNode, to: engine.mainMixerNode, format: format)
+
+        let feeder = TunedAudioDSPFeeder(audioFile: audioFile, playerNode: playerNode)
+        feeder.onReachedEnd = { [weak self] completedGen in
+            Task { @MainActor [weak self] in
+                guard let self, self.scheduleGeneration == completedGen, self.isPlayingDesired else { return }
+                self.isPlayingDesired = false
+                self.onEnd?()
+            }
+        }
+        self.dspFeeder = feeder
 
         applyAudioEffect(initialEffect)
 
@@ -188,29 +318,60 @@ final class TunedAudioSongEngine: SongEngine {
     }
 
     func applyAudioEffect(_ effect: QishuiAudioEffect) {
-        let gains = effect.eqGainsDB
-        for idx in 0..<min(gains.count, eqNode.bands.count) {
-            eqNode.bands[idx].gain = gains[idx]
+        activeEffect = effect
+        refreshEQAndReverb()
+    }
+
+    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {
+        activeCustomEQ = profile
+        activeEffect = fallbackEffect
+        dspFeeder?.setParameters(vocalAttenuation: currentVocalAttenuation, spatialWidth: profile.spatialWidth)
+        refreshEQAndReverb()
+    }
+
+    func setVocalAttenuation(_ attenuation: Float) {
+        currentVocalAttenuation = min(max(attenuation, 0), 1)
+        dspFeeder?.setParameters(vocalAttenuation: currentVocalAttenuation, spatialWidth: activeCustomEQ.spatialWidth)
+    }
+
+    private func refreshEQAndReverb() {
+        let tenBands = activeCustomEQ.resolvedTenBandGains(fallbackEffect: activeEffect)
+        for idx in 0..<min(tenBands.count, eqNode.bands.count) {
+            eqNode.bands[idx].gain = tenBands[idx]
         }
-        switch effect {
+        updateGlobalEQGain()
+
+        let extraSpatialWet = activeCustomEQ.spatialWidth * 20.0
+        switch activeEffect {
         case .off:
-            reverbNode.wetDryMix = 0
+            if extraSpatialWet > 0.5 {
+                reverbNode.loadFactoryPreset(.mediumHall)
+                reverbNode.wetDryMix = min(45, extraSpatialWet)
+            } else {
+                reverbNode.wetDryMix = 0
+            }
         case .intelligent:
             reverbNode.loadFactoryPreset(.smallRoom)
-            reverbNode.wetDryMix = effect.reverbWetDryMix
+            reverbNode.wetDryMix = min(55, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .spatial:
             reverbNode.loadFactoryPreset(.largeHall2)
-            reverbNode.wetDryMix = effect.reverbWetDryMix
+            reverbNode.wetDryMix = min(65, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .superBass:
             reverbNode.loadFactoryPreset(.mediumRoom)
-            reverbNode.wetDryMix = effect.reverbWetDryMix
+            reverbNode.wetDryMix = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .pureVocal:
             reverbNode.loadFactoryPreset(.mediumChamber)
-            reverbNode.wetDryMix = effect.reverbWetDryMix
+            reverbNode.wetDryMix = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .vinylRetro:
             reverbNode.loadFactoryPreset(.plate)
-            reverbNode.wetDryMix = effect.reverbWetDryMix
+            reverbNode.wetDryMix = min(50, activeEffect.reverbWetDryMix + extraSpatialWet)
         }
+    }
+
+    private func updateGlobalEQGain() {
+        let loudness = isLoudnessEnabled ? measuredLoudnessGainDB : 0
+        let preamp = activeCustomEQ.isEnabled ? activeCustomEQ.preampDB : 0
+        eqNode.globalGain = min(max(loudness + preamp, -15), 15)
     }
 
     var duration: TimeInterval { fileDuration }
@@ -247,7 +408,7 @@ final class TunedAudioSongEngine: SongEngine {
 
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {
         isLoudnessEnabled = enabled
-        eqNode.globalGain = enabled ? measuredLoudnessGainDB : 0
+        updateGlobalEQGain()
     }
 
     var volume: Float {
@@ -292,6 +453,7 @@ final class TunedAudioSongEngine: SongEngine {
     func stop() {
         isPlayingDesired = false
         scheduleGeneration &+= 1
+        dspFeeder?.invalidate()
         playerNode.stop()
         engine.stop()
     }
@@ -318,22 +480,8 @@ final class TunedAudioSongEngine: SongEngine {
         anchorSeconds = seconds
 
         let startFrame = min(max(0, AVAudioFramePosition(seconds * sampleRate)), totalFrames)
-        let remaining = totalFrames - startFrame
-        guard remaining > 0 else { return }
-
-        playerNode.scheduleSegment(
-            audioFile,
-            startingFrame: startFrame,
-            frameCount: AVAudioFrameCount(min(remaining, AVAudioFramePosition(UInt32.max))),
-            at: nil,
-            completionCallbackType: .dataPlayedBack
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.scheduleGeneration == gen, self.isPlayingDesired else { return }
-                self.isPlayingDesired = false
-                self.onEnd?()
-            }
-        }
+        guard totalFrames - startFrame > 0 else { return }
+        dspFeeder?.resetAndPrime(fromFrame: startFrame, generation: gen)
     }
 }
 
@@ -369,6 +517,8 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     }
 
     func applyAudioEffect(_ effect: QishuiAudioEffect) {}
+    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {}
+    func setVocalAttenuation(_ attenuation: Float) {}
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
     var duration: TimeInterval { player.duration }
@@ -582,6 +732,8 @@ final class AVPlayerSongEngine: SongEngine {
     }
 
     func applyAudioEffect(_ effect: QishuiAudioEffect) {}
+    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {}
+    func setVocalAttenuation(_ attenuation: Float) {}
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
     var duration: TimeInterval {

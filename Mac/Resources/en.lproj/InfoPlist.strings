@@ -1,2 +1,3 @@
-"CFBundleName" = "Qipao";
-"CFBundleDisplayName" = "Qipao";
+"CFBundleName" = "气泡音";
+"CFBundleDisplayName" = "气泡音";
+"NSMicrophoneUsageDescription" = "气泡音 uses your microphone only when you start Song Recognition to identify music playing nearby.";

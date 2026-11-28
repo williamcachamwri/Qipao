@@ -163,20 +163,89 @@ final class Player: ObservableObject {
         if OutputDeviceMonitor.selectDefaultOutputDevice(deviceID) {
             heldOutputDevice = deviceID
             activeOutputDeviceID = deviceID
+            handleSystemOutputDeviceChanged(
+                deviceKey: OutputDeviceMonitor.currentDeviceStorageKey(),
+                deviceName: OutputDeviceMonitor.currentDeviceName()
+            )
         }
     }
 
     func refreshAudioOutputDeviceState() {
         activeOutputDeviceID = OutputDeviceMonitor.current()
+        activeOutputDeviceName = OutputDeviceMonitor.currentDeviceName()
+    }
+
+    private func persistCustomEQForCurrentDevice() {
+        guard !isSwitchingDeviceEQ else { return }
+        if let globalData = try? JSONEncoder().encode(customEQProfile) {
+            UserDefaults.standard.set(globalData, forKey: Self.globalEQDefaultsKey)
+        }
+        guard rememberEQPerDevice else { return }
+        let devKey = OutputDeviceMonitor.currentDeviceStorageKey()
+        perDeviceEQProfiles[devKey] = customEQProfile
+        if let dictData = try? JSONEncoder().encode(perDeviceEQProfiles) {
+            UserDefaults.standard.set(dictData, forKey: Self.perDeviceEQDefaultsKey)
+        }
+    }
+
+    private func handleSystemOutputDeviceChanged(deviceKey: String, deviceName: String) {
+        activeOutputDeviceID = OutputDeviceMonitor.current()
+        activeOutputDeviceName = deviceName
+        guard rememberEQPerDevice else { return }
+        isSwitchingDeviceEQ = true
+        defer { isSwitchingDeviceEQ = false }
+        if let savedForDevice = perDeviceEQProfiles[deviceKey] {
+            customEQProfile = savedForDevice
+        }
     }
 
     /// Real-time `AVAudioEngine` DSP preset (`汽水音效`).
     @Published var audioEffect: QishuiAudioEffect {
         didSet {
             UserDefaults.standard.set(audioEffect.rawValue, forKey: Self.audioEffectDefaultsKey)
-            engine?.applyAudioEffect(audioEffect)
+            engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
         }
     }
+
+    /// Real-time Karaoke Vocal Attenuation (`0.0` = 100% Original Vocal, `1.0` = Maximum Accompaniment / Vocal Cut).
+    @Published var vocalAttenuation: Float = 0 {
+        didSet {
+            let clamped = min(max(vocalAttenuation, 0), 1)
+            if abs(vocalAttenuation - clamped) > 0.001 {
+                vocalAttenuation = clamped
+                return
+            }
+            engine?.setVocalAttenuation(clamped)
+        }
+    }
+
+    var isVocalSingActive: Bool {
+        vocalAttenuation > 0.05
+    }
+
+    func toggleVocalSingMode() {
+        vocalAttenuation = isVocalSingActive ? 0.0 : 0.88
+    }
+
+    /// 10-band custom parametric EQ profile (`31Hz .. 16kHz` + Preamp + Bass Boost + Spatial Width).
+    @Published var customEQProfile: QishuiCustomEQProfile {
+        didSet {
+            engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
+            persistCustomEQForCurrentDevice()
+        }
+    }
+
+    /// Automatically remembers and switches 10-band EQ curves for each CoreAudio output device (`AirPods`, `Speakers`, `DAC`).
+    @Published var rememberEQPerDevice: Bool {
+        didSet {
+            UserDefaults.standard.set(rememberEQPerDevice, forKey: Self.rememberEQPerDeviceKey)
+            if rememberEQPerDevice {
+                persistCustomEQForCurrentDevice()
+            }
+        }
+    }
+
+    @Published private(set) var activeOutputDeviceName: String = OutputDeviceMonitor.currentDeviceName()
 
     /// Chorus / highlight segment `(start, duration)` in seconds for the active song.
     @Published private(set) var activeChorus: (start: TimeInterval, duration: TimeInterval)?
@@ -298,6 +367,12 @@ final class Player: ObservableObject {
     private static let danmakuDefaultsKey = "qishui.danmaku.enabled"
     private static let crossfadeDefaultsKey = "qishui.crossfade.seconds"
     private static let loudnessNormDefaultsKey = "qishui.loudnessNorm.enabled"
+    private static let globalEQDefaultsKey = "qishui.eq.globalProfile"
+    private static let perDeviceEQDefaultsKey = "qishui.eq.perDeviceProfiles"
+    private static let rememberEQPerDeviceKey = "qishui.eq.rememberPerDevice"
+
+    private var perDeviceEQProfiles: [String: QishuiCustomEQProfile] = [:]
+    private var isSwitchingDeviceEQ = false
 
     private var source: [any Playable] = []
     private let commands = MPRemoteCommandCenter.shared()
@@ -362,8 +437,33 @@ final class Player: ObservableObject {
         self.isDanmakuEnabled = UserDefaults.standard.object(forKey: Self.danmakuDefaultsKey) as? Bool ?? false
         self.crossfadeSeconds = min(max(UserDefaults.standard.object(forKey: Self.crossfadeDefaultsKey) as? Double ?? 0, 0), 12)
         self.isLoudnessNormalizationEnabled = UserDefaults.standard.object(forKey: Self.loudnessNormDefaultsKey) as? Bool ?? true
+        let rememberPerDev = UserDefaults.standard.object(forKey: Self.rememberEQPerDeviceKey) as? Bool ?? true
+        self.rememberEQPerDevice = rememberPerDev
+
+        let loadedPerDev: [String: QishuiCustomEQProfile] = {
+            guard let data = UserDefaults.standard.data(forKey: Self.perDeviceEQDefaultsKey),
+                  let dict = try? JSONDecoder().decode([String: QishuiCustomEQProfile].self, from: data) else {
+                return [:]
+            }
+            return dict
+        }()
+        self.perDeviceEQProfiles = loadedPerDev
+
+        let currentDevKey = OutputDeviceMonitor.currentDeviceStorageKey()
+        if rememberPerDev, let devProfile = loadedPerDev[currentDevKey] {
+            self.customEQProfile = devProfile
+        } else if let data = UserDefaults.standard.data(forKey: Self.globalEQDefaultsKey),
+                  let globalProf = try? JSONDecoder().decode(QishuiCustomEQProfile.self, from: data) {
+            self.customEQProfile = globalProf
+        } else {
+            self.customEQProfile = .flat
+        }
 
         Self.installRemoteCommandTargets(center: commands, box: WeakPlayerBox(self))
+
+        OutputDeviceMonitor.onDefaultDeviceChanged = { [weak self] devKey, devName in
+            self?.handleSystemOutputDeviceChanged(deviceKey: devKey, deviceName: devName)
+        }
 
         sessionObservers = [
             Task { [weak self] in
@@ -1030,6 +1130,8 @@ final class Player: ObservableObject {
         }
 
         loaded.setLoudnessNormalizationEnabled(isLoudnessNormalizationEnabled)
+        loaded.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
+        loaded.setVocalAttenuation(vocalAttenuation)
         loaded.volume = volume
         loaded.fadeMultiplier = isCrossfadingIn ? 0.08 : 1.0
         loaded.playbackRate = playbackRate

@@ -22,7 +22,7 @@ struct QishuiMacApp: App {
 
     var body: some Scene {
         let _ = AppLocalization.shared.language
-        WindowGroup(tr("气泡音")) {
+        WindowGroup("气泡音") {
             DesktopRootView()
                 .environment(model)
                 .environmentObject(model.session)

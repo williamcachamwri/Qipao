@@ -58,11 +58,13 @@ targets:
           - en
           - zh-Hans
           - zh-Hant
-        CFBundleDisplayName: Qipao
-        LSHasLocalizedDisplayName: true
+        CFBundleName: 气泡音
+        CFBundleDisplayName: 气泡音
+        LSHasLocalizedDisplayName: false
+        NSMicrophoneUsageDescription: "Qipao uses your microphone only when you start Song Recognition to identify music playing nearby."
     settings:
       base:
-        PRODUCT_NAME: Qipao
+        PRODUCT_NAME: 气泡音
         PRODUCT_MODULE_NAME: QishuiMac
         EXECUTABLE_NAME: QishuiMac
         PRODUCT_BUNDLE_IDENTIFIER: local.qishuimac.desktop

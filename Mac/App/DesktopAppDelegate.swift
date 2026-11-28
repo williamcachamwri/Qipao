@@ -63,12 +63,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     /// and every submenu item while hiding unlocalized OS-injected clutter (`AutoFill`, `Move & Resize`, Beta Feedback).
     func localizeMainMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
-        let appTitle = tr("气泡音")
+        let appTitle = "气泡音"
+        let lang = AppLocalization.shared.language
 
         for (index, topItem) in mainMenu.items.enumerated() {
             guard let submenu = topItem.submenu else { continue }
 
-            // 1. Application Menu (`Qipao` / `气泡音` / `氣泡音`)
+            // 1. Application Menu (Always `气泡音`, verbs localized to active language)
             if index == 0 {
                 topItem.title = appTitle
                 submenu.title = appTitle
@@ -79,13 +80,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                     }
                     switch sub.action {
                     case #selector(NSApplication.hide(_:)):
-                        sub.title = tr("隐藏气泡音")
+                        sub.title = lang == .en ? "Hide 气泡音" : (lang == .zhHant ? "隱藏 气泡音" : "隐藏 气泡音")
                     case #selector(NSApplication.hideOtherApplications(_:)):
                         sub.title = tr("隐藏其他")
                     case #selector(NSApplication.unhideAllApplications(_:)):
                         sub.title = tr("全部显示")
                     case #selector(NSApplication.terminate(_:)):
-                        sub.title = tr("退出气泡音")
+                        sub.title = lang == .en ? "Quit 气泡音" : (lang == .zhHant ? "結束 气泡音" : "退出 气泡音")
                     default:
                         break
                     }

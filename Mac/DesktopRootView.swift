@@ -66,6 +66,20 @@ struct DesktopRootView: View {
                     .environmentObject(library)
                     .environmentObject(player)
             }
+            .sheet(isPresented: $ui.showsSongRecognizerSheet) {
+                DesktopSongRecognizerSheet()
+                    .environmentObject(catalog)
+                    .environmentObject(library)
+                    .environmentObject(player)
+            }
+            .sheet(isPresented: $ui.showsListeningReportSheet) {
+                DesktopListeningReportSheet()
+                    .environmentObject(session)
+                    .environmentObject(catalog)
+                    .environmentObject(library)
+                    .environmentObject(player)
+                    .environmentObject(model.artwork)
+            }
             .onOpenURL { incomingURL in
                 Task {
                     await catalog.resolveAndOpenShareInput(

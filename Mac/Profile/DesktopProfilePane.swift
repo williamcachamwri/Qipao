@@ -215,6 +215,14 @@ struct DesktopProfilePane: View {
                 .buttonStyle(.plain)
                 .help(tr("刷新资料"))
 
+                Button {
+                    model.ui.showsListeningReportSheet = true
+                } label: {
+                    Label(tr("听歌报告"), systemImage: "chart.bar.xaxis")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
                 Button(tr("编辑资料")) {
                     showsEditProfile = true
                 }

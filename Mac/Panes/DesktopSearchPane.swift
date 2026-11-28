@@ -128,6 +128,14 @@ struct DesktopSearchPane: View {
             Spacer(minLength: 0)
 
             Button {
+                model.ui.showsSongRecognizerSheet = true
+            } label: {
+                Label(tr("听歌识曲"), systemImage: "waveform.circle")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+
+            Button {
                 model.ui.showsAIAssistantSheet = true
             } label: {
                 Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")

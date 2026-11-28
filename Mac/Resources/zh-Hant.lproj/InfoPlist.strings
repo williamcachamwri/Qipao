@@ -1,2 +1,3 @@
-"CFBundleName" = "氣泡音";
-"CFBundleDisplayName" = "氣泡音";
+"CFBundleName" = "气泡音";
+"CFBundleDisplayName" = "气泡音";
+"NSMicrophoneUsageDescription" = "气泡音仅在你主动开启「听歌识曲」时使用麦克风识别周围正在播放的音乐。";

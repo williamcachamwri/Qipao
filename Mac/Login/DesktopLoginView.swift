@@ -89,7 +89,7 @@ struct DesktopLoginView: View {
                 .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
 
             VStack(spacing: 4) {
-                Text(tr("气泡音"))
+                Text("气泡音")
                     .font(.system(size: 19, weight: .semibold))
                     .kerning(-0.3)
                     .foregroundStyle(.primary)

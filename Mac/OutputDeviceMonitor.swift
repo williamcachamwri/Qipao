@@ -16,6 +16,9 @@ enum OutputDeviceMonitor {
     private static var cachedDefaultID: AudioDeviceID?
     private static var cachedOutputDevices: [AudioOutputDeviceItem] = []
 
+    /// Invoked on `@MainActor` whenever the system default audio output device changes, passing `(deviceStorageKey, deviceDisplayName)`.
+    static var onDefaultDeviceChanged: ((_ deviceKey: String, _ deviceName: String) -> Void)?
+
     private static func ensureInitialized() {
         guard !isListening else { return }
         isListening = true
@@ -54,6 +57,7 @@ enum OutputDeviceMonitor {
     }
 
     private static func reloadCache() {
+        let previousDefault = cachedDefaultID
         let ids = queryDevices()
         let cur = queryCurrentDefault()
         cachedDeviceIDs = ids
@@ -66,6 +70,12 @@ enum OutputDeviceMonitor {
             out.append(AudioOutputDeviceItem(id: devID, name: name, isCurrentDefault: devID == cur))
         }
         cachedOutputDevices = out
+
+        if previousDefault != cur, cur != nil {
+            let key = currentDeviceStorageKey()
+            let name = currentDeviceName()
+            onDefaultDeviceChanged?(key, name)
+        }
     }
 
     /// Whether `device` is still one of the machine's audio devices.
@@ -87,6 +97,16 @@ enum OutputDeviceMonitor {
         }
         guard let cur = cachedDefaultID else { return tr("系统默认输出") }
         return deviceName(cur) ?? tr("系统默认输出")
+    }
+
+    /// Stable hardware UID (falling back to device name) used to remember custom 10-band EQ profiles per headphone/speaker.
+    static func currentDeviceStorageKey() -> String {
+        ensureInitialized()
+        if let cur = cachedDefaultID, let uid = deviceUID(cur), !uid.isEmpty {
+            return uid
+        }
+        let name = currentDeviceName()
+        return name.isEmpty ? "default-output" : name
     }
 
     static func availableOutputDevices() -> [AudioOutputDeviceItem] {
@@ -151,6 +171,21 @@ enum OutputDeviceMonitor {
         var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &cfName) == noErr,
               let unwrapped = cfName?.takeUnretainedValue() else {
+            return nil
+        }
+        return unwrapped as String
+    }
+
+    private static func deviceUID(_ deviceID: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var cfUID: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &cfUID) == noErr,
+              let unwrapped = cfUID?.takeUnretainedValue() else {
             return nil
         }
         return unwrapped as String

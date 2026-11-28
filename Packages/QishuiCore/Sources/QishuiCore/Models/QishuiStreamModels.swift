@@ -75,6 +75,231 @@ public enum QishuiAudioEffect: String, CaseIterable, Identifiable, Codable, Send
     }
 }
 
+// MARK: - Custom 10-Band Parametric Graphic EQ & Real-Time Vocal Karaoke DSP
+
+/// Built-in audiophile 10-band curves (`[31, 62, 125, 250, 500, 1K, 2K, 4K, 8K, 16K]` Hz).
+public enum QishuiCustomEQPreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case flat = "flat"
+    case harmanTarget = "harman"
+    case acoustic = "acoustic"
+    case vocalPresence = "vocal_presence"
+    case bassPunch = "bass_punch"
+    case electronicV = "electronic_v"
+    case lateNight = "late_night"
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .flat: return QishuiL10n.s("平坦原声")
+        case .harmanTarget: return QishuiL10n.s("哈曼曲线")
+        case .acoustic: return QishuiL10n.s("清亮原声")
+        case .vocalPresence: return QishuiL10n.s("人声贴耳")
+        case .bassPunch: return QishuiL10n.s("澎湃低频")
+        case .electronicV: return QishuiL10n.s("电音律动")
+        case .lateNight: return QishuiL10n.s("深夜柔和")
+        }
+    }
+
+    public var gainsDB: [Float] {
+        switch self {
+        case .flat:
+            return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        case .harmanTarget:
+            return [4.2, 3.6, 1.5, -0.6, -0.4, 0.5, 2.2, 3.0, 1.8, 1.2]
+        case .acoustic:
+            return [2.0, 1.8, 1.0, 0.4, 0.8, 1.2, 2.4, 2.8, 2.5, 1.8]
+        case .vocalPresence:
+            return [-1.8, -1.2, -0.4, 1.0, 2.4, 3.8, 4.0, 2.6, 1.2, 0.4]
+        case .bassPunch:
+            return [6.8, 5.6, 3.4, 1.0, -0.8, -0.4, 0.8, 1.6, 1.8, 1.2]
+        case .electronicV:
+            return [5.2, 4.4, 1.8, -1.2, -2.0, -0.8, 1.8, 3.6, 4.4, 3.8]
+        case .lateNight:
+            return [2.6, 2.0, 1.0, 0.4, 0.0, -0.6, -1.4, -2.4, -3.2, -4.0]
+        }
+    }
+}
+
+/// 10-band ISO octave parametric EQ profile (`31Hz .. 16kHz`) stored globally and per CoreAudio output device.
+public struct QishuiCustomEQProfile: Codable, Equatable, Sendable {
+    public static let frequencies: [Float] = [31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
+    public static let bandLabels: [String] = ["31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
+
+    public var isEnabled: Bool
+    public var preampDB: Float
+    public var bandGainsDB: [Float]
+    public var bassBoost: Float
+    public var spatialWidth: Float
+
+    public init(
+        isEnabled: Bool = false,
+        preampDB: Float = 0,
+        bandGainsDB: [Float] = Array(repeating: 0, count: 10),
+        bassBoost: Float = 0,
+        spatialWidth: Float = 0
+    ) {
+        self.isEnabled = isEnabled
+        self.preampDB = min(max(preampDB, -12), 12)
+        var normalized = Array(bandGainsDB.prefix(10)).map { min(max($0, -12), 12) }
+        while normalized.count < 10 { normalized.append(0) }
+        self.bandGainsDB = normalized
+        self.bassBoost = min(max(bassBoost, 0), 1)
+        self.spatialWidth = min(max(spatialWidth, 0), 1)
+    }
+
+    public static let flat = QishuiCustomEQProfile()
+
+    public mutating func applyPreset(_ preset: QishuiCustomEQPreset) {
+        isEnabled = true
+        bandGainsDB = preset.gainsDB
+    }
+
+    /// Computes final 10-band dB gains combining either the active 10-band custom curve or the 6-band `QishuiAudioEffect` preset.
+    public func resolvedTenBandGains(fallbackEffect: QishuiAudioEffect) -> [Float] {
+        var base: [Float]
+        if isEnabled {
+            base = bandGainsDB
+        } else {
+            let g6 = fallbackEffect.eqGainsDB
+            // Interpolate 6-band `[60, 150, 400, 1600, 4500, 11000]` onto 10-band `[31..16000]`
+            base = [
+                g6[0],
+                g6[0] * 0.92 + g6[1] * 0.08,
+                g6[1],
+                g6[1] * 0.35 + g6[2] * 0.65,
+                g6[2],
+                g6[2] * 0.35 + g6[3] * 0.65,
+                g6[3],
+                g6[4],
+                g6[4] * 0.45 + g6[5] * 0.55,
+                g6[5]
+            ]
+        }
+        if bassBoost > 0.001 {
+            base[0] += bassBoost * 5.5
+            base[1] += bassBoost * 4.2
+            base[2] += bassBoost * 2.0
+        }
+        return base.map { min(max($0, -15), 15) }
+    }
+}
+
+/// Real-time band-limited Mid/Side center vocal canceller & stereo spatial expander (`K歌 · 一键消原唱`).
+/// Preserves center kick drums & sub-bass (`< 175 Hz`) and airy highs (`> 5.8 kHz`) while attenuating
+/// center-panned lead vocals (`175 Hz .. 5.8 kHz`) cleanly without phasey bass loss.
+public struct QishuiVocalKaraokeDSP: Sendable {
+    private struct Biquad: Sendable {
+        let b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
+        var z1: Float = 0
+        var z2: Float = 0
+
+        static func lowPass(fc: Double, sampleRate: Double) -> Biquad {
+            let w0 = 2.0 * Double.pi * min(max(fc, 20.0), sampleRate * 0.45) / sampleRate
+            let cosW = cos(w0)
+            let alpha = sin(w0) / sqrt(2.0) // Butterworth Q = 1/sqrt(2)
+            let a0 = 1.0 + alpha
+            return Biquad(
+                b0: Float(((1.0 - cosW) * 0.5) / a0),
+                b1: Float((1.0 - cosW) / a0),
+                b2: Float(((1.0 - cosW) * 0.5) / a0),
+                a1: Float((-2.0 * cosW) / a0),
+                a2: Float((1.0 - alpha) / a0)
+            )
+        }
+
+        static func highPass(fc: Double, sampleRate: Double) -> Biquad {
+            let w0 = 2.0 * Double.pi * min(max(fc, 20.0), sampleRate * 0.45) / sampleRate
+            let cosW = cos(w0)
+            let alpha = sin(w0) / sqrt(2.0) // Butterworth Q = 1/sqrt(2)
+            let a0 = 1.0 + alpha
+            return Biquad(
+                b0: Float(((1.0 + cosW) * 0.5) / a0),
+                b1: Float(-(1.0 + cosW) / a0),
+                b2: Float(((1.0 + cosW) * 0.5) / a0),
+                a1: Float((-2.0 * cosW) / a0),
+                a2: Float((1.0 - alpha) / a0)
+            )
+        }
+
+        @inline(__always)
+        mutating func process(_ x: Float) -> Float {
+            let y = b0 * x + z1
+            z1 = b1 * x - a1 * y + z2
+            z2 = b2 * x - a2 * y
+            return y
+        }
+
+        mutating func reset() {
+            z1 = 0
+            z2 = 0
+        }
+    }
+
+    private var bassLP: Biquad
+    private var airHP: Biquad
+
+    public init(sampleRate: Double = 44_100) {
+        let sr = max(sampleRate, 8_000)
+        // True 2nd-order Butterworth biquads (RBJ Audio EQ Cookbook):
+        // - Low-pass < 150 Hz preserves center kick drum & bass guitar (-31 dB at 880 Hz)
+        // - High-pass > 7.5 kHz preserves crisp stereo/center air (-37 dB at 880 Hz, zero low/mid phase leakage!)
+        self.bassLP = .lowPass(fc: 150.0, sampleRate: sr)
+        self.airHP = .highPass(fc: 7_500.0, sampleRate: sr)
+    }
+
+    public mutating func reset() {
+        bassLP.reset()
+        airHP.reset()
+    }
+
+    /// Processes planar stereo float samples in place.
+    public mutating func processStereo(
+        left: UnsafeMutablePointer<Float>,
+        right: UnsafeMutablePointer<Float>,
+        frameCount: Int,
+        vocalAttenuation: Float,
+        spatialWidth: Float
+    ) {
+        let atten = min(max(vocalAttenuation, 0), 1)
+        let width = min(max(spatialWidth, 0), 1)
+        guard atten > 0.002 || width > 0.002 else { return }
+
+        let vocalKeep = 1.0 - (atten * 0.98)
+        let sideGain = (1.0 + width * 0.55) * (1.0 + atten * 0.12)
+        var lp = bassLP
+        var hp = airHP
+
+        for i in 0..<frameCount {
+            let l = left[i]
+            let r = right[i]
+            let mid = 0.5 * (l + r)
+            let side = 0.5 * (l - r)
+
+            let preservedMid = lp.process(mid) + hp.process(mid)
+            let midVocal = mid - preservedMid
+            let newMid = preservedMid + (midVocal * vocalKeep)
+            let newSide = side * sideGain
+
+            var outL = newMid + newSide
+            var outR = newMid - newSide
+
+            if abs(outL) > 0.92 {
+                outL = outL > 0 ? (0.92 + 0.08 * tanh((outL - 0.92) * 4.0)) : (-0.92 + 0.08 * tanh((outL + 0.92) * 4.0))
+            }
+            if abs(outR) > 0.92 {
+                outR = outR > 0 ? (0.92 + 0.08 * tanh((outR - 0.92) * 4.0)) : (-0.92 + 0.08 * tanh((outR + 0.92) * 4.0))
+            }
+
+            left[i] = outL
+            right[i] = outR
+        }
+
+        bassLP = lp
+        airHP = hp
+    }
+}
+
 /// Selectable Qishui audio quality tiers (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
 public enum QishuiAudioQuality: String, CaseIterable, Identifiable, Codable, Sendable {
     case medium = "medium"

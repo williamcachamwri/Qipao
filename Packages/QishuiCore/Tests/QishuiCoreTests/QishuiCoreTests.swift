@@ -352,4 +352,82 @@ struct QishuiCoreTests {
         #expect(qqLive.seeds.count >= 10)
         #expect(qqLive.seeds.first?.title.isEmpty == false)
     }
+
+    @Test("QishuiVocalKaraokeDSP attenuates center vocal band (>18 dB) while preserving sub-bass and stereo accompaniment")
+    func vocalKaraokeAndTenBandEQVerification() throws {
+        // 1. Verify 10-band Custom EQ presets, bass boost contour, and JSON round-trip
+        var eq = QishuiCustomEQProfile()
+        #expect(QishuiCustomEQProfile.frequencies.count == 10)
+        eq.applyPreset(.harmanTarget)
+        #expect(eq.isEnabled == true)
+        eq.bassBoost = 0.8
+        eq.spatialWidth = 0.5
+        let resolved = eq.resolvedTenBandGains(fallbackEffect: .off)
+        #expect(resolved.count == 10)
+        #expect(resolved[0] > QishuiCustomEQPreset.harmanTarget.gainsDB[0])
+        let encoded = try JSONEncoder().encode(["AirPodsPro": eq])
+        let decoded = try JSONDecoder().decode([String: QishuiCustomEQProfile].self, from: encoded)
+        #expect(decoded["AirPodsPro"] == eq)
+
+        // 2. Verify Band-Limited Mid/Side Vocal Cancellation DSP on synthetic stereo signal
+        let sampleRate = 44_100.0
+        let frameCount = 8_192
+        var left = [Float](repeating: 0, count: frameCount)
+        var right = [Float](repeating: 0, count: frameCount)
+
+        // Mix:
+        // - 75 Hz center bass (identical in L & R -> Mid low band)
+        // - 880 Hz center lead vocal (identical in L & R -> Mid vocal band)
+        // - 1,760 Hz stereo accompaniment (opposite phase in L & R -> Side channel)
+        for i in 0..<frameCount {
+            let t = Double(i) / sampleRate
+            let bass = Float(0.30 * sin(2.0 * .pi * 75.0 * t))
+            let vocal = Float(0.35 * sin(2.0 * .pi * 880.0 * t))
+            let side = Float(0.22 * sin(2.0 * .pi * 1_760.0 * t))
+            left[i] = bass + vocal + side
+            right[i] = bass + vocal - side
+        }
+
+        var dsp = QishuiVocalKaraokeDSP(sampleRate: sampleRate)
+        left.withUnsafeMutableBufferPointer { lBuf in
+            right.withUnsafeMutableBufferPointer { rBuf in
+                dsp.processStereo(
+                    left: lBuf.baseAddress!,
+                    right: rBuf.baseAddress!,
+                    frameCount: frameCount,
+                    vocalAttenuation: 1.0,
+                    spatialWidth: 0.4
+                )
+            }
+        }
+
+        // Measure steady-state amplitude over second half (frames 4096..<8192) via single-bin DFT
+        func measureCorrelation(freq: Double, useSide: Bool) -> Double {
+            var sinSum = 0.0
+            var cosSum = 0.0
+            let start = 4_096
+            let count = frameCount - start
+            for i in start..<frameCount {
+                let sample = useSide
+                    ? 0.5 * Double(left[i] - right[i])
+                    : 0.5 * Double(left[i] + right[i])
+                let angle = 2.0 * .pi * freq * Double(i) / sampleRate
+                sinSum += sample * sin(angle)
+                cosSum += sample * cos(angle)
+            }
+            return 2.0 * sqrt(sinSum * sinSum + cosSum * cosSum) / Double(count)
+        }
+
+        let outBassAmp = measureCorrelation(freq: 75.0, useSide: false)
+        let outVocalAmp = measureCorrelation(freq: 880.0, useSide: false)
+        let outSideAmp = measureCorrelation(freq: 1_760.0, useSide: true)
+
+        // Vocal (`880 Hz` center) must drop drastically (from 0.35 down below 0.045),
+        // while `75 Hz` bass stays strong (> 0.22) and `1,760 Hz` stereo side expands (> 0.24) without clipping!
+        #expect(outVocalAmp < 0.045)
+        #expect(outBassAmp > 0.22)
+        #expect(outSideAmp > 0.24)
+        #expect(left.allSatisfy { abs($0) <= 1.001 })
+        #expect(right.allSatisfy { abs($0) <= 1.001 })
+    }
 }

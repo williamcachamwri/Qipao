@@ -7,9 +7,10 @@ struct DesktopCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
-        let _ = AppLocalization.shared.language
+        let lang = AppLocalization.shared.language
+        let aboutLabel = lang == .en ? "About 气泡音" : (lang == .zhHant ? "關於 气泡音" : "关于 气泡音")
         CommandGroup(replacing: .appInfo) {
-            Button(tr("关于气泡音")) {
+            Button(aboutLabel) {
                 NSApp.activate(ignoringOtherApps: true)
                 model.ui.openSettings(tab: .about)
             }
@@ -27,7 +28,7 @@ struct DesktopCommands: Commands {
                 model.ui.openSettings(tab: .shortcuts)
             }
             Divider()
-            Button(tr("关于气泡音")) {
+            Button(aboutLabel) {
                 NSApp.activate(ignoringOtherApps: true)
                 model.ui.openSettings(tab: .about)
             }
@@ -120,6 +121,11 @@ private struct DesktopPlaybackCommands: Commands {
             .keyboardShortcut("g", modifiers: [.command, .option])
             .disabled(model.player.effectiveChorus == nil)
 
+            Button(tr("K歌伴奏模式")) {
+                model.player.toggleVocalSingMode()
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+
             Button(tr("喜欢 / 取消喜欢当前歌曲")) {
                 if let current = model.player.current {
                     model.library.toggleFavorite(current)
@@ -192,6 +198,11 @@ private struct DesktopNavigationCommands: Commands {
                 model.ui.showsOpenLinkSheet = true
             }
             .keyboardShortcut("u", modifiers: .command)
+
+            Button(tr("听歌识曲…")) {
+                model.ui.showsSongRecognizerSheet = true
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
 
             Divider()
 

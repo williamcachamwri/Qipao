@@ -135,6 +135,8 @@ final class DesktopUIState {
     var sheet: DesktopSheet?
     var showsOpenLinkSheet = false
     var showsAIAssistantSheet = false
+    var showsSongRecognizerSheet = false
+    var showsListeningReportSheet = false
     var playlistTarget: DesktopPlaylistTarget?
     var posterTarget: DesktopPosterTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics
