@@ -160,6 +160,11 @@ private struct DesktopPlaybackCommands: Commands {
                 model.floatingLyrics.setLocked(!model.lyricsPrefs.desktopLyricsLocked)
             }
             .keyboardShortcut("l", modifiers: [.command, .option])
+
+            Button(tr("开启 / 关闭程序坞迷你播放器")) {
+                model.dockPlayer.toggle()
+            }
+            .keyboardShortcut("d", modifiers: [.command, .option, .shift])
         }
     }
 }

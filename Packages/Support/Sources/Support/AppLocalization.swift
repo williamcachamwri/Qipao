@@ -1667,6 +1667,29 @@ public enum QipaoL10n {
         "Sparkle Appcast 订阅源": ("Sparkle Appcast 訂閱源", "Sparkle Appcast Feed"),
         "下载更新包": ("下載更新套件", "Download Update"),
         "同步无损音质、红心歌单与云端听歌记录": ("同步無損音質、紅心歌單與雲端聽歌紀錄", "Syncs lossless audio, liked playlists, and listening history"),
-        "二维码已过期": ("QR Code 已過期", "QR Code Expired")
+        "二维码已过期": ("QR Code 已過期", "QR Code Expired"),
+
+        // Embedded macOS Dock Liquid Glass Mini-Player (`Mac/DockPlayer/`)
+        "打开气泡音主窗口": ("打開氣泡音主視窗", "Open Qipao Main Window"),
+        "左侧图标样式": ("左側圖示樣式", "Leading Icon Style"),
+        "气泡音图标": ("氣泡音圖示", "Qipao App Icon"),
+        "退出程序坞内嵌模式": ("退出 Dock 內嵌模式", "Exit Dock Mini Player"),
+        "开启 / 关闭程序坞迷你播放器": ("開啟 / 關閉 Dock 迷你播放器", "Toggle Dock Mini Player"),
+        "程序坞内嵌播放器": ("Dock 內嵌播放器", "Dock Mini Player"),
+        "在程序坞内嵌迷你播放器": ("在 Dock 內嵌迷你播放器", "Embed Mini Player in Dock"),
+        "在 Dock 栏内直接显示封面、歌名、切歌控制与动态音浪（⌘⌥⇧D）": ("在 Dock 列內直接顯示封面、歌名、切歌控制與動態音浪（⌘⌥⇧D）", "Display artwork, track title, playback controls & live waveform inside the macOS Dock (⌘⌥⇧D)"),
+        "启用后将在 macOS 程序坞预留专属槽位并嵌入 Liquid Glass 迷你播放器胶囊，实时跟随程序坞缩放与自动隐藏；关闭后自动恢复原始程序坞布局。": (
+            "啟用後將在 macOS Dock 預留專屬槽位並嵌入 Liquid Glass 迷你播放器膠囊，即時跟隨 Dock 縮放與自動隱藏；關閉後自動恢復原始 Dock 佈局。",
+            "Reserves dedicated space inside the macOS Dock for a concentric Liquid Glass mini-player pill that tracks Dock magnification and auto-hide in real time. Turning this off restores your original Dock layout."
+        ),
+        "胶囊宽度槽位": ("膠囊寬度槽位", "Pill Width"),
+        "调整程序坞内预留的宽度跨度": ("調整 Dock 內預留的寬度跨度", "Adjust the horizontal slot span reserved in the Dock"),
+        "紧凑槽位": ("緊湊槽位", "Compact"),
+        "标准槽位": ("標準槽位", "Standard"),
+        "宽敞槽位": ("寬敞槽位", "Wide"),
+        "在胶囊左侧显示当前播放歌曲封面或固定应用图标": ("在膠囊左側顯示目前播放歌曲封面或固定應用圖示", "Choose between current album artwork or the Qipao icon on the left"),
+        "辅助功能精准对齐": ("輔助使用精準對齊", "Accessibility Pixel-Lock"),
+        "授权辅助功能后可实时像素级跟随程序坞缩放、位移与自动隐藏": ("授權輔助使用後可即時像素級跟隨 Dock 縮放、位移與自動隱藏", "Grant Accessibility access to follow Dock magnification, position, and auto-hide with pixel accuracy"),
+        "前往授权…": ("前往授權…", "Grant Access…")
     ]
 }

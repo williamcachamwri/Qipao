@@ -11,7 +11,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://swift.org)
 [![Arch](https://img.shields.io/badge/arch-Apple%20Silicon%20(arm64)-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
 [![CI](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml/badge.svg)](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml)
-[![Sparkle](https://img.shields.io/badge/updater-Sparkle%20Appcast%20(Keyless)-111111)](appcast.xml)
+[![Sparkle](https://img.shields.io/badge/updater-Sparkle%202%20(EdDSA)-111111)](appcast.xml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
 
 **[简体中文](README.md)** · **[繁體中文](README.zh-TW.md)** · **English**
@@ -54,6 +54,7 @@
 
 ### Lyrics, Turntable & Visual Craft
 - **Multi-Source Word-Synced Karaoke Lyrics**: Official Qipao `KRC` word-level timing + bilingual translations, automatically falling back to `AMLL TTML`, NetEase `YRC`, QQ Music `QRC`, and `LRCLIB`, with `±5.0s` offset and `16–44pt` font sizing in Settings.
+- **Embedded macOS Dock Mini-Player (`程序坞内嵌播放器`)**: Reserves native `spacer-tile` slots directly inside the macOS Dock with zero running-indicator dot (`•`), pixel-locked in real time via `AXUIElement` across Dock magnification, resizing, and auto-hide; offers **Compact** (`2`-tile blurred cover aura + `2 × 2` quick matrix with cutout Qipao glyph), **Standard** (`3`-tile track title + `⏮ ⏯ ⏭ ♥` + luminous progress hairline), and **Wide** (`4`-tile live `m:ss` clock + Desktop Lyrics & Favorite action suite) layouts, restoring your exact original Dock layout when disabled.
 - **Desktop Floating Lyrics & Menu Bar Player**: Always-on-top translucent karaoke overlay across full-screen Spaces (with click-through lock) plus live lyrics and mini player controls in the macOS status bar.
 - **180g Audiophile Vinyl Turntable**: 33⅓ RPM micro-groove platter with specular vinyl sheen and an articulated S-curve metallic gimbal tonearm.
 - **Collision-Free Atmosphere Danmaku (`气氛弹幕`)**: Pixel-accurate multi-lane scheduler floating top song comments across Now Playing with hover-to-pause and 1-click like.
@@ -64,7 +65,7 @@
 - **Full Inline Comments & Lightbox**: Unpaginated comment streaming, Hot/Newest sorting, full Douyin + Qipao emoji catalog, `scene=1` photo replies, and native zoom/rotate gallery lightbox.
 - **Listen Together (`一起听`) & Share Links**: Timestamp-aligned real-time listening rooms and automatic clipboard detection for Qipao/Douyin share links.
 - **Cloud Profile & Sonic Archive (`听歌报告`)**: QR login via Qipao or Douyin, `>1,500h` mobile listening-time sync, Douyin favorites/following/followers sync, privacy & blocklist management, and a monochrome editorial 24-hour acoustic wave report with `@3x` PNG export.
-- **Live 3-Language UI & Keyless Sparkle Appcast**: Instant runtime switching across **Simplified Chinese (`简体中文`)**, **Traditional Chinese (`繁體中文`)**, and **English** (while keeping the canonical `气泡音.app` bundle name), plus certificate-free Sparkle `appcast.xml` update checks.
+- **Live 3-Language UI & Native Sparkle 2 Auto-Updater**: Instant runtime switching across **Simplified Chinese (`简体中文`)**, **Traditional Chinese (`繁體中文`)**, and **English** (while keeping the canonical `气泡音.app` bundle name), plus official **Sparkle 2.10** (`EdDSA` signature verification + persistent code-signing identity preserving macOS TCC permissions across in-place updates).
 
 ---
 
@@ -82,6 +83,7 @@
 | Like / Unlike Current Song | `⌘L` |
 | Toggle Lyrics / Comments / Queue Side Panel | `⌘⇧L` / `⌘⇧K` / `⌘⇧Q` |
 | Toggle / Lock Desktop Floating Lyrics | `⌘⇧D` / `⌘⌥L` |
+| Toggle Embedded Dock Mini-Player | `⌘⌥⇧D` |
 | Search / For You / Discover | `⌘F` / `⌘1` / `⌘2` |
 | Liked Songs / Playlists / Profile | `⌘3` / `⌘4` / `⌘0` |
 | Import Local Audio Files | `⌘I` |

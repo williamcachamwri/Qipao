@@ -129,6 +129,7 @@ struct DesktopSettingsView: View {
     private var generalSection: some View {
         @Bindable var appLoc = AppLocalization.shared
         @Bindable var mbPrefs = model.menuBarPrefs
+        @Bindable var dockPrefs = model.dockPlayerPrefs
 
         return VStack(alignment: .leading, spacing: 32) {
             SettingsSection(title: "语言与外观") {
@@ -183,6 +184,69 @@ struct DesktopSettingsView: View {
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                    }
+                }
+            }
+
+            SettingsSection(
+                title: "程序坞内嵌播放器",
+                footer: "启用后将在 macOS 程序坞预留专属槽位并嵌入 Liquid Glass 迷你播放器胶囊，实时跟随程序坞缩放与自动隐藏；关闭后自动恢复原始程序坞布局。"
+            ) {
+                SettingsRow(
+                    title: "在程序坞内嵌迷你播放器",
+                    subtitle: "在 Dock 栏内直接显示封面、歌名、切歌控制与动态音浪（⌘⌥⇧D）"
+                ) {
+                    Toggle("", isOn: $dockPrefs.isEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                if dockPrefs.isEnabled {
+                    SettingsDivider()
+
+                    SettingsRow(
+                        title: "左侧图标样式",
+                        subtitle: "在胶囊左侧显示当前播放歌曲封面或固定应用图标"
+                    ) {
+                        Picker("", selection: $dockPrefs.iconStyle) {
+                            Text(tr("歌曲封面")).tag(DockMiniPlayerIconStyle.albumArtwork)
+                            Text(tr("气泡音图标")).tag(DockMiniPlayerIconStyle.appIcon)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    SettingsDivider()
+
+                    SettingsRow(
+                        title: "胶囊宽度槽位",
+                        subtitle: "调整程序坞内预留的宽度跨度"
+                    ) {
+                        Picker("", selection: $dockPrefs.widthPreset) {
+                            Text(tr("紧凑槽位")).tag(DockMiniPlayerWidthPreset.compact)
+                            Text(tr("标准槽位")).tag(DockMiniPlayerWidthPreset.standard)
+                            Text(tr("宽敞槽位")).tag(DockMiniPlayerWidthPreset.wide)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    if !model.dockPlayer.isAccessibilityTrusted {
+                        SettingsDivider()
+
+                        SettingsRow(
+                            title: "辅助功能精准对齐",
+                            subtitle: "授权辅助功能后可实时像素级跟随程序坞缩放、位移与自动隐藏"
+                        ) {
+                            Button(tr("前往授权…")) {
+                                model.dockPlayer.requestAccessibilityPermission()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
                 }
             }
@@ -444,6 +508,8 @@ struct DesktopSettingsView: View {
         lyricsPrefs.desktopLyricsPaletteRaw = "classicCrimson"
         model.floatingLyrics.setLocked(false)
         model.menuBarPrefs.resetDefaultHotKeys()
+        model.dockPlayerPrefs.iconStyle = .albumArtwork
+        model.dockPlayerPrefs.widthPreset = .compact
     }
 }
 

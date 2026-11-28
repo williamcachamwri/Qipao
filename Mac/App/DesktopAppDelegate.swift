@@ -54,6 +54,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         for token in [languageObserver, menuActiveObserver, menuTrackingObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(token)
         }
+        model.dockPlayer.teardownOnQuit()
         model.menuBar.teardown()
         model.floatingLyrics.hide()
         model.session.shutdown()
@@ -300,6 +301,14 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(lockItem)
         }
 
+        let dockMiniItem = item(
+            "程序坞内嵌播放器",
+            action: #selector(toggleDockMiniPlayer),
+            enabled: true
+        )
+        dockMiniItem.state = model.dockPlayerPrefs.isEnabled ? .on : .off
+        menu.addItem(dockMiniItem)
+
         menu.addItem(.separator())
 
         let repeatItem = item(
@@ -343,6 +352,10 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleDesktopLyricsLock() {
         model.floatingLyrics.setLocked(!model.lyricsPrefs.desktopLyricsLocked)
+    }
+
+    @objc private func toggleDockMiniPlayer() {
+        model.dockPlayer.toggle()
     }
 
     @objc private func cycleRepeatMode() { model.player.cycleRepeatMode() }

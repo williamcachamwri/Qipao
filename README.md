@@ -11,7 +11,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://swift.org)
 [![Arch](https://img.shields.io/badge/arch-Apple%20Silicon%20(arm64)-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
 [![CI](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml/badge.svg)](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml)
-[![Sparkle](https://img.shields.io/badge/updater-Sparkle%20Appcast%20(无证书)-111111)](appcast.xml)
+[![Sparkle](https://img.shields.io/badge/updater-Sparkle%202%20(EdDSA)-111111)](appcast.xml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
 
 **简体中文** · **[繁體中文](README.zh-TW.md)** · **[English](README.en.md)**
@@ -54,6 +54,7 @@
 
 ### 沉浸播放舞台、黑胶唱机与全场景歌词
 - **多源逐字卡拉 OK 歌词**：优先采用汽水音乐官方逐字 `KRC` 歌词与双语译文，缺失时自动回退匹配 `AMLL TTML`、网易云 `YRC`、QQ 音乐 `QRC` 与 `LRCLIB`，支持设置页 `16–44pt` 字号调节与 `±5.0s` 时间轴微调。
+- **程序坞内嵌迷你播放器（`程序坞内嵌播放器`）**：在 macOS 程序坞（Dock）内原生预留专属槽位并无痕隐藏底部运行圆点，通过 `AXUIElement` 像素级实时跟随程序坞缩放、位移与自动隐藏；提供**紧凑**（双槽位高斯封面晕染 + `2 × 2` 快捷矩阵）、**标准**（三槽位歌名 + `⏮ ⏯ ⏭ ♥` + 流光进度细线）与**宽敞**（四槽位实时时钟 + 桌面词与收藏快捷组）三档渐进式布局，关闭后百分百无损恢复原始程序坞。
 - **桌面悬浮歌词与菜单栏歌词**：支持跨全屏空间的置顶卡拉 OK 悬浮窗（支持鼠标点击穿透锁定），以及顶部 macOS 状态栏实时歌词与迷你播放器弹窗。
 - **180g 物理微纹黑胶唱机**：33⅓ RPM 高精度动态光影唱片转盘与三维 S 型金属万向节循迹唱臂，随时一键切换经典高清方形封面。
 - **零碰撞热评气氛弹幕（`气氛弹幕`）**：精确计算每条胶囊像素宽度与轨道累积间距，杜绝弹幕重叠；支持鼠标悬停驻留与一键红心点赞。
@@ -64,7 +65,7 @@
 - **全量内嵌歌曲评论与多图灯箱**：自动流式加载全部热评与最新评论（无需繁琐点击加载更多），完整内置抖音 + 汽水全套表情包、支持发送带图评论（`scene=1`）及多图缩放旋转预览灯箱。
 - **好友「一起听」与口令解析**：支持创建实时时间戳对齐的同步听歌房间，以及启动时自动识别剪贴板中的汽水/抖音分享口令（`⌘U`）。
 - **个人主页与极简听歌档案（`听歌报告`）**：支持汽水音乐或抖音扫码登录、同步手机端 `1,500+` 小时真实累计听歌时长、抖音收藏/关注/粉丝双场景互通、隐私与黑名单管理，以及无 AI 廉价卡片感的黑白瑞士排版 24 小时声波听歌报告（支持导出 `@3x` 高清长图）。
-- **三语实时热切换与无证书 Sparkle 更新**：支持**简体中文**、**繁體中文**、**English** 界面与系统菜单栏实时无缝切换（应用包名始终保持原生 **`气泡音.app`**），并内置免开发者证书的 Sparkle `appcast.xml` 版本检测。
+- **三语实时热切换与原生 Sparkle 2 自动更新**：支持**简体中文**、**繁體中文**、**English** 界面与系统菜单栏实时无缝切换（应用包名始终保持原生 **`气泡音.app`**），并集成官方 **Sparkle 2.10**（`EdDSA` 签名校验 + 固定代码签名证书无损保留系统隐私权限）一键下载安装并重启升级。
 
 ---
 
@@ -82,6 +83,7 @@
 | 喜欢 / 取消喜欢当前歌曲 | `⌘L` |
 | 展开或收起 歌词 / 评论 / 播放队列 侧栏 | `⌘⇧L` / `⌘⇧K` / `⌘⇧Q` |
 | 开启关闭桌面歌词 / 锁定鼠标穿透 | `⌘⇧D` / `⌘⌥L` |
+| 开启 / 关闭程序坞内嵌迷你播放器 | `⌘⌥⇧D` |
 | 搜索 / 推荐 / 发现 | `⌘F` / `⌘1` / `⌘2` |
 | 我喜欢的音乐 / 歌单 / 个人主页 | `⌘3` / `⌘4` / `⌘0` |
 | 导入本地音频文件 | `⌘I` |

@@ -11,7 +11,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://swift.org)
 [![Arch](https://img.shields.io/badge/arch-Apple%20Silicon%20(arm64)-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
 [![CI](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml/badge.svg)](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml)
-[![Sparkle](https://img.shields.io/badge/updater-Sparkle%20Appcast%20(免憑證)-111111)](appcast.xml)
+[![Sparkle](https://img.shields.io/badge/updater-Sparkle%202%20(EdDSA)-111111)](appcast.xml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
 
 **[简体中文](README.md)** · **繁體中文** · **[English](README.en.md)**
@@ -54,6 +54,7 @@
 
 ### 沉浸播放舞台、黑膠唱機與全場景歌詞
 - **多源逐字卡拉 OK 歌詞**：優先採用汽水音樂官方逐字 `KRC` 歌詞與雙語譯文，缺失時自動回退比對 `AMLL TTML`、網易雲 `YRC`、QQ 音樂 `QRC` 與 `LRCLIB`，支援設定頁 `16–44pt` 字級調節與 `±5.0s` 時間軸微調。
+- **Dock 內嵌迷你播放器（`Dock 內嵌播放器`）**：在 macOS Dock 內原生預留專屬槽位並無痕隱藏底部執行圓點，透過 `AXUIElement` 像素級即時跟隨 Dock 縮放、位移與自動隱藏；提供**緊湊**（雙槽位高斯封面暈染 + `2 × 2` 快捷矩陣）、**標準**（三槽位歌名 + `⏮ ⏯ ⏭ ♥` + 流光進度細線）與**寬敞**（四槽位即時時鐘 + 桌面詞與收藏快捷組）三檔漸進式佈局，關閉後百分百無損恢復原始 Dock 排列。
 - **桌面懸浮歌詞與選單列歌詞**：支援跨全螢幕空間的置頂卡拉 OK 懸浮窗（支援滑鼠點擊穿透鎖定），以及頂部 macOS 狀態列即時歌詞與迷你播放器彈窗。
 - **180g 實體微紋黑膠唱機**：33⅓ RPM 高精度動態光影唱片轉盤與三維 S 型金屬萬向節循跡唱臂，隨時一鍵切換經典高畫質方形封面。
 - **零碰撞熱評氣氛彈幕（`氣氛彈幕`）**：精確計算每條膠囊像素寬度與軌道累積間距，杜絕彈幕重疊；支援滑鼠懸停駐留與一鍵按讚。
@@ -64,7 +65,7 @@
 - **全量內嵌歌曲評論與多圖燈箱**：自動串流載入全部熱評與最新評論（無需繁瑣點擊載入更多），完整內建抖音 + 汽水全套表情包、支援傳送附圖評論（`scene=1`）及多圖縮放旋轉預覽燈箱。
 - **好友「一起聽」與口令解析**：支援建立即時時間戳記對齊的同步聽歌房間，以及啟動時自動辨識剪貼簿中的汽水/抖音分享口令（`⌘U`）。
 - **個人主頁與極簡聽歌檔案（`聽歌報告`）**：支援汽水音樂或抖音掃碼登入、同步手機端 `1,500+` 小時真實累計聽歌時長、抖音收藏/關注/粉絲雙場景互通、隱私與黑名單管理，以及無 AI 廉價卡片感的黑白瑞士排版 24 小時聲波聽歌報告（支援匯出 `@3x` 高畫質長圖）。
-- **三語即時熱切換與免憑證 Sparkle 更新**：支援**简体中文**、**繁體中文**、**English** 介面與系統選單列即時無縫切換（應用程式套件名稱始終保持原生 **`气泡音.app`**），並內建免開發者憑證的 Sparkle `appcast.xml` 版本偵測。
+- **三語即時熱切換與原生 Sparkle 2 自動更新**：支援**简体中文**、**繁體中文**、**English** 介面與系統選單列即時無縫切換（應用程式套件名稱始終保持原生 **`气泡音.app`**），並整合官方 **Sparkle 2.10**（`EdDSA` 簽章驗證 + 固定程式碼簽章憑證無損保留系統隱私權限）一鍵下載安裝並重啟升級。
 
 ---
 
@@ -82,6 +83,7 @@
 | 喜歡 / 取消喜歡目前歌曲 | `⌘L` |
 | 展開或收起 歌詞 / 評論 / 播放佇列 側欄 | `⌘⇧L` / `⌘⇧K` / `⌘⇧Q` |
 | 開啟關閉桌面歌詞 / 鎖定滑鼠穿透 | `⌘⇧D` / `⌘⌥L` |
+| 開啟 / 關閉 Dock 內嵌迷你播放器 | `⌘⌥⇧D` |
 | 搜尋 / 推薦 / 發現 | `⌘F` / `⌘1` / `⌘2` |
 | 我喜歡的音樂 / 歌單 / 個人主頁 | `⌘3` / `⌘4` / `⌘0` |
 | 匯入本機音訊檔案 | `⌘I` |

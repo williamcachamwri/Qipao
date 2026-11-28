@@ -16,6 +16,8 @@ final class DesktopAppModel {
     let floatingLyrics = DesktopFloatingLyricsController()
     let menuBar = DesktopMenuBarController()
     let menuBarPrefs = DesktopMenuBarPreferences.shared
+    let dockPlayer = DesktopDockMiniPlayerController()
+    let dockPlayerPrefs = DesktopDockMiniPlayerPreferences.shared
     let listenTogether = ListenTogetherController()
     let updater = SparkleUpdaterController()
 
@@ -39,6 +41,7 @@ final class DesktopAppModel {
         }
         floatingLyrics.bind(player: player, lyrics: lyrics, prefs: lyricsPrefs)
         menuBar.bind(model: self)
+        dockPlayer.bind(model: self)
     }
 
     func bootstrap() async {
