@@ -361,18 +361,22 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.videoID = QipaoFlexibleDecode.string(from: c, forKey: .videoID)
             ?? QipaoFlexibleDecode.string(from: c, forKey: .id)
             ?? ""
-        self.type = (try? c.decodeIfPresent(String.self, forKey: .type))
-            ?? (try? c.decodeIfPresent(String.self, forKey: .mediaType))
-            ?? "ugc_video"
-        self.title = (try? c.decodeIfPresent(String.self, forKey: .title))
-            ?? (try? c.decodeIfPresent(String.self, forKey: .name))
-            ?? ""
-        self.coverURLInfo = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .coverURLInfo)
-        self.imageURLInfo = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .imageURLInfo)
-        self.artists = try? c.decodeIfPresent([QipaoArtist].self, forKey: .artists)
-        self.owner = (try? c.decodeIfPresent(QipaoUserProfile.self, forKey: .owner))
-            ?? (try? c.decodeIfPresent(QipaoUserProfile.self, forKey: .author))
-            ?? (try? c.decodeIfPresent(QipaoUserProfile.self, forKey: .userInfo))
+        let typeA = try? c.decode(String.self, forKey: .type)
+        let typeB = try? c.decode(String.self, forKey: .mediaType)
+        self.type = typeA ?? typeB ?? "ugc_video"
+        let titleA = try? c.decode(String.self, forKey: .title)
+        let titleB = try? c.decode(String.self, forKey: .name)
+        self.title = titleA ?? titleB ?? ""
+        self.coverURLInfo = try? c.decode(QipaoURLInfo.self, forKey: .coverURLInfo)
+        self.imageURLInfo = try? c.decode(QipaoURLInfo.self, forKey: .imageURLInfo)
+        self.artists = try? c.decode([QipaoArtist].self, forKey: .artists)
+        if let o = try? c.decode(QipaoUserProfile.self, forKey: .owner) {
+            self.owner = o
+        } else if let o = try? c.decode(QipaoUserProfile.self, forKey: .author) {
+            self.owner = o
+        } else {
+            self.owner = try? c.decode(QipaoUserProfile.self, forKey: .userInfo)
+        }
         self.album = try? c.decodeIfPresent(QipaoAlbum.self, forKey: .album)
         self.durationMs = QipaoFlexibleDecode.int(from: c, forKey: .durationMs)
         self.vid = QipaoFlexibleDecode.string(from: c, forKey: .vid)

@@ -872,10 +872,15 @@ extension QipaoMusicWallResponse: Decodable {
                 return
             }
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            self.name = (try? c.decodeIfPresent(String.self, forKey: .tag))
-                ?? (try? c.decodeIfPresent(String.self, forKey: .name))
-                ?? (try? c.decodeIfPresent(String.self, forKey: .text))
-                ?? (try? c.decodeIfPresent(String.self, forKey: .tagName))
+            if let v = try? c.decode(String.self, forKey: .tag) {
+                self.name = v
+            } else if let v = try? c.decode(String.self, forKey: .name) {
+                self.name = v
+            } else if let v = try? c.decode(String.self, forKey: .text) {
+                self.name = v
+            } else {
+                self.name = try? c.decode(String.self, forKey: .tagName)
+            }
         }
     }
 
