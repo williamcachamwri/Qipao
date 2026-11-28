@@ -13,15 +13,12 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var hasInspectedClipboard = false
-    @State private var hasCheckedUpdatesOnLaunch = false
     @State private var detectedTrackID: String?
-    @State private var update: UpdateAlert?
 
     func body(content: Content) -> some View {
         content
             .task {
                 inspectClipboardIfNeeded()
-                await checkUpdatesSilentlyIfNeeded()
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
@@ -33,7 +30,6 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
             } message: {
                 Text(localized("剪贴板中包含汽水音乐歌曲 ID（%@），是否立即播放？", detectedTrackID ?? ""))
             }
-            .updateAlert($update)
     }
 
     private var detectedPresented: Binding<Bool> {
@@ -54,15 +50,6 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
             return
         }
         detectedTrackID = trackID
-    }
-
-    private func checkUpdatesSilentlyIfNeeded() async {
-        guard !hasCheckedUpdatesOnLaunch, AppUpdateSettings.checksOnLaunch else { return }
-        hasCheckedUpdatesOnLaunch = true
-        let current = AppVersion.displayName(AppVersion.current)
-        if let result = try? await AppUpdateService.check(currentVersion: current), result.hasUpdate {
-            update = .available(result, version: current)
-        }
     }
 
     private func playDetectedTrack() {

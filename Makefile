@@ -15,8 +15,7 @@ install: release
 	@APP_PATH="$$(xcodebuild -project Qipao.xcodeproj -scheme Qipao -configuration Release -destination 'platform=macOS,arch=arm64' -showBuildSettings | awk -F ' = ' '/TARGET_BUILD_DIR/ {print $$2; exit}')/气泡音.app"; \
 	rm -rf "/Applications/气泡音.app"; \
 	cp -R "$$APP_PATH" "/Applications/气泡音.app"; \
-	codesign --force --sign - "/Applications/气泡音.app/Contents/Frameworks/libMetaSecML.dylib"; \
-	codesign --force --sign - "/Applications/气泡音.app"; \
+	./Scripts/sign-app.sh "/Applications/气泡音.app"; \
 	echo "Installed /Applications/气泡音.app"
 
 test:

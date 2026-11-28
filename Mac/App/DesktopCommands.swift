@@ -15,13 +15,9 @@ struct DesktopCommands: Commands {
                 model.ui.openSettings(tab: .about)
             }
             Button(tr("检查更新…")) {
-                NSApp.activate(ignoringOtherApps: true)
-                model.ui.openSettings(tab: .about)
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(120))
-                    NotificationCenter.default.post(name: .qipaoTriggerUpdateCheck, object: nil)
-                }
+                model.updater.checkForUpdates()
             }
+            .disabled(!model.updater.canCheckForUpdates)
         }
         CommandGroup(replacing: .appSettings) {
             Button(tr("设置…")) {

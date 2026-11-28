@@ -36,5 +36,7 @@
 	<false/>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/williamcachamwri/Qipao/main/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>As5+rnr61weduwlgZpo4hXFF2WE3iXK1NbLf9rofS/c=</string>
 </dict>
 </plist>

@@ -17,6 +17,7 @@ final class DesktopAppModel {
     let menuBar = DesktopMenuBarController()
     let menuBarPrefs = DesktopMenuBarPreferences.shared
     let listenTogether = ListenTogetherController()
+    let updater = SparkleUpdaterController()
 
     @ObservationIgnored private var hasBootstrapped = false
 

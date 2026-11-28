@@ -30,6 +30,7 @@ enum AppAbout {
     static let licences: [Licence] = [
         Licence(nameKey: "气泡音 macOS 原生客户端（Liquid Glass 设计系统）", licenceKey: "GPL-3.0"),
         Licence(nameKey: "QipaoCore Swift 6 + CENC 音频引擎", licenceKey: "MIT"),
+        Licence(nameKey: "Sparkle 2 原生自动更新框架", licenceKey: "MIT"),
         Licence(nameKey: "SQLite3 本地资料库", licenceKey: "Public Domain"),
         Licence(nameKey: "CommonCrypto / Security / CoreAudio", licenceKey: "Apple SDK"),
         Licence(nameKey: "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐", licenceKey: "歌词数据源")
