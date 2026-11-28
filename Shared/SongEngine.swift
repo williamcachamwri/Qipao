@@ -184,9 +184,9 @@ final class TunedAudioSongEngine: SongEngine {
     private let totalFrames: AVAudioFramePosition
     private let fileDuration: TimeInterval
 
-    private var anchorSeconds: TimeInterval = 0
+    private var playbackClock: AudioNodePlaybackClock
     private var scheduleGeneration: UInt64 = 0
-    private var isPlayingDesired = false
+    private var configChangeObserver: NSObjectProtocol?
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
     private let measuredLoudnessGainDB: Float
@@ -208,7 +208,9 @@ final class TunedAudioSongEngine: SongEngine {
         self.audioFile = audioFile
         self.sampleRate = sr
         self.totalFrames = len
-        self.fileDuration = Double(len) / sr
+        let computedDuration = Double(len) / sr
+        self.fileDuration = computedDuration
+        self.playbackClock = AudioNodePlaybackClock(fileDuration: computedDuration, sampleRate: sr)
         self.measuredLoudnessGainDB = measuredLoudnessGainDB
         self.activeEffect = initialEffect
 
@@ -229,8 +231,8 @@ final class TunedAudioSongEngine: SongEngine {
         let feeder = TunedAudioDSPFeeder(audioFile: audioFile, playerNode: playerNode)
         feeder.onReachedEnd = { [weak self] completedGen in
             Task { @MainActor [weak self] in
-                guard let self, self.scheduleGeneration == completedGen, self.isPlayingDesired else { return }
-                self.isPlayingDesired = false
+                guard let self, self.scheduleGeneration == completedGen, self.playbackClock.isPlayingDesired else { return }
+                self.playbackClock.stop()
                 self.onEnd?()
             }
         }
@@ -244,6 +246,27 @@ final class TunedAudioSongEngine: SongEngine {
             scheduleFrom(seconds: 0)
         } catch {
             return nil
+        }
+
+        configChangeObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let resumeAt = self.playbackClock.noteConfigurationChanged() {
+                    self.ensureEngineRunning()
+                    self.scheduleFrom(seconds: resumeAt)
+                    self.playerNode.play()
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let configChangeObserver {
+            NotificationCenter.default.removeObserver(configChangeObserver)
         }
     }
 
@@ -379,31 +402,38 @@ final class TunedAudioSongEngine: SongEngine {
 
     var currentTime: TimeInterval {
         get {
-            if let nodeTime = playerNode.lastRenderTime,
-               nodeTime.isSampleTimeValid,
-               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) {
-                var played = Double(playerTime.sampleTime) / sampleRate
-                if isPlayingDesired, nodeTime.isHostTimeValid {
-                    let nowHostSec = AVAudioTime.seconds(forHostTime: mach_absolute_time())
-                    let renderHostSec = AVAudioTime.seconds(forHostTime: nodeTime.hostTime)
-                    let hostDelta = nowHostSec - renderHostSec
-                    if hostDelta > 0, hostDelta < 0.25 {
-                        played += hostDelta * Double(timePitchNode.rate)
-                    }
-                }
-                return min(max(0, anchorSeconds + max(0, played)), fileDuration)
-            }
-            return min(max(0, anchorSeconds), fileDuration)
+            let obs = currentRenderObservation()
+            return playbackClock.currentTime(
+                sampleTime: obs.sampleTime,
+                isNodePlaying: playerNode.isPlaying,
+                hostDeltaSeconds: obs.hostDelta,
+                playbackRate: timePitchNode.rate
+            )
         }
         set {
             let clamped = min(max(0, newValue), max(0, fileDuration - 0.05))
-            let wasPlaying = isPlayingDesired
+            let wasPlaying = playbackClock.isPlayingDesired
             scheduleFrom(seconds: clamped)
             if wasPlaying {
                 ensureEngineRunning()
                 playerNode.play()
             }
         }
+    }
+
+    private func currentRenderObservation() -> (sampleTime: Int64?, hostDelta: TimeInterval?) {
+        guard let nodeTime = playerNode.lastRenderTime,
+              nodeTime.isSampleTimeValid,
+              let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
+            return (nil, nil)
+        }
+        var hostDelta: TimeInterval?
+        if nodeTime.isHostTimeValid {
+            let nowSec = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+            let renderSec = AVAudioTime.seconds(forHostTime: nodeTime.hostTime)
+            hostDelta = nowSec - renderSec
+        }
+        return (Int64(playerTime.sampleTime), hostDelta)
     }
 
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {
@@ -437,21 +467,34 @@ final class TunedAudioSongEngine: SongEngine {
     }
 
     func play() {
-        isPlayingDesired = true
-        ensureEngineRunning()
+        if let rescheduleTarget = playbackClock.beginPlay(engineIsRunning: engine.isRunning) {
+            ensureEngineRunning()
+            scheduleFrom(seconds: rescheduleTarget)
+        } else {
+            ensureEngineRunning()
+        }
         if !playerNode.isPlaying {
             playerNode.play()
         }
     }
 
     func pause() {
-        anchorSeconds = currentTime
-        isPlayingDesired = false
+        let obs = currentRenderObservation()
+        playbackClock.pause(
+            sampleTime: obs.sampleTime,
+            isNodePlaying: playerNode.isPlaying,
+            hostDeltaSeconds: obs.hostDelta,
+            playbackRate: timePitchNode.rate
+        )
         playerNode.pause()
     }
 
     func stop() {
-        isPlayingDesired = false
+        playbackClock.stop()
+        if let configChangeObserver {
+            NotificationCenter.default.removeObserver(configChangeObserver)
+            self.configChangeObserver = nil
+        }
         scheduleGeneration &+= 1
         dspFeeder?.invalidate()
         playerNode.stop()
@@ -477,9 +520,10 @@ final class TunedAudioSongEngine: SongEngine {
         scheduleGeneration &+= 1
         let gen = scheduleGeneration
         playerNode.stop()
-        anchorSeconds = seconds
+        let clamped = min(max(0, seconds), fileDuration)
+        playbackClock.recordSchedule(from: clamped)
 
-        let startFrame = min(max(0, AVAudioFramePosition(seconds * sampleRate)), totalFrames)
+        let startFrame = min(max(0, AVAudioFramePosition(clamped * sampleRate)), totalFrames)
         guard totalFrames - startFrame > 0 else { return }
         dspFeeder?.resetAndPrime(fromFrame: startFrame, generation: gen)
     }
@@ -577,6 +621,8 @@ final class AVPlayerSongEngine: SongEngine {
     private var desiredRate: Float = 1.0
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
+    private var isPlayingDesired = false
+    private var pausedPositionSeconds: TimeInterval? = 0
     private var endObserver: NSObjectProtocol?
     var onEnd: (@MainActor () -> Void)?
 
@@ -748,11 +794,18 @@ final class AVPlayerSongEngine: SongEngine {
 
     var currentTime: TimeInterval {
         get {
+            if !isPlayingDesired, let paused = pausedPositionSeconds {
+                return max(0, paused)
+            }
             let t = avPlayer.currentTime()
-            return t.isNumeric ? max(0, CMTimeGetSeconds(t)) : 0
+            return t.isNumeric ? max(0, CMTimeGetSeconds(t)) : (pausedPositionSeconds ?? 0)
         }
         set {
-            let target = CMTime(seconds: max(0, newValue), preferredTimescale: 600)
+            let clamped = max(0, newValue)
+            if !isPlayingDesired {
+                pausedPositionSeconds = clamped
+            }
+            let target = CMTime(seconds: clamped, preferredTimescale: 600)
             avPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
         }
     }
@@ -783,9 +836,25 @@ final class AVPlayerSongEngine: SongEngine {
         }
     }
 
-    func play() { avPlayer.playImmediately(atRate: desiredRate) }
-    func pause() { avPlayer.pause() }
+    func play() {
+        isPlayingDesired = true
+        pausedPositionSeconds = nil
+        avPlayer.playImmediately(atRate: desiredRate)
+    }
+
+    func pause() {
+        if isPlayingDesired {
+            let t = avPlayer.currentTime()
+            if t.isNumeric {
+                pausedPositionSeconds = max(0, CMTimeGetSeconds(t))
+            }
+            isPlayingDesired = false
+        }
+        avPlayer.pause()
+    }
+
     func stop() {
+        isPlayingDesired = false
         avPlayer.pause()
         cencLoader?.stop()
         if let endObserver {

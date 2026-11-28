@@ -144,7 +144,9 @@ final class Player: ObservableObject {
                 return
             }
             if let engine {
-                elapsed = engine.currentTime
+                if isPlaying {
+                    elapsed = engine.currentTime
+                }
                 lastSampledElapsed = elapsed
                 lastSampledDate = .now
                 engine.playbackRate = clamped
@@ -603,21 +605,24 @@ final class Player: ObservableObject {
 
     func pause() {
         cancelActiveCrossfade()
-        if let engine {
+        let wasPlaying = isPlaying
+        if wasPlaying, let engine {
+            engine.pause()
             elapsed = engine.currentTime
-            lastSampledElapsed = elapsed
-            lastSampledDate = .now
+        } else {
+            engine?.pause()
         }
         lastSampledElapsed = elapsed
         lastSampledDate = .now
-        engine?.pause()
         isPlaying = false
         isBuffering = false
         heldOutputDevice = nil
         ticker?.invalidate()
         ticker = nil
         publishNowPlaying(elapsed: elapsed)
-        persist()
+        if wasPlaying {
+            persist()
+        }
     }
 
     func resume() {
@@ -627,12 +632,14 @@ final class Player: ObservableObject {
             }
             return
         }
+        guard !isPlaying else { return }
         playbackProblem = nil
         heldOutputDevice = OutputDeviceMonitor.current()
         engine?.volume = volume
-        lastSampledElapsed = engine?.currentTime ?? elapsed
-        lastSampledDate = .now
         engine?.play()
+        elapsed = engine?.currentTime ?? elapsed
+        lastSampledElapsed = elapsed
+        lastSampledDate = .now
         isPlaying = true
         armTicker()
         publishNowPlaying(elapsed: elapsed)
@@ -958,11 +965,12 @@ final class Player: ObservableObject {
                     }
                 }
 
+                let shouldAutoPlay = autoPlay && self.isPlaying
                 if !resolved.streamingCandidateURLs.isEmpty {
                     await self.mountStreamingVideoEngine(
                         resolved: resolved,
                         for: track,
-                        autoPlay: autoPlay,
+                        autoPlay: shouldAutoPlay,
                         initialPosition: resolvedInitialPosition
                     )
                 } else {
@@ -970,7 +978,7 @@ final class Player: ObservableObject {
                         path: resolved.localFileURL.path,
                         for: track,
                         preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
-                        autoPlay: autoPlay,
+                        autoPlay: shouldAutoPlay,
                         initialPosition: resolvedInitialPosition
                     )
                 }
@@ -1238,7 +1246,7 @@ final class Player: ObservableObject {
     }
 
     private func tick() {
-        guard let engine else { return }
+        guard isPlaying, let engine else { return }
         if isPlaying, let held = heldOutputDevice, !OutputDeviceMonitor.isPresent(held) {
             pause()
             return

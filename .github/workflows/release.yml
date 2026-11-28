@@ -123,3 +123,19 @@ jobs:
               --title "气泡音 ${TAG}" \
               --notes-file dist/release-notes.md
           fi
+
+      - name: Sync Keyless Sparkle appcast.xml to main
+        run: |
+          cp appcast.xml /tmp/ci-appcast.xml
+          git reset --hard
+          git clean -fd
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          cp /tmp/ci-appcast.xml appcast.xml
+          if ! git diff --quiet appcast.xml; then
+            git add appcast.xml
+            git commit -m "chore(appcast): 同步 v${{ steps.meta.outputs.version }} 自动更新源 [skip ci]"
+            git push origin HEAD:main
+          fi
