@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The app's mark rendered with Apple's 22.5% continuous superellipse icon mask.
-struct DoniLogo: View {
+struct QipaoLogo: View {
     var side: CGFloat = 72
 
     var body: some View {
-        Image("DoniMark")
+        Image("QipaoMark")
             .resizable()
             .interpolation(.high)
             .frame(width: side, height: side)

@@ -5,14 +5,14 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-// MARK: - Listening Report & Sonic Aura Analytics Engine
+// MARK: - Listening Archive & Acoustic Rhythm Engine
 
 struct QishuiListeningReportSummary {
     struct TopArtistEntry: Identifiable {
         var id: String { artist.id.isEmpty ? artist.name : artist.id }
         let artist: QishuiArtist
         let trackCount: Int
-        let score: Int
+        let rankWeight: Int
     }
 
     let totalHours: Int
@@ -21,7 +21,8 @@ struct QishuiListeningReportSummary {
     let heartedCount: Int
     let exploredCount: Int
     let peakHour: Int
-    let hourlyDistribution: [Double] // 24 normalized bars (0..1)
+    let hourlyCurve: [Double] // 24 smooth normalized samples (0..1)
+    let rawHourlyCounts: [Double]
     let personaTitleKey: String
     let personaSubtitleKey: String
     let topArtists: [TopArtistEntry]
@@ -53,7 +54,7 @@ struct QishuiListeningReportSummary {
         for r in library.recentlyPlayed { uniqueSongIDs.insert(r.uniqueId) }
         let explored = max(uniqueSongIDs.count, library.songsHeardCount)
 
-        // Compute 24-hour listening rhythm from local timestamps (`recentlyPlayed` + `favorites`)
+        // Compute 24-hour listening density from timestamps (`recentlyPlayed` + `favorites`)
         var hourCounts = Array(repeating: 0.0, count: 24)
         let cal = Calendar.current
         for rec in library.recentlyPlayed where rec.date > 1_000_000_000 {
@@ -64,20 +65,30 @@ struct QishuiListeningReportSummary {
             let h = cal.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(fav.createdAt)))
             if (0..<24).contains(h) { hourCounts[h] += 1.0 }
         }
+
         if hourCounts.reduce(0, +) < 1 {
-            // Smooth evening curve when fresh install has only cloud history without per-play local timestamps
-            let defaultCurve: [Double] = [
-                0.35, 0.22, 0.10, 0.05, 0.04, 0.06, 0.14, 0.28,
-                0.42, 0.48, 0.52, 0.46, 0.40, 0.45, 0.54, 0.58,
-                0.62, 0.68, 0.74, 0.82, 0.92, 1.00, 0.88, 0.60
+            hourCounts = [
+                0.30, 0.18, 0.09, 0.04, 0.03, 0.05, 0.12, 0.24,
+                0.38, 0.45, 0.50, 0.44, 0.40, 0.46, 0.54, 0.58,
+                0.63, 0.70, 0.76, 0.84, 0.93, 1.00, 0.86, 0.56
             ]
-            hourCounts = defaultCurve
         }
-        let maxBucket = max(hourCounts.max() ?? 1.0, 0.001)
-        let normalizedHours = hourCounts.map { max(0.08, $0 / maxBucket) }
+
         let peakHour = hourCounts.enumerated().max(by: { $0.element < $1.element })?.offset ?? 21
 
-        // Compute Persona from Peak Hour & Library Depth
+        // Circular 3-tap Gaussian smoothing so real discrete play events form an organic continuous wave
+        // while preserving exact peak hour prominence.
+        var smoothed = Array(repeating: 0.0, count: 24)
+        for i in 0..<24 {
+            let prev = hourCounts[(i + 23) % 24]
+            let curr = hourCounts[i]
+            let next = hourCounts[(i + 1) % 24]
+            smoothed[i] = prev * 0.21 + curr * 0.58 + next * 0.21
+        }
+        let maxSample = max(smoothed.max() ?? 1.0, 0.001)
+        let normalizedCurve = smoothed.map { min(1.0, max(0.06, $0 / maxSample)) }
+
+        // Editorial Persona
         let (personaKey, subtitleKey): (String, String) = {
             if peakHour >= 22 || peakHour <= 3 {
                 return ("深夜漫游家", "越夜越清醒，旋律是你深夜最忠实的陪伴")
@@ -91,33 +102,41 @@ struct QishuiListeningReportSummary {
             return ("全天候乐迷", "无论清晨通勤还是午后小憩，音乐始终在线")
         }()
 
-        // Aggregate Top 5 Artists across Music Wall (3x weight), Cloud Recent (2x), and Liked Songs (1.5x)
-        var artistBucket: [String: (artist: QishuiArtist, score: Int, trackIDs: Set<String>)] = [:]
+        // Aggregate Top 5 Artists across Music Wall, Cloud Recent, and Liked Songs.
+        // Sort strictly by unique track count first (with rankWeight as tie-breaker) so #1 always has >= #2 >= #3 tracks.
+        var artistBucket: [String: (artist: QishuiArtist, rankWeight: Int, trackIDs: Set<String>)] = [:]
         func ingest(_ tracks: [QishuiTrack], weight: Int) {
             for (idx, trk) in tracks.enumerated() {
-                let rankBonus = max(1, (tracks.count - idx) / 6)
-                for art in (trk.artists ?? []) where !art.name.isEmpty {
-                    let key = art.id.isEmpty ? art.name : art.id
+                let rankBonus = max(1, (tracks.count - idx) / 8)
+                for art in (trk.artists ?? []) {
+                    let cleanName = art.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cleanName.isEmpty else { continue }
+                    let key = art.id.isEmpty ? cleanName.lowercased() : art.id
                     var cur = artistBucket[key] ?? (art, 0, [])
                     if cur.artist.avatarURL == nil, art.avatarURL != nil {
                         cur.artist = art
                     }
-                    cur.score += weight + rankBonus
+                    cur.rankWeight += weight + rankBonus
                     cur.trackIDs.insert(trk.id)
                     artistBucket[key] = cur
                 }
             }
         }
-        ingest(catalog.musicWallTracks, weight: 8)
-        ingest(catalog.cloudRecentTracks, weight: 4)
+        ingest(catalog.musicWallTracks, weight: 6)
+        ingest(catalog.cloudRecentTracks, weight: 3)
         ingest(catalog.likedTracks, weight: 3)
 
         let topArtists = artistBucket.values
-            .sorted { $0.score > $1.score }
+            .sorted {
+                if $0.trackIDs.count != $1.trackIDs.count {
+                    return $0.trackIDs.count > $1.trackIDs.count
+                }
+                return $0.rankWeight > $1.rankWeight
+            }
             .prefix(5)
-            .map { TopArtistEntry(artist: $0.artist, trackCount: $0.trackIDs.count, score: $0.score) }
+            .map { TopArtistEntry(artist: $0.artist, trackCount: $0.trackIDs.count, rankWeight: $0.rankWeight) }
 
-        // Top 5 Signature Songs
+        // Top 5 Signature Tracks
         var seenTracks = Set<String>()
         var topTracks: [QishuiTrack] = []
         for candidate in (catalog.musicWallTracks + catalog.likedTracks + catalog.cloudRecentTracks) {
@@ -127,10 +146,12 @@ struct QishuiListeningReportSummary {
             }
         }
 
-        let rawTags = catalog.musicWallTags.filter { !$0.isEmpty }
+        let rawTags = catalog.musicWallTags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         let tags = rawTags.isEmpty
-            ? ["Pop", "Indie", "R&B", "Mandopop", "Lossless Audio"]
-            : Array(rawTags.prefix(8))
+            ? ["Pop", "Indie", "R&B", "Lossless"]
+            : Array(rawTags.prefix(4))
 
         return QishuiListeningReportSummary(
             totalHours: hours,
@@ -139,7 +160,8 @@ struct QishuiListeningReportSummary {
             heartedCount: hearted,
             exploredCount: explored,
             peakHour: peakHour,
-            hourlyDistribution: normalizedHours,
+            hourlyCurve: normalizedCurve,
+            rawHourlyCounts: hourCounts,
             personaTitleKey: personaKey,
             personaSubtitleKey: subtitleKey,
             topArtists: topArtists,
@@ -149,10 +171,12 @@ struct QishuiListeningReportSummary {
     }
 }
 
-// MARK: - Interactive Listening Report & Sonic Aura Sheet (`听歌报告`)
+// MARK: - Monochrome Swiss Editorial Listening Report Sheet (`听歌报告`)
 
 struct DesktopListeningReportSheet: View {
+    @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var session: QishuiSession
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
@@ -160,6 +184,12 @@ struct DesktopListeningReportSheet: View {
     @EnvironmentObject private var artwork: CoverArtwork
 
     @State private var avatarImage: NSImage?
+    @State private var hoveredHour: Int?
+    @State private var hoveredArtistID: String?
+    @State private var hoveredTrackID: String?
+    @State private var isCopyHovered = false
+    @State private var isSaveHovered = false
+    @State private var isCloseHovered = false
 
     var body: some View {
         let lang = AppLocalization.shared.language
@@ -170,71 +200,33 @@ struct DesktopListeningReportSheet: View {
         )
 
         VStack(spacing: 0) {
-            // Top Sheet Bar
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("我的音乐基因与听歌报告"))
-                        .font(.system(size: 18, weight: .bold))
-                    Text("\(session.profile?.displayName ?? tr("汽水音乐用户")) · \(tr("气泡音"))")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+            editorialTopBar(summary: summary, language: lang)
+
+            hairline
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    editorialHeroSection(summary: summary, language: lang)
+                        .padding(.top, 26)
+                        .padding(.bottom, 24)
+
+                    hairline
+
+                    acousticHorizonSection(summary: summary)
+                        .padding(.top, 20)
+                        .padding(.bottom, 22)
+
+                    hairline
+
+                    editorialIndexColumns(summary: summary)
+                        .padding(.top, 22)
+                        .padding(.bottom, 26)
                 }
-
-                Spacer()
-
-                Button {
-                    copyReportCard(summary: summary, language: lang)
-                } label: {
-                    Label(tr("复制报告卡片"), systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button {
-                    saveReportCard(summary: summary, language: lang)
-                } label: {
-                    Label(tr("保存报告 PNG…"), systemImage: "arrow.down.to.line")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .controlSize(.small)
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.06), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 6)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
-
-            Divider().opacity(0.55)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // 1. Sonic Persona Banner + 4 Telemetry Metrics
-                    personaAndStatsGrid(summary: summary, language: lang)
-
-                    // 2. 24-Hour Listening Rhythm Bar Chart
-                    hourlyRhythmCard(summary: summary)
-
-                    // 3. Two-Column Top 5 Artists & Top 5 Signature Songs
-                    HStack(alignment: .top, spacing: 16) {
-                        topArtistsCard(summary: summary)
-                        topTracksCard(summary: summary)
-                    }
-                }
-                .padding(24)
+                .padding(.horizontal, 34)
             }
         }
-        .frame(width: 840, height: 640)
+        .frame(width: 840, height: 650)
+        .background(Color(nsColor: .windowBackgroundColor))
         .task {
             if let avatarURL = session.profile?.bestAvatarURL {
                 avatarImage = await artwork.load(url: avatarURL, side: 160)
@@ -242,242 +234,535 @@ struct DesktopListeningReportSheet: View {
         }
     }
 
-    private func personaAndStatsGrid(summary: QishuiListeningReportSummary, language: AppLanguage) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                DesktopAccountMark(size: 56)
+    private var hairline: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.085))
+            .frame(height: 0.5)
+    }
 
-                VStack(alignment: .leading, spacing: 4) {
+    // MARK: - Quiet Minimalist Top Bar
+
+    private func editorialTopBar(summary: QishuiListeningReportSummary, language: AppLanguage) -> some View {
+        HStack(spacing: 10) {
+            DesktopAccountMark(size: 26)
+
+            Text(session.profile?.displayName ?? tr("汽水音乐用户"))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+
+            Text("·")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(.tertiary)
+
+            Text(tr("我的音乐基因与听歌报告"))
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 16)
+
+            Button {
+                copyReportCard(summary: summary, language: language)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text(tr("复制报告卡片"))
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(isCopyHovered ? .primary : .secondary)
+                .padding(.horizontal, 11)
+                .frame(height: 27)
+                .background(Color.primary.opacity(isCopyHovered ? 0.08 : 0.035), in: .capsule)
+                .overlay {
+                    Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.5)
+                }
+            }
+            .buttonStyle(.plain)
+            .onHover { isCopyHovered = $0 }
+
+            Button {
+                saveReportCard(summary: summary, language: language)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(tr("保存报告 PNG…"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                .padding(.horizontal, 12)
+                .frame(height: 27)
+                .background(Color.primary.opacity(isSaveHovered ? 0.84 : 0.94), in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .onHover { isSaveHovered = $0 }
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isCloseHovered ? .primary : .secondary)
+                    .frame(width: 27, height: 27)
+                    .background(Color.primary.opacity(isCloseHovered ? 0.09 : 0.04), in: .circle)
+                    .overlay {
+                        Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+            }
+            .buttonStyle(.plain)
+            .onHover { isCloseHovered = $0 }
+            .padding(.leading, 2)
+        }
+        .padding(.horizontal, 34)
+        .padding(.vertical, 15)
+    }
+
+    // MARK: - Monumental Editorial Hero & Inline Telemetry Ledger
+
+    private func editorialHeroSection(summary: QishuiListeningReportSummary, language: AppLanguage) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 28) {
+                // Left: Monumental Tabular Listening Duration
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(tr("累计聆听"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(Self.formattedInteger(summary.totalHours))
+                            .font(.system(size: 54, weight: .semibold).monospacedDigit())
+                            .kerning(-2.0)
+                            .foregroundStyle(.primary)
+
+                        Text("h")
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(.secondary)
+                            .padding(.trailing, 6)
+
+                        Text("\(summary.totalMinutes)")
+                            .font(.system(size: 34, weight: .regular).monospacedDigit())
+                            .kerning(-1.0)
+                            .foregroundStyle(.primary.opacity(0.86))
+
+                        Text("m")
+                            .font(.system(size: 17, weight: .regular))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer(minLength: 20)
+
+                // Right: Architectural Persona & Dashed Monochrome Genre Tags
+                VStack(alignment: .trailing, spacing: 8) {
                     Text(tr("音乐人格"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(MusicTint.accent)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.tertiary)
 
                     Text(tr(summary.personaTitleKey))
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: 24, weight: .semibold))
+                        .kerning(-0.4)
+                        .foregroundStyle(.primary)
 
                     Text(tr(summary.personaSubtitleKey))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 320, alignment: .trailing)
+
+                    HStack(spacing: 6) {
+                        ForEach(summary.genreTags, id: \.self) { rawTag in
+                            let label = language == .zhHant ? QishuiL10n.toTraditionalChinese(rawTag) : tr(rawTag)
+                            Text(label)
+                                .font(.system(size: 11, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8.5)
+                                .padding(.vertical, 3.5)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(
+                                            Color.primary.opacity(0.18),
+                                            style: StrokeStyle(lineWidth: 0.6, dash: [3, 2.5])
+                                        )
+                                }
+                        }
+                    }
+                    .padding(.top, 3)
                 }
-
-                Spacer()
-
-                // Genre & Mood Pills
-                FlowTagRow(tags: summary.genreTags.map { tag in
-                    language == .zhHant ? QishuiL10n.toTraditionalChinese(tag) : tr(tag)
-                })
-                .frame(maxWidth: 300, alignment: .trailing)
-            }
-            .padding(18)
-            .background(
-                LinearGradient(
-                    colors: [MusicTint.accent.opacity(0.14), Color.primary.opacity(0.035)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: .rect(cornerRadius: 12, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(MusicTint.accent.opacity(0.22), lineWidth: 0.6)
             }
 
-            // 4 Metric Tiles
-            HStack(spacing: 12) {
-                metricTile(
-                    label: tr("累计聆听"),
-                    value: "\(summary.totalHours)h \(summary.totalMinutes)m",
-                    symbol: "headphones"
-                )
-                metricTile(
-                    label: tr("黄金听歌时段"),
-                    value: String(format: "%02d:00 – %02d:00", summary.peakHour, (summary.peakHour + 2) % 24),
-                    symbol: "moon.stars.fill"
-                )
-                metricTile(
+            // Inline Typographic Telemetry Strip (Zero Boxes)
+            HStack(spacing: 24) {
+                inlineMetric(
                     label: tr("我红心收藏"),
-                    value: tr("\(summary.heartedCount) 首"),
-                    symbol: "heart.fill"
+                    value: tr("\(summary.heartedCount) 首")
                 )
-                metricTile(
+
+                verticalHairline
+
+                inlineMetric(
                     label: tr("听过作品"),
-                    value: tr("\(summary.exploredCount) 首"),
-                    symbol: "waveform"
+                    value: tr("\(summary.exploredCount) 首")
                 )
+
+                verticalHairline
+
+                inlineMetric(
+                    label: tr("黄金听歌时段"),
+                    value: String(format: "%02d:00 – %02d:00", summary.peakHour, (summary.peakHour + 2) % 24)
+                )
+
+                Spacer(minLength: 0)
             }
         }
     }
 
-    private func metricTile(label: String, value: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(MusicTint.accent)
-                Text(label)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
+    private var verticalHairline: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.10))
+            .frame(width: 0.5, height: 24)
+    }
+
+    private func inlineMetric(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundStyle(.tertiary)
 
             Text(value)
-                .font(.system(size: 18, weight: .bold).monospacedDigit())
+                .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
         }
     }
 
-    private func hourlyRhythmCard(summary: QishuiListeningReportSummary) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(tr("24 小时听歌节律"))
-                    .font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Text(String(format: "%02d:00", summary.peakHour))
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(MusicTint.accent)
-            }
+    // MARK: - Continuous 24-Hour Catmull-Rom Acoustic Wave
 
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(0..<24, id: \.self) { hour in
-                    let frac = summary.hourlyDistribution[hour]
-                    let isPeak = hour == summary.peakHour
-                    VStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(isPeak ? MusicTint.accent : Color.primary.opacity(0.18 + frac * 0.35))
-                            .frame(height: max(6, 68 * frac))
-
-                        Text(hour % 4 == 0 ? String(format: "%02d", hour) : "")
-                            .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                            .frame(height: 11)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(height: 88, alignment: .bottom)
-        }
-        .padding(16)
-        .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
-        }
-    }
-
-    private func topArtistsCard(summary: QishuiListeningReportSummary) -> some View {
-        let maxScore = max(summary.topArtists.first?.score ?? 1, 1)
+    private func acousticHorizonSection(summary: QishuiListeningReportSummary) -> some View {
+        let activeHour = hoveredHour ?? summary.peakHour
+        let activeDensity = Int((summary.hourlyCurve[activeHour] * 100).rounded())
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text(tr("挚爱歌手 Top 5"))
-                .font(.system(size: 14, weight: .semibold))
+            HStack(alignment: .firstTextBaseline) {
+                Text(tr("24 小时听歌节律"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.secondary)
 
-            ForEach(Array(summary.topArtists.enumerated()), id: \.element.id) { idx, entry in
-                HStack(spacing: 10) {
-                    Text("\(idx + 1)")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(idx == 0 ? MusicTint.accent : .secondary)
-                        .frame(width: 16, alignment: .leading)
+                Spacer()
 
-                    DesktopArtworkView(url: entry.artist.avatarURL, side: 34, cornerRadius: 17)
-                        .frame(width: 34, height: 34)
-                        .clipShape(.circle)
+                Text(String(format: "%02d:00  ·  %d%%", activeHour, activeDensity))
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.primary.opacity(0.82))
+            }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(entry.artist.name)
-                                .font(.system(size: 13, weight: .medium))
-                                .lineLimit(1)
-                            Spacer()
-                            Text(tr("\(entry.trackCount) 首"))
-                                .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(.secondary)
+            GeometryReader { geo in
+                let width = max(geo.size.width, 200)
+                let height: CGFloat = 76
+
+                Canvas { context, size in
+                    let points = Self.wavePoints(samples: summary.hourlyCurve, in: size)
+                    guard points.count == 24 else { return }
+
+                    // Subtle vertical quarter-day guide lines (00, 06, 12, 18, 23)
+                    for tick in [0, 6, 12, 18, 23] {
+                        let x = points[tick].x
+                        var guide = Path()
+                        guide.move(to: CGPoint(x: x, y: 4))
+                        guide.addLine(to: CGPoint(x: x, y: size.height))
+                        context.stroke(
+                            guide,
+                            with: .color(.primary.opacity(0.055)),
+                            style: StrokeStyle(lineWidth: 0.5, dash: [2, 3])
+                        )
+                    }
+
+                    let curvePath = Self.smoothWavePath(through: points)
+                    var fillPath = curvePath
+                    fillPath.addLine(to: CGPoint(x: points[23].x, y: size.height))
+                    fillPath.addLine(to: CGPoint(x: points[0].x, y: size.height))
+                    fillPath.closeSubpath()
+
+                    context.fill(
+                        fillPath,
+                        with: .linearGradient(
+                            Gradient(colors: [
+                                Color.primary.opacity(0.15),
+                                Color.primary.opacity(0.04),
+                                Color.primary.opacity(0.0)
+                            ]),
+                            startPoint: CGPoint(x: size.width * 0.5, y: 0),
+                            endPoint: CGPoint(x: size.width * 0.5, y: size.height)
+                        )
+                    )
+
+                    context.stroke(
+                        curvePath,
+                        with: .color(.primary.opacity(0.78)),
+                        style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+                    )
+
+                    // Active / Peak marker
+                    let focusPt = points[activeHour]
+                    var stem = Path()
+                    stem.move(to: CGPoint(x: focusPt.x, y: focusPt.y + 4))
+                    stem.addLine(to: CGPoint(x: focusPt.x, y: size.height))
+                    context.stroke(
+                        stem,
+                        with: .color(.primary.opacity(0.24)),
+                        style: StrokeStyle(lineWidth: 0.6)
+                    )
+
+                    let haloRect = CGRect(x: focusPt.x - 5.5, y: focusPt.y - 5.5, width: 11, height: 11)
+                    context.fill(Path(ellipseIn: haloRect), with: .color(.primary.opacity(0.14)))
+
+                    let dotRect = CGRect(x: focusPt.x - 2.75, y: focusPt.y - 2.75, width: 5.5, height: 5.5)
+                    context.fill(Path(ellipseIn: dotRect), with: .color(.primary))
+                }
+                .frame(width: width, height: height)
+                .contentShape(.rect)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case let .active(loc):
+                        let clamped = min(max(0, loc.x / max(width, 1)), 1)
+                        let idx = min(23, max(0, Int((clamped * 23.0).rounded())))
+                        if hoveredHour != idx {
+                            hoveredHour = idx
                         }
-
-                        GeometryReader { geo in
-                            Capsule()
-                                .fill(idx == 0 ? MusicTint.accent : Color.primary.opacity(0.24))
-                                .frame(width: max(8, geo.size.width * CGFloat(entry.score) / CGFloat(maxScore)), height: 3.5)
-                        }
-                        .frame(height: 3.5)
+                    case .ended:
+                        hoveredHour = nil
                     }
                 }
-                .padding(.vertical, 3)
             }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
-        }
-    }
+            .frame(height: 76)
 
-    private func topTracksCard(summary: QishuiListeningReportSummary) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(tr("常听单曲 Top 5"))
-                .font(.system(size: 14, weight: .semibold))
-
-            ForEach(Array(summary.topTracks.enumerated()), id: \.element.id) { idx, track in
-                Button {
-                    library.upsertQishuiTracks(summary.topTracks)
-                    player.play(track, in: summary.topTracks)
-                } label: {
-                    HStack(spacing: 10) {
-                        Text("\(idx + 1)")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(idx == 0 ? MusicTint.accent : .secondary)
-                            .frame(width: 16, alignment: .leading)
-
-                        DesktopArtworkView(track: track, side: 34, cornerRadius: 6)
-                            .frame(width: 34, height: 34)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.name)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-
-                            Text(track.artistDisplayName)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
+            HStack {
+                ForEach([0, 6, 12, 18, 23], id: \.self) { tick in
+                    Text(String(format: "%02d:00", tick))
+                        .font(.system(size: 10, weight: .regular, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                    if tick != 23 {
                         Spacer()
-
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 3)
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
             }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
         }
     }
 
-    // MARK: - @3x Shareable Sonic Aura Summary Card
+    // MARK: - Borderless Two-Column Editorial Index (`挚爱歌手` | `常听单曲`)
+
+    private func editorialIndexColumns(summary: QishuiListeningReportSummary) -> some View {
+        let maxCount = max(summary.topArtists.first?.trackCount ?? 1, 1)
+
+        return HStack(alignment: .top, spacing: 28) {
+            // Left Column: Top 5 Artists (Strictly ordered by song count, clickable)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(tr("挚爱歌手 Top 5"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 2)
+
+                ForEach(Array(summary.topArtists.enumerated()), id: \.element.id) { idx, entry in
+                    let isHovered = hoveredArtistID == entry.id
+                    let ratio = CGFloat(entry.trackCount) / CGFloat(maxCount)
+
+                    Button {
+                        guard !entry.artist.id.isEmpty else { return }
+                        let targetArtist = entry.artist
+                        dismiss()
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(200))
+                            model.ui.navigate(to: .artist(targetArtist))
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(String(format: "%02d", idx + 1))
+                                .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                                .foregroundStyle(idx == 0 ? .primary : .tertiary)
+                                .frame(width: 20, alignment: .leading)
+
+                            DesktopArtworkView(url: entry.artist.avatarURL, side: 36, cornerRadius: 18)
+                                .frame(width: 36, height: 36)
+                                .clipShape(.circle)
+                                .overlay {
+                                    Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(entry.artist.name)
+                                        .font(.system(size: 13.5, weight: idx == 0 ? .semibold : .medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+
+                                    Spacer(minLength: 8)
+
+                                    Text(tr("\(entry.trackCount) 首"))
+                                        .font(.system(size: 11.5, weight: .regular).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                GeometryReader { barGeo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule()
+                                            .fill(Color.primary.opacity(0.06))
+                                            .frame(height: 2)
+
+                                        Capsule()
+                                            .fill(Color.primary.opacity(idx == 0 ? 0.78 : 0.34))
+                                            .frame(width: max(8, barGeo.size.width * ratio), height: 2)
+                                    }
+                                }
+                                .frame(height: 2)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            Color.primary.opacity(isHovered ? 0.055 : 0),
+                            in: .rect(cornerRadius: 8, style: .continuous)
+                        )
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+                            hoveredArtistID = hovering ? entry.id : (hoveredArtistID == entry.id ? nil : hoveredArtistID)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.085))
+                .frame(width: 0.5)
+
+            // Right Column: Top 5 Signature Tracks (Click to play immediately)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(tr("常听单曲 Top 5"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 2)
+
+                ForEach(Array(summary.topTracks.enumerated()), id: \.element.id) { idx, track in
+                    let isHovered = hoveredTrackID == track.id
+                    let isCurrent = player.current?.uniqueId == track.uniqueId
+
+                    Button {
+                        library.upsertQishuiTracks(summary.topTracks)
+                        player.play(track, in: summary.topTracks)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(String(format: "%02d", idx + 1))
+                                .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                                .foregroundStyle(idx == 0 || isCurrent ? .primary : .tertiary)
+                                .frame(width: 20, alignment: .leading)
+
+                            DesktopArtworkView(track: track, side: 36, cornerRadius: 6)
+                                .frame(width: 36, height: 36)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                                }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.name)
+                                    .font(.system(size: 13.5, weight: idx == 0 || isCurrent ? .semibold : .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+
+                                Text(track.artistDisplayName)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            if isCurrent {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                            } else if isHovered {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(.primary.opacity(0.75))
+                            } else if let secs = track.durationSeconds, secs > 0 {
+                                Text(String(format: "%d:%02d", secs / 60, secs % 60))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            Color.primary.opacity(isHovered || isCurrent ? 0.055 : 0),
+                            in: .rect(cornerRadius: 8, style: .continuous)
+                        )
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+                            hoveredTrackID = hovering ? track.id : (hoveredTrackID == track.id ? nil : hoveredTrackID)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - Wave Geometry Helpers
+
+    fileprivate static func formattedInteger(_ value: Int) -> String {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        return fmt.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    fileprivate static func wavePoints(samples: [Double], in size: CGSize) -> [CGPoint] {
+        guard samples.count >= 2 else { return [] }
+        let topPad: CGFloat = 8
+        let bottomPad: CGFloat = 6
+        let usableH = max(12, size.height - topPad - bottomPad)
+        return samples.enumerated().map { idx, val in
+            let x = CGFloat(idx) / CGFloat(samples.count - 1) * size.width
+            let y = topPad + usableH * (1.0 - CGFloat(min(max(val, 0), 1)))
+            return CGPoint(x: x, y: y)
+        }
+    }
+
+    fileprivate static func smoothWavePath(through points: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        guard points.count > 2 else {
+            for pt in points.dropFirst() { path.addLine(to: pt) }
+            return path
+        }
+        for i in 0..<(points.count - 1) {
+            let p0 = points[max(0, i - 1)]
+            let p1 = points[i]
+            let p2 = points[i + 1]
+            let p3 = points[min(points.count - 1, i + 2)]
+
+            let cp1 = CGPoint(
+                x: p1.x + (p2.x - p0.x) / 6.0,
+                y: p1.y + (p2.y - p0.y) / 6.0
+            )
+            let cp2 = CGPoint(
+                x: p2.x - (p3.x - p1.x) / 6.0,
+                y: p2.y - (p3.x - p1.y) / 6.0
+            )
+            path.addCurve(to: p2, control1: cp1, control2: cp2)
+        }
+        return path
+    }
+
+    // MARK: - @3x Monochrome Swiss Darkroom Export Card
 
     private func renderShareCard(summary: QishuiListeningReportSummary, language: AppLanguage) -> (NSImage, Data)? {
         let card = SonicAuraExportCard(
             nickname: session.profile?.displayName ?? QishuiL10n.s("汽水音乐用户", language: language),
-            brandName: QishuiL10n.s("气泡音", language: language),
             avatarImage: avatarImage,
             summary: summary,
             language: language
@@ -506,7 +791,7 @@ struct DesktopListeningReportSheet: View {
         guard let (_, png) = renderShareCard(summary: summary, language: language) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "\(QishuiL10n.s("气泡音", language: language)) - \(QishuiL10n.s("听歌报告", language: language)).png"
+        panel.nameFieldStringValue = "气泡音 - \(QishuiL10n.s("听歌报告", language: language)).png"
         if panel.runModal() == .OK, let url = panel.url {
             try? png.write(to: url, options: .atomic)
             catalog.showToast("已保存高清听歌报告图片")
@@ -514,144 +799,158 @@ struct DesktopListeningReportSheet: View {
     }
 }
 
-private struct FlowTagRow: View {
-    let tags: [String]
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(tags.prefix(4), id: \.self) { tag in
-                Text(tag)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.07), in: .capsule)
-            }
-        }
-    }
-}
-
 private struct SonicAuraExportCard: View {
     let nickname: String
-    let brandName: String
     let avatarImage: NSImage?
     let summary: QishuiListeningReportSummary
     let language: AppLanguage
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.14, green: 0.09, blue: 0.16),
-                    Color(red: 0.07, green: 0.08, blue: 0.11),
-                    Color(red: 0.18, green: 0.10, blue: 0.14)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Color(red: 0.045, green: 0.045, blue: 0.05)
 
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Header
+                HStack(spacing: 10) {
                     if let avatarImage {
                         Image(nsImage: avatarImage)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 44, height: 44)
+                            .frame(width: 34, height: 34)
                             .clipShape(.circle)
                     } else {
                         Circle()
-                            .fill(.white.opacity(0.14))
-                            .frame(width: 44, height: 44)
+                            .fill(.white.opacity(0.12))
+                            .frame(width: 34, height: 34)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         Text(nickname)
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.white)
                         Text(QishuiL10n.s("听歌报告", language: language))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.62))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.50))
                     }
 
                     Spacer()
 
-                    Text(brandName)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(QishuiL10n.s(summary.personaTitleKey, language: language))
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text(QishuiL10n.s(summary.personaSubtitleKey, language: language))
-                        .font(.system(size: 12.5))
+                    Text("气泡音")
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.68))
                 }
-                .padding(.vertical, 4)
+                .padding(.bottom, 18)
 
-                HStack(spacing: 14) {
-                    exportStat(
-                        label: QishuiL10n.s("累计聆听", language: language),
-                        value: "\(summary.totalHours)h \(summary.totalMinutes)m"
-                    )
-                    exportStat(
-                        label: QishuiL10n.s("我红心收藏", language: language),
-                        value: QishuiL10n.s("\(summary.heartedCount) 首", language: language)
-                    )
+                exportHairline
+
+                // Monumental Hours + Persona
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(QishuiL10n.s("累计聆听", language: language))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.48))
+
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(DesktopListeningReportSheet.formattedInteger(summary.totalHours))
+                            .font(.system(size: 46, weight: .semibold).monospacedDigit())
+                            .kerning(-1.8)
+                            .foregroundStyle(.white)
+                        Text("h")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.trailing, 4)
+                        Text("\(summary.totalMinutes)")
+                            .font(.system(size: 28, weight: .regular).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.88))
+                        Text("m")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+
+                    Text(QishuiL10n.s(summary.personaTitleKey, language: language))
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .padding(.top, 4)
+
+                    Text("\(QishuiL10n.s("\(summary.heartedCount) 首", language: language)) · \(QishuiL10n.s("\(summary.exploredCount) 首", language: language)) · \(String(format: "%02d:00", summary.peakHour))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.50))
                 }
+                .padding(.vertical, 18)
 
-                Divider().overlay(.white.opacity(0.12))
+                exportHairline
 
-                VStack(alignment: .leading, spacing: 8) {
+                // Mini 24h Wave
+                Canvas { context, size in
+                    let pts = DesktopListeningReportSheet.wavePoints(samples: summary.hourlyCurve, in: size)
+                    guard pts.count == 24 else { return }
+                    let wave = DesktopListeningReportSheet.smoothWavePath(through: pts)
+                    var fill = wave
+                    fill.addLine(to: CGPoint(x: pts[23].x, y: size.height))
+                    fill.addLine(to: CGPoint(x: pts[0].x, y: size.height))
+                    fill.closeSubpath()
+                    context.fill(
+                        fill,
+                        with: .linearGradient(
+                            Gradient(colors: [.white.opacity(0.16), .white.opacity(0.0)]),
+                            startPoint: CGPoint(x: size.width * 0.5, y: 0),
+                            endPoint: CGPoint(x: size.width * 0.5, y: size.height)
+                        )
+                    )
+                    context.stroke(wave, with: .color(.white.opacity(0.82)), lineWidth: 1.2)
+                }
+                .frame(height: 46)
+                .padding(.vertical, 14)
+
+                exportHairline
+
+                // Top 3 Artists & Top 3 Tracks
+                VStack(alignment: .leading, spacing: 7) {
                     Text(QishuiL10n.s("挚爱歌手 Top 5", language: language))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.56))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.46))
 
                     ForEach(Array(summary.topArtists.prefix(3).enumerated()), id: \.offset) { idx, item in
                         HStack {
-                            Text("0\(idx + 1)  \(item.artist.name)")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.94))
+                            Text(String(format: "%02d  %@", idx + 1, item.artist.name))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .lineLimit(1)
                             Spacer()
                             Text(QishuiL10n.s("\(item.trackCount) 首", language: language))
-                                .font(.system(size: 11.5).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.48))
                         }
                     }
                 }
+                .padding(.top, 16)
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 7) {
                     Text(QishuiL10n.s("常听单曲 Top 5", language: language))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.56))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.46))
 
                     ForEach(Array(summary.topTracks.prefix(3).enumerated()), id: \.offset) { idx, track in
-                        Text("0\(idx + 1)  \(track.name) — \(track.artistDisplayName)")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.90))
+                        Text(String(format: "%02d  %@ — %@", idx + 1, track.name, track.artistDisplayName))
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.88))
                             .lineLimit(1)
                     }
                 }
+                .padding(.top, 14)
 
                 Spacer(minLength: 0)
             }
-            .padding(26)
+            .padding(28)
         }
-        .frame(width: 360, height: 520)
+        .overlay {
+            Rectangle().strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+        }
+        .frame(width: 380, height: 560)
     }
 
-    private func exportStat(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(0.56))
-            Text(value)
-                .font(.system(size: 18, weight: .bold).monospacedDigit())
-                .foregroundStyle(.white)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.08), in: .rect(cornerRadius: 10, style: .continuous))
+    private var exportHairline: some View {
+        Rectangle()
+            .fill(.white.opacity(0.10))
+            .frame(height: 0.5)
     }
 }

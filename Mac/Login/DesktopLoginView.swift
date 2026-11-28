@@ -85,7 +85,7 @@ struct DesktopLoginView: View {
 
     private var headerSection: some View {
         VStack(spacing: 10) {
-            DoniLogo(side: 44)
+            QipaoLogo(side: 44)
                 .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
 
             VStack(spacing: 4) {
