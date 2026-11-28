@@ -4,76 +4,65 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Minimalist, native Apple HIG macOS QR Login container.
+/// Minimalist macOS QR Login container (`396×468`).
 ///
-/// When unauthenticated, the window itself sizes cleanly to this single compact `376×416` translucent macOS
-/// container (`thickMaterial`), adapting naturally to Light and Dark Mode, and smoothly expands to the full
-/// music workspace upon QR confirmation.
+/// Built with strict anti-AI-slop restraint: pure native alabaster/obsidian surface,
+/// crisp typography, an optical-white QR plinth with an embedded `Qipao` center mark,
+/// and smooth workspace expansion upon scan confirmation.
 struct DesktopLoginView: View {
     @ObservedObject var session: QipaoSession
     @ObservedObject private var qr: QipaoPassportQRController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var isHoveringRefresh = false
+    @State private var isHoveringLanguage = false
 
     init(session: QipaoSession) {
         self.session = session
         self.qr = session.qrController
     }
 
+    private var shortLanguageCode: String {
+        switch AppLocalization.shared.language {
+        case .zhHans: "简"
+        case .zhHant: "繁"
+        case .en: "EN"
+        }
+    }
+
     var body: some View {
         @Bindable var appLoc = AppLocalization.shared
 
-        ZStack(alignment: .topTrailing) {
+        ZStack {
+            studioBackdrop
+
             VStack(spacing: 0) {
-                headerSection
-                    .padding(.top, 14)
+                topUtilityBar(language: $appLoc.language)
 
-                Spacer(minLength: 16)
+                Spacer(minLength: 14)
 
-                qrPedestal
+                editorialHeader
 
-                Spacer(minLength: 16)
+                Spacer(minLength: 20)
 
-                refreshControl
+                opticalQRStage
+
+                Spacer(minLength: 24)
+
+                editorialFooter
+
+                Spacer(minLength: 12)
             }
-            .padding(.horizontal, QipaoLoginMetrics.cardPadding)
-            .padding(.bottom, 24)
+            .padding(.bottom, 22)
             .frame(
                 width: QipaoLoginMetrics.windowWidth,
                 height: QipaoLoginMetrics.windowHeight
             )
-
-            Menu {
-                ForEach(AppLanguage.allCases) { lang in
-                    Button {
-                        appLoc.language = lang
-                    } label: {
-                        HStack {
-                            Text(lang.nativeTitle)
-                            if appLoc.language == lang {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: "globe")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(.circle)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.top, 8)
-            .padding(.trailing, 12)
-            .help(tr("界面语言"))
         }
         .environment(\.locale, appLoc.language.locale)
-        .opacity(appearsActive ? 1.0 : 0.88)
+        .opacity(appearsActive ? 1.0 : 0.90)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
             DesktopLoginWindowConfiguration()
@@ -81,27 +70,83 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Native Monochrome Surface
 
-    private var headerSection: some View {
-        VStack(spacing: 10) {
-            QipaoLogo(side: 44)
-                .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+    private var studioBackdrop: some View {
+        (colorScheme == .dark
+            ? Color(red: 0.067, green: 0.067, blue: 0.075)
+            : Color(red: 0.961, green: 0.961, blue: 0.969))
+            .ignoresSafeArea()
+    }
 
-            VStack(spacing: 4) {
-                Text("气泡音")
-                    .font(.system(size: 19, weight: .semibold))
-                    .kerning(-0.3)
-                    .foregroundStyle(.primary)
+    // MARK: - Top Utility Bar (Traffic Lights Left · Monochrome Language Pill Right)
 
-                Text(subtitleText)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .frame(height: 32, alignment: .top)
+    private func topUtilityBar(language: Binding<AppLanguage>) -> some View {
+        HStack {
+            Spacer(minLength: 76)
+
+            Menu {
+                ForEach(AppLanguage.allCases) { lang in
+                    Button {
+                        language.wrappedValue = lang
+                    } label: {
+                        HStack {
+                            Text(lang.nativeTitle)
+                            if language.wrappedValue == lang {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 11, weight: .regular))
+                    Text(shortLanguageCode)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(isHoveringLanguage ? .primary : .secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    Color.primary.opacity(isHoveringLanguage ? 0.065 : 0.0),
+                    in: .capsule
+                )
+                .contentShape(.capsule)
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { isHoveringLanguage = $0 }
+            .help(tr("界面语言"))
         }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .frame(height: 36)
+    }
+
+    // MARK: - Editorial Header
+
+    private var editorialHeader: some View {
+        VStack(spacing: 7) {
+            Text("气泡音")
+                .font(.system(size: 24, weight: .semibold))
+                .kerning(-0.6)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Text(subtitleText)
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 310)
+                .frame(minHeight: 32, alignment: .top)
+        }
+        .padding(.horizontal, QipaoLoginMetrics.cardPadding)
     }
 
     private var subtitleText: String {
@@ -126,29 +171,33 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Optical QR Pedestal
+    // MARK: - Optical QR Plinth
 
-    private var qrPedestal: some View {
+    private var opticalQRStage: some View {
         ZStack {
             RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
                 .fill(.white)
-                .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
+                .shadow(
+                    color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08),
+                    radius: 22,
+                    y: 9
+                )
                 .overlay {
                     RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
-                        .strokeBorder(.black.opacity(0.06), lineWidth: 0.5)
+                        .strokeBorder(.black.opacity(0.065), lineWidth: 0.5)
                 }
 
             if let image = qr.qrImage {
                 Image(nsImage: image)
-                    .interpolation(.none)
+                    .interpolation(.high)
                     .resizable()
                     .scaledToFit()
                     .frame(
                         width: QipaoLoginMetrics.qrImageSide,
                         height: QipaoLoginMetrics.qrImageSide
                     )
-                    .blur(radius: shouldVeilQR ? 6 : 0)
-                    .opacity(shouldVeilQR ? 0.16 : 1)
+                    .blur(radius: shouldVeilQR ? 7 : 0)
+                    .opacity(shouldVeilQR ? 0.14 : 1)
             } else if case .failed = qr.step {
                 EmptyView()
             } else {
@@ -180,85 +229,80 @@ struct DesktopLoginView: View {
         case let .scannedWaitingConfirmation(_, nickname):
             VStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(.black.opacity(0.86))
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(.black.opacity(0.88))
 
                 Text(nickname ?? tr("扫码成功"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.black.opacity(0.9))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.black.opacity(0.92))
                     .lineLimit(1)
 
                 Text(tr("请在手机上点击确认登录"))
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.black.opacity(0.56))
+                    .foregroundStyle(.black.opacity(0.55))
                     .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 18)
 
         case .needSecondVerify:
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Image(systemName: "lock.shield")
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(.black.opacity(0.82))
+                    .font(.system(size: 25, weight: .medium))
+                    .foregroundStyle(.black.opacity(0.84))
 
                 Text(tr("需要完成安全验证"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.88))
                     .multilineTextAlignment(.center)
 
-                Button(tr("打开浏览器验证")) {
+                monochromeActionPill(title: tr("打开浏览器验证")) {
                     qr.openSecondVerifyInBrowser()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .environment(\.colorScheme, .light)
             }
             .padding(.horizontal, 18)
 
         case .confirming:
-            VStack(spacing: 8) {
+            VStack(spacing: 9) {
                 ProgressView()
                     .controlSize(.regular)
                     .environment(\.colorScheme, .light)
 
                 Text(tr("正在登录…"))
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.black.opacity(0.72))
+                    .foregroundStyle(.black.opacity(0.74))
             }
 
         case .expired:
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
 
-                Button(tr("刷新二维码")) {
+                Text(tr("二维码已过期"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.black.opacity(0.66))
+
+                monochromeActionPill(title: tr("刷新二维码")) {
                     qr.startQRSession()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .environment(\.colorScheme, .light)
             }
 
         case let .failed(reason):
-            VStack(spacing: 10) {
+            VStack(spacing: 11) {
                 Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(.black.opacity(0.72))
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(.black.opacity(0.74))
 
                 Text(tr(reason))
                     .font(.system(size: 11))
-                    .foregroundStyle(.black.opacity(0.66))
+                    .foregroundStyle(.black.opacity(0.64))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .padding(.horizontal, 16)
 
-                Button(tr("重试")) {
+                monochromeActionPill(title: tr("重试")) {
                     qr.startQRSession()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .environment(\.colorScheme, .light)
             }
 
         case .idle, .generating, .readyToScan:
@@ -266,9 +310,23 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Refresh Control
+    private func monochromeActionPill(title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+                .background(Color(red: 0.06, green: 0.065, blue: 0.08), in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
 
-    private var refreshControl: some View {
+    // MARK: - Minimalist Refresh Action
+
+    private var editorialFooter: some View {
         Button {
             qr.startQRSession()
         } label: {
@@ -277,21 +335,30 @@ struct DesktopLoginView: View {
                     .font(.system(size: 11, weight: .medium))
                 Text(tr("刷新二维码"))
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isHoveringRefresh ? .primary : .secondary)
-            .contentShape(.rect)
+            .padding(.horizontal, 14)
+            .frame(height: 28)
+            .background(
+                Color.primary.opacity(isHoveringRefresh ? 0.075 : 0.035),
+                in: .capsule
+            )
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .keyboardShortcut("r", modifiers: [.command])
         .disabled(session.isBusy || qr.step == .generating || qr.step == .confirming)
         .onHover { isHoveringRefresh = $0 }
         .help(tr("刷新二维码（⌘R）"))
+        .padding(.horizontal, QipaoLoginMetrics.cardPadding)
     }
 }
 
 // MARK: - Compact Login Window Sizing & Restoration
 
-/// Sizes the host `NSWindow` tightly around the `376×416` QR container while logged out,
+/// Sizes the host `NSWindow` tightly around the `396×468` QR container while logged out,
 /// and smoothly restores the `1272×680` resizable workspace geometry when sign-in completes.
 private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {

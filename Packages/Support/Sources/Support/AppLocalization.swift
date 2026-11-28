@@ -1663,6 +1663,8 @@ public enum QipaoL10n {
         "通过无证书 Sparkle Appcast 与 GitHub Releases 检测新版本": ("透過無憑證 Sparkle Appcast 與 GitHub Releases 偵測新版本", "Checks for new releases via keyless Sparkle Appcast and GitHub Releases"),
         "启动时自动检查更新": ("啟動時自動檢查更新", "Automatically check for updates on launch"),
         "Sparkle Appcast 订阅源": ("Sparkle Appcast 訂閱源", "Sparkle Appcast Feed"),
-        "下载更新包": ("下載更新套件", "Download Update")
+        "下载更新包": ("下載更新套件", "Download Update"),
+        "同步无损音质、红心歌单与云端听歌记录": ("同步無損音質、紅心歌單與雲端聽歌紀錄", "Syncs lossless audio, liked playlists, and listening history"),
+        "二维码已过期": ("QR Code 已過期", "QR Code Expired")
     ]
 }

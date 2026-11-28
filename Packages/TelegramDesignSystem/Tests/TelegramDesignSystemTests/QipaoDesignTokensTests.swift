@@ -6,8 +6,8 @@ struct QipaoDesignTokensTests {
     @Test("QR login container metrics maintain crisp Apple HIG proportion")
     func loginCardProportions() {
         #expect(QipaoLoginMetrics.qrImageSide < QipaoLoginMetrics.qrBoxSide)
-        #expect(QipaoLoginMetrics.windowWidth == 376)
-        #expect(QipaoLoginMetrics.windowHeight == 416)
+        #expect(QipaoLoginMetrics.windowWidth == 396)
+        #expect(QipaoLoginMetrics.windowHeight == 468)
         #expect(QipaoLoginMetrics.cardCornerRadius == 24)
     }
 

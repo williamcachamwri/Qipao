@@ -22,16 +22,16 @@ public enum QipaoBrandTokens {
 
 /// Layout and motion tokens for the minimalist Apple HIG native QR Code Login container.
 public enum QipaoLoginMetrics {
-    public static let windowWidth: CGFloat = 376
-    public static let windowHeight: CGFloat = 416
-    public static let cardWidth: CGFloat = 376
-    public static let cardHeight: CGFloat = 416
+    public static let windowWidth: CGFloat = 396
+    public static let windowHeight: CGFloat = 468
+    public static let cardWidth: CGFloat = 396
+    public static let cardHeight: CGFloat = 468
     public static let cardCornerRadius: CGFloat = 24
-    public static let qrBoxSide: CGFloat = 220
-    public static let qrImageSide: CGFloat = 184
-    public static let qrCornerRadius: CGFloat = 24
+    public static let qrBoxSide: CGFloat = 232
+    public static let qrImageSide: CGFloat = 202
+    public static let qrCornerRadius: CGFloat = 22
     public static let columnSpacing: CGFloat = 24
-    public static let cardPadding: CGFloat = 28
+    public static let cardPadding: CGFloat = 32
     public static let statusPillHeight: CGFloat = 28
     public static let stateSpring = Animation.spring(duration: 0.28, bounce: 0.08)
 }
