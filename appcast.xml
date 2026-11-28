@@ -15,9 +15,7 @@
       <description><![CDATA[
 <h2>版本 0.1.5</h2>
 <ul>
-  <li><strong>播放内核：</strong>兼容 Swift 6.0 nonisolated deinit 观察者释放</li>
-  <li><strong>播放内核：</strong>修复暂停静置与连续切换播放暂停时进度条倍增跳秒的问题</li>
-  <li><strong>安装包设计：</strong>新增极简浅色模式 Retina DMG 安装器背景与零滚动条布局</li>
+  <li><strong>自动更新：</strong>集成官方 Sparkle 2.10.1 原生更新窗口、EdDSA 签名校验与固定证书无损权限升级</li>
 </ul>
       ]]></description>
       <enclosure
