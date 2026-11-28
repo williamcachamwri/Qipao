@@ -26,6 +26,8 @@ final class Library: ObservableObject {
     @Published private(set) var liveListenSeconds = 0
     @Published private(set) var calibratedCloudBaseSeconds = 0
     @Published private(set) var calibratedAtLiveSeconds = 0
+    @Published private(set) var serverSyncedBaseSeconds = 0
+    @Published private(set) var serverSyncedAtLiveSeconds = 0
     @Published private(set) var disk: DoniStorage?
     @Published private(set) var storeFailure: String?
 
@@ -184,14 +186,27 @@ final class Library: ObservableObject {
         calibratedCloudBaseSeconds > 0
     }
 
+    func noteServerListenSeconds(_ seconds: Int) {
+        guard seconds > 0 else { return }
+        serverSyncedBaseSeconds = seconds
+        serverSyncedAtLiveSeconds = liveListenSeconds
+    }
+
     func effectiveTotalListenSeconds(serverSeconds: Int?, cloudEstimateSeconds: Int) -> Int {
-        let server = max(0, serverSeconds ?? 0)
+        let server = max(serverSyncedBaseSeconds, serverSeconds ?? 0)
+        let serverWithSessionDelta: Int = {
+            guard server > 0 else { return 0 }
+            let delta = max(0, liveListenSeconds - serverSyncedAtLiveSeconds)
+            return server + delta
+        }()
         if calibratedCloudBaseSeconds > 0 {
             let delta = max(0, liveListenSeconds - calibratedAtLiveSeconds)
-            return max(calibratedCloudBaseSeconds + delta, server)
+            return max(calibratedCloudBaseSeconds + delta, serverWithSessionDelta)
         }
-        let base = max(server, cloudEstimateSeconds)
-        return max(base + liveListenSeconds, totalListenTime)
+        if serverWithSessionDelta > 0 {
+            return max(serverWithSessionDelta, totalListenTime)
+        }
+        return max(cloudEstimateSeconds + liveListenSeconds, totalListenTime)
     }
 
     func setCalibratedListenDuration(hours: Int, minutes: Int) {

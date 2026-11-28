@@ -1,3 +1,4 @@
+import AppKit
 import QishuiCore
 import Support
 import SwiftUI
@@ -9,9 +10,16 @@ struct DesktopCommands: Commands {
         let _ = AppLocalization.shared.language
         CommandGroup(replacing: .appInfo) {
             Button(tr("关于汽水音乐")) {
-                model.ui.openSettingsAtAbout = true
-                model.ui.sheet = .settings
+                NSApp.activate(ignoringOtherApps: true)
+                model.ui.openSettings(tab: .about)
             }
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button(tr("设置…")) {
+                NSApp.activate(ignoringOtherApps: true)
+                model.ui.openSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
         DesktopSystemCommands()
         DesktopPlaybackCommands(model: model)

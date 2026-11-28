@@ -180,15 +180,21 @@ public struct QishuiCommentsLikedDetail: Codable, Equatable, Sendable {
 public struct QishuiUserStats: Codable, Equatable, Sendable {
     public var countFollower: Int?
     public var countFollowing: Int?
+    public var countLunaFollower: Int?
+    public var countLunaFollowing: Int?
     public var countCollectedTracks: Int?
     public var countCreatedPlaylists: Int?
     public var countCollectedPlaylists: Int?
     public var allCommentsLikedDetail: QishuiCommentsLikedDetail?
     public var listenDurationSeconds: Int?
+    public var weekListenDurationSeconds: Int?
+    public var listenDurationSubtitle: String?
 
     enum CodingKeys: String, CodingKey {
         case countFollower = "count_follower"
         case countFollowing = "count_following"
+        case countLunaFollower = "count_luna_follower"
+        case countLunaFollowing = "count_luna_following"
         case countCollectedTracks = "count_collected_tracks"
         case countCreatedPlaylists = "count_created_playlists"
         case countCollectedPlaylists = "count_collected_playlists"
@@ -196,30 +202,42 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         case totalListenDuration = "total_listen_duration"
         case listenDuration = "listen_duration"
         case totalListenTime = "total_listen_time"
+        case weekListenDuration = "week_listen_duration"
+        case listenDurationSubtitle = "listen_duration_subtitle"
     }
 
     public init(
         countFollower: Int? = nil,
         countFollowing: Int? = nil,
+        countLunaFollower: Int? = nil,
+        countLunaFollowing: Int? = nil,
         countCollectedTracks: Int? = nil,
         countCreatedPlaylists: Int? = nil,
         countCollectedPlaylists: Int? = nil,
         allCommentsLikedDetail: QishuiCommentsLikedDetail? = nil,
-        listenDurationSeconds: Int? = nil
+        listenDurationSeconds: Int? = nil,
+        weekListenDurationSeconds: Int? = nil,
+        listenDurationSubtitle: String? = nil
     ) {
         self.countFollower = countFollower
         self.countFollowing = countFollowing
+        self.countLunaFollower = countLunaFollower
+        self.countLunaFollowing = countLunaFollowing
         self.countCollectedTracks = countCollectedTracks
         self.countCreatedPlaylists = countCreatedPlaylists
         self.countCollectedPlaylists = countCollectedPlaylists
         self.allCommentsLikedDetail = allCommentsLikedDetail
         self.listenDurationSeconds = listenDurationSeconds
+        self.weekListenDurationSeconds = weekListenDurationSeconds
+        self.listenDurationSubtitle = listenDurationSubtitle
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.countFollower = QishuiFlexibleDecode.int(from: c, forKey: .countFollower)
         self.countFollowing = QishuiFlexibleDecode.int(from: c, forKey: .countFollowing)
+        self.countLunaFollower = QishuiFlexibleDecode.int(from: c, forKey: .countLunaFollower)
+        self.countLunaFollowing = QishuiFlexibleDecode.int(from: c, forKey: .countLunaFollowing)
         self.countCollectedTracks = QishuiFlexibleDecode.int(from: c, forKey: .countCollectedTracks)
         self.countCreatedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCreatedPlaylists)
         self.countCollectedPlaylists = QishuiFlexibleDecode.int(from: c, forKey: .countCollectedPlaylists)
@@ -227,17 +245,125 @@ public struct QishuiUserStats: Codable, Equatable, Sendable {
         self.listenDurationSeconds = QishuiFlexibleDecode.int(from: c, forKey: .totalListenDuration)
             ?? QishuiFlexibleDecode.int(from: c, forKey: .listenDuration)
             ?? QishuiFlexibleDecode.int(from: c, forKey: .totalListenTime)
+        self.weekListenDurationSeconds = QishuiFlexibleDecode.int(from: c, forKey: .weekListenDuration)
+        self.listenDurationSubtitle = try? c.decodeIfPresent(String.self, forKey: .listenDurationSubtitle)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(countFollower, forKey: .countFollower)
         try c.encodeIfPresent(countFollowing, forKey: .countFollowing)
+        try c.encodeIfPresent(countLunaFollower, forKey: .countLunaFollower)
+        try c.encodeIfPresent(countLunaFollowing, forKey: .countLunaFollowing)
         try c.encodeIfPresent(countCollectedTracks, forKey: .countCollectedTracks)
         try c.encodeIfPresent(countCreatedPlaylists, forKey: .countCreatedPlaylists)
         try c.encodeIfPresent(countCollectedPlaylists, forKey: .countCollectedPlaylists)
         try c.encodeIfPresent(allCommentsLikedDetail, forKey: .allCommentsLikedDetail)
         try c.encodeIfPresent(listenDurationSeconds, forKey: .totalListenDuration)
+        try c.encodeIfPresent(weekListenDurationSeconds, forKey: .weekListenDuration)
+        try c.encodeIfPresent(listenDurationSubtitle, forKey: .listenDurationSubtitle)
+    }
+
+    /// Number of Douyin-synced (`SourceAweme`) accounts followed by this user.
+    public var countDouyinFollowing: Int {
+        guard let total = countFollowing else { return 0 }
+        guard let luna = countLunaFollowing else { return 0 }
+        return max(0, total - luna)
+    }
+
+    /// Number of Douyin-synced (`SourceAweme`) followers of this user.
+    public var countDouyinFollower: Int {
+        guard let total = countFollower else { return 0 }
+        guard let luna = countLunaFollower else { return 0 }
+        return max(0, total - luna)
+    }
+}
+
+/// Mobile Qishui cumulative & weekly listening statistics (`POST /luna/me/listen_stats`, `STNetProto.GetMyListenStatsRequest`).
+public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
+    public struct MyListenDuration: Codable, Equatable, Sendable {
+        /// Cumulative all-time listening duration in seconds (e.g. `5578915` = 1549h 41m).
+        public var totalDuration: Int?
+        /// Current week listening duration in seconds (e.g. `181917` = 50h 31m).
+        public var weekDuration: Int?
+        public var weekRank: Int?
+        public var likeCount: Int?
+        public var subTitle: String?
+        public var weekTitle: String?
+
+        enum CodingKeys: String, CodingKey {
+            case totalDuration = "total_duration"
+            case weekDuration = "week_duration"
+            case weekRank = "week_rank"
+            case likeCount = "like_count"
+            case subTitle = "sub_title"
+            case weekTitle = "week_title"
+        }
+
+        public init(
+            totalDuration: Int? = nil,
+            weekDuration: Int? = nil,
+            weekRank: Int? = nil,
+            likeCount: Int? = nil,
+            subTitle: String? = nil,
+            weekTitle: String? = nil
+        ) {
+            self.totalDuration = totalDuration
+            self.weekDuration = weekDuration
+            self.weekRank = weekRank
+            self.likeCount = likeCount
+            self.subTitle = subTitle
+            self.weekTitle = weekTitle
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.totalDuration = QishuiFlexibleDecode.int(from: c, forKey: .totalDuration)
+            self.weekDuration = QishuiFlexibleDecode.int(from: c, forKey: .weekDuration)
+            self.weekRank = QishuiFlexibleDecode.int(from: c, forKey: .weekRank)
+            self.likeCount = QishuiFlexibleDecode.int(from: c, forKey: .likeCount)
+            self.subTitle = try? c.decodeIfPresent(String.self, forKey: .subTitle)
+            self.weekTitle = try? c.decodeIfPresent(String.self, forKey: .weekTitle)
+        }
+    }
+
+    public struct FriendRankings: Codable, Equatable, Sendable {
+        public var title: String?
+        public var total: Int?
+        public var myListenDuration: MyListenDuration?
+
+        enum CodingKeys: String, CodingKey {
+            case title
+            case total
+            case myListenDuration = "my_listen_duration"
+        }
+
+        public init(title: String? = nil, total: Int? = nil, myListenDuration: MyListenDuration? = nil) {
+            self.title = title
+            self.total = total
+            self.myListenDuration = myListenDuration
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.title = try? c.decodeIfPresent(String.self, forKey: .title)
+            self.total = QishuiFlexibleDecode.int(from: c, forKey: .total)
+            self.myListenDuration = try? c.decodeIfPresent(MyListenDuration.self, forKey: .myListenDuration)
+        }
+    }
+
+    public var statusInfo: QishuiStatusInfo?
+    public var friendRankings: FriendRankings?
+    public var myListenDuration: MyListenDuration?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case friendRankings = "friend_rankings"
+        case myListenDuration = "my_listen_duration"
+    }
+
+    public var resolvedListenDuration: MyListenDuration? {
+        myListenDuration ?? friendRankings?.myListenDuration
     }
 }
 
@@ -399,12 +525,14 @@ public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
 public struct QishuiFollowListResponse: Codable, Sendable {
     public var statusInfo: QishuiStatusInfo?
     public var followItems: [QishuiFollowItem]?
+    public var totalCount: Int?
     public var hasMore: Bool?
     public var cursor: String?
 
     enum CodingKeys: String, CodingKey {
         case statusInfo = "status_info"
         case followItems = "follow_items"
+        case totalCount = "total_count"
         case hasMore = "has_more"
         case cursor
         case nextCursor = "next_cursor"
@@ -414,6 +542,7 @@ public struct QishuiFollowListResponse: Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
         self.followItems = try? c.decodeIfPresent([QishuiFollowItem].self, forKey: .followItems)
+        self.totalCount = QishuiFlexibleDecode.int(from: c, forKey: .totalCount)
         self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
         self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
             ?? QishuiFlexibleDecode.string(from: c, forKey: .cursor)
@@ -423,6 +552,7 @@ public struct QishuiFollowListResponse: Codable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
         try c.encodeIfPresent(followItems, forKey: .followItems)
+        try c.encodeIfPresent(totalCount, forKey: .totalCount)
         try c.encodeIfPresent(hasMore, forKey: .hasMore)
         try c.encodeIfPresent(cursor, forKey: .cursor)
     }
@@ -630,10 +760,9 @@ extension QishuiMusicWallResponse: Decodable {
 
     private struct TagWrapper: Decodable {
         var name: String?
-        var text: String?
-        var tagName: String?
 
         enum CodingKeys: String, CodingKey {
+            case tag
             case name
             case text
             case tagName = "tag_name"
@@ -646,7 +775,8 @@ extension QishuiMusicWallResponse: Decodable {
                 return
             }
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            self.name = (try? c.decodeIfPresent(String.self, forKey: .name))
+            self.name = (try? c.decodeIfPresent(String.self, forKey: .tag))
+                ?? (try? c.decodeIfPresent(String.self, forKey: .name))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .text))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .tagName))
         }

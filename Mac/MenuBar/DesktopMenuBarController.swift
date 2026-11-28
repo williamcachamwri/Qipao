@@ -250,7 +250,7 @@ final class DesktopMenuBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 316, height: 304)
+        popover.contentSize = NSSize(width: 356, height: 306)
 
         DesktopMenuBarPreferences.shared.onChange = { [weak self] in
             self?.syncAll()
@@ -845,6 +845,8 @@ private struct DesktopMenuBarMiniPlayerView: View {
                         } label: {
                             Text(mode.localizedTitle)
                                 .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(active ? MusicTint.accent : .primary)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4.5)
@@ -858,7 +860,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Menu {
                     ForEach(QishuiAudioEffect.allCases) { preset in
                         Button {
@@ -875,9 +877,10 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 } label: {
                     Label(player.audioEffect.displayTitle, systemImage: "waveform.badge.magnifyingglass")
                         .font(.system(size: 11.5))
+                        .lineLimit(1)
                 }
                 .menuStyle(.borderlessButton)
-                .fixedSize()
+                .fixedSize(horizontal: true, vertical: false)
 
                 Menu {
                     ForEach(QishuiSleepTimerOption.allCases) { opt in
@@ -898,12 +901,13 @@ private struct DesktopMenuBarMiniPlayerView: View {
                         systemImage: player.sleepTimerOption == .off ? "moon.zzz" : "moon.zzz.fill"
                     )
                     .font(.system(size: 11.5))
+                    .lineLimit(1)
                     .foregroundStyle(player.sleepTimerOption == .off ? Color.secondary : MusicTint.accent)
                 }
                 .menuStyle(.borderlessButton)
-                .fixedSize()
+                .fixedSize(horizontal: true, vertical: false)
 
-                Spacer()
+                Spacer(minLength: 6)
 
                 Button {
                     mbPrefs.showsLyricsInMenuBar.toggle()
@@ -911,8 +915,10 @@ private struct DesktopMenuBarMiniPlayerView: View {
                     HStack(spacing: 3.5) {
                         Image(systemName: "menubar.rectangle")
                         Text(tr("状态栏词"))
+                            .lineLimit(1)
                     }
                     .font(.system(size: 11, weight: .medium))
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(mbPrefs.showsLyricsInMenuBar ? MusicTint.accent : .secondary)
                 }
                 .buttonStyle(.plain)
@@ -924,8 +930,10 @@ private struct DesktopMenuBarMiniPlayerView: View {
                     HStack(spacing: 3.5) {
                         Image(systemName: "captions.bubble")
                         Text(tr("桌面词"))
+                            .lineLimit(1)
                     }
                     .font(.system(size: 11, weight: .medium))
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
                 }
                 .buttonStyle(.plain)
@@ -933,7 +941,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
             }
         }
         .padding(14)
-        .frame(width: 316)
+        .frame(width: 356)
     }
 
     private func clock(_ time: TimeInterval) -> String {

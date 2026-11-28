@@ -234,13 +234,29 @@ public enum QishuiL10n {
             return lang == .zhHant ? "本機·\(spd)" : "Local·\(spd)"
         }
 
-        // 2. Profile metadata (`累计听歌 X 小时 Y 分钟`, `18岁`, `男 · 18岁`, `抖音号 X`, `村龄 X 天`)
+        // 2. Profile metadata (`累计听歌 X 小时 Y 分钟`, `本周听歌 X 小时 Y 分钟`, `18岁`, `男 · 18岁`, `抖音号 X`, `村龄 X 天`)
         if raw.hasPrefix("累计听歌 "), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
             let h = String(raw[raw.index(raw.startIndex, offsetBy: "累计听歌 ".count)..<hrRange.lowerBound])
             let m = String(raw[hrRange.upperBound..<raw.index(raw.endIndex, offsetBy: -" 分钟".count)])
             return lang == .zhHant
                 ? "累計聽歌 \(h) 小時 \(m) 分鐘"
                 : "Listened \(h) hr \(m) min"
+        }
+        if raw.hasPrefix("本周听歌 "), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
+            let h = String(raw[raw.index(raw.startIndex, offsetBy: "本周听歌 ".count)..<hrRange.lowerBound])
+            let m = String(raw[hrRange.upperBound..<raw.index(raw.endIndex, offsetBy: -" 分钟".count)])
+            return lang == .zhHant
+                ? "本週聽歌 \(h) 小時 \(m) 分鐘"
+                : "This week: \(h) hr \(m) min"
+        }
+        if raw.contains("超过汽水星球"), let pctEnd = raw.range(of: "%") {
+            let digits = raw[..<pctEnd.lowerBound].reversed().prefix { $0.isNumber || $0 == "." }.reversed()
+            let pct = String(digits)
+            if !pct.isEmpty {
+                return lang == .zhHant
+                    ? "聽歌總時長 · 超過汽水星球 \(pct)% 的用戶"
+                    : "Total listening time · Ahead of \(pct)% of Qishui users"
+            }
         }
         if raw.hasPrefix("已同步累计听歌时长："), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
             let h = String(raw[raw.index(raw.startIndex, offsetBy: "已同步累计听歌时长：".count)..<hrRange.lowerBound])
@@ -1216,6 +1232,18 @@ public enum QishuiL10n {
         "保存隐私设置失败，请稍后重试": ("儲存隱私設定失敗，請稍後重試", "Failed to save privacy settings"),
 
         // Window Menus (`DesktopCommands.swift`) & Mini Player
+        "设置…": ("設定…", "Settings…"),
+        "通用": ("一般", "General"),
+        "播放与歌词": ("播放與歌詞", "Playback & Lyrics"),
+        "快捷键": ("快捷鍵", "Shortcuts"),
+        "隐私": ("隱私", "Privacy"),
+        "存储": ("儲存", "Storage"),
+        "菜单栏控制": ("選單列控制", "Menu Bar"),
+        "音频与播放": ("音訊與播放", "Audio & Playback"),
+        "桌面悬浮歌词": ("桌面懸浮歌詞", "Desktop Lyrics"),
+        "歌词数据源与同步": ("歌詞資料來源與同步", "Lyric Source & Sync"),
+        "缓存与离线空间": ("快取與離線空間", "Cache & Offline Storage"),
+        "全局控制": ("全域控制", "Global Control"),
         "迷你播放器": ("迷你播放器", "Mini Player"),
         "播放进度": ("播放進度", "Playback Progress"),
 

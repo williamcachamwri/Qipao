@@ -1440,13 +1440,13 @@ private struct QishuiEmojiPickerPopover: View {
 
                 Picker("", selection: $scope) {
                     ForEach(Scope.allCases) { s in
-                        Text(s.displayTitle).tag(s)
+                        Text(s.displayTitle).lineLimit(1).tag(s)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.mini)
-                .frame(width: 88)
+                .fixedSize(horizontal: true, vertical: false)
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")

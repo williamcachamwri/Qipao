@@ -1,0 +1,44 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.99000,0.99100,0.99500,1.00000",
+      "srgb:0.92500,0.93000,0.94400,1.00000"
+    ],
+    "orientation": {
+      "start": { "x": 0.5, "y": 0.0 },
+      "stop": { "x": 0.5, "y": 1.0 }
+    }
+  },
+  "groups": [
+    {
+      "name": "QishuiMonolith",
+      "lighting": "individual",
+      "specular": true,
+      "shadow": { "kind": "neutral", "opacity": 0.20 },
+      "translucency": { "enabled": false, "value": 0.0 },
+      "layers": [
+        {
+          "name": "CantileverFlag",
+          "image-name-specializations": [
+            { "value": "cantilever-flag.svg" },
+            { "appearance": "dark", "value": "cantilever-flag-ivory.svg" },
+            { "appearance": "tinted", "value": "cantilever-flag-ivory.svg" }
+          ],
+          "glass": true
+        },
+        {
+          "name": "VinylBody",
+          "image-name-specializations": [
+            { "value": "qishui-vinyl-body.svg" },
+            { "appearance": "dark", "value": "qishui-vinyl-body-ivory.svg" },
+            { "appearance": "tinted", "value": "qishui-vinyl-body-ivory.svg" }
+          ],
+          "glass": true
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["macOS"]
+  }
+}

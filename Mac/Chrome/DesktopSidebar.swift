@@ -57,10 +57,11 @@ struct DesktopSidebar: View {
             DesktopSidebarVisibilityLock(
                 sidebarFrame: $sidebarFrame,
                 reservedBottomInset: pinnedFooterHeight,
-                isProfileActive: model.ui.isProfilePresented,
+                isProfileActive: model.ui.isProfilePresented || model.ui.isSettingsPresented,
                 onSidebarListClicked: {
                     withAnimation(.smooth(duration: 0.20)) {
                         model.ui.dismissProfile()
+                        model.ui.dismissSettings()
                     }
                 }
             )
@@ -194,14 +195,18 @@ struct DesktopSidebarAccountFooter: View {
                 .help(tr("开启 / 关闭桌面歌词（⌘⇧D）"))
 
                 Button {
-                    model.ui.sheet = .settings
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                        model.ui.openSettings()
+                    }
                 } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(model.ui.sheet == .settings ? MusicTint.accent : .secondary)
+                        .foregroundStyle(model.ui.isSettingsPresented ? MusicTint.accent : .secondary)
                         .frame(width: 27, height: 27)
                         .background(
-                            isHoveringSettings ? Color.primary.opacity(0.06) : Color.clear,
+                            model.ui.isSettingsPresented
+                                ? MusicTint.accent.opacity(0.14)
+                                : (isHoveringSettings ? Color.primary.opacity(0.06) : Color.clear),
                             in: .circle
                         )
                         .contentShape(.circle)

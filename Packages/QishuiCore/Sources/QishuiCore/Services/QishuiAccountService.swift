@@ -13,6 +13,11 @@ public final class QishuiAccountService: Sendable {
         try await client.get("/luna/pc/me")
     }
 
+    /// `POST /luna/me/listen_stats` (`STNetProto.GetMyListenStatsRequest`) — returns cumulative all-time and weekly listening seconds from Qishui's mobile stats service.
+    public func getMyListenStats() async throws -> QishuiMyListenStatsResponse {
+        try await client.postDictionary("/luna/me/listen_stats", body: [:])
+    }
+
     /// `POST /luna/pc/commerce/v2/commerce_info` — returns official VIP / SVIP membership entitlement.
     public func getCommerceInfo() async throws -> QishuiCommerceInfoResponse {
         try await client.postDictionary(
@@ -52,9 +57,15 @@ public final class QishuiAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/users/{user_id}` — fetches another Qishui user's public profile and statistics.
+    /// `GET /luna/users/{user_id}` — fetches another Qishui user's public profile and statistics.
     public func getUserInfo(userID: String) async throws -> QishuiPublicUserInfoResponse {
-        try await client.get(
+        if let primary: QishuiPublicUserInfoResponse = try? await client.get(
+            "/luna/users/\(userID)",
+            query: ["user_id": userID]
+        ) {
+            return primary
+        }
+        return try await client.get(
             "/luna/pc/users/\(userID)",
             query: ["user_id": userID]
         )
@@ -110,37 +121,53 @@ public final class QishuiAccountService: Sendable {
         ) as QishuiEmptyResponse
     }
 
-    /// `GET /luna/pc/users/{user_id}/following` — returns followed artists and users (`scene`: `1` = 汽水, `2` = 抖音).
+    /// `GET /luna/users/{user_id}/following` — returns followed artists and users (`FollowListSceneType`: `2` = SourceLuna 汽水音乐, `1` = SourceAweme 抖音同步).
     public func getFollowingList(
         userID: String,
         cursor: String = "",
         count: Int = 50,
-        scene: Int = 1
+        scene: Int = 2
     ) async throws -> QishuiFollowListResponse {
-        try await client.get(
+        let query = [
+            "user_id": userID,
+            "cursor": cursor,
+            "count": String(count),
+            "scene": String(scene)
+        ]
+        if let primary: QishuiFollowListResponse = try? await client.get(
+            "/luna/users/\(userID)/following",
+            query: query
+        ) {
+            return primary
+        }
+        return try await client.get(
             "/luna/pc/users/\(userID)/following",
-            query: [
-                "cursor": cursor,
-                "count": String(count),
-                "scene": String(scene)
-            ]
+            query: query
         )
     }
 
-    /// `GET /luna/pc/users/{user_id}/follower` — returns followers (`scene`: `1` = 汽水, `2` = 抖音).
+    /// `GET /luna/users/{user_id}/follower` — returns followers (`FollowListSceneType`: `2` = SourceLuna 汽水音乐, `1` = SourceAweme 抖音同步).
     public func getFollowerList(
         userID: String,
         cursor: String = "",
         count: Int = 50,
-        scene: Int = 1
+        scene: Int = 2
     ) async throws -> QishuiFollowListResponse {
-        try await client.get(
+        let query = [
+            "user_id": userID,
+            "cursor": cursor,
+            "count": String(count),
+            "scene": String(scene)
+        ]
+        if let primary: QishuiFollowListResponse = try? await client.get(
+            "/luna/users/\(userID)/follower",
+            query: query
+        ) {
+            return primary
+        }
+        return try await client.get(
             "/luna/pc/users/\(userID)/follower",
-            query: [
-                "cursor": cursor,
-                "count": String(count),
-                "scene": String(scene)
-            ]
+            query: query
         )
     }
 

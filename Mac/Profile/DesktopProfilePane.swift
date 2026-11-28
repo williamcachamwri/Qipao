@@ -18,9 +18,10 @@ struct DesktopProfilePane: View {
         var displayTitle: String { tr(rawValue) }
     }
 
+    /// Official `FollowListSceneType` (`SourceLuna = 2`, `SourceAweme = 1`).
     fileprivate enum RelationScene: Int, CaseIterable, Identifiable {
-        case qishui = 1
-        case douyin = 2
+        case qishui = 2
+        case douyin = 1
 
         var id: Int { rawValue }
         var title: String { tr(self == .qishui ? "汽水音乐" : "抖音同步") }
@@ -42,6 +43,7 @@ struct DesktopProfilePane: View {
 
     @State private var followingScene: RelationScene = .qishui
     @State private var followerScene: RelationScene = .qishui
+    @State private var didAutoSelectFollowScene = false
     @State private var followingItems: [RelationScene: [QishuiFollowItem]] = [:]
     @State private var followingCursor: [RelationScene: String] = [:]
     @State private var followingHasMore: [RelationScene: Bool] = [:]
@@ -99,6 +101,12 @@ struct DesktopProfilePane: View {
             .padding(.bottom, 36)
         }
         .navigationTitle(Text(tr("个人主页")))
+        .onAppear {
+            applyDefaultRelationScenesIfNeeded()
+        }
+        .onChange(of: session.stats) { _, _ in
+            applyDefaultRelationScenesIfNeeded()
+        }
         .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
             await loadFollowTabIfNeeded()
         }
@@ -286,6 +294,9 @@ struct DesktopProfilePane: View {
                 ListenDurationCalibrationPopover(
                     initialHours: hm.hours,
                     initialMinutes: hm.minutes,
+                    serverSyncedSeconds: session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds,
+                    weekListenSeconds: session.stats?.weekListenDurationSeconds,
+                    serverSubtitle: session.stats?.listenDurationSubtitle,
                     hasCalibration: library.hasCalibratedListenDuration,
                     onSave: { h, m in
                         library.setCalibratedListenDuration(hours: h, minutes: m)
@@ -434,6 +445,8 @@ struct DesktopProfilePane: View {
         case .following:
             dualSceneFollowSection(
                 scene: $followingScene,
+                qishuiCount: session.stats?.countLunaFollowing,
+                douyinCount: session.stats.map(\.countDouyinFollowing),
                 items: followingItems[followingScene] ?? [],
                 hasMore: followingHasMore[followingScene] ?? false,
                 emptyTitle: followingScene == .qishui ? "暂无汽水关注" : "暂无抖音关注同步",
@@ -442,6 +455,8 @@ struct DesktopProfilePane: View {
         case .followers:
             dualSceneFollowSection(
                 scene: $followerScene,
+                qishuiCount: session.stats?.countLunaFollower,
+                douyinCount: session.stats.map(\.countDouyinFollower),
                 items: followerItems[followerScene] ?? [],
                 hasMore: followerHasMore[followerScene] ?? false,
                 emptyTitle: followerScene == .qishui ? "暂无汽水粉丝" : "暂无抖音粉丝同步",
@@ -628,6 +643,8 @@ struct DesktopProfilePane: View {
 
     @ViewBuilder private func dualSceneFollowSection(
         scene: Binding<RelationScene>,
+        qishuiCount: Int? = nil,
+        douyinCount: Int? = nil,
         items: [QishuiFollowItem],
         hasMore: Bool,
         emptyTitle: String,
@@ -637,12 +654,15 @@ struct DesktopProfilePane: View {
             HStack {
                 Picker("", selection: scene) {
                     ForEach(RelationScene.allCases) { sc in
-                        Text(sc.title).tag(sc)
+                        let cnt = sc == .qishui ? qishuiCount : douyinCount
+                        Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
+                            .lineLimit(1)
+                            .tag(sc)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 190)
+                .fixedSize(horizontal: true, vertical: false)
 
                 Spacer()
             }
@@ -695,6 +715,17 @@ struct DesktopProfilePane: View {
     }
 
     // MARK: - Data Loading
+
+    private func applyDefaultRelationScenesIfNeeded() {
+        guard !didAutoSelectFollowScene, let st = session.stats else { return }
+        didAutoSelectFollowScene = true
+        if (st.countLunaFollowing ?? 0) == 0 && st.countDouyinFollowing > 0 {
+            followingScene = .douyin
+        }
+        if (st.countLunaFollower ?? 0) == 0 && st.countDouyinFollower > 0 {
+            followerScene = .douyin
+        }
+    }
 
     private func loadFollowTabIfNeeded(force: Bool = false) async {
         guard let userID = session.profile?.id, !userID.isEmpty else { return }
@@ -825,6 +856,9 @@ struct DesktopProfilePane: View {
 // MARK: - Listen Duration Calibration Popover (`同步汽水 App 累计听歌时长`)
 
 private struct ListenDurationCalibrationPopover: View {
+    let serverSyncedSeconds: Int?
+    let weekListenSeconds: Int?
+    let serverSubtitle: String?
     let hasCalibration: Bool
     let onSave: (Int, Int) -> Void
     let onReset: () -> Void
@@ -835,10 +869,16 @@ private struct ListenDurationCalibrationPopover: View {
     init(
         initialHours: Int,
         initialMinutes: Int,
+        serverSyncedSeconds: Int? = nil,
+        weekListenSeconds: Int? = nil,
+        serverSubtitle: String? = nil,
         hasCalibration: Bool,
         onSave: @escaping (Int, Int) -> Void,
         onReset: @escaping () -> Void
     ) {
+        self.serverSyncedSeconds = serverSyncedSeconds
+        self.weekListenSeconds = weekListenSeconds
+        self.serverSubtitle = serverSubtitle
         self.hasCalibration = hasCalibration
         self.onSave = onSave
         self.onReset = onReset
@@ -848,14 +888,32 @@ private struct ListenDurationCalibrationPopover: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
+        let lang = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 14) {
             Text(tr("同步汽水音乐累计听歌时长"))
                 .font(.system(size: 14.5, weight: .semibold))
 
-            Text(tr("由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。"))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let srv = serverSyncedSeconds, srv > 0 {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let sub = serverSubtitle, !sub.isEmpty {
+                        Text(lang == .zhHant ? QishuiL10n.toTraditionalChinese(sub) : tr(sub))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(MusicTint.accent)
+                    }
+                    if let week = weekListenSeconds, week > 0 {
+                        let wh = week / 3600
+                        let wm = (week % 3600) / 60
+                        Text(tr("本周听歌 \(wh) 小时 \(wm) 分钟"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Text(tr("由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
@@ -1335,6 +1393,8 @@ struct DesktopUserDetail: View {
         case .following:
             publicFollowRows(
                 scene: $followingScene,
+                qishuiCount: stats?.countLunaFollowing,
+                douyinCount: stats.map(\.countDouyinFollowing),
                 items: followingItems[followingScene] ?? [],
                 hasMore: followingHasMore[followingScene] ?? false,
                 emptyTitle: "暂无公开关注",
@@ -1344,6 +1404,8 @@ struct DesktopUserDetail: View {
         case .followers:
             publicFollowRows(
                 scene: $followerScene,
+                qishuiCount: stats?.countLunaFollower,
+                douyinCount: stats.map(\.countDouyinFollower),
                 items: followerItems[followerScene] ?? [],
                 hasMore: followerHasMore[followerScene] ?? false,
                 emptyTitle: "暂无粉丝",
@@ -1354,6 +1416,8 @@ struct DesktopUserDetail: View {
 
     @ViewBuilder private func publicFollowRows(
         scene: Binding<DesktopProfilePane.RelationScene>,
+        qishuiCount: Int? = nil,
+        douyinCount: Int? = nil,
         items: [QishuiFollowItem],
         hasMore: Bool,
         emptyTitle: String,
@@ -1363,12 +1427,15 @@ struct DesktopUserDetail: View {
             HStack {
                 Picker("", selection: scene) {
                     ForEach(DesktopProfilePane.RelationScene.allCases) { sc in
-                        Text(sc.title).tag(sc)
+                        let cnt = sc == .qishui ? qishuiCount : douyinCount
+                        Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
+                            .lineLimit(1)
+                            .tag(sc)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 190)
+                .fixedSize(horizontal: true, vertical: false)
 
                 Spacer()
             }
@@ -1444,6 +1511,14 @@ struct DesktopUserDetail: View {
                 fullProfile = u
             }
             stats = infoResp.userStats
+            if let st = infoResp.userStats {
+                if (st.countLunaFollowing ?? 0) == 0 && st.countDouyinFollowing > 0 {
+                    followingScene = .douyin
+                }
+                if (st.countLunaFollower ?? 0) == 0 && st.countDouyinFollower > 0 {
+                    followerScene = .douyin
+                }
+            }
             if let f = infoResp.isFollowing {
                 isFollowing = f
             }

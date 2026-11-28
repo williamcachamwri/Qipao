@@ -89,14 +89,24 @@ enum DesktopInspector: String, CaseIterable, Identifiable, Hashable {
 
 enum DesktopSheet: Identifiable {
     case account
-    case settings
 
     var id: String {
         switch self {
         case .account: "account"
-        case .settings: "settings"
         }
     }
+}
+
+enum DesktopSettingsTab: String, CaseIterable, Identifiable, Hashable {
+    case general = "通用"
+    case playback = "播放与歌词"
+    case shortcuts = "快捷键"
+    case privacy = "隐私"
+    case storage = "存储"
+    case about = "关于"
+
+    var id: String { rawValue }
+    var displayTitle: String { tr(rawValue) }
 }
 
 @MainActor
@@ -107,15 +117,17 @@ final class DesktopUIState {
             path.removeAll()
             isProfilePresented = false
             profilePath.removeAll()
+            isSettingsPresented = false
         }
     }
     var path: [DesktopRoute] = []
     var isProfilePresented = false
     var profilePath: [DesktopRoute] = []
+    var isSettingsPresented = false
+    var settingsTab: DesktopSettingsTab = .general
     var inspector: DesktopInspector?
     var sheet: DesktopSheet?
     var showsOpenLinkSheet = false
-    var openSettingsAtAbout = false
     var playlistTarget: DesktopPlaylistTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var isNowPlayingPresented = false
@@ -127,6 +139,8 @@ final class DesktopUIState {
     }
 
     func openProfile() {
+        isNowPlayingPresented = false
+        isSettingsPresented = false
         if isProfilePresented {
             profilePath.removeAll()
         } else {
@@ -140,7 +154,25 @@ final class DesktopUIState {
         profilePath.removeAll()
     }
 
+    func openSettings(tab: DesktopSettingsTab? = nil) {
+        isNowPlayingPresented = false
+        isProfilePresented = false
+        profilePath.removeAll()
+        if let tab {
+            settingsTab = tab
+        }
+        isSettingsPresented = true
+    }
+
+    func dismissSettings() {
+        guard isSettingsPresented else { return }
+        isSettingsPresented = false
+    }
+
     func navigate(to route: DesktopRoute) {
+        if isSettingsPresented {
+            isSettingsPresented = false
+        }
         if isProfilePresented {
             profilePath.append(route)
         } else {

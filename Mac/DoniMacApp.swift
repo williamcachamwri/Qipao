@@ -31,17 +31,5 @@ struct QishuiMacApp: App {
         .commands {
             DesktopCommands(model: model)
         }
-
-        Settings {
-            DesktopSettingsView()
-                .environment(model)
-                .environmentObject(model.session)
-                .environmentObject(model.catalog)
-                .environmentObject(model.library)
-                .environmentObject(model.player)
-                .environmentObject(model.lyricsPrefs)
-                .environmentObject(model.artwork)
-        }
-        .windowResizability(.contentSize)
     }
 }

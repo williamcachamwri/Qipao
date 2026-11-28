@@ -34,9 +34,6 @@ struct DesktopRootView: View {
                 case .account:
                     DesktopAccountSheet()
                         .environment(model)
-                case .settings:
-                    DesktopSettingsView()
-                        .environment(model)
                 }
             }
             .sheet(item: $ui.playlistTarget) { target in
@@ -344,6 +341,9 @@ struct DesktopTabPage: View {
                         }
                 }
                 .transition(.opacity)
+            } else if ui.isSettingsPresented {
+                DesktopSettingsView()
+                    .transition(.opacity)
             } else {
                 NavigationStack(path: $ui.path) {
                     DesktopSectionContentView(section: section)
@@ -356,8 +356,15 @@ struct DesktopTabPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
-        .navigationTitle(Text(ui.isProfilePresented ? tr("个人主页") : section.title))
-        .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: ui.isProfilePresented)
+        .navigationTitle(Text(
+            ui.isProfilePresented
+                ? tr("个人主页")
+                : (ui.isSettingsPresented ? tr("设置") : section.title)
+        ))
+        .animation(
+            reduceMotion ? nil : .smooth(duration: 0.20),
+            value: "\(ui.isProfilePresented)|\(ui.isSettingsPresented)"
+        )
 
         ZStack(alignment: .trailing) {
             pageContent

@@ -40,6 +40,9 @@ targets:
     sources:
       - Mac
       - path: Shared
+      - path: Icon/AppIcon.icon
+        buildPhase: resources
+        type: file
     info:
       path: Mac/Info.plist
     settings:

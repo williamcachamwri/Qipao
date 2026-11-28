@@ -713,12 +713,12 @@ struct DesktopArtistDetail: View {
 
                             Picker("", selection: $sortMode) {
                                 ForEach(TrackSortMode.allCases) { mode in
-                                    Text(mode.label).tag(mode)
+                                    Text(mode.label).lineLimit(1).tag(mode)
                                 }
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-                            .frame(width: 118)
+                            .fixedSize(horizontal: true, vertical: false)
 
                             if isSortingTracks {
                                 ProgressView().controlSize(.mini)

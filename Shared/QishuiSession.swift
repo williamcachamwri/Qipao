@@ -76,11 +76,25 @@ final class QishuiSession: ObservableObject {
         do {
             async let meTask = accountService.getMyInfo()
             async let commerceTask = try? accountService.getCommerceInfo()
-            let (resp, commerce) = await (try meTask, commerceTask)
+            async let listenStatsTask = try? accountService.getMyListenStats()
+            let (resp, commerce, listenStats) = await (try meTask, commerceTask, listenStatsTask)
 
             if let me = resp.myInfo, !me.id.isEmpty {
                 profile = me
-                stats = resp.myStats
+                var mergedStats = resp.myStats ?? QishuiUserStats()
+                if let dur = listenStats?.resolvedListenDuration {
+                    if let totalSecs = dur.totalDuration, totalSecs > 0 {
+                        mergedStats.listenDurationSeconds = max(mergedStats.listenDurationSeconds ?? 0, totalSecs)
+                        Library.shared.noteServerListenSeconds(totalSecs)
+                    }
+                    if let weekSecs = dur.weekDuration, weekSecs >= 0 {
+                        mergedStats.weekListenDurationSeconds = weekSecs
+                    }
+                    if let sub = dur.subTitle, !sub.isEmpty {
+                        mergedStats.listenDurationSubtitle = sub
+                    }
+                }
+                stats = mergedStats
                 let commerceTier = commerce?.membership?.vipTier ?? .none
                 vipTier = commerceTier != .none ? commerceTier : me.vipTier
                 isAuthorized = true
