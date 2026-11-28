@@ -507,7 +507,14 @@ struct DesktopProfilePane: View {
     }
 
     @ViewBuilder private var musicWallSection: some View {
-        if catalog.musicWallTracks.isEmpty {
+        let weeklyDuration = session.listenStats?.resolvedListenDuration?.weekDuration
+            ?? session.stats?.weekListenDurationSeconds
+        let weeklyRank = session.listenStats?.resolvedListenDuration?.weekRank
+        let durationLikes = session.listenStats?.resolvedListenDuration?.likeCount
+        let friendRows = session.listenStats?.friendRankings?.rankings ?? []
+        let topArtists = computedTopArtists
+
+        if catalog.musicWallTracks.isEmpty && friendRows.isEmpty && (weeklyDuration ?? 0) == 0 {
             ContentUnavailableView(
                 tr("暂无听歌排行"),
                 systemImage: "chart.bar",
@@ -516,49 +523,215 @@ struct DesktopProfilePane: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
         } else {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Button {
-                        if let first = catalog.musicWallTracks.first {
-                            player.play(first, in: catalog.musicWallTracks)
+            VStack(alignment: .leading, spacing: 26) {
+                // 1. Weekly Listening & Rank Summary Strip (Minimalist Editorial Hairlines)
+                if (weeklyDuration ?? 0) > 0 || (weeklyRank ?? 0) > 0 || !catalog.musicWallTracks.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 28) {
+                        if let w = weeklyDuration, w > 0 {
+                            let wh = w / 3600
+                            let wm = (w % 3600) / 60
+                            editorialStatBlock(
+                                label: tr("本周听歌"),
+                                value: wh > 0 ? tr("\(wh) 小时 \(wm) 分钟") : tr("\(max(1, wm)) 分钟")
+                            )
                         }
-                    } label: {
-                        Label(tr("播放常听排行"), systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(MusicTint.accent)
 
-                    if !catalog.musicWallTags.isEmpty {
+                        if let r = weeklyRank, r > 0 {
+                            editorialStatBlock(
+                                label: tr("好友周榜排名"),
+                                value: "#\(r)"
+                            )
+                        }
+
+                        if let likes = durationLikes, likes > 0 {
+                            editorialStatBlock(
+                                label: tr("周榜获赞"),
+                                value: "\(likes)"
+                            )
+                        }
+
+                        if !catalog.musicWallTracks.isEmpty {
+                            editorialStatBlock(
+                                label: tr("常听上榜歌曲"),
+                                value: tr("\(catalog.musicWallTracks.count) 首")
+                            )
+                        }
+
+                        Spacer()
+                    }
+                    .padding(.vertical, 14)
+                    .overlay(alignment: .top) { Divider().opacity(0.45) }
+                    .overlay(alignment: .bottom) { Divider().opacity(0.45) }
+                }
+
+                // 2. Top Listened Artists Strip
+                if !topArtists.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(tr("最常听歌手"))
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(catalog.musicWallTags, id: \.self) { tag in
-                                    Text(tr(tag))
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 10)
+                            HStack(spacing: 18) {
+                                ForEach(Array(topArtists.enumerated()), id: \.element.artist.id) { idx, entry in
+                                    Button {
+                                        model.ui.navigate(to: .artist(entry.artist))
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Text(String(format: "%02d", idx + 1))
+                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(.tertiary)
+
+                                            DesktopArtworkView(url: entry.artist.avatarURL, side: 38, cornerRadius: 19)
+                                                .frame(width: 38, height: 38)
+                                                .clipShape(.circle)
+
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(entry.artist.name)
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+
+                                                Text(tr("\(entry.trackCount) 首常听"))
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .padding(.trailing, 8)
                                         .padding(.vertical, 4)
-                                        .background(Color.primary.opacity(0.05), in: .capsule)
+                                        .contentShape(.rect)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
                     }
-
-                    Spacer()
                 }
 
-                LazyVStack(spacing: 2) {
-                    ForEach(Array(catalog.musicWallTracks.enumerated()), id: \.element.id) { idx, track in
-                        DesktopTrackRow(
-                            track: track,
-                            index: idx,
-                            tracks: catalog.musicWallTracks,
-                            showsArtwork: true,
-                            displayNumber: String(format: "%02d", idx + 1)
-                        )
+                // 3. Friend Weekly Leaderboard (`好友听歌周榜`)
+                if !friendRows.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(tr("好友听歌周榜"))
+                                .font(.system(size: 14.5, weight: .semibold))
+                            Spacer()
+                            if let total = session.listenStats?.friendRankings?.total, total > 0 {
+                                Text(tr("共 \(total) 位好友"))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+
+                        VStack(spacing: 2) {
+                            ForEach(Array(friendRows.prefix(15).enumerated()), id: \.element.id) { idx, row in
+                                FriendWeeklyRankRow(
+                                    index: row.rank ?? (idx + 1),
+                                    item: row,
+                                    myUserID: session.profile?.id,
+                                    onNavigate: {
+                                        if let art = row.userArtistInfo?.artistBrief, !art.id.isEmpty {
+                                            model.ui.navigate(to: .artist(art))
+                                        } else if let usr = row.userBrief, !usr.id.isEmpty {
+                                            model.ui.navigate(to: .user(usr))
+                                        }
+                                    },
+                                    onToggleLike: {
+                                        let targetID = row.userBrief?.id ?? row.id
+                                        Task { await session.toggleFriendListenDurationLike(userID: targetID) }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 4. Ranked Songs (`常听歌曲排行`)
+                if !catalog.musicWallTracks.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 10) {
+                            Button {
+                                if let first = catalog.musicWallTracks.first {
+                                    player.play(first, in: catalog.musicWallTracks)
+                                }
+                            } label: {
+                                Label(tr("播放常听排行"), systemImage: "play.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(MusicTint.accent)
+
+                            if !catalog.musicWallTags.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(catalog.musicWallTags, id: \.self) { tag in
+                                            Text(tr(tag))
+                                                .font(.system(size: 11.5, weight: .medium))
+                                                .foregroundStyle(.secondary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 4)
+                                                .background(Color.primary.opacity(0.05), in: .capsule)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer()
+                        }
+
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(catalog.musicWallTracks.enumerated()), id: \.element.id) { idx, track in
+                                DesktopTrackRow(
+                                    track: track,
+                                    index: idx,
+                                    tracks: catalog.musicWallTracks,
+                                    showsArtwork: true,
+                                    displayNumber: String(format: "%02d", idx + 1)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func editorialStatBlock(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private var computedTopArtists: [(artist: QishuiArtist, score: Int, trackCount: Int)] {
+        var bucket: [String: (artist: QishuiArtist, score: Int, trackIDs: Set<String>)] = [:]
+        func ingest(_ list: [QishuiTrack], weight: Int) {
+            for track in list {
+                for art in track.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
+                    var entry = bucket[art.id] ?? (artist: art, score: 0, trackIDs: [])
+                    if entry.artist.urlAvatar == nil, art.urlAvatar != nil {
+                        entry.artist = art
+                    }
+                    entry.score += weight
+                    entry.trackIDs.insert(track.id)
+                    bucket[art.id] = entry
+                }
+            }
+        }
+        ingest(catalog.musicWallTracks, weight: 4)
+        ingest(catalog.likedTracks, weight: 2)
+        ingest(Array(catalog.cloudRecentTracks.prefix(80)), weight: 1)
+
+        return bucket.values
+            .map { (artist: $0.artist, score: $0.score, trackCount: $0.trackIDs.count) }
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                return $0.trackCount > $1.trackCount
+            }
+            .prefix(8)
+            .map { $0 }
     }
 
     @ViewBuilder private var collectionsSection: some View {
@@ -1057,6 +1230,100 @@ private struct ProfileFollowRow: View {
         .frame(height: 58)
         .background(
             isHovered ? Color.primary.opacity(0.045) : Color.clear,
+            in: .rect(cornerRadius: 8, style: .continuous)
+        )
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct FriendWeeklyRankRow: View {
+    let index: Int
+    let item: QishuiMyListenStatsResponse.FriendRankingItem
+    let myUserID: String?
+    let onNavigate: () -> Void
+    let onToggleLike: () -> Void
+
+    @State private var isHovered = false
+
+    private var weekDurationLabel: String {
+        let secs = max(0, item.weekDuration ?? 0)
+        let h = secs / 3600
+        let m = (secs % 3600) / 60
+        if h > 0 {
+            return tr("\(h) 小时 \(m) 分钟")
+        }
+        return tr("\(max(1, m)) 分钟")
+    }
+
+    var body: some View {
+        let isSelf = (myUserID != nil && item.userBrief?.id == myUserID)
+        let liked = item.likedByMe ?? false
+        let likeCount = item.likedCount ?? 0
+
+        HStack(spacing: 12) {
+            Text(String(format: "%02d", index))
+                .font(.system(size: 12, weight: index <= 3 ? .semibold : .regular, design: .monospaced))
+                .foregroundStyle(index <= 3 ? MusicTint.accent : Color.secondary)
+                .frame(width: 24, alignment: .leading)
+
+            Button(action: onNavigate) {
+                HStack(spacing: 10) {
+                    DesktopArtworkView(url: item.avatarURL, side: 38, cornerRadius: 19)
+                        .frame(width: 38, height: 38)
+                        .clipShape(.circle)
+
+                    HStack(spacing: 6) {
+                        Text(item.displayName)
+                            .font(.system(size: 13.5, weight: isSelf ? .semibold : .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        if isSelf {
+                            Text(tr("我"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.primary.opacity(0.06), in: .capsule)
+                        }
+
+                        if let vip = item.userBrief?.vipTier, vip != .none {
+                            QishuiProfileVIPBadge(tier: vip, size: .compact)
+                        }
+                    }
+
+                    Spacer(minLength: 10)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+
+            Text(weekDurationLabel)
+                .font(.system(size: 12.5).monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Button(action: onToggleLike) {
+                HStack(spacing: 3.5) {
+                    Image(systemName: liked ? "heart.fill" : "heart")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(liked ? MusicTint.accent : .secondary)
+                    if likeCount > 0 {
+                        Text("\(likeCount)")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(liked ? MusicTint.accent : .secondary)
+                    }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .help(tr("为本周听歌时长点赞"))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 50)
+        .background(
+            isHovered ? Color.primary.opacity(0.04) : Color.clear,
             in: .rect(cornerRadius: 8, style: .continuous)
         )
         .onHover { isHovered = $0 }

@@ -3,7 +3,7 @@ import SwiftUI
 import TelegramDesignSystem
 
 enum DesktopBottomPlayerMetrics {
-    static let outerWidth: CGFloat = 736
+    static let outerWidth: CGFloat = 758
     static let outerHeight: CGFloat = 54
     static let horizontalInset: CGFloat = 9
     static let transportWidth: CGFloat = 148
@@ -92,6 +92,7 @@ struct DesktopBottomPlayer: View {
     @State private var isVolumeExpanded = false
     @State private var showsEffectPopover = false
     @State private var showsQualityPopover = false
+    @State private var showsListenTogetherPopover = false
 
     var body: some View {
         surfacedPlayer
@@ -157,7 +158,11 @@ struct DesktopBottomPlayer: View {
 
                     qualityMenuPill
 
-                    Color.clear.frame(width: 4)
+                    Color.clear.frame(width: 3)
+
+                    listenTogetherButton
+
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
                     inspectorButton(.lyrics, systemImage: "text.quote", title: "歌词")
 
@@ -184,10 +189,18 @@ struct DesktopBottomPlayer: View {
 
     private var audioEffectButton: some View {
         let isActive = player.audioEffect != .off || player.isChorusPreviewMode
+        let badgeText: String = {
+            if player.isChorusPreviewMode {
+                return player.audioEffect == .off
+                    ? tr("副歌")
+                    : "\(player.audioEffect.shortBadge)·\(tr("副歌"))"
+            }
+            return player.audioEffect.shortBadge
+        }()
         return Button {
             showsEffectPopover.toggle()
         } label: {
-            Text(player.audioEffect.shortBadge)
+            Text(badgeText)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(isActive ? MusicTint.accent : Color.primary.opacity(0.76))
                 .padding(.horizontal, 6.5)
@@ -198,10 +211,35 @@ struct DesktopBottomPlayer: View {
                 )
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .help(tr("汽水音效与副歌巡航"))
         .popover(isPresented: $showsEffectPopover, arrowEdge: .top) {
             QishuiAudioEffectPopover()
                 .environmentObject(player)
+        }
+    }
+
+    private var listenTogetherButton: some View {
+        let isRoomActive = model.listenTogether.isActive
+        return Button {
+            showsListenTogetherPopover.toggle()
+        } label: {
+            Image(systemName: isRoomActive ? "person.2.wave.2.fill" : "person.2.wave.2")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isRoomActive ? MusicTint.accent : Color.primary)
+                .frame(width: 32, height: 34)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(tr("一起听"))
+        .accessibilityLabel(Text(tr("一起听")))
+        .popover(isPresented: $showsListenTogetherPopover, arrowEdge: .top) {
+            DesktopListenTogetherPopover()
+                .environment(model)
+                .environmentObject(player)
+                .environmentObject(model.session)
+                .environmentObject(model.catalog)
+                .environmentObject(model.library)
         }
     }
 

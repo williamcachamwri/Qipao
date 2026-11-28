@@ -233,6 +233,69 @@ public enum QishuiL10n {
             let spd = String(raw.dropFirst("本地·".count))
             return lang == .zhHant ? "本機·\(spd)" : "Local·\(spd)"
         }
+        if raw.hasSuffix(" 首常听") {
+            let num = String(raw.dropLast(" 首常听".count))
+            return lang == .zhHant ? "\(num) 首常聽" : "\(num) top songs"
+        }
+        if raw.hasPrefix("共 "), raw.hasSuffix(" 位好友") {
+            let num = String(raw.dropFirst("共 ".count).dropLast(" 位好友".count))
+            return lang == .zhHant ? "共 \(num) 位好友" : "\(num) friends"
+        }
+        if raw.hasPrefix("热门 MV 与视频（"), raw.hasSuffix("）") {
+            let num = String(raw.dropFirst("热门 MV 与视频（".count).dropLast())
+            return lang == .zhHant ? "熱門 MV 與影片（\(num)）" : "Music Videos & MVs (\(num))"
+        }
+        if raw.hasPrefix("当前高潮段落 ") {
+            let win = String(raw.dropFirst("当前高潮段落 ".count))
+            return lang == .zhHant ? "目前高潮段落 \(win)" : "Chorus window \(win)"
+        }
+        if raw.hasPrefix("摘录歌词（"), raw.hasSuffix("）") {
+            let frac = String(raw.dropFirst("摘录歌词（".count).dropLast())
+            return lang == .zhHant ? "摘錄歌詞（\(frac)）" : "Selected Lyrics (\(frac))"
+        }
+        if raw.hasSuffix(" 分钟"), !raw.contains("小时"), !raw.contains("前"), !raw.contains("后"),
+           let m = Int(raw.dropLast(" 分钟".count).trimmingCharacters(in: .whitespaces)) {
+            return lang == .zhHant ? "\(m) 分鐘" : "\(m) min"
+        }
+        if raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 "),
+           let h = Int(raw[..<hrRange.lowerBound].trimmingCharacters(in: .whitespaces)) {
+            let m = String(raw[hrRange.upperBound..<raw.index(raw.endIndex, offsetBy: -" 分钟".count)])
+            return lang == .zhHant ? "\(h) 小時 \(m) 分鐘" : "\(h) hr \(m) min"
+        }
+        if raw.hasSuffix(" 天"), !raw.contains("村龄"), !raw.contains("前"),
+           let d = Int(raw.dropLast(" 天".count).trimmingCharacters(in: .whitespaces)) {
+            return lang == .zhHant ? "\(d) 天" : "\(d) days"
+        }
+        if raw.hasPrefix("已开启一起听房间 #") {
+            let code = String(raw.dropFirst("已开启一起听房间 #".count))
+            return lang == .zhHant ? "已開啟一起聽房間 #\(code)" : "Started Listen Together room #\(code)"
+        }
+        if raw.hasPrefix("已结束一起听房间 #") {
+            let code = String(raw.dropFirst("已结束一起听房间 #".count))
+            return lang == .zhHant ? "已結束一起聽房間 #\(code)" : "Ended Listen Together room #\(code)"
+        }
+        if raw.hasPrefix("已加入「"), let mid = raw.range(of: "」的一起听房间 #") {
+            let who = String(raw[raw.index(raw.startIndex, offsetBy: "已加入「".count)..<mid.lowerBound])
+            let code = String(raw[mid.upperBound...])
+            return lang == .zhHant
+                ? "已加入「\(who)」的一起聽房間 #\(code)"
+                : "Joined \(who)'s Listen Together room #\(code)"
+        }
+        if raw.hasPrefix("房主：") {
+            let who = String(raw.dropFirst("房主：".count))
+            return lang == .zhHant ? "房主：\(who)" : "Host: \(who)"
+        }
+        if raw.hasPrefix("已连接房主：") {
+            let who = String(raw.dropFirst("已连接房主：".count))
+            return lang == .zhHant ? "已連線房主：\(who)" : "Synced with \(who)"
+        }
+        if raw.hasPrefix("邀请你加入汽水音乐「一起听」房间 #"), let mid = raw.range(of: "，正在同步收听 ") {
+            let code = String(raw[raw.index(raw.startIndex, offsetBy: "邀请你加入汽水音乐「一起听」房间 #".count)..<mid.lowerBound])
+            let song = String(raw[mid.upperBound...])
+            return lang == .zhHant
+                ? "邀請你加入汽水音樂「一起聽」房間 #\(code)，正在同步收聽 \(song)"
+                : "Join my Qishui Listen Together room #\(code) — listening to \(song)"
+        }
 
         // 2. Profile metadata (`累计听歌 X 小时 Y 分钟`, `本周听歌 X 小时 Y 分钟`, `18岁`, `男 · 18岁`, `抖音号 X`, `村龄 X 天`)
         if raw.hasPrefix("累计听歌 "), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
@@ -1288,6 +1351,85 @@ public enum QishuiL10n {
         "按字检测长音": ("按字偵測長音", "Per-Character Sustain"),
         "按词检测长音": ("按詞偵測長音", "Per-Word Sustain"),
         "采用原生流体排版、透明度与逐行弹簧跟随曲线。": ("採用原生流體排版、透明度與逐行彈簧跟隨曲線。", "Fluid typography, opacity hierarchy, and spring line-following curves."),
-        "使用自定义排版、焦点与弹簧参数。": ("使用自訂排版、焦點與彈簧參數。", "Use custom typography, focus, and spring parameters.")
+        "使用自定义排版、焦点与弹簧参数。": ("使用自訂排版、焦點與彈簧參數。", "Use custom typography, focus, and spring parameters."),
+
+        // Chorus Mode, 30s Hook Audition, MV Feed, Weekly Leaderboard, Artist Milestones, Listen Together & Lyric Poster Studio
+        "汽水好友": ("汽水好友", "Qishui Friend"),
+        "副歌巡航中": ("副歌巡航中", "Chorus On"),
+        "立即跳至副歌": ("立即跳至副歌", "Jump to Chorus"),
+        "跳至当前歌曲副歌": ("跳至目前歌曲副歌", "Jump to Current Chorus"),
+        "开启或关闭副歌巡航模式（右键仅跳至当前副歌）": ("開啟或關閉副歌巡航模式（右鍵僅跳至目前副歌）", "Toggle Chorus Mode (Right-click to jump once)"),
+        "已开启副歌巡航模式 — 自动连播每首歌高潮段落": ("已開啟副歌巡航模式 — 自動連播每首歌高潮段落", "Chorus Mode enabled — playing highlights across tracks"),
+        "已关闭副歌巡航，恢复完整歌曲播放": ("已關閉副歌巡航，恢復完整歌曲播放", "Chorus Mode off — playing full songs"),
+        "试听 30 秒副歌高潮": ("試聽 30 秒副歌高潮", "Preview 30s Chorus"),
+        "停止副歌试听": ("停止副歌試聽", "Stop 30s Preview"),
+        "音乐视频与 MV": ("音樂影片與 MV", "Music Videos & MVs"),
+        "换一批视频": ("換一批影片", "Refresh Videos"),
+        "已为你换一批音乐视频推荐": ("已為你換一批音樂影片推薦", "Refreshed music video picks"),
+        "本周听歌": ("本週聽歌", "This Week"),
+        "好友周榜排名": ("好友週榜排名", "Weekly Rank"),
+        "周榜获赞": ("週榜獲讚", "Weekly Likes"),
+        "常听上榜歌曲": ("常聽上榜歌曲", "Ranked Tracks"),
+        "最常听歌手": ("最常聽歌手", "Most Played Artists"),
+        "好友听歌周榜": ("好友聽歌週榜", "Friend Weekly Leaderboard"),
+        "为本周听歌时长点赞": ("為本週聽歌時長按讚", "Like weekly listening time"),
+        "关注乐迷": ("關注樂迷", "Followers"),
+        "我的常听榜": ("我的常聽榜", "My Top Chart"),
+        "我红心收藏": ("我紅心收藏", "Liked by Me"),
+        "累计聆听": ("累計聆聽", "Time Listened"),
+        "听过作品": ("聽過作品", "Songs Heard"),
+        "连续收听": ("連續收聽", "Streak"),
+        "收起简介": ("收起簡介", "Show Less"),
+        "展开全部简介": ("展開全部簡介", "Read Full Bio"),
+        "中国": ("中國", "China"),
+        "音乐人": ("音樂人", "Musician"),
+        "独立音乐人": ("獨立音樂人", "Indie Artist"),
+        "词曲创作人": ("詞曲創作人", "Songwriter"),
+        "制作人": ("製作人", "Producer"),
+        "说唱歌手": ("饒舌歌手", "Rapper"),
+        "乐队": ("樂團", "Band"),
+        "一起听": ("一起聽", "Listen Together"),
+        "发起一起听…": ("發起一起聽…", "Start Listen Together…"),
+        "发起一起听房间": ("發起一起聽房間", "Start Listen Together Room"),
+        "正在创建房间…": ("正在建立房間…", "Creating room…"),
+        "同步在线": ("同步在線", "Live Sync"),
+        "当前队列": ("目前佇列", "Current Queue"),
+        "播放任意歌曲即可同步进度": ("播放任意歌曲即可同步進度", "Play any track to sync progress"),
+        "扫码或粘贴口令即可毫秒级对齐播放进度": ("掃碼或貼上口令即可毫秒級對齊播放進度", "Scan or paste invite link to lock playback timestamp"),
+        "复制邀请口令": ("複製邀請口令", "Copy Invite Link"),
+        "已复制「一起听」同步邀请口令": ("已複製「一起聽」同步邀請口令", "Listen Together invite copied"),
+        "结束": ("結束", "End"),
+        "与好友实时同步收听同一首歌，切歌、暂停与播放进度自动时间戳对齐。": ("與好友即時同步收聽同一首歌，切歌、暫停與播放進度自動時間戳記對齊。", "Listen to the same track in real time with friends, with automatic timestamp-aligned playback."),
+        "加入好友房间": ("加入好友房間", "Join a Friend's Room"),
+        "粘贴一起听邀请口令…": ("貼上一起聽邀請口令…", "Paste room invite link…"),
+        "加入": ("加入", "Join"),
+        "歌词海报": ("歌詞海報", "Lyric Poster"),
+        "歌词海报工坊": ("歌詞海報工坊", "Lyric Poster Studio"),
+        "打开歌词海报工坊": ("打開歌詞海報工坊", "Open Lyric Poster Studio"),
+        "生成歌词海报…": ("產生歌詞海報…", "Create Lyric Poster…"),
+        "版式形制": ("版式形制", "Edition"),
+        "瑞士现代志": ("瑞士現代誌", "Swiss Print"),
+        "黑胶封套": ("黑膠封套", "45 RPM Vinyl"),
+        "光学流光": ("光學流光", "Optical Glass"),
+        "银盐暗房": ("銀鹽暗房", "Darkroom 35mm"),
+        "暖白棉纸 · 极细网格 · 典藏排版": ("暖白棉紙 · 極細網格 · 典藏排版", "Warm cotton paper · Swiss hairline grid"),
+        "45 RPM 微纹唱片 · 实体封套": ("45 RPM 微紋唱片 · 實體封套", "Grooved 7-inch disc · Physical sleeve"),
+        "封面原色萃取 · 磨砂光学玻璃": ("封面原色萃取 · 磨砂光學玻璃", "Sampled cover pigments · Frosted glass"),
+        "35mm 黑白胶片 · 高反差接触印相": ("35mm 黑白底片 · 高反差接觸印相", "Monochrome contact print · Film rebate"),
+        "画幅与细节印记": ("畫幅與細節印記", "Aspect & Details"),
+        "1:1 方形": ("1:1 方形", "1:1 Square"),
+        "4:5 画报": ("4:5 畫報", "4:5 Portrait"),
+        "9:16 竖版": ("9:16 直式", "9:16 Story"),
+        "双语译文": ("雙語譯文", "Translation"),
+        "时间轴印记": ("時間軸印記", "Timecode"),
+        "分享二维码": ("分享 QR Code", "QR Stamp"),
+        "定位高潮句": ("定位高潮句", "Pick Chorus"),
+        "该曲目暂无逐行歌词，可输入自定义寄语或摘句：": ("該曲目暫無逐行歌詞，可輸入自訂寄語或摘句：", "No synced lyrics for this track. Enter custom lines for your poster:"),
+        "输入你想印在海报上的文字（换行分隔）…": ("輸入你想印在海報上的文字（換行分隔）…", "Type lines to print on your poster…"),
+        "复制高清海报": ("複製高畫質海報", "Copy @3x Poster"),
+        "保存 PNG 海报…": ("儲存 PNG 海報…", "Save PNG Poster…"),
+        "每张海报最多精选 5 句歌词以保持最佳留白排版": ("每張海報最多精選 5 句歌詞以保持最佳留白排版", "Select up to 5 lyric lines for optimal editorial spacing"),
+        "已复制 @3x 高清歌词海报到剪贴板": ("已複製 @3x 高畫質歌詞海報到剪貼簿", "Copied @3x high-res poster to clipboard"),
+        "已保存高清歌词海报": ("已儲存高畫質歌詞海報", "Saved high-res PNG poster")
     ]
 }

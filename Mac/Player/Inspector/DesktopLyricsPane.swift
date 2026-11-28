@@ -6,8 +6,10 @@ import SwiftUI
 import TelegramDesignSystem
 
 struct DesktopLyricsPane: View {
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var lyrics: Lyrics
     @EnvironmentObject private var player: Player
+    @State private var isPaneHovered = false
 
     let isActive: Bool
     var isPresented: Bool = true
@@ -19,16 +21,44 @@ struct DesktopLyricsPane: View {
     var body: some View {
         // Pass plain references (NOT `@ObservedObject`) so `Player.elapsed` 5Hz ticks
         // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt 120Hz lyric cascades!
-        DesktopLyricsPaneIsolator(
-            player: player,
-            lyrics: lyrics,
-            isActive: isActive,
-            isPresented: isPresented,
-            keepsPlaybackFocusSynchronized: keepsPlaybackFocusSynchronized,
-            compact: compact,
-            allowsLyricBlur: allowsLyricBlur,
-            focusLift: focusLift
-        )
+        ZStack(alignment: .topTrailing) {
+            DesktopLyricsPaneIsolator(
+                player: player,
+                lyrics: lyrics,
+                isActive: isActive,
+                isPresented: isPresented,
+                keepsPlaybackFocusSynchronized: keepsPlaybackFocusSynchronized,
+                compact: compact,
+                allowsLyricBlur: allowsLyricBlur,
+                focusLift: focusLift
+            )
+
+            if compact, let track = player.current {
+                Button {
+                    model.ui.openLyricPoster(for: track)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "photo.artframe")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(tr("歌词海报"))
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
+                    .background(.regularMaterial, in: .capsule)
+                    .overlay {
+                        Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+                .padding(.trailing, 12)
+                .opacity(isPaneHovered ? 1.0 : 0.0)
+                .help(tr("打开歌词海报工坊"))
+            }
+        }
+        .onHover { isPaneHovered = $0 }
     }
 }
 

@@ -44,6 +44,14 @@ struct DesktopRootView: View {
                 DesktopNewPlaylistSheet(track: target.track)
                     .environment(model)
             }
+            .sheet(item: $ui.posterTarget) { target in
+                DesktopLyricPosterStudioSheet(track: target.track)
+                    .environment(model)
+                    .environmentObject(player)
+                    .environmentObject(lyrics)
+                    .environmentObject(catalog)
+                    .environmentObject(artwork)
+            }
             .sheet(isPresented: $ui.showsOpenLinkSheet) {
                 DesktopOpenShareLinkSheet()
                     .environment(model)
@@ -57,7 +65,8 @@ struct DesktopRootView: View {
                         incomingURL.absoluteString,
                         ui: model.ui,
                         player: player,
-                        library: library
+                        library: library,
+                        listenTogether: model.listenTogether
                     )
                 }
             }
@@ -522,7 +531,8 @@ private struct DesktopOpenShareLinkSheet: View {
                             raw,
                             ui: model.ui,
                             player: player,
-                            library: library
+                            library: library,
+                            listenTogether: model.listenTogether
                         )
                         isResolving = false
                         dismiss()

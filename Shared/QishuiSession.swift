@@ -10,6 +10,7 @@ final class QishuiSession: ObservableObject {
     @Published private(set) var isAuthorized = false
     @Published private(set) var profile: QishuiUserProfile?
     @Published private(set) var stats: QishuiUserStats?
+    @Published private(set) var listenStats: QishuiMyListenStatsResponse?
     @Published private(set) var vipTier: QishuiVIPTier = .none
     @Published private(set) var accountPhoto: DoniImage?
     @Published private(set) var isBusy = false
@@ -81,6 +82,7 @@ final class QishuiSession: ObservableObject {
 
             if let me = resp.myInfo, !me.id.isEmpty {
                 profile = me
+                self.listenStats = listenStats
                 var mergedStats = resp.myStats ?? QishuiUserStats()
                 if let dur = listenStats?.resolvedListenDuration {
                     if let totalSecs = dur.totalDuration, totalSecs > 0 {
@@ -131,11 +133,23 @@ final class QishuiSession: ObservableObject {
         client.cookieJar.clear()
         profile = nil
         stats = nil
+        listenStats = nil
         vipTier = .none
         accountPhoto = nil
         isAuthorized = false
         lastError = nil
         qrController.startQRSession()
+    }
+
+    func toggleFriendListenDurationLike(userID: String) async {
+        guard !userID.isEmpty, var rankings = listenStats?.friendRankings?.rankings else { return }
+        guard let idx = rankings.firstIndex(where: { $0.userBrief?.id == userID || $0.id == userID }) else { return }
+        let newLiked = !(rankings[idx].likedByMe ?? false)
+        rankings[idx].likedByMe = newLiked
+        let prevCount = rankings[idx].likedCount ?? 0
+        rankings[idx].likedCount = max(0, prevCount + (newLiked ? 1 : -1))
+        listenStats?.friendRankings?.rankings = rankings
+        try? await accountService.setFriendListenDurationLiked(userID: userID, liked: newLiked)
     }
 
     func shutdown() {

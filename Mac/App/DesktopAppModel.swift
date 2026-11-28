@@ -16,12 +16,17 @@ final class DesktopAppModel {
     let floatingLyrics = DesktopFloatingLyricsController()
     let menuBar = DesktopMenuBarController()
     let menuBarPrefs = DesktopMenuBarPreferences.shared
+    let listenTogether = ListenTogetherController()
 
     @ObservationIgnored private var hasBootstrapped = false
 
     init() {
         player.onTrackStarted = { [weak self] track in
-            self?.catalog.noteMediaExposed(track)
+            guard let self else { return }
+            self.catalog.noteMediaExposed(track)
+            if self.listenTogether.isActive {
+                self.listenTogether.noteTrackChanged(player: self.player)
+            }
         }
         player.onRequestAutoplayTracks = { [weak self] seed in
             guard let self else { return [] }

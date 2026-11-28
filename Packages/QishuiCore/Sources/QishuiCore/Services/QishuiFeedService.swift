@@ -101,6 +101,29 @@ public final class QishuiFeedService: Sendable {
         return resp.tracks
     }
 
+    /// `POST /luna/feed/listen-video-tab` — fetches Qishui's official Music Video & Douyin `ugc_video` stream (`听视频`).
+    public func fetchListenVideoFeed(
+        count: Int = 16,
+        playedMedia: [(id: String, type: String)] = []
+    ) async throws -> [QishuiTrack] {
+        var body: [String: Any] = [
+            "count": count,
+            "full_media": true
+        ]
+        if !playedMedia.isEmpty {
+            let capped = Array(playedMedia.suffix(40))
+            body["played_media"] = capped.map { [
+                "id": $0.id,
+                "type": Self.normalizedMediaType($0.type)
+            ] }
+        }
+        let resp: QishuiFeedSongTabResponse = try await client.postDictionary(
+            "/luna/feed/listen-video-tab",
+            body: body
+        )
+        return resp.tracks
+    }
+
     /// `POST /luna/pc/feed/radio/tracks` — fetches tracks for a `QishuiDiscoverRadio` station (`flow_type = 2`).
     public func fetchRadioTracks(
         radioID: String = "",

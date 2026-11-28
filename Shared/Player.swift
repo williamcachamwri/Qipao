@@ -179,14 +179,40 @@ final class Player: ObservableObject {
 
     /// Chorus / highlight segment `(start, duration)` in seconds for the active song.
     @Published private(set) var activeChorus: (start: TimeInterval, duration: TimeInterval)?
+    /// Returns the server chorus segment if available, or a synthesized climax window (`28% .. +30s`) for tracks >= 36s so Chorus Mode & Jump to Chorus always work.
+    var effectiveChorus: (start: TimeInterval, duration: TimeInterval)? {
+        if let chorus = activeChorus, chorus.duration >= 4 {
+            return chorus
+        }
+        let d = duration > 0 ? duration : Double(current?.duration ?? 0)
+        guard d >= 36 else { return nil }
+        let start = (d * 0.28).rounded()
+        let len = min(30.0, max(12.0, d - start - 1.5))
+        return (start: start, duration: len)
+    }
     /// When `true` (`副歌巡航`), newly started tracks jump directly into their chorus and advance when the chorus ends.
     @Published var isChorusPreviewMode = false {
         didSet {
-            if isChorusPreviewMode, let chorus = activeChorus, elapsed < chorus.start {
-                seek(to: chorus.start)
+            if isChorusPreviewMode {
+                auditionTrackID = nil
+                auditionWindow = nil
+                auditionRemainingSeconds = 0
+                if let chorus = effectiveChorus {
+                    if elapsed < chorus.start || elapsed >= chorus.start + chorus.duration - 0.8 {
+                        seek(to: chorus.start)
+                    }
+                    if !isPlaying, current != nil {
+                        resume()
+                    }
+                }
             }
         }
     }
+
+    /// 30-second chorus hook quick audition (`30s 副歌试听`) state for track list rows.
+    @Published private(set) var auditionTrackID: String?
+    @Published private(set) var auditionWindow: (start: TimeInterval, duration: TimeInterval)?
+    @Published private(set) var auditionRemainingSeconds: Int = 0
 
     /// Endless taste-based autoplay (`无限漫游`) when reaching the end of a queue.
     @Published var isAutoplayEnabled: Bool {
@@ -304,12 +330,58 @@ final class Player: ObservableObject {
     // MARK: - Playback Entry Points
 
     func play(_ track: any Playable, in list: [any Playable]) {
+        auditionTrackID = nil
+        auditionWindow = nil
+        auditionRemainingSeconds = 0
         let effectiveList = list.isEmpty ? [track] : list
         source = effectiveList
         queue = effectiveList
         index = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
         if isShuffled { shuffleAhead() }
         startCurrent(autoPlay: true)
+    }
+
+    /// Starts or stops a 30-second chorus highlight audition (`试听副歌`) on a specific track row.
+    func toggleChorusAudition(_ track: any Playable, in list: [any Playable]) {
+        if auditionTrackID == track.uniqueId {
+            if isPlaying {
+                auditionTrackID = nil
+                auditionWindow = nil
+                auditionRemainingSeconds = 0
+                pause()
+            } else {
+                resume()
+            }
+            return
+        }
+
+        let guessedChorus: (start: TimeInterval, duration: TimeInterval) = {
+            if let seg = track.chorusSegment, seg.duration >= 4 {
+                return (start: seg.start, duration: min(30.0, seg.duration))
+            }
+            let total = Double(track.duration ?? 180)
+            if total >= 36 {
+                let s = (total * 0.28).rounded()
+                return (start: s, duration: min(30.0, max(12.0, total - s - 1.5)))
+            }
+            return (start: 0, duration: min(30.0, max(10.0, total)))
+        }()
+
+        auditionTrackID = track.uniqueId
+        auditionWindow = guessedChorus
+        auditionRemainingSeconds = max(1, Int(ceil(guessedChorus.duration)))
+
+        let effectiveList = list.isEmpty ? [track] : list
+        source = effectiveList
+        queue = effectiveList
+        index = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        startCurrent(autoPlay: true, initialPosition: guessedChorus.start)
+    }
+
+    func promoteAuditionToFullPlay() {
+        auditionTrackID = nil
+        auditionWindow = nil
+        auditionRemainingSeconds = 0
     }
 
     func play(at position: Int) {
@@ -536,7 +608,7 @@ final class Player: ObservableObject {
     }
 
     func seekToChorus() {
-        guard let chorus = activeChorus else { return }
+        guard let chorus = effectiveChorus else { return }
         seek(to: chorus.start)
         if !isPlaying {
             resume()
@@ -701,9 +773,16 @@ final class Player: ObservableObject {
                     lines: resolved.lyricLines,
                     isPureMusic: resolved.isPureMusic
                 )
+                var resolvedInitialPosition = initialPosition
                 if let updatedTrack = resolved.trackMetadata {
                     if let updatedChorus = updatedTrack.chorusSegment {
                         self.activeChorus = updatedChorus
+                        if self.auditionTrackID == targetID {
+                            let audLen = min(30.0, max(8.0, updatedChorus.duration))
+                            self.auditionWindow = (start: updatedChorus.start, duration: audLen)
+                            self.auditionRemainingSeconds = Int(ceil(audLen))
+                            resolvedInitialPosition = updatedChorus.start
+                        }
                     }
                     self.library.upsertQishuiTracks([updatedTrack])
                     if (self.current?.coverUniqueId?.isEmpty ?? true),
@@ -723,7 +802,7 @@ final class Player: ObservableObject {
                     for: track,
                     preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
                     autoPlay: autoPlay,
-                    initialPosition: initialPosition
+                    initialPosition: resolvedInitialPosition
                 )
 
                 // Cloud recently played report (fire-and-forget)
@@ -799,9 +878,11 @@ final class Player: ObservableObject {
             self?.handleSongEnded()
         }
         loaded.prime()
+        let loadedDur = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
+        duration = loadedDur
         let effectiveStart: TimeInterval = {
             if initialPosition > 0 { return initialPosition }
-            if isChorusPreviewMode, let chorus = activeChorus, chorus.start > 0 {
+            if isChorusPreviewMode, let chorus = effectiveChorus, chorus.start > 0 {
                 return chorus.start
             }
             return 0
@@ -812,7 +893,6 @@ final class Player: ObservableObject {
 
         engine = loaded
         activeVideoPlayer = loaded.videoPlayer
-        duration = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
 
         if autoPlay {
             heldOutputDevice = OutputDeviceMonitor.current()
@@ -903,8 +983,28 @@ final class Player: ObservableObject {
         if engine.duration > 0 {
             duration = engine.duration
         }
+        if let audID = auditionTrackID {
+            if current?.uniqueId != audID {
+                auditionTrackID = nil
+                auditionWindow = nil
+                auditionRemainingSeconds = 0
+            } else if let win = auditionWindow {
+                let end = win.start + win.duration
+                let rem = max(0, Int(ceil(end - elapsed)))
+                if auditionRemainingSeconds != rem {
+                    auditionRemainingSeconds = rem
+                }
+                if isPlaying, elapsed >= end {
+                    auditionTrackID = nil
+                    auditionWindow = nil
+                    auditionRemainingSeconds = 0
+                    pause()
+                    return
+                }
+            }
+        }
         if isPlaying, isChorusPreviewMode, repeatMode != .one,
-           let chorus = activeChorus,
+           let chorus = effectiveChorus,
            elapsed >= chorus.start + chorus.duration {
             next()
             return

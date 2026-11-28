@@ -9,7 +9,9 @@ import SwiftUI
 final class QishuiCatalogController: ObservableObject {
     @Published private(set) var feedTracks: [QishuiTrack] = []
     @Published private(set) var streamTracks: [QishuiTrack] = []
+    @Published private(set) var videoFeedTracks: [QishuiTrack] = []
     @Published private(set) var isLoadingStream = false
+    @Published private(set) var isLoadingVideoFeed = false
     @Published private(set) var sceneModes: [QishuiSceneModeItem] = QishuiSceneModeItem.builtInTopModes
     @Published private(set) var activeSceneModeID: String?
     @Published private(set) var discoverRadios: [QishuiDiscoverRadio] = []
@@ -116,10 +118,16 @@ final class QishuiCatalogController: ObservableObject {
             async let recentTask = try? accountService.getRecentlyPlayed(count: 300)
             async let mixedTask = try? accountService.getMyMixedCollections(count: 200)
             async let musicWallTask = try? accountService.getMusicWall()
+            async let videoFeedTask = try? feedService.fetchListenVideoFeed(count: 16, playedMedia: sessionPlayedMedia)
 
-            let (fetchedFeed, fetchedModes, fetchedDiscover, fetchedSquare, fetchedPlaylists, fetchedRecent, fetchedMixed, fetchedWall) =
-                await (feedTask, modesTask, discoverTask, squareTask, playlistsTask, recentTask, mixedTask, musicWallTask)
+            let (fetchedFeed, fetchedModes, fetchedDiscover, fetchedSquare, fetchedPlaylists, fetchedRecent, fetchedMixed, fetchedWall, fetchedVideos) =
+                await (feedTask, modesTask, discoverTask, squareTask, playlistsTask, recentTask, mixedTask, musicWallTask, videoFeedTask)
             guard !Task.isCancelled else { return }
+
+            if let fetchedVideos, !fetchedVideos.isEmpty {
+                videoFeedTracks = fetchedVideos
+                library.upsertQishuiTracks(fetchedVideos)
+            }
 
             if let fetchedModes, !fetchedModes.isEmpty {
                 sceneModes = fetchedModes
@@ -496,6 +504,25 @@ final class QishuiCatalogController: ObservableObject {
         library.upsertQishuiTracks(fresh)
     }
 
+    func refreshVideoFeed(into library: Library) async {
+        guard !isLoadingVideoFeed else { return }
+        isLoadingVideoFeed = true
+        defer { isLoadingVideoFeed = false }
+        let fetched = (try? await feedService.fetchListenVideoFeed(
+            count: 16,
+            playedMedia: sessionPlayedMedia
+        )) ?? []
+        guard !fetched.isEmpty else { return }
+        var seen = Set(fetched.map(\.id))
+        var merged = fetched
+        for old in videoFeedTracks where seen.insert(old.id).inserted {
+            merged.append(old)
+        }
+        videoFeedTracks = Array(merged.prefix(36))
+        library.upsertQishuiTracks(fetched)
+        showToast("已为你换一批音乐视频推荐")
+    }
+
     // MARK: - 2-Way Cloud Library Actions (Collect / Dislike / Edit / Delete / Track Membership)
 
     func isPlaylistCollected(_ playlistID: String) -> Bool {
@@ -566,10 +593,21 @@ final class QishuiCatalogController: ObservableObject {
         _ rawInput: String,
         ui: DesktopUIState,
         player: Player,
-        library: Library
+        library: Library,
+        listenTogether: ListenTogetherController? = nil
     ) async {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+
+        if let listenTogether, trimmed.contains("lt_room=") {
+            let joined = await listenTogether.joinRoomIfApplicable(
+                from: trimmed,
+                player: player,
+                library: library,
+                catalog: self
+            )
+            if joined { return }
+        }
 
         let extractedURLString: String = {
             if let range = trimmed.range(of: #"https?://[^\s"<>，。！）)]+"#, options: .regularExpression) {
@@ -880,7 +918,9 @@ final class QishuiCatalogController: ObservableObject {
         toastDismissTask = nil
         feedTracks = []
         streamTracks = []
+        videoFeedTracks = []
         isLoadingStream = false
+        isLoadingVideoFeed = false
         streamRequestCount = 0
         sessionPlayedMedia = []
         sceneModes = QishuiSceneModeItem.builtInTopModes

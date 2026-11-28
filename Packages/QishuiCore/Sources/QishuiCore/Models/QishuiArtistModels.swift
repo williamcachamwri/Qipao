@@ -26,7 +26,74 @@ public struct QishuiArtistUserInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Qishui artist entity (`artists[]` / `/luna/pc/artists/{artist_id}`).
+/// Rich artist biographical metadata returned by `GET /luna/artists/{artist_id}` (`artist_info.artist_profile`).
+public struct QishuiArtistProfile: Codable, Equatable, Hashable, Sendable {
+    public struct Career: Codable, Equatable, Hashable, Sendable {
+        public var occupations: [String]?
+    }
+
+    public var intro: String?
+    public var nationality: String?
+    public var fullDisplayName: String?
+    public var occupations: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case intro
+        case nationality
+        case fullDisplayName = "full_display_name"
+        case career
+    }
+
+    public init(
+        intro: String? = nil,
+        nationality: String? = nil,
+        fullDisplayName: String? = nil,
+        occupations: [String]? = nil
+    ) {
+        self.intro = intro
+        self.nationality = nationality
+        self.fullDisplayName = fullDisplayName
+        self.occupations = occupations
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.intro = try? c.decodeIfPresent(String.self, forKey: .intro)
+        self.nationality = try? c.decodeIfPresent(String.self, forKey: .nationality)
+        self.fullDisplayName = try? c.decodeIfPresent(String.self, forKey: .fullDisplayName)
+        let career = try? c.decodeIfPresent(Career.self, forKey: .career)
+        self.occupations = career?.occupations
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(intro, forKey: .intro)
+        try c.encodeIfPresent(nationality, forKey: .nationality)
+        try c.encodeIfPresent(fullDisplayName, forKey: .fullDisplayName)
+        if let occupations {
+            try c.encode(Career(occupations: occupations), forKey: .career)
+        }
+    }
+}
+
+public struct QishuiArtistStats: Codable, Equatable, Hashable, Sendable {
+    public var countCollected: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case countCollected = "count_collected"
+    }
+
+    public init(countCollected: Int? = nil) {
+        self.countCollected = countCollected
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.countCollected = QishuiFlexibleDecode.int(from: c, forKey: .countCollected)
+    }
+}
+
+/// Qishui artist entity (`artists[]` / `/luna/artists/{artist_id}`).
 public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -35,6 +102,10 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
     public var countAlbums: Int?
     public var briefIntro: String?
     public var userInfo: QishuiArtistUserInfo?
+    public var artistProfile: QishuiArtistProfile?
+    public var stats: QishuiArtistStats?
+    public var totalListenDurationMs: Int?
+    public var consecutiveListenDays: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -44,6 +115,10 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         case countAlbums = "count_albums"
         case briefIntro = "brief_intro"
         case userInfo = "user_info"
+        case artistProfile = "artist_profile"
+        case stats
+        case totalListenDurationMs = "total_listen_duration_ms"
+        case consecutiveListenDays = "consecutive_listen_days"
     }
 
     public init(
@@ -53,7 +128,11 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         countTracks: Int? = nil,
         countAlbums: Int? = nil,
         briefIntro: String? = nil,
-        userInfo: QishuiArtistUserInfo? = nil
+        userInfo: QishuiArtistUserInfo? = nil,
+        artistProfile: QishuiArtistProfile? = nil,
+        stats: QishuiArtistStats? = nil,
+        totalListenDurationMs: Int? = nil,
+        consecutiveListenDays: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -62,6 +141,10 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         self.countAlbums = countAlbums
         self.briefIntro = briefIntro
         self.userInfo = userInfo
+        self.artistProfile = artistProfile
+        self.stats = stats
+        self.totalListenDurationMs = totalListenDurationMs
+        self.consecutiveListenDays = consecutiveListenDays
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,10 +159,30 @@ public struct QishuiArtist: Codable, Equatable, Hashable, Identifiable, Sendable
         self.countTracks = QishuiFlexibleDecode.int(from: c, forKey: .countTracks)
         self.countAlbums = QishuiFlexibleDecode.int(from: c, forKey: .countAlbums)
         self.briefIntro = try? c.decodeIfPresent(String.self, forKey: .briefIntro)
+        self.artistProfile = try? c.decodeIfPresent(QishuiArtistProfile.self, forKey: .artistProfile)
+        self.stats = try? c.decodeIfPresent(QishuiArtistStats.self, forKey: .stats)
+        self.totalListenDurationMs = QishuiFlexibleDecode.int(from: c, forKey: .totalListenDurationMs)
+        self.consecutiveListenDays = QishuiFlexibleDecode.int(from: c, forKey: .consecutiveListenDays)
     }
 
     public var avatarURL: URL? {
         urlAvatar?.resolvedURL(sidePixels: 512)
+    }
+
+    public var resolvedIntro: String? {
+        if let profileIntro = artistProfile?.intro?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !profileIntro.isEmpty {
+            return profileIntro
+        }
+        if let brief = briefIntro?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !brief.isEmpty {
+            return brief
+        }
+        return nil
+    }
+
+    public var followerCount: Int? {
+        stats?.countCollected
     }
 }
 

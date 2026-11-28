@@ -30,6 +30,10 @@ struct DesktopTrackRow: View {
         library.isFavorite(track.uniqueId)
     }
 
+    private var isAuditioning: Bool {
+        player.auditionTrackID == track.uniqueId
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if isPicking {
@@ -121,6 +125,28 @@ struct DesktopTrackRow: View {
                     .accessibilityLabel(Text(tr("已下载")))
             }
 
+            if isAuditioning || isHovered {
+                Button {
+                    player.toggleChorusAudition(track, in: tracks)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    }
+                    .foregroundStyle(isAuditioning ? .white : Color.secondary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        isAuditioning ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.06)),
+                        in: .capsule
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
+            }
+
             Button {
                 library.toggleFavorite(track)
             } label: {
@@ -186,6 +212,10 @@ struct DesktopTrackRow: View {
             player.play(track, in: tracks)
         }
 
+        Button(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"), systemImage: "waveform") {
+            player.toggleChorusAudition(track, in: tracks)
+        }
+
         Button(tr("下一首播放"), systemImage: "text.line.first.and.arrowtriangle.forward") {
             player.playNext(track)
         }
@@ -234,6 +264,10 @@ struct DesktopTrackRow: View {
                 player.play(track, in: tracks)
             }
             model.ui.inspector = .comments
+        }
+
+        Button(tr("生成歌词海报…"), systemImage: "photo.artframe") {
+            model.ui.openLyricPoster(for: track)
         }
 
         if !track.uniqueId.hasPrefix("local:") {

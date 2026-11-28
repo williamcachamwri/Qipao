@@ -290,6 +290,7 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
         public var likeCount: Int?
         public var subTitle: String?
         public var weekTitle: String?
+        public var usersLikedMe: [QishuiUserProfile]?
 
         enum CodingKeys: String, CodingKey {
             case totalDuration = "total_duration"
@@ -298,6 +299,7 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
             case likeCount = "like_count"
             case subTitle = "sub_title"
             case weekTitle = "week_title"
+            case usersLikedMe = "users_liked_me"
         }
 
         public init(
@@ -306,7 +308,8 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
             weekRank: Int? = nil,
             likeCount: Int? = nil,
             subTitle: String? = nil,
-            weekTitle: String? = nil
+            weekTitle: String? = nil,
+            usersLikedMe: [QishuiUserProfile]? = nil
         ) {
             self.totalDuration = totalDuration
             self.weekDuration = weekDuration
@@ -314,6 +317,7 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
             self.likeCount = likeCount
             self.subTitle = subTitle
             self.weekTitle = weekTitle
+            self.usersLikedMe = usersLikedMe
         }
 
         public init(from decoder: Decoder) throws {
@@ -324,23 +328,115 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
             self.likeCount = QishuiFlexibleDecode.int(from: c, forKey: .likeCount)
             self.subTitle = try? c.decodeIfPresent(String.self, forKey: .subTitle)
             self.weekTitle = try? c.decodeIfPresent(String.self, forKey: .weekTitle)
+            self.usersLikedMe = try? c.decodeIfPresent([QishuiUserProfile].self, forKey: .usersLikedMe)
+        }
+    }
+
+    public struct FriendRankingItem: Codable, Equatable, Identifiable, Sendable {
+        public var userBrief: QishuiUserProfile?
+        public var userArtistInfo: QishuiCommentUserArtistInfo?
+        public var weekDuration: Int?
+        public var totalDuration: Int?
+        public var rank: Int?
+        public var likedCount: Int?
+        public var likedByMe: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case userBrief = "user_brief"
+            case user
+            case userArtistInfo = "user_artist_info"
+            case weekDuration = "week_duration"
+            case totalDuration = "total_duration"
+            case rank
+            case weekRank = "week_rank"
+            case likedCount = "liked_count"
+            case likeCount = "like_count"
+            case likedByMe = "liked_by_me"
+            case isLiked = "is_liked"
+        }
+
+        public init(
+            userBrief: QishuiUserProfile? = nil,
+            userArtistInfo: QishuiCommentUserArtistInfo? = nil,
+            weekDuration: Int? = nil,
+            totalDuration: Int? = nil,
+            rank: Int? = nil,
+            likedCount: Int? = nil,
+            likedByMe: Bool? = nil
+        ) {
+            self.userBrief = userBrief
+            self.userArtistInfo = userArtistInfo
+            self.weekDuration = weekDuration
+            self.totalDuration = totalDuration
+            self.rank = rank
+            self.likedCount = likedCount
+            self.likedByMe = likedByMe
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.userBrief = (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .userBrief))
+                ?? (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .user))
+            self.userArtistInfo = try? c.decodeIfPresent(QishuiCommentUserArtistInfo.self, forKey: .userArtistInfo)
+            self.weekDuration = QishuiFlexibleDecode.int(from: c, forKey: .weekDuration)
+            self.totalDuration = QishuiFlexibleDecode.int(from: c, forKey: .totalDuration)
+            self.rank = QishuiFlexibleDecode.int(from: c, forKey: .rank)
+                ?? QishuiFlexibleDecode.int(from: c, forKey: .weekRank)
+            self.likedCount = QishuiFlexibleDecode.int(from: c, forKey: .likedCount)
+                ?? QishuiFlexibleDecode.int(from: c, forKey: .likeCount)
+            self.likedByMe = QishuiFlexibleDecode.bool(from: c, forKey: .likedByMe)
+                ?? QishuiFlexibleDecode.bool(from: c, forKey: .isLiked)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(userBrief, forKey: .userBrief)
+            try c.encodeIfPresent(userArtistInfo, forKey: .userArtistInfo)
+            try c.encodeIfPresent(weekDuration, forKey: .weekDuration)
+            try c.encodeIfPresent(totalDuration, forKey: .totalDuration)
+            try c.encodeIfPresent(rank, forKey: .rank)
+            try c.encodeIfPresent(likedCount, forKey: .likedCount)
+            try c.encodeIfPresent(likedByMe, forKey: .likedByMe)
+        }
+
+        public var id: String {
+            if let uid = userBrief?.id, !uid.isEmpty { return uid }
+            if let aid = userArtistInfo?.artistBrief?.id, !aid.isEmpty { return aid }
+            return UUID().uuidString
+        }
+
+        public var displayName: String {
+            if let aname = userArtistInfo?.artistBrief?.name, !aname.isEmpty { return aname }
+            return userBrief?.displayName ?? QishuiL10n.s("汽水好友")
+        }
+
+        public var avatarURL: URL? {
+            userArtistInfo?.artistBrief?.avatarURL ?? userBrief?.bestAvatarURL
         }
     }
 
     public struct FriendRankings: Codable, Equatable, Sendable {
         public var title: String?
         public var total: Int?
+        public var rankings: [FriendRankingItem]?
         public var myListenDuration: MyListenDuration?
 
         enum CodingKeys: String, CodingKey {
             case title
             case total
+            case rankings
             case myListenDuration = "my_listen_duration"
         }
 
-        public init(title: String? = nil, total: Int? = nil, myListenDuration: MyListenDuration? = nil) {
+        public init(
+            title: String? = nil,
+            total: Int? = nil,
+            rankings: [FriendRankingItem]? = nil,
+            myListenDuration: MyListenDuration? = nil
+        ) {
             self.title = title
             self.total = total
+            self.rankings = rankings
             self.myListenDuration = myListenDuration
         }
 
@@ -348,6 +444,7 @@ public struct QishuiMyListenStatsResponse: Codable, Equatable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             self.title = try? c.decodeIfPresent(String.self, forKey: .title)
             self.total = QishuiFlexibleDecode.int(from: c, forKey: .total)
+            self.rankings = try? c.decodeIfPresent([FriendRankingItem].self, forKey: .rankings)
             self.myListenDuration = try? c.decodeIfPresent(MyListenDuration.self, forKey: .myListenDuration)
         }
     }

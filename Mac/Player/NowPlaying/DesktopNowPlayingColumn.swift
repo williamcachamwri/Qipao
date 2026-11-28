@@ -160,19 +160,38 @@ struct DesktopNowPlayingProgress: View {
 
                 Spacer()
 
-                if player.activeChorus != nil {
+                if player.effectiveChorus != nil {
                     Button {
-                        player.seekToChorus()
+                        player.isChorusPreviewMode.toggle()
+                        model.catalog.showToast(
+                            player.isChorusPreviewMode
+                                ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
+                                : "已关闭副歌巡航，恢复完整歌曲播放"
+                        )
                     } label: {
-                        Text(tr("副歌"))
+                        Text(player.isChorusPreviewMode ? tr("副歌巡航中") : tr("副歌"))
                             .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.86))
-                            .padding(.horizontal, 6)
+                            .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.86))
+                            .padding(.horizontal, 6.5)
                             .padding(.vertical, 1.5)
-                            .background(MusicTint.accent.opacity(0.38), in: .capsule)
+                            .background(
+                                player.isChorusPreviewMode
+                                    ? MusicTint.accent.opacity(0.86)
+                                    : MusicTint.accent.opacity(0.36),
+                                in: .capsule
+                            )
                     }
                     .buttonStyle(.plain)
-                    .help(tr("跳至副歌高潮"))
+                    .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
+                    .contextMenu {
+                        Button(tr("跳至当前歌曲副歌")) {
+                            player.seekToChorus()
+                        }
+                        Toggle(tr("副歌巡航模式"), isOn: Binding(
+                            get: { player.isChorusPreviewMode },
+                            set: { player.isChorusPreviewMode = $0 }
+                        ))
+                    }
 
                     Spacer()
                 }
@@ -269,7 +288,7 @@ struct DesktopNowPlayingProgress: View {
         ZStack(alignment: .leading) {
             Capsule().fill(tint.opacity(0.22))
 
-            if let chorus = player.activeChorus, maximumProgress > 0 {
+            if let chorus = player.effectiveChorus, maximumProgress > 0 {
                 let startFrac = CGFloat(min(max(chorus.start / maximumProgress, 0), 1))
                 let lenFrac = CGFloat(min(max(chorus.duration / maximumProgress, 0.015), 1 - Double(startFrac)))
                 Capsule()
@@ -346,6 +365,8 @@ struct DesktopNowPlayingColumn: View {
     let isActive: Bool
     @Binding var activePage: DesktopInspector
 
+    @State private var showsListenTogether = false
+
     private var activeCommentCount: Int {
         guard let id = player.current?.uniqueId else { return 0 }
         return catalog.commentCountCache[id] ?? 0
@@ -385,6 +406,8 @@ struct DesktopNowPlayingColumn: View {
 
                 favouriteButton(elementScale: elementScale)
                 commentButton(elementScale: elementScale)
+                posterButton(elementScale: elementScale)
+                listenTogetherButton(elementScale: elementScale)
                 rowMenu(elementScale: elementScale)
             }
             .padding(.top, layout.metadataTopInset)
@@ -525,6 +548,47 @@ struct DesktopNowPlayingColumn: View {
         .modifier(DesktopNowPlayingCircularGlass())
     }
 
+    private func posterButton(elementScale: CGFloat) -> some View {
+        Button {
+            if let track = player.current {
+                model.ui.openLyricPoster(for: track)
+            }
+        } label: {
+            Image(systemName: "photo.artframe")
+                .font(.system(size: 12.5 * elementScale, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28 * elementScale, height: 28 * elementScale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+        .help(tr("歌词海报工坊"))
+    }
+
+    private func listenTogetherButton(elementScale: CGFloat) -> some View {
+        let active = model.listenTogether.isActive
+        return Button {
+            showsListenTogether.toggle()
+        } label: {
+            Image(systemName: active ? "person.2.wave.2.fill" : "person.2.wave.2")
+                .font(.system(size: 12 * elementScale, weight: .semibold))
+                .foregroundStyle(active ? MusicTint.accent : .white)
+                .frame(width: 28 * elementScale, height: 28 * elementScale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+        .help(tr("一起听"))
+        .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
+            DesktopListenTogetherPopover()
+                .environment(model)
+                .environmentObject(player)
+                .environmentObject(model.session)
+                .environmentObject(catalog)
+                .environmentObject(library)
+        }
+    }
+
     private func rowMenu(elementScale: CGFloat) -> some View {
         Menu {
             if let track = player.current {
@@ -623,6 +687,12 @@ struct DesktopNowPlayingColumn: View {
                     Task { await model.catalog.dislike(track, player: player) }
                 }
                 Divider()
+                Button(tr("生成歌词海报…"), systemImage: "photo.artframe") {
+                    model.ui.openLyricPoster(for: track)
+                }
+                Button(tr("发起一起听…"), systemImage: "person.2.wave.2") {
+                    showsListenTogether = true
+                }
                 if !track.uniqueId.hasPrefix("local:") {
                     Button(tr("复制分享口令"), systemImage: "square.and.arrow.up") {
                         let held = track

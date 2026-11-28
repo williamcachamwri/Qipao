@@ -76,6 +76,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var state: QishuiTrackState?
     public var stats: QishuiTrackStats?
     public var chorus: QishuiChorus?
+    public var preview: QishuiChorus?
+    public var nodes: [QishuiVideoNode]?
     public var bitRates: [QishuiBitRateDescriptor]?
     public var labelInfo: QishuiTrackLabelInfo?
 
@@ -92,6 +94,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         case state
         case stats
         case chorus
+        case preview
+        case nodes
         case bitRates = "bit_rates"
         case labelInfo = "label_info"
     }
@@ -109,6 +113,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         state: QishuiTrackState? = nil,
         stats: QishuiTrackStats? = nil,
         chorus: QishuiChorus? = nil,
+        preview: QishuiChorus? = nil,
+        nodes: [QishuiVideoNode]? = nil,
         bitRates: [QishuiBitRateDescriptor]? = nil,
         labelInfo: QishuiTrackLabelInfo? = nil
     ) {
@@ -123,7 +129,14 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.directCoverURL = directCoverURL
         self.state = state
         self.stats = stats
-        self.chorus = chorus
+        self.preview = preview
+        self.nodes = nodes
+        self.chorus = Self.resolveChorus(
+            chorus: chorus,
+            preview: preview,
+            nodes: nodes,
+            durationMs: durationMs
+        )
         self.bitRates = bitRates
         self.labelInfo = labelInfo
     }
@@ -134,16 +147,56 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.name = (try? c.decode(String.self, forKey: .name)) ?? ""
         self.subName = try? c.decodeIfPresent(String.self, forKey: .subName)
         self.mediaType = (try? c.decodeIfPresent(String.self, forKey: .mediaType)) ?? "track"
-        self.durationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
+        let decodedDurationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
+        self.durationMs = decodedDurationMs
         self.album = try? c.decodeIfPresent(QishuiAlbum.self, forKey: .album)
         self.artists = try? c.decodeIfPresent([QishuiArtist].self, forKey: .artists)
         self.vid = QishuiFlexibleDecode.string(from: c, forKey: .vid)
         self.directCoverURL = try? c.decodeIfPresent(QishuiURLInfo.self, forKey: .directCoverURL)
         self.state = try? c.decodeIfPresent(QishuiTrackState.self, forKey: .state)
         self.stats = try? c.decodeIfPresent(QishuiTrackStats.self, forKey: .stats)
-        self.chorus = try? c.decodeIfPresent(QishuiChorus.self, forKey: .chorus)
+        let rawChorus = try? c.decodeIfPresent(QishuiChorus.self, forKey: .chorus)
+        let rawPreview = try? c.decodeIfPresent(QishuiChorus.self, forKey: .preview)
+        let rawNodes = try? c.decodeIfPresent([QishuiVideoNode].self, forKey: .nodes)
+        self.preview = rawPreview
+        self.nodes = rawNodes
+        self.chorus = Self.resolveChorus(
+            chorus: rawChorus,
+            preview: rawPreview,
+            nodes: rawNodes,
+            durationMs: decodedDurationMs
+        )
         self.bitRates = try? c.decodeIfPresent([QishuiBitRateDescriptor].self, forKey: .bitRates)
         self.labelInfo = try? c.decodeIfPresent(QishuiTrackLabelInfo.self, forKey: .labelInfo)
+    }
+
+    /// Resolves Qishui's chorus highlight segment across `chorus` (`{"start": 60480, "duration": 0}`),
+    /// `nodes` (`type == 2`), and `preview` (`{"start": 60480, "duration": 30001}`).
+    public static func resolveChorus(
+        chorus: QishuiChorus?,
+        preview: QishuiChorus?,
+        nodes: [QishuiVideoNode]?,
+        durationMs: Int?
+    ) -> QishuiChorus? {
+        let chorusNode = nodes?.first(where: { $0.type == 2 })
+        let startCandidates = [
+            chorus?.startTimeMs,
+            chorusNode?.start,
+            preview?.startTimeMs
+        ].compactMap { $0 }
+        guard let startMs = startCandidates.first(where: { $0 >= 0 }) else {
+            return chorus
+        }
+        let durationCandidates = [
+            chorus?.durationMs,
+            chorusNode?.duration,
+            preview?.durationMs
+        ].compactMap { $0 }
+        var resolvedDuration = durationCandidates.first(where: { $0 >= 5_000 }) ?? 30_000
+        if let totalMs = durationMs, totalMs > startMs + 5_000 {
+            resolvedDuration = min(resolvedDuration, totalMs - startMs)
+        }
+        return QishuiChorus(startTimeMs: startMs, durationMs: max(5_000, resolvedDuration))
     }
 
     public var effectiveMediaType: String {
@@ -358,8 +411,10 @@ public struct QishuiVideo: Codable, Equatable, Hashable, Identifiable, Sendable 
         }
         let chorusNode = nodes?.first(where: { $0.type == 2 })
         let videoChorus = chorusNode.flatMap { node -> QishuiChorus? in
-            guard let s = node.start, let d = node.duration, d > 0 else { return nil }
-            return QishuiChorus(startTimeMs: s, durationMs: d)
+            guard let s = node.start, s >= 0 else { return nil }
+            let rawD = node.duration ?? 0
+            let effectiveD = rawD >= 5_000 ? rawD : 30_000
+            return QishuiChorus(startTimeMs: s, durationMs: effectiveD)
         }
         return QishuiTrack(
             id: videoID,
@@ -374,6 +429,7 @@ public struct QishuiVideo: Codable, Equatable, Hashable, Identifiable, Sendable 
             state: state,
             stats: stats,
             chorus: videoChorus,
+            nodes: nodes,
             bitRates: nil,
             labelInfo: labelInfo
         )
@@ -405,6 +461,7 @@ public struct QishuiChorus: Codable, Equatable, Hashable, Sendable {
     public var durationMs: Int?
 
     enum CodingKeys: String, CodingKey {
+        case start
         case startTimeMs = "start_time"
         case durationMs = "duration"
     }
@@ -416,8 +473,15 @@ public struct QishuiChorus: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.startTimeMs = QishuiFlexibleDecode.int(from: c, forKey: .startTimeMs)
+        self.startTimeMs = QishuiFlexibleDecode.int(from: c, forKey: .start)
+            ?? QishuiFlexibleDecode.int(from: c, forKey: .startTimeMs)
         self.durationMs = QishuiFlexibleDecode.int(from: c, forKey: .durationMs)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(startTimeMs, forKey: .start)
+        try c.encodeIfPresent(durationMs, forKey: .durationMs)
     }
 }
 

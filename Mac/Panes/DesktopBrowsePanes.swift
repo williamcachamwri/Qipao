@@ -35,6 +35,99 @@ struct DesktopShelf<Content: View>: View {
     }
 }
 
+/// Widescreen `16:9` MV / Music Video card with clean monospaced duration badge and zero decorative clutter.
+struct DesktopVideoCard: View {
+    let track: QishuiTrack
+    let onPlay: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    private var durationLabel: String? {
+        guard let secs = track.durationSeconds, secs > 0 else { return nil }
+        return String(format: "%d:%02d", secs / 60, secs % 60)
+    }
+
+    var body: some View {
+        Button(action: onPlay) {
+            VStack(alignment: .leading, spacing: 8) {
+                GeometryReader { geo in
+                    let w = max(geo.size.width, 120)
+                    let h = geo.size.height
+                    ZStack(alignment: .bottomTrailing) {
+                        DesktopArtworkView(url: track.coverURL(sidePixels: 640), side: w, cornerRadius: 0)
+                            .frame(width: w, height: h)
+                            .clipped()
+                            .scaleEffect(isHovered ? 1.03 : 1.0)
+
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.52)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+
+                        HStack {
+                            Text(track.effectiveMediaType == "mv" ? "MV" : tr("视频"))
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 2)
+                                .background(.black.opacity(0.46), in: .rect(cornerRadius: 4, style: .continuous))
+
+                            Spacer()
+
+                            if let dur = durationLabel {
+                                Text(dur)
+                                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.black.opacity(0.46), in: .capsule)
+                            }
+                        }
+                        .padding(8)
+
+                        if isHovered {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 36, height: 36)
+                                .background(.black.opacity(0.52), in: .circle)
+                                .overlay {
+                                    Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(.opacity)
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    Text(track.artistDisplayName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+    }
+}
+
 // MARK: - Home Pane (`推荐` + `听歌模式` + `个性电台`)
 
 struct DesktopHomePane: View {
@@ -128,6 +221,37 @@ struct DesktopHomePane: View {
                     }
                 }
 
+                if !catalog.videoFeedTracks.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(tr("音乐视频与 MV"))
+                                .font(.system(size: 17, weight: .bold))
+                            Spacer()
+                            Button(tr("查看全部")) {
+                                model.ui.selection = .discover
+                            }
+                            .buttonStyle(.link)
+                            .controlSize(.small)
+                        }
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 20)],
+                            alignment: .leading,
+                            spacing: 18
+                        ) {
+                            ForEach(catalog.videoFeedTracks.prefix(4)) { videoTrack in
+                                DesktopVideoCard(track: videoTrack) {
+                                    player.prefersVideoDisplay = true
+                                    player.play(videoTrack, in: catalog.videoFeedTracks)
+                                    withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
+                                        model.ui.isNowPlayingPresented = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if !recent.isEmpty {
                     DesktopShelf(
                         title: "继续收听",
@@ -207,6 +331,44 @@ struct DesktopDiscoverPane: View {
                                 if let first = chart.tracks.first {
                                     library.upsertQishuiTracks(chart.tracks)
                                     player.play(first, in: chart.tracks)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Official Qishui `听视频` / `MV` Widescreen Feed (`POST /luna/feed/listen-video-tab`)
+                if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(tr("音乐视频与 MV"))
+                                .font(.system(size: 17, weight: .bold))
+                            if catalog.isLoadingVideoFeed {
+                                ProgressView().controlSize(.mini)
+                            }
+                            Spacer()
+                            Button {
+                                Task { await catalog.refreshVideoFeed(into: library) }
+                            } label: {
+                                Label(tr("换一批视频"), systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(catalog.isLoadingVideoFeed)
+                        }
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 225, maximum: 310), spacing: 20)],
+                            alignment: .leading,
+                            spacing: 18
+                        ) {
+                            ForEach(catalog.videoFeedTracks.prefix(8)) { videoTrack in
+                                DesktopVideoCard(track: videoTrack) {
+                                    player.prefersVideoDisplay = true
+                                    player.play(videoTrack, in: catalog.videoFeedTracks)
+                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                        model.ui.isNowPlayingPresented = true
+                                    }
                                 }
                             }
                         }
@@ -650,6 +812,7 @@ struct DesktopArtistDetail: View {
     @State private var albumsHasMore = false
     @State private var isLoadingMoreAlbums = false
     @State private var filterQuery = ""
+    @State private var isBioExpanded = false
 
     private var filteredTracks: [QishuiTrack] {
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -660,18 +823,56 @@ struct DesktopArtistDetail: View {
         }
     }
 
+    private func artistFootprint(for info: QishuiArtist) -> (
+        likedCount: Int,
+        bestWallRank: Int?,
+        heardSongs: Int,
+        listenMinutes: Int?
+    ) {
+        let matchTrack: (QishuiTrack) -> Bool = { t in
+            (t.artists ?? []).contains { $0.id == info.id || (!info.name.isEmpty && $0.name == info.name) }
+        }
+        let likedCount = catalog.likedTracks.filter(matchTrack).count
+        let wallRank = catalog.musicWallTracks.firstIndex(where: matchTrack).map { $0 + 1 }
+        var uniqueIDs = Set<String>()
+        for t in catalog.musicWallTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
+        for t in catalog.likedTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
+        for t in catalog.cloudRecentTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
+
+        let serverMins = info.totalListenDurationMs.map { max(1, $0 / 60_000) }
+        let estimatedMins = uniqueIDs.isEmpty ? nil : max(uniqueIDs.count * 4, (wallRank != nil ? 28 : 0))
+        return (likedCount, wallRank, uniqueIDs.count, serverMins ?? estimatedMins)
+    }
+
+    private func artistAuthorLine(for info: QishuiArtist) -> String {
+        let lang = AppLocalization.shared.language
+        var parts: [String] = []
+        if let nat = info.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines), !nat.isEmpty {
+            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(nat) : tr(nat))
+        }
+        if let occ = info.artistProfile?.occupations?.filter({ !$0.isEmpty }), !occ.isEmpty {
+            let joined = occ.map { tr($0) }.joined(separator: " / ")
+            parts.append(joined)
+        }
+        if let count = info.countTracks, count > 0 {
+            parts.append(tr("\(count) 首歌曲"))
+        }
+        return parts.isEmpty ? tr("汽水音乐人") : parts.joined(separator: "  ·  ")
+    }
+
     var body: some View {
         let _ = AppLocalization.shared.language
         let info = fullArtist ?? artist
         let followed = catalog.isArtistCollected(info.id)
+        let footprint = artistFootprint(for: info)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 DesktopCollectionHeaderView(
                     eyebrow: tr("歌手"),
                     title: info.name,
-                    authorLine: info.countTracks.map { tr("\($0) 首歌曲") } ?? tr("汽水音乐人"),
-                    descriptionLine: info.briefIntro,
+                    authorLine: artistAuthorLine(for: info),
+                    descriptionLine: nil,
                     artworkURL: info.avatarURL,
                     tracks: tracks,
                     isCollected: followed,
@@ -700,6 +901,84 @@ struct DesktopArtistDetail: View {
                         }
                     }
                 )
+
+                // Artist Listening Milestones & Biography (`歌手听歌成就与档案`)
+                if footprint.heardSongs > 0 || (info.followerCount ?? 0) > 0 || info.resolvedIntro != nil {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if footprint.heardSongs > 0 || (info.followerCount ?? 0) > 0 || (info.consecutiveListenDays ?? 0) > 0 {
+                            HStack(alignment: .firstTextBaseline, spacing: 28) {
+                                if let followers = info.followerCount, followers > 0 {
+                                    artistMilestoneItem(
+                                        label: tr("关注乐迷"),
+                                        value: Self.compactArtistCount(followers)
+                                    )
+                                }
+
+                                if let rank = footprint.bestWallRank {
+                                    artistMilestoneItem(
+                                        label: tr("我的常听榜"),
+                                        value: "#\(rank)"
+                                    )
+                                }
+
+                                if footprint.likedCount > 0 {
+                                    artistMilestoneItem(
+                                        label: tr("我红心收藏"),
+                                        value: tr("\(footprint.likedCount) 首")
+                                    )
+                                }
+
+                                if let mins = footprint.listenMinutes, mins > 0 {
+                                    artistMilestoneItem(
+                                        label: tr("累计聆听"),
+                                        value: mins >= 60
+                                            ? tr("\(mins / 60) 小时 \(mins % 60) 分钟")
+                                            : tr("\(mins) 分钟")
+                                    )
+                                } else if footprint.heardSongs > 0 {
+                                    artistMilestoneItem(
+                                        label: tr("听过作品"),
+                                        value: tr("\(footprint.heardSongs) 首")
+                                    )
+                                }
+
+                                if let days = info.consecutiveListenDays, days > 0 {
+                                    artistMilestoneItem(
+                                        label: tr("连续收听"),
+                                        value: tr("\(days) 天")
+                                    )
+                                }
+
+                                Spacer()
+                            }
+                        }
+
+                        if let bio = info.resolvedIntro, !bio.isEmpty {
+                            let lang = AppLocalization.shared.language
+                            let localizedBio = lang == .zhHant ? QishuiL10n.toTraditionalChinese(bio) : bio
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(localizedBio)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineSpacing(3)
+                                    .lineLimit(isBioExpanded ? nil : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                if localizedBio.count > 95 {
+                                    Button {
+                                        isBioExpanded.toggle()
+                                    } label: {
+                                        Text(tr(isBioExpanded ? "收起简介" : "展开全部简介"))
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(MusicTint.accent)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
 
                 Divider()
 
@@ -760,6 +1039,29 @@ struct DesktopArtistDetail: View {
                                     Spacer()
                                 }
                                 .padding(.top, 10)
+                            }
+                        }
+                    }
+                }
+
+                if !hotMVs.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(tr("热门 MV 与视频（\(hotMVs.count)）"))
+                            .font(.system(size: 17, weight: .bold))
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 215, maximum: 295), spacing: 20)],
+                            alignment: .leading,
+                            spacing: 18
+                        ) {
+                            ForEach(hotMVs) { mv in
+                                DesktopVideoCard(track: mv) {
+                                    model.player.prefersVideoDisplay = true
+                                    model.player.play(mv, in: hotMVs)
+                                    withAnimation( DesktopPlayerMotion.nowPlayingPresentation) {
+                                        model.ui.isNowPlayingPresented = true
+                                    }
+                                }
                             }
                         }
                     }
@@ -878,6 +1180,32 @@ struct DesktopArtistDetail: View {
         albums.append(contentsOf: (alb.albums ?? []).filter { !existing.contains($0.id) })
         albumsCursor = alb.cursor ?? ""
         albumsHasMore = (alb.hasMore ?? false) && !albumsCursor.isEmpty
+    }
+
+    private func artistMilestoneItem(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private static func compactArtistCount(_ count: Int) -> String {
+        switch QishuiL10n.currentLanguage() {
+        case .en:
+            if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000.0) }
+            if count >= 1_000 { return String(format: "%.1fK", Double(count) / 1_000.0) }
+            return "\(count)"
+        case .zhHant:
+            if count >= 10_000 { return String(format: "%.1f萬", Double(count) / 10_000.0) }
+            return "\(count)"
+        case .zhHans:
+            if count >= 10_000 { return String(format: "%.1fw", Double(count) / 10_000.0) }
+            return "\(count)"
+        }
     }
 
     private static func mergeUnique(_ input: [QishuiTrack]) -> [QishuiTrack] {

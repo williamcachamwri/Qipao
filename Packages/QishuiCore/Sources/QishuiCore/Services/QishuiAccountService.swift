@@ -13,9 +13,52 @@ public final class QishuiAccountService: Sendable {
         try await client.get("/luna/pc/me")
     }
 
-    /// `POST /luna/me/listen_stats` (`STNetProto.GetMyListenStatsRequest`) — returns cumulative all-time and weekly listening seconds from Qishui's mobile stats service.
+    /// `POST /luna/me/listen_stats` (`STNetProto.GetMyListenStatsRequest`) — returns cumulative all-time and weekly listening seconds and Friend Weekly Leaderboard from Qishui's mobile stats service.
     public func getMyListenStats() async throws -> QishuiMyListenStatsResponse {
         try await client.postDictionary("/luna/me/listen_stats", body: [:])
+    }
+
+    /// `POST /luna/user/listen_duration/like` (`STNetProto.UserListenDurationActionRequest`) — likes or unlikes a friend's weekly listening duration on the leaderboard.
+    public func setFriendListenDurationLiked(userID: String, liked: Bool = true) async throws {
+        guard !userID.isEmpty else { return }
+        let body: [String: Any] = [
+            "to_user_id": userID,
+            "user_id": userID,
+            "action_type": liked ? 1 : 2
+        ]
+        _ = try await client.postDictionary("/luna/user/listen_duration/like", body: body) as QishuiEmptyResponse
+    }
+
+    /// Attempts `POST /luna/social/mate/room/create` (`STNetProto` ListenTogether room creation); returns server `room_id` if issued.
+    public func createListenTogetherRoom(trackID: String, mediaType: String = "track") async -> String? {
+        struct RoomCreateResp: Decodable {
+            struct RoomInfo: Decodable {
+                var roomID: String?
+                var id: String?
+                enum CodingKeys: String, CodingKey {
+                    case roomID = "room_id"
+                    case id
+                }
+            }
+            var roomID: String?
+            var room: RoomInfo?
+            var roomInfo: RoomInfo?
+            enum CodingKeys: String, CodingKey {
+                case roomID = "room_id"
+                case room
+                case roomInfo = "room_info"
+            }
+        }
+        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv" || mediaType == "video") ? "video" : "track"
+        let body: [String: Any] = [
+            "media": ["id": trackID, "type": normalizedType],
+            "track_id": trackID
+        ]
+        if let resp: RoomCreateResp = try? await client.postDictionary("/luna/social/mate/room/create", body: body) {
+            let id = resp.roomID ?? resp.room?.roomID ?? resp.room?.id ?? resp.roomInfo?.roomID ?? resp.roomInfo?.id
+            if let id, !id.isEmpty { return id }
+        }
+        return nil
     }
 
     /// `POST /luna/pc/commerce/v2/commerce_info` — returns official VIP / SVIP membership entitlement.

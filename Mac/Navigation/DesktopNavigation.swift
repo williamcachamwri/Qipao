@@ -63,6 +63,12 @@ struct DesktopPlaylistTarget: Identifiable, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
+struct DesktopPosterTarget: Identifiable, Equatable {
+    let track: any Playable
+    var id: String { track.uniqueId }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+}
+
 enum DesktopInspector: String, CaseIterable, Identifiable, Hashable {
     case lyrics
     case comments
@@ -129,9 +135,14 @@ final class DesktopUIState {
     var sheet: DesktopSheet?
     var showsOpenLinkSheet = false
     var playlistTarget: DesktopPlaylistTarget?
+    var posterTarget: DesktopPosterTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var isNowPlayingPresented = false
     private(set) var tabLeadingInset: CGFloat = 0
+
+    func openLyricPoster(for track: any Playable) {
+        posterTarget = DesktopPosterTarget(track: track)
+    }
 
     func setTabLeadingInset(_ inset: CGFloat) {
         guard abs(tabLeadingInset - inset) > 0.5 else { return }

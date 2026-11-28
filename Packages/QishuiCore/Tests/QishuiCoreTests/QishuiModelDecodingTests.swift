@@ -97,4 +97,87 @@ struct QishuiModelDecodingTests {
         )
         #expect(wall.tags == ["华语流行", "中文说唱", "电音新浪潮"])
     }
+
+    @Test("Resolves Qishui chorus start and 30s preview duration when server chorus.duration is 0")
+    func chorusSegmentResolutionFromStartAndPreview() throws {
+        let trackJSON = """
+        {
+          "id": "7301181375175165967",
+          "name": "116.5",
+          "duration": 197420,
+          "nodes": [
+            {"type": 1, "start": 36672, "duration": 23808},
+            {"type": 2, "start": 60480, "duration": 0}
+          ],
+          "preview": {"start": 60480, "duration": 30001},
+          "chorus": {"start": 60480, "duration": 0}
+        }
+        """
+        let track = try QishuiHTTPClient.makeDecoder().decode(
+            QishuiTrack.self,
+            from: Data(trackJSON.utf8)
+        )
+        let chorus = try #require(track.chorus)
+        #expect(chorus.startTimeMs == 60_480)
+        #expect(chorus.durationMs == 30_001)
+        let stored = track.toStoreTrack()
+        #expect(stored.mimeType.contains(";chorus=60480,30001"))
+    }
+
+    @Test("Decodes mobile artist_profile biography, occupations, follower stats, and friend rankings")
+    func richArtistProfileAndFriendLeaderboardDecoding() throws {
+        let artistJSON = """
+        {
+          "status_info": {"code": 0},
+          "artist_info": {
+            "id": "67890",
+            "name": "南水北调NSBD",
+            "count_tracks": 28,
+            "stats": {"count_collected": 128400},
+            "artist_profile": {
+              "intro": "来自重庆的独立唱作组合。",
+              "nationality": "中国",
+              "career": {"occupations": ["音乐人", "词曲创作人"]}
+            }
+          }
+        }
+        """
+        let detail = try QishuiHTTPClient.makeDecoder().decode(
+            QishuiArtistDetailResponse.self,
+            from: Data(artistJSON.utf8)
+        )
+        let artist = try #require(detail.artist)
+        #expect(artist.followerCount == 128_400)
+        #expect(artist.resolvedIntro == "来自重庆的独立唱作组合。")
+        #expect(artist.artistProfile?.nationality == "中国")
+        #expect(artist.artistProfile?.occupations == ["音乐人", "词曲创作人"])
+
+        let statsJSON = """
+        {
+          "friend_rankings": {
+            "title": "好友听歌周榜",
+            "total": 2,
+            "rankings": [
+              {
+                "user_brief": {"id": "u1", "nickname": "林清", "vip_stage": "vip"},
+                "week_duration": 181917,
+                "rank": 1,
+                "liked_count": 5,
+                "liked_by_me": true
+              }
+            ]
+          }
+        }
+        """
+        let listenStats = try QishuiHTTPClient.makeDecoder().decode(
+            QishuiMyListenStatsResponse.self,
+            from: Data(statsJSON.utf8)
+        )
+        let rows = try #require(listenStats.friendRankings?.rankings)
+        #expect(rows.count == 1)
+        #expect(rows[0].displayName == "林清")
+        #expect(rows[0].weekDuration == 181_917)
+        #expect(rows[0].likedCount == 5)
+        #expect(rows[0].likedByMe == true)
+    }
 }

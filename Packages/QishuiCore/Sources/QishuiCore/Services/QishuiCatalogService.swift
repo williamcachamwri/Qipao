@@ -13,9 +13,12 @@ public final class QishuiCatalogService: Sendable {
         try await client.get("/luna/pc/albums/\(albumID)")
     }
 
-    /// `GET /luna/pc/artists/{artist_id}` — fetches artist profile, top tracks, and albums.
+    /// `GET /luna/artists/{artist_id}` — fetches full mobile artist profile (`artist_profile`, `stats.count_collected`, `hot_mvs`), top tracks, and albums.
     public func getArtistDetail(artistID: String) async throws -> QishuiArtistDetailResponse {
-        try await client.get("/luna/pc/artists/\(artistID)")
+        if let rich: QishuiArtistDetailResponse = try? await client.get("/luna/artists/\(artistID)") {
+            return rich
+        }
+        return try await client.get("/luna/pc/artists/\(artistID)")
     }
 
     /// `GET /luna/pc/artists/{artist_id}/tracks` — fetches paginated songs by an artist (`sortType`: `0` = 最热, `1` = 最新).

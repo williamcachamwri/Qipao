@@ -493,17 +493,39 @@ struct QishuiAudioEffectPopover: View {
 
             Divider()
 
-            Toggle(isOn: $player.isChorusPreviewMode) {
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text(tr("副歌巡航模式（抢先听高潮）"))
-                        .font(.system(size: 12.5, weight: .medium))
-                    Text(tr("自动从每首歌的副歌起点播放，副歌结束后平滑切至下一首"))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: $player.isChorusPreviewMode) {
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(tr("副歌巡航模式（抢先听高潮）"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text(tr("自动从每首歌的副歌起点播放，副歌结束后平滑切至下一首"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                if let chorus = player.effectiveChorus {
+                    let s = Int(chorus.start)
+                    let e = Int(chorus.start + chorus.duration)
+                    let windowStr = String(format: "%d:%02d – %d:%02d", s / 60, s % 60, e / 60, e % 60)
+                    HStack {
+                        Text(tr("当前高潮段落 \(windowStr)"))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            player.seekToChorus()
+                        } label: {
+                            Text(tr("立即跳至副歌"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(MusicTint.accent)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
             .padding(.horizontal, 4)
         }
         .padding(14)
