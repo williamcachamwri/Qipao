@@ -296,6 +296,49 @@ public enum QishuiL10n {
                 ? "邀請你加入汽水音樂「一起聽」房間 #\(code)，正在同步收聽 \(song)"
                 : "Join my Qishui Listen Together room #\(code) — listening to \(song)"
         }
+        if raw.hasPrefix("共 "), raw.hasSuffix(" 首精选单曲 · 点击任意歌曲立即连播") {
+            let num = String(raw.dropFirst("共 ".count).dropLast(" 首精选单曲 · 点击任意歌曲立即连播".count))
+            return lang == .zhHant
+                ? "共 \(num) 首精選單曲 · 點擊任意歌曲立即連播"
+                : "\(num) curated songs · Click any track to play"
+        }
+        if raw.hasPrefix("已为你编排「"), raw.hasSuffix("」主题歌单") {
+            let theme = String(raw.dropFirst("已为你编排「".count).dropLast("」主题歌单".count))
+            return lang == .zhHant
+                ? "已為你編排「\(theme)」主題歌單"
+                : "Curated mix for “\(theme)”"
+        }
+        if raw.hasPrefix("已保存为云端歌单「"), raw.hasSuffix("」") {
+            let name = String(raw.dropFirst("已保存为云端歌单「".count).dropLast())
+            return lang == .zhHant
+                ? "已儲存為雲端歌單「\(name)」"
+                : "Saved as cloud playlist “\(name)”"
+        }
+        if raw.hasPrefix("正在匹配汽水音乐曲库（"), raw.hasSuffix("）…") {
+            let frac = String(raw.dropFirst("正在匹配汽水音乐曲库（".count).dropLast("）…".count))
+            return lang == .zhHant
+                ? "正在比對汽水音樂曲庫（\(frac)）…"
+                : "Matching Qishui catalog (\(frac))…"
+        }
+        if raw.hasPrefix("成功匹配 "), raw.hasSuffix(" 首") {
+            let frac = String(raw.dropFirst("成功匹配 ".count).dropLast(" 首".count))
+            return lang == .zhHant
+                ? "成功比對 \(frac) 首"
+                : "Matched \(frac) tracks"
+        }
+        if raw.hasPrefix("导入 "), raw.hasSuffix(" 首至云端歌单") {
+            let num = String(raw.dropFirst("导入 ".count).dropLast(" 首至云端歌单".count))
+            return lang == .zhHant
+                ? "匯入 \(num) 首至雲端歌單"
+                : "Import \(num) Songs to Cloud Playlist"
+        }
+        if raw.hasPrefix("已成功导入 "), let mid = raw.range(of: " 首歌曲至「"), raw.hasSuffix("」") {
+            let num = String(raw[raw.index(raw.startIndex, offsetBy: "已成功导入 ".count)..<mid.lowerBound])
+            let name = String(raw[mid.upperBound..<raw.index(raw.endIndex, offsetBy: -1)])
+            return lang == .zhHant
+                ? "已成功匯入 \(num) 首歌曲至「\(name)」"
+                : "Imported \(num) songs into “\(name)”"
+        }
 
         // 2. Profile metadata (`累计听歌 X 小时 Y 分钟`, `本周听歌 X 小时 Y 分钟`, `18岁`, `男 · 18岁`, `抖音号 X`, `村龄 X 天`)
         if raw.hasPrefix("累计听歌 "), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
@@ -1432,6 +1475,70 @@ public enum QishuiL10n {
         "保存 PNG 海报…": ("儲存 PNG 海報…", "Save PNG Poster…"),
         "每张海报最多精选 5 句歌词以保持最佳留白排版": ("每張海報最多精選 5 句歌詞以保持最佳留白排版", "Select up to 5 lyric lines for optimal editorial spacing"),
         "已复制 @3x 高清歌词海报到剪贴板": ("已複製 @3x 高畫質歌詞海報到剪貼簿", "Copied @3x high-res poster to clipboard"),
-        "已保存高清歌词海报": ("已儲存高畫質歌詞海報", "Saved high-res PNG poster")
+        "已保存高清歌词海报": ("已儲存高畫質歌詞海報", "Saved high-res PNG poster"),
+
+        // Vinyl Turntable, Atmosphere Danmaku, Crossfade & Loudness, AI Assistant, External Playlist Importer & Profile Editor
+        "无法打开视频媒体流": ("無法開啟影片媒體串流", "Unable to open video stream"),
+        "切换为经典方形封面": ("切換為經典方形封面", "Switch to Square Cover"),
+        "开启黑胶唱机模式": ("開啟黑膠唱機模式", "Enable Vinyl Turntable"),
+        "黑胶唱机模式": ("黑膠唱機模式", "Vinyl Turntable Mode"),
+        "关闭气氛弹幕": ("關閉氣氛彈幕", "Turn Off Comment Danmaku"),
+        "开启气氛弹幕": ("開啟氣氛彈幕", "Turn On Comment Danmaku"),
+        "气氛弹幕": ("氣氛彈幕", "Comment Danmaku"),
+        "无缝淡入淡出切歌": ("無縫淡入淡出切歌", "Crossfade Songs"),
+        "歌曲尾声双引擎等功率平滑交叉过渡，消除曲间突兀停顿": ("歌曲尾聲雙引擎等功率平滑交叉過渡，消除曲間突兀停頓", "Equal-power dual-engine crossfade between tracks with zero gap"),
+        "智能音量均衡": ("智慧音量均衡", "Sound Check (Loudness Normalization)"),
+        "实时分析音频采样响度并温和补偿增益，避免不同歌曲忽大忽小": ("即時分析音訊取樣響度並溫和補償增益，避免不同歌曲忽大忽小", "Balances playback loudness across songs automatically"),
+        "黑胶唱机封面模式": ("黑膠唱機封面模式", "Vinyl Turntable Artwork"),
+        "播放页采用 33⅓ RPM 物理微纹黑胶转盘与循迹金属唱臂": ("播放頁採用 33⅓ RPM 物理微紋黑膠轉盤與循跡金屬唱臂", "33⅓ RPM micro-groove platter with articulated metallic tonearm"),
+        "播放页气氛弹幕": ("播放頁氣氛彈幕", "Floating Comment Danmaku"),
+        "在播放页顶部轻盈漂浮歌曲精选热评，悬停可暂停并一键点赞": ("在播放頁頂部輕盈漂浮歌曲精選熱評，懸停可暫停並一鍵按讚", "Subtle floating top comments on Now Playing; hover to pause or like"),
+        "无缝淡入淡出": ("無縫淡入淡出", "Crossfade"),
+        "关": ("關", "Off"),
+        "AI 找歌": ("AI 找歌", "AI Mix"),
+        "汽水 AI 找歌助手": ("汽水 AI 找歌助手", "Qishui AI Music Assistant"),
+        "描述此刻的心情、场景、流派或年代，即时为你编排专属歌单": ("描述此刻的心情、場景、流派或年代，即時為你編排專屬歌單", "Describe a mood, scene, genre, or era to curate an instant playable mix"),
+        "例如：适合雨夜读书的柔和钢琴与独立民谣 / Chill late-night R&B…": ("例如：適合雨夜讀書的柔和鋼琴與獨立民謠 / Chill late-night R&B…", "e.g., Rainy night indie folk & soft piano / Chill late-night R&B…"),
+        "生成中…": ("產生中…", "Curating…"),
+        "生成歌单": ("產生歌單", "Curate Mix"),
+        "深夜独自写代码的安静 Lo-Fi 与独立电子": ("深夜獨自寫程式的安靜 Lo-Fi 與獨立電子", "Late-night coding Lo-Fi & ambient electronica"),
+        "雨夜微醺粤语经典慢歌": ("雨夜微醺粵語經典慢歌", "Rainy night classic Cantopop ballads"),
+        "高燃夜跑 160 BPM 节奏电音与说唱": ("高燃夜跑 160 BPM 節奏電音與饒舌", "High-energy 160 BPM night run EDM & hip-hop"),
+        "周末清晨阳光咖啡馆慵懒爵士与 R&B": ("週末清晨陽光咖啡館慵懶爵士與 R&B", "Sunny weekend cafe jazz & Neo-Soul R&B"),
+        "千禧年代华语青春怀旧金曲": ("千禧年代華語青春懷舊金曲", "2000s Mandopop nostalgic classics"),
+        "适合长途自驾的公路摇滚与欧美独立流行": ("適合長途自駕的公路搖滾與歐美獨立流行", "Highway road-trip rock & indie pop"),
+        "正在理解听歌意图并从汽水曲库甄选单曲…": ("正在理解聽歌意圖並從汽水曲庫甄選單曲…", "Understanding your prompt and curating from Qishui catalog…"),
+        "输入任意场景或点选上方灵感词，立即生成可播放的专属歌单": ("輸入任意場景或點選上方靈感詞，立即產生可播放的專屬歌單", "Type a mood or pick a prompt above to build a playable mix"),
+        "已保存至歌单": ("已儲存至歌單", "Saved to Playlists"),
+        "保存中…": ("儲存中…", "Saving…"),
+        "存为云端歌单": ("存為雲端歌單", "Save as Playlist"),
+        "保存歌单失败，请稍后重试": ("儲存歌單失敗，請稍後重試", "Failed to save playlist, please try again"),
+        "导入外部歌单…": ("匯入外部歌單…", "Import Playlist…"),
+        "导入外部歌单": ("匯入外部歌單", "Import External Playlist"),
+        "支持网易云音乐、QQ 音乐、Apple Music、Spotify 歌单链接，或直接粘贴「歌名 - 歌手」文本列表": ("支援網易雲音樂、QQ 音樂、Apple Music、Spotify 歌單連結，或直接貼上「歌名 - 歌手」文字清單", "Paste a NetEase, QQ Music, Apple Music, or Spotify playlist URL, or a “Song - Artist” list"),
+        "粘贴歌单分享链接（如 https://music.163.com/playlist?id=...）\n或每行一首粘贴曲目列表：\n晴天 - 周杰伦\n富士山下 - 陈奕迅\nMidnight City - M83": ("貼上歌單分享連結（如 https://music.163.com/playlist?id=...）\n或每行一首貼上曲目清單：\n晴天 - 周杰倫\n富士山下 - 陳奕迅\nMidnight City - M83", "Paste a playlist URL (e.g. https://music.163.com/playlist?id=...)\nor one “Song - Artist” per line:\nSunny Day - Jay Chou\nNights - Frank Ocean\nMidnight City - M83"),
+        "粘贴剪贴板": ("貼上剪貼簿", "Paste Clipboard"),
+        "解析并匹配曲库": ("解析並比對曲庫", "Parse & Match"),
+        "正在解析外部歌单曲目…": ("正在解析外部歌單曲目…", "Parsing external playlist tracks…"),
+        "输入导入后的歌单名称": ("輸入匯入後的歌單名稱", "Imported playlist title"),
+        "未找到曲库匹配": ("未找到曲庫匹配", "No catalog match"),
+        "重新输入": ("重新輸入", "Back to Input"),
+        "正在创建歌单…": ("正在建立歌單…", "Creating Playlist…"),
+        "未能识别到有效曲目，请粘贴公开歌单链接或按每行「歌名 - 歌手」格式输入。": ("未能識別到有效曲目，請貼上公開歌單連結或按每行「歌名 - 歌手」格式輸入。", "No tracks found. Paste a public playlist URL or enter one “Song - Artist” per line."),
+        "外部导入歌单": ("外部匯入歌單", "Imported Playlist"),
+        "创建云端歌单失败，请稍后重试": ("建立雲端歌單失敗，請稍後重試", "Failed to create cloud playlist, please try again"),
+        "编辑资料": ("編輯資料", "Edit Profile"),
+        "编辑个人资料": ("編輯個人資料", "Edit Profile"),
+        "更换头像…": ("更換頭像…", "Change Avatar…"),
+        "支持 JPG / PNG 高清头像，自动同步至汽水音乐资料": ("支援 JPG / PNG 高畫質頭像，自動同步至汽水音樂資料", "Supports high-resolution JPG / PNG avatars"),
+        "昵称": ("暱稱", "Nickname"),
+        "输入你的昵称": ("輸入你的暱稱", "Enter your nickname"),
+        "性别": ("性別", "Gender"),
+        "保密": ("保密", "Private"),
+        "个人简介": ("個人簡介", "Bio"),
+        "写一句关于你喜欢的音乐…": ("寫一句關於你喜歡的音樂…", "Write a short bio about the music you love…"),
+        "保存资料": ("儲存資料", "Save Profile"),
+        "个人资料已更新": ("個人資料已更新", "Profile updated"),
+        "保存个人资料失败，请稍后重试": ("儲存個人資料失敗，請稍後重試", "Failed to update profile, please try again")
     ]
 }

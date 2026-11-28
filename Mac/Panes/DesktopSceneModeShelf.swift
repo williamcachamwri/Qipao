@@ -525,6 +525,39 @@ struct QishuiAudioEffectPopover: View {
                         .buttonStyle(.plain)
                     }
                 }
+
+                Divider()
+                    .padding(.vertical, 2)
+
+                Toggle(isOn: $player.isLoudnessNormalizationEnabled) {
+                    HStack {
+                        Text(tr("智能音量均衡"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                HStack(spacing: 8) {
+                    Text(tr("无缝淡入淡出"))
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { Int(player.crossfadeSeconds.rounded()) },
+                        set: { player.crossfadeSeconds = Double($0) }
+                    )) {
+                        Text(tr("关")).tag(0)
+                        Text("2s").tag(2)
+                        Text("4s").tag(4)
+                        Text("6s").tag(6)
+                        Text("8s").tag(8)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 175)
+                }
             }
             .padding(.horizontal, 4)
         }

@@ -279,4 +279,12 @@ struct QishuiCoreTests {
         #expect(fallback.streamEntries.count == 1)
         #expect(fallback.streamEntries.first?.encryptInfo?.spadeA == "kLwey1C3Lcx9hDX/frgy8k68NvV/uTf1fL8swWW4GPJShRqurg==")
     }
+
+    @Test("CENC video stream loader builds custom streaming URL cleanly")
+    func cencVideoStreamURLBuilder() {
+        let custom = QishuiCencVideoStreamLoader.makeStreamingAssetURL(trackID: "749102938471")
+        #expect(custom.scheme == QishuiCencVideoStreamLoader.customScheme)
+        #expect(custom.pathExtension == "mp4")
+        #expect(custom.absoluteString.contains("749102938471"))
+    }
 }

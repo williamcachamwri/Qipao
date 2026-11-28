@@ -80,6 +80,13 @@ struct DesktopNowPlayingArtwork: View {
                     .onTapGesture {
                         player.toggle()
                     }
+            } else if player.isVinylTurntableMode {
+                let stageSide = pausedSize / Self.pausedArtworkScale
+                DesktopVinylTurntableView(
+                    track: track,
+                    stageSide: stageSide,
+                    isPlaying: isPlaying
+                )
             } else {
                 Group {
                     if let track {
@@ -653,6 +660,14 @@ struct DesktopNowPlayingOverflowMenu: View {
                     }
                 }
                 Divider()
+                Toggle(tr("黑胶唱机模式"), isOn: Binding(
+                    get: { player.isVinylTurntableMode },
+                    set: { player.isVinylTurntableMode = $0 }
+                ))
+                Toggle(tr("气氛弹幕"), isOn: Binding(
+                    get: { player.isDanmakuEnabled },
+                    set: { player.isDanmakuEnabled = $0 }
+                ))
                 Toggle(tr("副歌巡航模式"), isOn: Binding(
                     get: { player.isChorusPreviewMode },
                     set: { player.isChorusPreviewMode = $0 }

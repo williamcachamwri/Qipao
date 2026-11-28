@@ -12,6 +12,7 @@ protocol SongEngine: AnyObject {
     var durationIsExact: Bool { get }
     var currentTime: TimeInterval { get set }
     var volume: Float { get set }
+    var fadeMultiplier: Float { get set }
     var playbackRate: Float { get set }
     var onEnd: (@MainActor () -> Void)? { get set }
     var isProducingSound: Bool { get }
@@ -21,6 +22,7 @@ protocol SongEngine: AnyObject {
     var videoPlayer: AVPlayer? { get }
     var videoAspectRatio: CGFloat? { get }
     func applyAudioEffect(_ effect: QishuiAudioEffect)
+    func setLoudnessNormalizationEnabled(_ enabled: Bool)
     func play()
     func pause()
     func stop()
@@ -69,12 +71,16 @@ final class TunedAudioSongEngine: SongEngine {
     private var anchorSeconds: TimeInterval = 0
     private var scheduleGeneration: UInt64 = 0
     private var isPlayingDesired = false
+    private var baseVolume: Float = 1.0
+    private var currentFadeMultiplier: Float = 1.0
+    private let measuredLoudnessGainDB: Float
+    private var isLoudnessEnabled = false
 
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
     var videoAspectRatio: CGFloat? { nil }
 
-    private init?(audioFile: AVAudioFile, initialEffect: QishuiAudioEffect) {
+    private init?(audioFile: AVAudioFile, initialEffect: QishuiAudioEffect, measuredLoudnessGainDB: Float) {
         let format = audioFile.processingFormat
         let sr = format.sampleRate
         let len = audioFile.length
@@ -84,6 +90,7 @@ final class TunedAudioSongEngine: SongEngine {
         self.sampleRate = sr
         self.totalFrames = len
         self.fileDuration = Double(len) / sr
+        self.measuredLoudnessGainDB = measuredLoudnessGainDB
 
         configureEQBands()
         reverbNode.loadFactoryPreset(.largeHall2)
@@ -113,10 +120,54 @@ final class TunedAudioSongEngine: SongEngine {
     static func load(path: String, initialEffect: QishuiAudioEffect) async -> TunedAudioSongEngine? {
         let url = URL(fileURLWithPath: path)
         let box = await Task.detached(priority: .userInitiated) {
-            AudioFileHandoff(file: try? AVAudioFile(forReading: url))
+            guard let file = try? AVAudioFile(forReading: url) else {
+                return AudioFileHandoff(file: nil, loudnessGainDB: 0)
+            }
+            let gainDB = Self.estimateLoudnessGainDB(for: file)
+            file.framePosition = 0
+            return AudioFileHandoff(file: file, loudnessGainDB: gainDB)
         }.value
         guard let file = box.file else { return nil }
-        return TunedAudioSongEngine(audioFile: file, initialEffect: initialEffect)
+        return TunedAudioSongEngine(
+            audioFile: file,
+            initialEffect: initialEffect,
+            measuredLoudnessGainDB: box.loudnessGainDB
+        )
+    }
+
+    nonisolated private static func estimateLoudnessGainDB(for file: AVAudioFile) -> Float {
+        let total = file.length
+        let format = file.processingFormat
+        guard total > 4_096, format.channelCount > 0 else { return 0 }
+        let sampleFrames: AVAudioFrameCount = 16_384
+        let probeStart = min(max(0, AVAudioFramePosition(Double(total) * 0.34)), max(0, total - AVAudioFramePosition(sampleFrames)))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: sampleFrames) else { return 0 }
+        file.framePosition = probeStart
+        do {
+            try file.read(into: buffer, frameCount: sampleFrames)
+        } catch {
+            return 0
+        }
+        let framesRead = Int(buffer.frameLength)
+        guard framesRead > 512, let channelData = buffer.floatChannelData else { return 0 }
+        let channels = Int(format.channelCount)
+        var sumSquares: Double = 0
+        for ch in 0..<channels {
+            let ptr = channelData[ch]
+            var chSum: Double = 0
+            for idx in 0..<framesRead {
+                let s = Double(ptr[idx])
+                chSum += s * s
+            }
+            sumSquares += chSum / Double(framesRead)
+        }
+        let meanSquare = sumSquares / Double(channels)
+        guard meanSquare > 1e-9 else { return 0 }
+        let rmsDBFS = Float(10.0 * log10(meanSquare))
+        guard rmsDBFS > -46.0 else { return 0 }
+        let targetDBFS: Float = -14.5
+        let delta = targetDBFS - rmsDBFS
+        return min(max(delta * 0.75, -5.5), 4.0)
     }
 
     private func configureEQBands() {
@@ -194,9 +245,25 @@ final class TunedAudioSongEngine: SongEngine {
         }
     }
 
+    func setLoudnessNormalizationEnabled(_ enabled: Bool) {
+        isLoudnessEnabled = enabled
+        eqNode.globalGain = enabled ? measuredLoudnessGainDB : 0
+    }
+
     var volume: Float {
-        get { engine.mainMixerNode.outputVolume }
-        set { engine.mainMixerNode.outputVolume = newValue }
+        get { baseVolume }
+        set {
+            baseVolume = min(max(newValue, 0), 1)
+            engine.mainMixerNode.outputVolume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
+    }
+
+    var fadeMultiplier: Float {
+        get { currentFadeMultiplier }
+        set {
+            currentFadeMultiplier = min(max(newValue, 0), 1)
+            engine.mainMixerNode.outputVolume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
     }
 
     var playbackRate: Float {
@@ -272,11 +339,14 @@ final class TunedAudioSongEngine: SongEngine {
 
 private struct AudioFileHandoff: @unchecked Sendable {
     let file: AVAudioFile?
+    let loudnessGainDB: Float
 }
 
 @MainActor
 final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     private let player: AVAudioPlayer
+    private var baseVolume: Float = 1.0
+    private var currentFadeMultiplier: Float = 1.0
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
     var videoAspectRatio: CGFloat? { nil }
@@ -299,6 +369,7 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     }
 
     func applyAudioEffect(_ effect: QishuiAudioEffect) {}
+    func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
     var duration: TimeInterval { player.duration }
     var durationIsExact: Bool { true }
@@ -307,8 +378,18 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
         set { player.currentTime = newValue }
     }
     var volume: Float {
-        get { player.volume }
-        set { player.volume = newValue }
+        get { baseVolume }
+        set {
+            baseVolume = min(max(newValue, 0), 1)
+            player.volume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
+    }
+    var fadeMultiplier: Float {
+        get { currentFadeMultiplier }
+        set {
+            currentFadeMultiplier = min(max(newValue, 0), 1)
+            player.volume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
     }
     var playbackRate: Float {
         get { player.rate }
@@ -342,7 +423,10 @@ final class AVPlayerSongEngine: SongEngine {
     private let hasVisualTrack: Bool
     private let detectedVideoAspect: CGFloat?
     private let resolvedDuration: TimeInterval
+    private let cencLoader: QishuiCencVideoStreamLoader?
     private var desiredRate: Float = 1.0
+    private var baseVolume: Float = 1.0
+    private var currentFadeMultiplier: Float = 1.0
     private var endObserver: NSObjectProtocol?
     var onEnd: (@MainActor () -> Void)?
 
@@ -363,12 +447,14 @@ final class AVPlayerSongEngine: SongEngine {
         item: AVPlayerItem,
         hasVisualTrack: Bool,
         detectedVideoAspect: CGFloat?,
-        resolvedDuration: TimeInterval
+        resolvedDuration: TimeInterval,
+        cencLoader: QishuiCencVideoStreamLoader? = nil
     ) {
         self.avPlayer = avPlayer
         self.hasVisualTrack = hasVisualTrack
         self.detectedVideoAspect = detectedVideoAspect
         self.resolvedDuration = resolvedDuration
+        self.cencLoader = cencLoader
         self.endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
@@ -377,6 +463,86 @@ final class AVPlayerSongEngine: SongEngine {
             MainActor.assumeIsolated {
                 self?.onEnd?()
             }
+        }
+    }
+
+    /// Streams a remote Qishui MV / Douyin video instantly via HTTP `206` Byte Ranges (and on-the-fly CENC decryption if encrypted).
+    static func loadStreamingVideo(
+        trackID: String,
+        candidateURLs: [URL],
+        cencKeyBytes: Data?,
+        fallbackAspect: CGFloat?,
+        fallbackDuration: TimeInterval
+    ) async -> AVPlayerSongEngine? {
+        guard let firstURL = candidateURLs.first else { return nil }
+
+        // 1. Unencrypted MP4: direct native `AVURLAsset` HTTP Range streaming (`~150ms` start)
+        if cencKeyBytes == nil {
+            let headers: [String: String] = [
+                "User-Agent": QishuiConstants.userAgent,
+                "Referer": "https://api.qishui.com/"
+            ]
+            for url in candidateURLs {
+                let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+                if let playable = try? await asset.load(.isPlayable), playable {
+                    let item = AVPlayerItem(asset: asset)
+                    item.preferredForwardBufferDuration = 8.0
+                    item.audioTimePitchAlgorithm = .timeDomain
+                    let player = AVPlayer(playerItem: item)
+                    player.automaticallyWaitsToMinimizeStalling = true
+                    player.actionAtItemEnd = .pause
+                    return AVPlayerSongEngine(
+                        avPlayer: player,
+                        item: item,
+                        hasVisualTrack: true,
+                        detectedVideoAspect: fallbackAspect,
+                        resolvedDuration: fallbackDuration
+                    )
+                }
+            }
+        }
+
+        // 2. CENC-encrypted MP4 (or custom header mirror): `QishuiCencVideoStreamLoader` 1 MiB sliding range decryptor
+        let loader = QishuiCencVideoStreamLoader(candidateURLs: candidateURLs, keyBytes: cencKeyBytes)
+        let customURL = QishuiCencVideoStreamLoader.makeStreamingAssetURL(trackID: trackID.isEmpty ? firstURL.lastPathComponent : trackID)
+        let asset = AVURLAsset(url: customURL)
+        asset.resourceLoader.setDelegate(loader, queue: loader.delegateQueue)
+        do {
+            let playable = try await asset.load(.isPlayable)
+            guard playable else {
+                loader.stop()
+                return nil
+            }
+            let cmDur = try? await asset.load(.duration)
+            let durSecs = (cmDur?.isNumeric == true) ? max(0, CMTimeGetSeconds(cmDur!)) : fallbackDuration
+            var aspect = fallbackAspect
+            if let vTracks = try? await asset.loadTracks(withMediaType: .video),
+               let firstVT = vTracks.first,
+               let (natSize, prefTransform) = try? await firstVT.load(.naturalSize, .preferredTransform) {
+                let transformed = natSize.applying(prefTransform)
+                let w = abs(transformed.width)
+                let h = abs(transformed.height)
+                if w > 1, h > 1 {
+                    aspect = min(max(w / h, 0.45), 2.6)
+                }
+            }
+            let item = AVPlayerItem(asset: asset)
+            item.preferredForwardBufferDuration = 6.0
+            item.audioTimePitchAlgorithm = .timeDomain
+            let player = AVPlayer(playerItem: item)
+            player.automaticallyWaitsToMinimizeStalling = true
+            player.actionAtItemEnd = .pause
+            return AVPlayerSongEngine(
+                avPlayer: player,
+                item: item,
+                hasVisualTrack: true,
+                detectedVideoAspect: aspect,
+                resolvedDuration: durSecs,
+                cencLoader: loader
+            )
+        } catch {
+            loader.stop()
+            return nil
         }
     }
 
@@ -416,6 +582,7 @@ final class AVPlayerSongEngine: SongEngine {
     }
 
     func applyAudioEffect(_ effect: QishuiAudioEffect) {}
+    func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
     var duration: TimeInterval {
         if let itemDur = avPlayer.currentItem?.duration, itemDur.isNumeric {
@@ -439,8 +606,19 @@ final class AVPlayerSongEngine: SongEngine {
     }
 
     var volume: Float {
-        get { avPlayer.volume }
-        set { avPlayer.volume = newValue }
+        get { baseVolume }
+        set {
+            baseVolume = min(max(newValue, 0), 1)
+            avPlayer.volume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
+    }
+
+    var fadeMultiplier: Float {
+        get { currentFadeMultiplier }
+        set {
+            currentFadeMultiplier = min(max(newValue, 0), 1)
+            avPlayer.volume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+        }
     }
 
     var playbackRate: Float {
@@ -457,6 +635,7 @@ final class AVPlayerSongEngine: SongEngine {
     func pause() { avPlayer.pause() }
     func stop() {
         avPlayer.pause()
+        cencLoader?.stop()
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil

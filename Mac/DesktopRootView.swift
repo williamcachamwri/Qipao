@@ -59,6 +59,13 @@ struct DesktopRootView: View {
                     .environmentObject(player)
                     .environmentObject(library)
             }
+            .sheet(isPresented: $ui.showsAIAssistantSheet) {
+                DesktopAIMusicAssistantSheet()
+                    .environment(model)
+                    .environmentObject(catalog)
+                    .environmentObject(library)
+                    .environmentObject(player)
+            }
             .onOpenURL { incomingURL in
                 Task {
                     await catalog.resolveAndOpenShareInput(
@@ -240,8 +247,8 @@ struct DesktopRootView: View {
                                 .opacity(0.66)
                         }
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
                         .contentShape(.capsule)
                         .modifier(DesktopNowPlayingGlassCapsule())
                     }
@@ -260,7 +267,7 @@ struct DesktopRootView: View {
                         Task { await catalog.refreshStreamFeed(player: player, library: library) }
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
                             .animation(
@@ -269,7 +276,7 @@ struct DesktopRootView: View {
                                     : .default,
                                 value: catalog.isLoadingStream
                             )
-                            .frame(width: 36, height: 36)
+                            .frame(width: 30, height: 30)
                             .contentShape(.circle)
                             .modifier(DesktopNowPlayingGlassCapsule())
                     }
@@ -288,14 +295,14 @@ struct DesktopRootView: View {
                         HStack(spacing: 4.5) {
                             Circle()
                                 .fill(player.isChorusPreviewMode ? MusicTint.accent : .white.opacity(0.45))
-                                .frame(width: 5.5, height: 5.5)
+                                .frame(width: 5, height: 5)
 
                             Text(tr("副歌"))
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 11.5, weight: .semibold))
                         }
                         .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.84))
-                        .padding(.horizontal, 11)
-                        .frame(height: 36)
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
                         .background(
                             player.isChorusPreviewMode ? MusicTint.accent.opacity(0.32) : .clear,
                             in: .capsule
@@ -315,12 +322,40 @@ struct DesktopRootView: View {
                         ))
                     }
 
+                    if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                        Button {
+                            player.isVinylTurntableMode.toggle()
+                        } label: {
+                            Image(systemName: player.isVinylTurntableMode ? "opticaldisc.fill" : "opticaldisc")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(player.isVinylTurntableMode ? MusicTint.accent : .white.opacity(0.84))
+                                .frame(width: 30, height: 30)
+                                .contentShape(.circle)
+                                .modifier(DesktopNowPlayingGlassCapsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help(tr(player.isVinylTurntableMode ? "切换为经典方形封面" : "开启黑胶唱机模式"))
+                    }
+
+                    Button {
+                        player.isDanmakuEnabled.toggle()
+                    } label: {
+                        Image(systemName: player.isDanmakuEnabled ? "captions.bubble.fill" : "captions.bubble")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(player.isDanmakuEnabled ? MusicTint.accent : .white.opacity(0.82))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.circle)
+                            .modifier(DesktopNowPlayingGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr(player.isDanmakuEnabled ? "关闭气氛弹幕" : "开启气氛弹幕"))
+
                     Spacer()
 
                     DesktopNowPlayingVolumeControl()
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
             }
         }
         .environment(\.colorScheme, .dark)

@@ -275,6 +275,36 @@ public final class QishuiAccountService: Sendable {
         ]
         _ = try await client.postDictionary("/luna/pc/user/me/privacy/setting", body: body) as QishuiEmptyResponse
     }
+
+    /// `POST /luna/me/update` (`STNetProto.UpdateLunaUserRequestV2`) — updates signed-in user's nickname, bio/signature, gender, or ImageX avatar URI.
+    public func updateMyProfile(
+        nickname: String,
+        signature: String,
+        gender: String?,
+        avatarURI: String? = nil
+    ) async -> Bool {
+        var body: [String: Any] = [
+            "nickname": nickname,
+            "signature": signature
+        ]
+        if let gender, !gender.isEmpty {
+            body["gender"] = gender
+        }
+        if let avatarURI, !avatarURI.isEmpty {
+            body["avatar_uri"] = avatarURI
+        }
+        let candidatePaths = [
+            "/luna/me/update",
+            "/luna/pc/me/update",
+            "/luna/user/update"
+        ]
+        for path in candidatePaths {
+            if let _: QishuiEmptyResponse = try? await client.postDictionary(path, body: body) {
+                return true
+            }
+        }
+        return false
+    }
 }
 
 public struct QishuiEmptyResponse: Codable, Sendable {

@@ -1,7 +1,9 @@
+import AppKit
 import QishuiCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
+import UniformTypeIdentifiers
 
 /// Native macOS Profile page (`个人主页`), faithful to Qishui Music (`Me`) and Apple Music HIG.
 /// Open canvas header without boxed hero cards, colored-icon KPI bento grids, or pill clutter.
@@ -36,6 +38,7 @@ struct DesktopProfilePane: View {
 
     @State private var selectedTab: SectionTab = .playlists
     @State private var confirmsLogout = false
+    @State private var showsEditProfile = false
     @State private var showsLikedPraiseAlert = false
     @State private var showsListenCalibration = false
     @State private var isListenStatHovered = false
@@ -133,6 +136,11 @@ struct DesktopProfilePane: View {
         } message: {
             Text(tr("当前账号的登录凭证、试听缓存与封面缓存将被清理。"))
         }
+        .sheet(isPresented: $showsEditProfile) {
+            DesktopEditProfileSheet()
+                .environmentObject(session)
+                .environmentObject(catalog)
+        }
     }
 
     // MARK: - Open Canvas Header
@@ -206,6 +214,12 @@ struct DesktopProfilePane: View {
                 }
                 .buttonStyle(.plain)
                 .help(tr("刷新资料"))
+
+                Button(tr("编辑资料")) {
+                    showsEditProfile = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
 
                 Button(tr("退出登录")) {
                     confirmsLogout = true
@@ -1859,6 +1873,233 @@ struct DesktopUserDetail: View {
             followerItems[sc] = current + (resp.followItems ?? []).filter { !seen.contains($0.id) }
             followerCursor[sc] = resp.cursor ?? ""
             followerHasMore[sc] = resp.hasMore ?? false
+        }
+    }
+}
+
+// MARK: - Inline Profile & Avatar Editor (`编辑个人资料`)
+
+private struct DesktopEditProfileSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var catalog: QishuiCatalogController
+
+    @State private var nickname = ""
+    @State private var signature = ""
+    @State private var genderSelection = ""
+    @State private var pickedAvatarImage: NSImage?
+    @State private var pickedAvatarJPEG: Data?
+    @State private var isSaving = false
+
+    var body: some View {
+        let _ = AppLocalization.shared.language
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text(tr("编辑个人资料"))
+                    .font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color.primary.opacity(0.06), in: .circle)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 16) {
+                Button {
+                    chooseAvatarFromDisk()
+                } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        Group {
+                            if let pickedAvatarImage {
+                                Image(nsImage: pickedAvatarImage)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                DesktopAccountMark(size: 68)
+                            }
+                        }
+                        .frame(width: 68, height: 68)
+                        .clipShape(.circle)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                        }
+
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Color.black.opacity(0.72), in: .circle)
+                            .overlay {
+                                Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
+                            }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(tr("更换头像…")) {
+                        chooseAvatarFromDisk()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Text(tr("支持 JPG / PNG 高清头像，自动同步至汽水音乐资料"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("昵称"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    TextField(tr("输入你的昵称"), text: $nickname)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 7, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                        }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("性别"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    Picker("", selection: $genderSelection) {
+                        Text(tr("保密")).tag("")
+                        Text(tr("男")).tag("male")
+                        Text(tr("女")).tag("female")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("个人简介"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+
+                    TextField(tr("写一句关于你喜欢的音乐…"), text: $signature, axis: .vertical)
+                        .lineLimit(3...4)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .padding(10)
+                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 7, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                        }
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button(tr("取消")) {
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    saveChanges()
+                } label: {
+                    Text(tr(isSaving ? "保存中…" : "保存资料"))
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MusicTint.accent)
+                .disabled(isSaving || nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .frame(width: 440)
+        .onAppear {
+            if let me = session.profile {
+                nickname = me.nickname
+                signature = me.signature ?? ""
+                let g = (me.gender ?? "").lowercased()
+                if (g.contains("male") && !g.contains("female")) || g == "1" || g == "男" {
+                    genderSelection = "male"
+                } else if g.contains("female") || g == "2" || g == "女" {
+                    genderSelection = "female"
+                } else {
+                    genderSelection = ""
+                }
+            }
+        }
+    }
+
+    private func chooseAvatarFromDisk() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image, .jpeg, .png, .heic]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let image = NSImage(contentsOf: url) else { return }
+
+        let targetSide: CGFloat = 640
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(targetSide),
+            pixelsHigh: Int(targetSide),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )
+        if let rep {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            let srcSize = image.size
+            let scale = max(targetSide / max(srcSize.width, 1), targetSide / max(srcSize.height, 1))
+            let drawW = srcSize.width * scale
+            let drawH = srcSize.height * scale
+            let drawRect = NSRect(x: (targetSide - drawW) * 0.5, y: (targetSide - drawH) * 0.5, width: drawW, height: drawH)
+            image.draw(in: drawRect, from: .zero, operation: .copy, fraction: 1.0)
+            NSGraphicsContext.restoreGraphicsState()
+            if let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.88]) {
+                pickedAvatarImage = NSImage(data: jpeg) ?? image
+                pickedAvatarJPEG = jpeg
+            }
+        }
+    }
+
+    private func saveChanges() {
+        guard !isSaving else { return }
+        isSaving = true
+        Task {
+            let ok = await session.updateUserProfile(
+                nickname: nickname,
+                signature: signature,
+                gender: genderSelection.isEmpty ? nil : genderSelection,
+                avatarJPEGData: pickedAvatarJPEG,
+                commentService: catalog.commentService
+            )
+            isSaving = false
+            if ok {
+                catalog.showToast("个人资料已更新")
+                dismiss()
+            } else {
+                catalog.showToast("保存个人资料失败，请稍后重试")
+            }
         }
     }
 }

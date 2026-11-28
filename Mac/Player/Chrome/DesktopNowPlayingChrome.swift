@@ -193,15 +193,15 @@ struct DesktopNowPlayingWindowControls: View {
     let openMiniPlayer: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             chromeButton("收起播放页", systemImage: "xmark", action: close)
             if let openMiniPlayer {
                 chromeButton("迷你播放器", systemImage: "pip.exit", action: openMiniPlayer)
             }
         }
-        .frame(width: openMiniPlayer == nil ? 36 : 74, height: 36)
+        .frame(width: openMiniPlayer == nil ? 30 : 66, height: 30)
         .buttonStyle(.plain)
-        .font(.system(size: 14, weight: .medium))
+        .font(.system(size: 12.5, weight: .semibold))
         .foregroundStyle(.white)
         .modifier(DesktopNowPlayingGlassCapsule())
     }
@@ -212,7 +212,7 @@ struct DesktopNowPlayingWindowControls: View {
         return Button(action: action) {
             Label(labelText, systemImage: systemImage)
                 .labelStyle(.iconOnly)
-                .frame(width: 26, height: 26)
+                .frame(width: 24, height: 24)
                 .contentShape(.rect)
         }
         .accessibilityLabel(Text(labelText))
@@ -220,21 +220,21 @@ struct DesktopNowPlayingWindowControls: View {
     }
 }
 
-/// The volume capsule on the player's own titlebar row (`DesktopNowPlayingVolumeControl.swift`): a
-/// 130 × 22 slider whose thumb is always shown, one button for mute, all of it white on clear glass.
+/// The volume capsule on the player's own titlebar row (`DesktopNowPlayingVolumeControl.swift`):
+/// proportioned at `30pt` height with generous top and trailing breathing room from window edges.
 struct DesktopNowPlayingVolumeControl: View {
     @EnvironmentObject private var player: Player
     @State private var volumeBeforeMute: Float?
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        HStack(spacing: 1) {
+        HStack(spacing: 2) {
             slider
             Button(action: toggleMute) {
                 Label(tr(volumeLabel), systemImage: volumeSymbol)
                     .labelStyle(.iconOnly)
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 30, height: 30)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .frame(width: 26, height: 26)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(tr(volumeLabel)))
@@ -242,7 +242,7 @@ struct DesktopNowPlayingVolumeControl: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
-        .frame(height: 36)
+        .frame(height: 30)
         .modifier(DesktopNowPlayingGlassCapsule())
     }
 

@@ -79,6 +79,9 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         private var lastRenderedIsPresented: Bool?
         private var lastRenderedModeID: String??
         private var lastRenderedChorusMode: Bool?
+        private var lastRenderedTurntable: Bool?
+        private var lastRenderedDanmaku: Bool?
+        private var lastRenderedIsVideo: Bool?
         private var lastRenderedLanguage: AppLanguage?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
@@ -139,11 +142,17 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 
             let currentModeID = catalog.activeSceneModeID
             let currentChorus = player.isChorusPreviewMode
+            let currentTurntable = player.isVinylTurntableMode
+            let currentDanmaku = player.isDanmakuEnabled
+            let currentIsVideo = (player.activeVideoPlayer != nil || player.current?.isVideoMedia == true)
             let currentLanguage = AppLocalization.shared.language
             if let hostingView,
                lastRenderedIsPresented == isPresented,
                lastRenderedModeID == .some(currentModeID),
                lastRenderedChorusMode == currentChorus,
+               lastRenderedTurntable == currentTurntable,
+               lastRenderedDanmaku == currentDanmaku,
+               lastRenderedIsVideo == currentIsVideo,
                lastRenderedLanguage == currentLanguage {
                 hostingView.isInteractive = isPresented
                 ensureInstalled()
@@ -152,6 +161,9 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             lastRenderedIsPresented = isPresented
             lastRenderedModeID = .some(currentModeID)
             lastRenderedChorusMode = currentChorus
+            lastRenderedTurntable = currentTurntable
+            lastRenderedDanmaku = currentDanmaku
+            lastRenderedIsVideo = currentIsVideo
             lastRenderedLanguage = currentLanguage
 
             let root = DesktopNowPlayingLeadingBarView(
@@ -176,16 +188,16 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 hostingView.rootView = root
                 hostingView.layoutSubtreeIfNeeded()
                 let fitting = hostingView.fittingSize
-                let targetWidth = max(fitting.width + 6, 304)
+                let targetWidth = max(fitting.width + 8, 430)
                 if abs(hostingView.frame.width - targetWidth) > 1 {
-                    hostingView.frame.size = NSSize(width: targetWidth, height: 36)
+                    hostingView.frame.size = NSSize(width: targetWidth, height: 38)
                 }
             } else {
                 let created = DesktopTitlebarHostingView(rootView: root)
                 created.isInteractive = isPresented
                 created.layoutSubtreeIfNeeded()
                 let fitting = created.fittingSize
-                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 6, 304), height: 36)
+                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 8, 430), height: 38)
                 self.hostingView = created
             }
 
@@ -272,40 +284,42 @@ private struct DesktopNowPlayingLeadingBarView: View {
 
     var body: some View {
         let isChorusOn = player.isChorusPreviewMode
-        HStack(spacing: 8) {
+        let isTurntableOn = player.isVinylTurntableMode
+        let isDanmakuOn = player.isDanmakuEnabled
+        HStack(spacing: 7) {
             DesktopNowPlayingWindowControls(
                 close: close,
                 openMiniPlayer: nil
             )
 
             Button(action: toggleModePopover) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5.5) {
                     if let iconURL = activeMode?.iconURL {
                         AsyncImage(url: iconURL) { phase in
                             if let image = phase.image {
                                 image.resizable().scaledToFit()
                             } else {
                                 Image(systemName: "waveform")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                             }
                         }
-                        .frame(width: 14, height: 14)
+                        .frame(width: 13, height: 13)
                     } else {
                         Image(systemName: "waveform")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                     }
 
                     Text(activeMode?.localizedTitle ?? tr("个性推荐"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
 
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .opacity(0.68)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
                 .contentShape(.capsule)
                 .modifier(DesktopNowPlayingGlassCapsule())
             }
@@ -314,7 +328,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
 
             Button(action: refreshStream) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
                     .animation(
@@ -323,7 +337,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                             : .default,
                         value: catalog.isLoadingStream
                     )
-                    .frame(width: 36, height: 36)
+                    .frame(width: 30, height: 30)
                     .contentShape(.circle)
                     .modifier(DesktopNowPlayingGlassCapsule())
             }
@@ -342,15 +356,15 @@ private struct DesktopNowPlayingLeadingBarView: View {
                 HStack(spacing: 4.5) {
                     Circle()
                         .fill(isChorusOn ? MusicTint.accent : .white.opacity(0.45))
-                        .frame(width: 5.5, height: 5.5)
+                        .frame(width: 5, height: 5)
 
                     Text(tr("副歌"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                 }
                 .foregroundStyle(isChorusOn ? .white : .white.opacity(0.84))
-                .padding(.horizontal, 11)
-                .frame(height: 36)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
                 .background(
                     isChorusOn ? MusicTint.accent.opacity(0.32) : .clear,
                     in: .capsule
@@ -369,8 +383,40 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     set: { player.isChorusPreviewMode = $0 }
                 ))
             }
+
+            // Vinyl Turntable Quick Toggle (`黑胶唱机`)
+            if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                Button {
+                    player.isVinylTurntableMode.toggle()
+                } label: {
+                    Image(systemName: isTurntableOn ? "opticaldisc.fill" : "opticaldisc")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isTurntableOn ? MusicTint.accent : .white.opacity(0.84))
+                        .frame(width: 30, height: 30)
+                        .contentShape(.circle)
+                        .modifier(DesktopNowPlayingGlassCapsule())
+                }
+                .buttonStyle(.plain)
+                .help(tr(isTurntableOn ? "切换为经典方形封面" : "开启黑胶唱机模式"))
+            }
+
+            // Atmosphere Comment Danmaku Quick Toggle (`气氛弹幕`)
+            Button {
+                player.isDanmakuEnabled.toggle()
+            } label: {
+                Image(systemName: isDanmakuOn ? "captions.bubble.fill" : "captions.bubble")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isDanmakuOn ? MusicTint.accent : .white.opacity(0.82))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(.plain)
+            .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
         }
-        .padding(.leading, 4)
+        .padding(.leading, 8)
+        .padding(.top, 5)
+        .padding(.bottom, 3)
         .opacity(isPresented ? 1 : 0)
         .allowsHitTesting(isPresented)
         .animation(.easeOut(duration: 0.20), value: isPresented)
@@ -534,7 +580,7 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
                 view.isInteractive = isPresented
                 view.layoutSubtreeIfNeeded()
                 let fitting = view.fittingSize
-                view.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 174), height: 36)
+                view.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 192), height: 38)
                 hostingView = view
             }
             ensureInstalled()
@@ -576,6 +622,9 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
             DesktopNowPlayingVolumeControl()
                 .environmentObject(player)
                 .environment(\.colorScheme, .dark)
+                .padding(.trailing, 14)
+                .padding(.top, 5)
+                .padding(.bottom, 3)
                 .opacity(isPresented ? 1 : 0)
                 .allowsHitTesting(isPresented)
                 .animation(.easeOut(duration: 0.20), value: isPresented)

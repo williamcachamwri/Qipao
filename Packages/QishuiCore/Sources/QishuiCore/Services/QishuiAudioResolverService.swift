@@ -5,6 +5,9 @@ import Foundation
 public struct ResolvedQishuiPlayback: Sendable {
     public let trackID: String
     public let localFileURL: URL
+    /// Non-empty when streaming a video directly via HTTP Byte-Range / `QishuiCencVideoStreamLoader` without full upfront download.
+    public let streamingCandidateURLs: [URL]
+    public let streamingCencKeyBytes: Data?
     public let isVideoStream: Bool
     public let activeQuality: QishuiAudioQuality
     public let availableQualities: [QishuiAudioQuality]
@@ -13,6 +16,34 @@ public struct ResolvedQishuiPlayback: Sendable {
     public let trackMetadata: QishuiTrack?
     public let lyricLines: [LyricLine]
     public let isPureMusic: Bool
+
+    public init(
+        trackID: String,
+        localFileURL: URL,
+        streamingCandidateURLs: [URL] = [],
+        streamingCencKeyBytes: Data? = nil,
+        isVideoStream: Bool,
+        activeQuality: QishuiAudioQuality,
+        availableQualities: [QishuiAudioQuality],
+        bitrate: Int,
+        codec: String,
+        trackMetadata: QishuiTrack?,
+        lyricLines: [LyricLine],
+        isPureMusic: Bool
+    ) {
+        self.trackID = trackID
+        self.localFileURL = localFileURL
+        self.streamingCandidateURLs = streamingCandidateURLs
+        self.streamingCencKeyBytes = streamingCencKeyBytes
+        self.isVideoStream = isVideoStream
+        self.activeQuality = activeQuality
+        self.availableQualities = availableQualities
+        self.bitrate = bitrate
+        self.codec = codec
+        self.trackMetadata = trackMetadata
+        self.lyricLines = lyricLines
+        self.isPureMusic = isPureMusic
+    }
 }
 
 /// Resolves `POST /luna/pc/track_v2` (for `track` and `ugc_clip`) and `POST /luna/pc/video_v2` (for `ugc_video` and `mv`),
@@ -276,6 +307,35 @@ public actor QishuiAudioResolverService {
         }
 
         if let entry = selectedEntry, !entry.candidateURLs.isEmpty {
+            // Instant HTTP Byte-Range Streaming fast path for videos (`ugc_video` & `mv`):
+            // Avoids downloading 50–200 MB `.mp4` files upfront; streams 1 MiB ranges on demand!
+            if bundle.isVideo && !persistToDownloads {
+                let cencKey: Data?
+                if let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty,
+                   entry.encryptInfo?.encrypt != false {
+                    guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
+                        throw QishuiAPIError.decryptionFailed("Unable to decode Spade video stream key.")
+                    }
+                    cencKey = decodedKey.keyBytes
+                } else {
+                    cencKey = nil
+                }
+                return ResolvedQishuiPlayback(
+                    trackID: trackID,
+                    localFileURL: targetFile,
+                    streamingCandidateURLs: entry.candidateURLs,
+                    streamingCencKeyBytes: cencKey,
+                    isVideoStream: true,
+                    activeQuality: selectedQuality,
+                    availableQualities: availableQualities,
+                    bitrate: entry.videoMeta?.bitrate ?? 1_200_000,
+                    codec: entry.videoMeta?.codecType ?? "h264",
+                    trackMetadata: bundle.trackMetadata,
+                    lyricLines: bundle.lyricLines,
+                    isPureMusic: bundle.isPureMusic
+                )
+            }
+
             let rawBytes = try await downloadFromCandidateMirrors(entry.candidateURLs)
             let decryptedBytes: Data
             if let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty,

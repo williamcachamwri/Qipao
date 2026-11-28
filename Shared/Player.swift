@@ -225,6 +225,43 @@ final class Player: ObservableObject {
         }
     }
 
+    /// Physical 33⅓ RPM Vinyl Turntable & Tonearm artwork mode (`黑胶唱机模式`).
+    @Published var isVinylTurntableMode: Bool {
+        didSet {
+            UserDefaults.standard.set(isVinylTurntableMode, forKey: Self.vinylTurntableDefaultsKey)
+        }
+    }
+
+    /// Subtle floating hot-comment atmosphere overlay (`气氛弹幕`) on Now Playing.
+    @Published var isDanmakuEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isDanmakuEnabled, forKey: Self.danmakuDefaultsKey)
+        }
+    }
+
+    /// Equal-power dual-engine crossfade duration in seconds (`0` = off, `2..12`s).
+    @Published var crossfadeSeconds: Double {
+        didSet {
+            let clamped = min(max(crossfadeSeconds, 0), 12)
+            if abs(crossfadeSeconds - clamped) > 0.001 {
+                crossfadeSeconds = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.crossfadeDefaultsKey)
+            if clamped < 0.5 {
+                cancelActiveCrossfade()
+            }
+        }
+    }
+
+    /// Real-time RMS loudness normalization (`音量均衡` / `AVAudioEffectGraphLoudness`).
+    @Published var isLoudnessNormalizationEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isLoudnessNormalizationEnabled, forKey: Self.loudnessNormDefaultsKey)
+            engine?.setLoudnessNormalizationEnabled(isLoudnessNormalizationEnabled)
+        }
+    }
+
     /// Sleep Timer (`睡眠定时`) state & live countdown.
     @Published private(set) var sleepTimerOption: QishuiSleepTimerOption = .off
     @Published private(set) var sleepTimerRemainingSeconds: Int?
@@ -257,10 +294,18 @@ final class Player: ObservableObject {
     private static let qualityDefaultsKey = "qishui.preferredQuality"
     private static let audioEffectDefaultsKey = "qishui.audioEffect"
     private static let autoplayDefaultsKey = "qishui.autoplay.enabled"
+    private static let vinylTurntableDefaultsKey = "qishui.vinylTurntable.enabled"
+    private static let danmakuDefaultsKey = "qishui.danmaku.enabled"
+    private static let crossfadeDefaultsKey = "qishui.crossfade.seconds"
+    private static let loudnessNormDefaultsKey = "qishui.loudnessNorm.enabled"
 
     private var source: [any Playable] = []
     private let commands = MPRemoteCommandCenter.shared()
     private var engine: (any SongEngine)?
+    private var fadingOutEngine: (any SongEngine)?
+    private var crossfadeTimer: Timer?
+    private var isCrossfadingIn = false
+    private var crossfadeTriggeredTrackID: String?
     private var ticker: Timer?
     private var sleepTimerTicker: Timer?
     private var sleepTimerDeadline: Date?
@@ -313,6 +358,10 @@ final class Player: ObservableObject {
             self.audioEffect = .off
         }
         self.isAutoplayEnabled = UserDefaults.standard.object(forKey: Self.autoplayDefaultsKey) as? Bool ?? true
+        self.isVinylTurntableMode = UserDefaults.standard.object(forKey: Self.vinylTurntableDefaultsKey) as? Bool ?? false
+        self.isDanmakuEnabled = UserDefaults.standard.object(forKey: Self.danmakuDefaultsKey) as? Bool ?? false
+        self.crossfadeSeconds = min(max(UserDefaults.standard.object(forKey: Self.crossfadeDefaultsKey) as? Double ?? 0, 0), 12)
+        self.isLoudnessNormalizationEnabled = UserDefaults.standard.object(forKey: Self.loudnessNormDefaultsKey) as? Bool ?? true
 
         Self.installRemoteCommandTargets(center: commands, box: WeakPlayerBox(self))
 
@@ -453,10 +502,11 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        cancelActiveCrossfade()
         if let engine {
             elapsed = engine.currentTime
-        lastSampledElapsed = elapsed
-        lastSampledDate = .now
+            lastSampledElapsed = elapsed
+            lastSampledDate = .now
         }
         lastSampledElapsed = elapsed
         lastSampledDate = .now
@@ -655,6 +705,7 @@ final class Player: ObservableObject {
     }
 
     func stop() {
+        cancelActiveCrossfade()
         loading?.cancel()
         loading = nil
         prefetchTask?.cancel()
@@ -698,6 +749,9 @@ final class Player: ObservableObject {
         guard queue.indices.contains(index) else { return }
         let track = queue[index]
 
+        if !isCrossfadingIn || track.isVideoMedia {
+            cancelActiveCrossfade()
+        }
         loading?.cancel()
         ticker?.invalidate()
         ticker = nil
@@ -706,6 +760,7 @@ final class Player: ObservableObject {
         activeVideoPlayer = nil
         activeVideoAspectRatio = track.metadataVideoAspect ?? (track.isVideoMedia ? (16.0 / 9.0) : nil)
         activeChorus = track.chorusSegment
+        crossfadeTriggeredTrackID = nil
 
         current = track
         elapsed = initialPosition
@@ -803,13 +858,22 @@ final class Player: ObservableObject {
                     }
                 }
 
-                await self.mountLocalEngine(
-                    path: resolved.localFileURL.path,
-                    for: track,
-                    preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
-                    autoPlay: autoPlay,
-                    initialPosition: resolvedInitialPosition
-                )
+                if !resolved.streamingCandidateURLs.isEmpty {
+                    await self.mountStreamingVideoEngine(
+                        resolved: resolved,
+                        for: track,
+                        autoPlay: autoPlay,
+                        initialPosition: resolvedInitialPosition
+                    )
+                } else {
+                    await self.mountLocalEngine(
+                        path: resolved.localFileURL.path,
+                        for: track,
+                        preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
+                        autoPlay: autoPlay,
+                        initialPosition: resolvedInitialPosition
+                    )
+                }
 
                 // Cloud recently played report (fire-and-forget)
                 Task.detached(priority: .utility) {
@@ -840,6 +904,93 @@ final class Player: ObservableObject {
                 )
             }
         }
+    }
+
+    private func mountStreamingVideoEngine(
+        resolved: ResolvedQishuiPlayback,
+        for track: any Playable,
+        autoPlay: Bool,
+        initialPosition: TimeInterval
+    ) async {
+        let fallbackDur = Double(track.duration ?? 0)
+        if let streamEngine = await AVPlayerSongEngine.loadStreamingVideo(
+            trackID: track.uniqueId,
+            candidateURLs: resolved.streamingCandidateURLs,
+            cencKeyBytes: resolved.streamingCencKeyBytes,
+            fallbackAspect: activeVideoAspectRatio,
+            fallbackDuration: fallbackDur
+        ) {
+            guard !Task.isCancelled, current?.uniqueId == track.uniqueId else {
+                streamEngine.stop()
+                return
+            }
+            cancelActiveCrossfade()
+            streamEngine.volume = volume
+            streamEngine.fadeMultiplier = 1.0
+            streamEngine.playbackRate = playbackRate
+            streamEngine.onEnd = { [weak self] in
+                self?.handleSongEnded()
+            }
+            let loadedDur = streamEngine.duration > 0 ? streamEngine.duration : fallbackDur
+            duration = loadedDur
+            if initialPosition > 0, (loadedDur <= 0 || initialPosition < loadedDur) {
+                streamEngine.currentTime = initialPosition
+            }
+            engine = streamEngine
+            activeVideoPlayer = streamEngine.videoPlayer
+            if let exactAspect = streamEngine.videoAspectRatio {
+                activeVideoAspectRatio = exactAspect
+            }
+            if autoPlay {
+                heldOutputDevice = OutputDeviceMonitor.current()
+                streamEngine.play()
+                elapsed = initialPosition > 0 ? initialPosition : streamEngine.currentTime
+                lastSampledElapsed = elapsed
+                lastSampledDate = .now
+                isFetchingFile = false
+                isBuffering = false
+                isPlaying = true
+                library.notePlayed(track)
+                armTicker()
+            } else {
+                elapsed = initialPosition > 0 ? initialPosition : streamEngine.currentTime
+                lastSampledElapsed = elapsed
+                lastSampledDate = .now
+                isFetchingFile = false
+                isBuffering = false
+                isPlaying = false
+            }
+            publishNowPlaying(elapsed: elapsed)
+            persist()
+            prefetchNextTrackIfNeeded()
+            return
+        }
+
+        // Automatic fallback: if Range streaming was rejected by all CDN mirrors, download locally and play
+        if let downloaded = try? await QishuiAudioResolverService.shared.resolvePlayback(
+            trackID: track.uniqueId,
+            mediaType: track.qishuiMediaType,
+            preferredQuality: preferredQuality,
+            persistToDownloads: true
+        ), !Task.isCancelled, current?.uniqueId == track.uniqueId {
+            await mountLocalEngine(
+                path: downloaded.localFileURL.path,
+                for: track,
+                preferAVPlayer: true,
+                autoPlay: autoPlay,
+                initialPosition: initialPosition
+            )
+            return
+        }
+
+        guard !Task.isCancelled, current?.uniqueId == track.uniqueId else { return }
+        isFetchingFile = false
+        isBuffering = false
+        isPlaying = false
+        playbackProblem = PlaybackProblem(
+            message: tr("无法打开视频媒体流"),
+            symbol: "film.stack"
+        )
     }
 
     private func mountLocalEngine(
@@ -878,7 +1029,9 @@ final class Player: ObservableObject {
             }
         }
 
+        loaded.setLoudnessNormalizationEnabled(isLoudnessNormalizationEnabled)
         loaded.volume = volume
+        loaded.fadeMultiplier = isCrossfadingIn ? 0.08 : 1.0
         loaded.playbackRate = playbackRate
         loaded.onEnd = { [weak self] in
             self?.handleSongEnded()
@@ -1020,6 +1173,28 @@ final class Player: ObservableObject {
             next()
             return
         }
+        if isPlaying,
+           crossfadeSeconds >= 1.0,
+           !isCrossfadingIn,
+           repeatMode != .one,
+           sleepTimerOption != .afterCurrentTrack,
+           !isChorusPreviewMode,
+           auditionTrackID == nil,
+           activeVideoPlayer == nil,
+           hasNext,
+           duration >= crossfadeSeconds * 2 + 8,
+           let curID = current?.uniqueId,
+           crossfadeTriggeredTrackID != curID {
+            let remaining = duration - elapsed
+            if remaining <= crossfadeSeconds, remaining > 0.25 {
+                crossfadeTriggeredTrackID = curID
+                advanceWithCrossfade(fadeDuration: min(crossfadeSeconds, remaining))
+                return
+            }
+        }
+        if activeVideoPlayer != nil, let exactAspect = engine.videoAspectRatio, exactAspect != activeVideoAspectRatio {
+            activeVideoAspectRatio = exactAspect
+        }
         let sec = Int(elapsed)
         if sec != lastPersistedSecond {
             if lastPersistedSecond >= 0, isPlaying {
@@ -1032,6 +1207,46 @@ final class Player: ObservableObject {
                 persist()
             }
         }
+    }
+
+    private func advanceWithCrossfade(fadeDuration: TimeInterval) {
+        guard let outgoing = engine else {
+            next()
+            return
+        }
+        cancelActiveCrossfade()
+        outgoing.onEnd = nil
+        engine = nil
+        fadingOutEngine = outgoing
+        isCrossfadingIn = true
+
+        let startedAt = Date()
+        let safeDuration = max(1.0, fadeDuration)
+        crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let t = min(1.0, max(0, Date().timeIntervalSince(startedAt) / safeDuration))
+                let outGain = Float(cos(t * .pi * 0.5))
+                let inGain = Float(sin(t * .pi * 0.5))
+                self.fadingOutEngine?.fadeMultiplier = outGain
+                if self.isCrossfadingIn {
+                    self.engine?.fadeMultiplier = max(0.06, inGain)
+                }
+                if t >= 1.0 {
+                    self.cancelActiveCrossfade()
+                }
+            }
+        }
+        next()
+    }
+
+    private func cancelActiveCrossfade() {
+        crossfadeTimer?.invalidate()
+        crossfadeTimer = nil
+        fadingOutEngine?.stop()
+        fadingOutEngine = nil
+        isCrossfadingIn = false
+        engine?.fadeMultiplier = 1.0
     }
 
     private func prefetchNextTrackIfNeeded() {

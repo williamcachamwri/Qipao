@@ -156,6 +156,14 @@ struct DesktopHomePane: View {
                     Spacer()
 
                     Button {
+                        model.ui.showsAIAssistantSheet = true
+                    } label: {
+                        Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+
+                    Button {
                         isRefreshingRadio = true
                         Task {
                             await catalog.refreshDailyRadio(into: library)
@@ -474,6 +482,7 @@ struct DesktopPlaylistsPane: View {
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var player: Player
     @State private var showsCreation = false
+    @State private var showsExternalImport = false
     @State private var name = ""
 
     private var collectedPlaylists: [QishuiPlaylist] {
@@ -484,10 +493,19 @@ struct DesktopPlaylistsPane: View {
         let _ = AppLocalization.shared.language
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(tr("歌单"))
                         .font(.system(size: 28, weight: .bold))
                     Spacer()
+
+                    Button {
+                        showsExternalImport = true
+                    } label: {
+                        Label(tr("导入外部歌单…"), systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+
                     Button {
                         name = ""
                         showsCreation = true
@@ -582,6 +600,13 @@ struct DesktopPlaylistsPane: View {
                     await catalog.createCloudPlaylist(named: targetName, library: library)
                 }
             }
+        }
+        .sheet(isPresented: $showsExternalImport) {
+            DesktopExternalPlaylistImporterSheet()
+                .environment(model)
+                .environmentObject(catalog)
+                .environmentObject(library)
+                .environmentObject(player)
         }
     }
 }

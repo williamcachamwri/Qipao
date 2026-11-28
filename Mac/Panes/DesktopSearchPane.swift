@@ -126,6 +126,14 @@ struct DesktopSearchPane: View {
             }
 
             Spacer(minLength: 0)
+
+            Button {
+                model.ui.showsAIAssistantSheet = true
+            } label: {
+                Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
         }
     }
 

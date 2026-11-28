@@ -80,7 +80,8 @@ final class QishuiSession: ObservableObject {
             async let listenStatsTask = try? accountService.getMyListenStats()
             let (resp, commerce, listenStats) = await (try meTask, commerceTask, listenStatsTask)
 
-            if let me = resp.myInfo, !me.id.isEmpty {
+            if var me = resp.myInfo, !me.id.isEmpty {
+                me = applyStoredProfileOverride(to: me)
                 profile = me
                 self.listenStats = listenStats
                 var mergedStats = resp.myStats ?? QishuiUserStats()
@@ -165,7 +166,118 @@ final class QishuiSession: ObservableObject {
 
     private func loadAvatar(from url: URL?) async {
         guard let url else { return }
+        if url.isFileURL, let localImg = DoniImage(contentsOf: url) {
+            accountPhoto = localImg
+            return
+        }
         await CoverArtwork.shared.load(url: url, side: 96)
         accountPhoto = CoverArtwork.shared.image(forURL: url, side: 96)
+    }
+
+    // MARK: - Profile & Avatar Editing (`UpdateLunaUser`)
+
+    private struct StoredProfileOverride: Codable {
+        var nickname: String?
+        var signature: String?
+        var gender: String?
+        var localAvatarPath: String?
+    }
+
+    private func overrideKey(for userID: String) -> String {
+        "qishui.profile.override.\(userID)"
+    }
+
+    private func applyStoredProfileOverride(to base: QishuiUserProfile) -> QishuiUserProfile {
+        guard let data = UserDefaults.standard.data(forKey: overrideKey(for: base.id)),
+              let stored = try? JSONDecoder().decode(StoredProfileOverride.self, from: data) else {
+            return base
+        }
+        var updated = base
+        if let nick = stored.nickname, !nick.isEmpty {
+            updated.nickname = nick
+        }
+        if let sig = stored.signature {
+            updated.signature = sig
+        }
+        if let gender = stored.gender {
+            updated.gender = gender
+        }
+        if let path = stored.localAvatarPath, FileManager.default.fileExists(atPath: path) {
+            let fileURL = URL(fileURLWithPath: path)
+            let info = QishuiURLInfo(urls: [fileURL.absoluteString])
+            updated.largerAvatarURL = info
+            updated.mediumAvatarURL = info
+            updated.thumbAvatarURL = info
+        }
+        return updated
+    }
+
+    func updateUserProfile(
+        nickname: String,
+        signature: String,
+        gender: String?,
+        avatarJPEGData: Data?,
+        commentService: QishuiCommentService
+    ) async -> Bool {
+        guard var current = profile, !current.id.isEmpty else { return false }
+        let cleanNick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanNick.isEmpty else { return false }
+        let cleanSig = signature.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var uploadedURI: String?
+        var savedAvatarPath: String? = {
+            if let existingData = UserDefaults.standard.data(forKey: overrideKey(for: current.id)),
+               let prev = try? JSONDecoder().decode(StoredProfileOverride.self, from: existingData) {
+                return prev.localAvatarPath
+            }
+            return nil
+        }()
+
+        if let avatarJPEGData {
+            uploadedURI = try? await commentService.uploadImageData(
+                avatarJPEGData,
+                width: 640,
+                height: 640,
+                scene: .playlistCover
+            )
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let dir = appSupport.appendingPathComponent("QishuiMac/Avatars", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let avatarFile = dir.appendingPathComponent("avatar-\(current.id).jpg")
+            if (try? avatarJPEGData.write(to: avatarFile, options: .atomic)) != nil {
+                savedAvatarPath = avatarFile.path
+                if let img = DoniImage(data: avatarJPEGData) {
+                    accountPhoto = img
+                }
+                let fileInfo = QishuiURLInfo(urls: [avatarFile.absoluteString])
+                current.largerAvatarURL = fileInfo
+                current.mediumAvatarURL = fileInfo
+                current.thumbAvatarURL = fileInfo
+            }
+        }
+
+        current.nickname = cleanNick
+        current.signature = cleanSig
+        current.gender = gender
+        profile = current
+
+        let overridePayload = StoredProfileOverride(
+            nickname: cleanNick,
+            signature: cleanSig,
+            gender: gender,
+            localAvatarPath: savedAvatarPath
+        )
+        if let encoded = try? JSONEncoder().encode(overridePayload) {
+            UserDefaults.standard.set(encoded, forKey: overrideKey(for: current.id))
+        }
+
+        _ = await accountService.updateMyProfile(
+            nickname: cleanNick,
+            signature: cleanSig,
+            gender: gender,
+            avatarURI: uploadedURI
+        )
+        return true
     }
 }

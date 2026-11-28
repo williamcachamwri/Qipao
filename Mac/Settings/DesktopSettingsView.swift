@@ -220,6 +220,63 @@ struct DesktopSettingsView: View {
                         .toggleStyle(.switch)
                         .controlSize(.small)
                 }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "无缝淡入淡出切歌",
+                    subtitle: "歌曲尾声双引擎等功率平滑交叉过渡，消除曲间突兀停顿"
+                ) {
+                    Picker("", selection: Binding(
+                        get: { Int(player.crossfadeSeconds.rounded()) },
+                        set: { player.crossfadeSeconds = Double($0) }
+                    )) {
+                        Text(tr("关闭")).tag(0)
+                        Text("2s").tag(2)
+                        Text("4s").tag(4)
+                        Text("6s").tag(6)
+                        Text("8s").tag(8)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "智能音量均衡",
+                    subtitle: "实时分析音频采样响度并温和补偿增益，避免不同歌曲忽大忽小"
+                ) {
+                    Toggle("", isOn: $player.isLoudnessNormalizationEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "黑胶唱机封面模式",
+                    subtitle: "播放页采用 33⅓ RPM 物理微纹黑胶转盘与循迹金属唱臂"
+                ) {
+                    Toggle("", isOn: $player.isVinylTurntableMode)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "播放页气氛弹幕",
+                    subtitle: "在播放页顶部轻盈漂浮歌曲精选热评，悬停可暂停并一键点赞"
+                ) {
+                    Toggle("", isOn: $player.isDanmakuEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
             }
 
             SettingsSection(title: "桌面悬浮歌词") {
@@ -332,6 +389,10 @@ struct DesktopSettingsView: View {
 
     private func resetPreferences() {
         player.preferredQuality = .highest
+        player.crossfadeSeconds = 0
+        player.isLoudnessNormalizationEnabled = true
+        player.isVinylTurntableMode = false
+        player.isDanmakuEnabled = false
         lyricsPrefs.networkAllowed = true
         lyricsPrefs.offset = 0
         lyricsPrefs.showPlain = true

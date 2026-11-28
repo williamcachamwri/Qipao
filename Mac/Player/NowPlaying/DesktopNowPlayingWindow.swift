@@ -99,6 +99,12 @@ struct DesktopNowPlayingWindow: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: page)
             }
 
+            if player.isDanmakuEnabled, isActive {
+                DesktopAtmosphereDanmakuOverlay(viewportWidth: proxy.size.width)
+                    .offset(x: 0, y: layout.chromeHeight + 6)
+                    .transition(.opacity)
+            }
+
             pageSwitcher
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
