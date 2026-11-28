@@ -7,7 +7,7 @@
     <language>zh-cn</language>
     <item>
       <title>气泡音 v0.1.1</title>
-      <pubDate>Sat, 28 Nov 2026 14:06:31 +0000</pubDate>
+      <pubDate>Sat, 28 Nov 2026 14:13:46 +0000</pubDate>
       <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.1</link>
       <sparkle:version>9000101</sparkle:version>
       <sparkle:shortVersionString>0.1.1</sparkle:shortVersionString>
@@ -16,14 +16,14 @@
       <description><![CDATA[
         <h3>气泡音 v0.1.1 更新记录</h3>
         <ul>
+          <li>ci(macos): generate AppIcon.appiconset on macOS 15 runners where actool lacks IconComposer CoreMedia symbols</li>
+          <li>docs(release): update v0.1.1 release notes and keyless Sparkle appcast</li>
           <li>fix(ci): simplify multi-key optional decoding for Swift 6.0 type-checker</li>
           <li>chore(release): bump version to 0.1.1</li>
           <li>refactor(qipao,ci): rename all legacy packages and identifiers to Qipao, fix Xcode 16 CI tests, and localize CONTRIBUTING</li>
           <li>fix(profile,report): prevent profile header text wrapping and fix Sonic Report monotonic wave spline</li>
           <li>docs(repo,ci): add trilingual READMEs, CONTRIBUTING guide, and GitHub Actions CI/release workflows</li>
           <li>feat(updater,release): set initial version 0.1.0, add bump script, and configure keyless Sparkle appcast</li>
-          <li>refactor(report,brand): redesign monochrome editorial listening report and rename logo asset to qipao</li>
-          <li>fix(navigation): align detail back button with leading margin and filter unknown artist nationality</li>
         </ul>
         <p>贡献者：<a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
       ]]></description>

@@ -8,6 +8,8 @@
 - **qipao,ci**: rename all legacy packages and identifiers to Qipao, fix Xcode 16 CI tests, and localize CONTRIBUTING (`40c6f57`)
 
 ### 构建、测试与文档 (Build, CI & Docs)
+- **macos**: generate AppIcon.appiconset on macOS 15 runners where actool lacks IconComposer CoreMedia symbols (`15feb20`)
+- **release**: update v0.1.1 release notes and keyless Sparkle appcast (`a8110fb`)
 - **release**: bump version to 0.1.1 (`cc89f7a`)
 
 ### 安装说明（无证书签名构建）
