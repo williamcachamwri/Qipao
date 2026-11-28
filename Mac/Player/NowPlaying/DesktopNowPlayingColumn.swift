@@ -160,42 +160,6 @@ struct DesktopNowPlayingProgress: View {
 
                 Spacer()
 
-                if player.effectiveChorus != nil {
-                    Button {
-                        player.isChorusPreviewMode.toggle()
-                        model.catalog.showToast(
-                            player.isChorusPreviewMode
-                                ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
-                                : "已关闭副歌巡航，恢复完整歌曲播放"
-                        )
-                    } label: {
-                        Text(player.isChorusPreviewMode ? tr("副歌巡航中") : tr("副歌"))
-                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                            .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.86))
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 1.5)
-                            .background(
-                                player.isChorusPreviewMode
-                                    ? MusicTint.accent.opacity(0.86)
-                                    : MusicTint.accent.opacity(0.36),
-                                in: .capsule
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
-                    .contextMenu {
-                        Button(tr("跳至当前歌曲副歌")) {
-                            player.seekToChorus()
-                        }
-                        Toggle(tr("副歌巡航模式"), isOn: Binding(
-                            get: { player.isChorusPreviewMode },
-                            set: { player.isChorusPreviewMode = $0 }
-                        ))
-                    }
-
-                    Spacer()
-                }
-
                 if let activeQ = player.activeQuality {
                     Button {
                         showsQualityPopover.toggle()

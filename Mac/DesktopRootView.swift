@@ -277,6 +277,44 @@ struct DesktopRootView: View {
                     .disabled(catalog.isLoadingStream)
                     .help(tr("刷新漫游推荐歌曲"))
 
+                    Button {
+                        player.isChorusPreviewMode.toggle()
+                        catalog.showToast(
+                            player.isChorusPreviewMode
+                                ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
+                                : "已关闭副歌巡航，恢复完整歌曲播放"
+                        )
+                    } label: {
+                        HStack(spacing: 4.5) {
+                            Circle()
+                                .fill(player.isChorusPreviewMode ? MusicTint.accent : .white.opacity(0.45))
+                                .frame(width: 5.5, height: 5.5)
+
+                            Text(tr("副歌"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.84))
+                        .padding(.horizontal, 11)
+                        .frame(height: 36)
+                        .background(
+                            player.isChorusPreviewMode ? MusicTint.accent.opacity(0.32) : .clear,
+                            in: .capsule
+                        )
+                        .contentShape(.capsule)
+                        .modifier(DesktopNowPlayingGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
+                    .contextMenu {
+                        Button(tr("跳至当前歌曲副歌")) {
+                            player.seekToChorus()
+                        }
+                        Toggle(tr("副歌巡航模式"), isOn: Binding(
+                            get: { player.isChorusPreviewMode },
+                            set: { player.isChorusPreviewMode = $0 }
+                        ))
+                    }
+
                     Spacer()
 
                     DesktopNowPlayingVolumeControl()

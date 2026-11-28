@@ -189,26 +189,25 @@ struct DesktopBottomPlayer: View {
 
     private var audioEffectButton: some View {
         let isActive = player.audioEffect != .off || player.isChorusPreviewMode
-        let badgeText: String = {
-            if player.isChorusPreviewMode {
-                return player.audioEffect == .off
-                    ? tr("副歌")
-                    : "\(player.audioEffect.shortBadge)·\(tr("副歌"))"
-            }
-            return player.audioEffect.shortBadge
-        }()
         return Button {
             showsEffectPopover.toggle()
         } label: {
-            Text(badgeText)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(isActive ? MusicTint.accent : Color.primary.opacity(0.76))
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 3)
-                .background(
-                    (isActive ? MusicTint.accent : Color.primary).opacity(0.11),
-                    in: .capsule
-                )
+            HStack(spacing: 3.5) {
+                if player.isChorusPreviewMode {
+                    Circle()
+                        .fill(MusicTint.accent)
+                        .frame(width: 4.5, height: 4.5)
+                }
+                Text(player.audioEffect.shortBadge)
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(isActive ? MusicTint.accent : Color.primary.opacity(0.76))
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 3)
+            .background(
+                (isActive ? MusicTint.accent : Color.primary).opacity(0.11),
+                in: .capsule
+            )
         }
         .buttonStyle(.plain)
         .fixedSize()

@@ -78,6 +78,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         private var isPresented = false
         private var lastRenderedIsPresented: Bool?
         private var lastRenderedModeID: String??
+        private var lastRenderedChorusMode: Bool?
         private var lastRenderedLanguage: AppLanguage?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
@@ -137,10 +138,12 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             self.isPresented = isPresented
 
             let currentModeID = catalog.activeSceneModeID
+            let currentChorus = player.isChorusPreviewMode
             let currentLanguage = AppLocalization.shared.language
             if let hostingView,
                lastRenderedIsPresented == isPresented,
                lastRenderedModeID == .some(currentModeID),
+               lastRenderedChorusMode == currentChorus,
                lastRenderedLanguage == currentLanguage {
                 hostingView.isInteractive = isPresented
                 ensureInstalled()
@@ -148,11 +151,13 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             }
             lastRenderedIsPresented = isPresented
             lastRenderedModeID = .some(currentModeID)
+            lastRenderedChorusMode = currentChorus
             lastRenderedLanguage = currentLanguage
 
             let root = DesktopNowPlayingLeadingBarView(
                 isPresented: isPresented,
                 catalog: catalog,
+                player: player,
                 close: close,
                 toggleModePopover: { [weak self] in
                     self?.togglePopover(catalog: catalog, player: player, library: library)
@@ -169,8 +174,9 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             if let hostingView {
                 hostingView.isInteractive = isPresented
                 hostingView.rootView = root
+                hostingView.layoutSubtreeIfNeeded()
                 let fitting = hostingView.fittingSize
-                let targetWidth = max(fitting.width, 232)
+                let targetWidth = max(fitting.width + 6, 304)
                 if abs(hostingView.frame.width - targetWidth) > 1 {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 36)
                 }
@@ -179,7 +185,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 created.isInteractive = isPresented
                 created.layoutSubtreeIfNeeded()
                 let fitting = created.fittingSize
-                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 232), height: 36)
+                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 6, 304), height: 36)
                 self.hostingView = created
             }
 
@@ -255,6 +261,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 private struct DesktopNowPlayingLeadingBarView: View {
     let isPresented: Bool
     @ObservedObject var catalog: QishuiCatalogController
+    @ObservedObject var player: Player
     let close: () -> Void
     let toggleModePopover: () -> Void
     let refreshStream: () -> Void
@@ -264,6 +271,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
     }
 
     var body: some View {
+        let isChorusOn = player.isChorusPreviewMode
         HStack(spacing: 8) {
             DesktopNowPlayingWindowControls(
                 close: close,
@@ -322,6 +330,45 @@ private struct DesktopNowPlayingLeadingBarView: View {
             .buttonStyle(.plain)
             .disabled(catalog.isLoadingStream)
             .help(tr("刷新漫游推荐歌曲"))
+
+            Button {
+                player.isChorusPreviewMode.toggle()
+                catalog.showToast(
+                    player.isChorusPreviewMode
+                        ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
+                        : "已关闭副歌巡航，恢复完整歌曲播放"
+                )
+            } label: {
+                HStack(spacing: 4.5) {
+                    Circle()
+                        .fill(isChorusOn ? MusicTint.accent : .white.opacity(0.45))
+                        .frame(width: 5.5, height: 5.5)
+
+                    Text(tr("副歌"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(isChorusOn ? .white : .white.opacity(0.84))
+                .padding(.horizontal, 11)
+                .frame(height: 36)
+                .background(
+                    isChorusOn ? MusicTint.accent.opacity(0.32) : .clear,
+                    in: .capsule
+                )
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(.plain)
+            .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
+            .contextMenu {
+                Button(tr("跳至当前歌曲副歌")) {
+                    player.seekToChorus()
+                }
+                Toggle(tr("副歌巡航模式"), isOn: Binding(
+                    get: { player.isChorusPreviewMode },
+                    set: { player.isChorusPreviewMode = $0 }
+                ))
+            }
         }
         .padding(.leading, 4)
         .opacity(isPresented ? 1 : 0)
