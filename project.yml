@@ -4,7 +4,11 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
-  developmentLanguage: zh-Hans
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - zh-Hans
+    - zh-Hant
 
 settings:
   base:
@@ -38,16 +42,27 @@ targets:
     type: application
     platform: macOS
     sources:
-      - Mac
+      - path: Mac
+        excludes:
+          - "Resources/**"
+      - path: Mac/Resources
+        buildPhase: resources
       - path: Shared
       - path: Icon/AppIcon.icon
         buildPhase: resources
         type: file
     info:
       path: Mac/Info.plist
+      properties:
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
+        CFBundleDisplayName: Qipao
+        LSHasLocalizedDisplayName: true
     settings:
       base:
-        PRODUCT_NAME: 气泡音
+        PRODUCT_NAME: Qipao
         PRODUCT_MODULE_NAME: QishuiMac
         EXECUTABLE_NAME: QishuiMac
         PRODUCT_BUNDLE_IDENTIFIER: local.qishuimac.desktop

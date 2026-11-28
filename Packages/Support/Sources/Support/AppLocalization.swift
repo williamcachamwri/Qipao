@@ -48,6 +48,7 @@ public final class AppLocalization {
         didSet {
             guard oldValue != language else { return }
             UserDefaults.standard.set(language.rawValue, forKey: Self.storageKey)
+            UserDefaults.standard.set([language.rawValue], forKey: "AppleLanguages")
             QishuiL10n.setSnapshotLanguage(language)
             NotificationCenter.default.post(name: .qishuiLanguageDidChange, object: language)
         }
@@ -62,6 +63,7 @@ public final class AppLocalization {
             initial = .zhHans
         }
         self.language = initial
+        UserDefaults.standard.set([initial.rawValue], forKey: "AppleLanguages")
         QishuiL10n.setSnapshotLanguage(initial)
     }
 }
@@ -648,7 +650,32 @@ public enum QishuiL10n {
     }
 
     private static let exactTable: [String: (zhHant: String, en: String)] = [
-        // Brand, Navigation & Sections
+        // Brand, Menu Bar & System Menus
+        "气泡音": ("氣泡音", "Qipao"),
+        "关于气泡音": ("關於氣泡音", "About Qipao"),
+        "气泡音迷你播放器": ("氣泡音迷你播放器", "Qipao Mini Player"),
+        "气泡音 AI 找歌助手": ("氣泡音 AI 找歌助手", "Qipao AI Music Assistant"),
+        "服务": ("服務", "Services"),
+        "隐藏气泡音": ("隱藏氣泡音", "Hide Qipao"),
+        "隐藏其他": ("隱藏其他", "Hide Others"),
+        "全部显示": ("全部顯示", "Show All"),
+        "退出气泡音": ("結束氣泡音", "Quit Qipao"),
+        "撤销": ("復原", "Undo"),
+        "重做": ("重做", "Redo"),
+        "剪切": ("剪下", "Cut"),
+        "拷贝": ("拷貝", "Copy"),
+        "粘贴": ("貼上", "Paste"),
+        "表情与符号": ("表情與符號", "Emoji & Symbols"),
+        "显示": ("顯示", "View"),
+        "进入全屏幕": ("進入全螢幕", "Enter Full Screen"),
+        "退出全屏幕": ("離開全螢幕", "Exit Full Screen"),
+        "窗口": ("視窗", "Window"),
+        "最小化": ("最小化", "Minimize"),
+        "缩放": ("縮放", "Zoom"),
+        "前置全部窗口": ("將所有視窗移至最前", "Bring All to Front"),
+        "关闭窗口": ("關閉視窗", "Close Window"),
+        "帮助": ("輔助說明", "Help"),
+        "键盘快捷键…": ("鍵盤快速鍵…", "Keyboard Shortcuts…"),
         "汽水音乐": ("汽水音樂", "Qishui Music"),
         "汽水音乐 Mac": ("汽水音樂 Mac", "Qishui Music Mac"),
         "汽水音乐迷你播放器": ("汽水音樂迷你播放器", "Qishui Mini Player"),

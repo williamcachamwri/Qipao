@@ -1260,7 +1260,7 @@ struct DesktopPlaylistDetail: View {
         DesktopCollectionHeroPage(
             eyebrow: tr("本机歌单"),
             title: playlist?.name ?? tr("歌单"),
-            authorLine: "气泡音",
+            authorLine: tr("气泡音"),
             descriptionLine: nil,
             artworkURL: tracks.first?.coverUniqueId.flatMap(URL.init(string:)),
             tracks: tracks,

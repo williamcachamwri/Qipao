@@ -16,7 +16,7 @@ struct DesktopAboutSection: View {
                     }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("气泡音")
+                    Text(tr("气泡音"))
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(.primary)
 

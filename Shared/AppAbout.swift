@@ -10,7 +10,7 @@ struct DoniLogo: View {
             .interpolation(.high)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
-            .accessibilityLabel("气泡音")
+            .accessibilityLabel(tr("气泡音"))
     }
 }
 

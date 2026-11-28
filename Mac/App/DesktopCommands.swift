@@ -7,9 +7,9 @@ struct DesktopCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
-        let lang = AppLocalization.shared.language
+        let _ = AppLocalization.shared.language
         CommandGroup(replacing: .appInfo) {
-            Button(lang == .en ? "About 气泡音" : (lang == .zhHant ? "關於 气泡音" : "关于 气泡音")) {
+            Button(tr("关于气泡音")) {
                 NSApp.activate(ignoringOtherApps: true)
                 model.ui.openSettings(tab: .about)
             }
@@ -20,6 +20,12 @@ struct DesktopCommands: Commands {
                 model.ui.openSettings()
             }
             .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandGroup(replacing: .help) {
+            Button(tr("键盘快捷键…")) {
+                NSApp.activate(ignoringOtherApps: true)
+                model.ui.openSettings(tab: .shortcuts)
+            }
         }
         DesktopSystemCommands()
         DesktopPlaybackCommands(model: model)
@@ -34,7 +40,6 @@ private struct DesktopSystemCommands: Commands {
         CommandGroup(replacing: .toolbar) {}
         CommandGroup(replacing: .sidebar) {}
         CommandGroup(replacing: .windowArrangement) {}
-        CommandGroup(replacing: .help) {}
     }
 }
 

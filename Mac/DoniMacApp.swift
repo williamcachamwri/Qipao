@@ -3,6 +3,14 @@ import Support
 import SwiftUI
 
 @main
+enum QipaoBootstrap {
+    static func main() {
+        let saved = UserDefaults.standard.string(forKey: "qishui.app.language") ?? "zh-Hans"
+        UserDefaults.standard.set([saved], forKey: "AppleLanguages")
+        QishuiMacApp.main()
+    }
+}
+
 struct QishuiMacApp: App {
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var appDelegate
 
@@ -13,7 +21,8 @@ struct QishuiMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("气泡音") {
+        let _ = AppLocalization.shared.language
+        WindowGroup(tr("气泡音")) {
             DesktopRootView()
                 .environment(model)
                 .environmentObject(model.session)

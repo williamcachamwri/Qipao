@@ -37,7 +37,7 @@ struct DesktopAIMusicAssistantSheet: View {
             // Header
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("气泡音 · \(tr("AI 找歌助手"))")
+                    Text(tr("气泡音 AI 找歌助手"))
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(.primary)
 
