@@ -97,7 +97,7 @@ public final class AppSettings {
 
     public static let appleMusicLyricsScrollHideThresholdRange = 40.0...240.0
 
-    public static let defaultLyricsFontSize = 34.0
+    public static let defaultLyricsFontSize = 26.0
 
     public static let defaultLyricsFontWeight: LyricsFontWeight = .heavy
 

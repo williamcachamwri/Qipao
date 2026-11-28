@@ -321,7 +321,8 @@ private struct DesktopTurntableTonearm: View {
 // MARK: - 2. Subtle Atmosphere Hot-Comment Danmaku (`气氛弹幕`)
 
 /// Quiet, 2-lane atmospheric comment ribbon near the top of Now Playing (`气氛弹幕`).
-/// Pauses smoothly on hover so listeners can read or like a floating comment without obstructing lyrics.
+/// Backed by a concrete `ZStack` + shared `QishuiCatalogController.danmakuCommentsCache` so comments
+/// appear instantaneously on Frame 0 whenever toggled on and pause smoothly on mouse hover.
 struct DesktopAtmosphereDanmakuOverlay: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: QishuiCatalogController
@@ -329,62 +330,64 @@ struct DesktopAtmosphereDanmakuOverlay: View {
 
     let viewportWidth: CGFloat
 
-    @State private var comments: [QishuiComment] = []
-    @State private var loadedTrackID: String = ""
     @State private var isHovered = false
     @State private var likedIDs: Set<String> = []
     @State private var pausedElapsed: Double = 0
     @State private var anchorDate: Date = .now
 
-    private static let speedPointsPerSec: Double = 52.0
-    private static let itemSlotSpacing: CGFloat = 370.0
+    private static let speedPointsPerSec: Double = 46.0
+    private static let itemSlotSpacing: CGFloat = 385.0
+
+    private var activeComments: [QishuiComment] {
+        guard let id = player.current?.uniqueId, !id.isEmpty else { return [] }
+        return Array((catalog.danmakuCommentsCache[id] ?? []).prefix(22))
+    }
 
     var body: some View {
         let width = max(viewportWidth, 640)
-        let activeItems = Array(comments.prefix(20))
+        let items = activeComments
+        let currentTrackID = player.current?.uniqueId ?? ""
 
-        Group {
-            if !activeItems.isEmpty {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying || isHovered || reduceMotion)) { context in
+        // Concrete `ZStack` (NEVER `Group { EmptyView() }`) so `.task` and `.onAppear` always execute reliably!
+        ZStack(alignment: .topLeading) {
+            Color.clear
+                .frame(width: width, height: 64)
+                .allowsHitTesting(false)
+
+            if !items.isEmpty {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isHovered || reduceMotion)) { context in
                     let t = effectiveTime(at: context.date)
-                    let halfCount = max(1, (activeItems.count + 1) / 2)
-                    let cycleWidth = max(width + 380, CGFloat(halfCount) * Self.itemSlotSpacing)
+                    let halfCount = max(2, (items.count + 1) / 2)
+                    let cycleWidth = max(width + 420, CGFloat(halfCount) * Self.itemSlotSpacing)
 
                     ZStack(alignment: .topLeading) {
-                        ForEach(Array(activeItems.enumerated()), id: \.element.id) { idx, item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                             let lane = idx % 2
                             let slot = idx / 2
-                            let lanePhase: CGFloat = lane == 0 ? 0 : 175
-                            // Start the leading pills already inside the right 32% of the stage so comments
-                            // appear immediately on Frame 0 (even when paused or when Reduce Motion is enabled).
-                            let initialX = width * 0.68 + CGFloat(slot) * Self.itemSlotSpacing + lanePhase
+                            let lanePhase: CGFloat = lane == 0 ? 0 : 190
+                            // Place first pills immediately inside the visible upper sky (`0.22 * width ..`)
+                            let initialX = width * 0.22 + CGFloat(slot) * Self.itemSlotSpacing + lanePhase
                             let traveled = CGFloat((t * Self.speedPointsPerSec).truncatingRemainder(dividingBy: Double(cycleWidth)))
                             let rawX = initialX - traveled
-                            let wrappedX = rawX < -360 ? rawX + cycleWidth : rawX
+                            let wrappedX = rawX < -380 ? rawX + cycleWidth : rawX
 
-                            if wrappedX > -360 && wrappedX < width + 40 {
+                            if wrappedX > -380 && wrappedX < width + 40 {
+                                let leftFade = min(max((wrappedX + 220) / 110.0, 0), 1)
+                                let rightFade = min(max((width - 20 - wrappedX) / 110.0, 0), 1)
+                                let edgeOpacity = Double(min(leftFade, rightFade))
+
                                 danmakuPill(for: item)
-                                    .offset(x: wrappedX, y: CGFloat(lane) * 33)
+                                    .opacity(edgeOpacity)
+                                    .offset(x: wrappedX, y: CGFloat(lane) * 32)
                             }
                         }
                     }
-                    .frame(width: width, height: 66, alignment: .topLeading)
+                    .frame(width: width, height: 64, alignment: .topLeading)
                 }
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.00),
-                            .init(color: .black, location: 0.05),
-                            .init(color: .black, location: 0.95),
-                            .init(color: .clear, location: 1.00)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                }
+                .frame(width: width, height: 64, alignment: .topLeading)
                 .onHover { hovering in
                     let now = Date()
-                    if hovering, !isHovered, player.isPlaying {
+                    if hovering, !isHovered {
                         pausedElapsed += max(0, now.timeIntervalSince(anchorDate))
                     }
                     anchorDate = now
@@ -392,26 +395,29 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                 }
             }
         }
-        .task(id: "\(player.current?.uniqueId ?? "")|\(player.isDanmakuEnabled)") {
-            await loadDanmakuComments()
+        .frame(width: width, height: 64, alignment: .topLeading)
+        .onAppear {
+            pausedElapsed = 0
+            anchorDate = .now
         }
-        .onChange(of: player.isPlaying) { wasPlaying, nowPlaying in
-            let now = Date()
-            if wasPlaying, !nowPlaying, !isHovered {
-                pausedElapsed += max(0, now.timeIntervalSince(anchorDate))
-            }
-            anchorDate = now
+        .onChange(of: currentTrackID) { _, _ in
+            likedIDs = []
+            pausedElapsed = 0
+            anchorDate = .now
+        }
+        .task(id: "\(currentTrackID)|\(player.isDanmakuEnabled)") {
+            guard player.isDanmakuEnabled, let track = player.current else { return }
+            await catalog.loadDanmakuCommentsIfNeeded(for: track)
         }
     }
 
     private func effectiveTime(at date: Date) -> Double {
-        guard player.isPlaying, !isHovered, !reduceMotion else { return pausedElapsed }
+        guard !isHovered, !reduceMotion else { return pausedElapsed }
         return pausedElapsed + max(0, date.timeIntervalSince(anchorDate))
     }
 
     private func danmakuPill(for comment: QishuiComment) -> some View {
         let isLiked = likedIDs.contains(comment.id) || comment.isDigged
-        let cleanText = sanitizedText(for: comment)
 
         return Button {
             toggleLike(comment)
@@ -423,19 +429,16 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                         .clipShape(.circle)
                 } else {
                     Circle()
-                        .fill(.white.opacity(0.20))
+                        .fill(.white.opacity(0.22))
                         .frame(width: 18, height: 18)
                 }
 
-                Text(cleanText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
+                danmakuRichText(for: comment)
 
                 HStack(spacing: 2.5) {
                     Image(systemName: isLiked ? "heart.fill" : "heart")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isLiked ? MusicTint.accent : .white.opacity(0.60))
+                        .foregroundStyle(isLiked ? MusicTint.accent : .white.opacity(0.65))
 
                     let totalLikes = comment.countDigged + (likedIDs.contains(comment.id) && !comment.isDigged ? 1 : 0)
                     if totalLikes > 0 {
@@ -443,36 +446,70 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                              ? String(format: "%.1fw", Double(totalLikes) / 10_000.0)
                              : (totalLikes >= 1_000 ? String(format: "%.1fk", Double(totalLikes) / 1_000.0) : "\(totalLikes)"))
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.62))
+                            .foregroundStyle(.white.opacity(0.66))
                     }
                 }
             }
             .padding(.leading, 5)
             .padding(.trailing, 10)
             .frame(height: 26)
-            .background(.black.opacity(0.42), in: .capsule)
+            .background(.black.opacity(0.46), in: .capsule)
             .overlay {
                 Capsule()
-                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.55)
+                    .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
             }
-            .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
+            .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func sanitizedText(for comment: QishuiComment) -> String {
-        let singleLine = comment.content
+    @ViewBuilder
+    private func danmakuRichText(for comment: QishuiComment) -> some View {
+        let rawSingle = comment.content
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = singleLine.isEmpty ? "\(comment.authorName) 分享了图片" : singleLine
-        if fallback.count <= 48 {
-            return fallback
+
+        if rawSingle.isEmpty {
+            Text("\(comment.authorName) · \(tr("分享了图片"))")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+        } else {
+            let clipped = rawSingle.count <= 44 ? rawSingle : (String(rawSingle.prefix(42)) + "…")
+            let segments = QishuiEmojiCatalog.shared.tokenize(clipped, textExtra: nil)
+            HStack(spacing: 1.5) {
+                ForEach(Array(segments.prefix(12).enumerated()), id: \.offset) { _, seg in
+                    switch seg {
+                    case let .text(str):
+                        Text(str)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.93))
+                            .lineLimit(1)
+                    case let .mention(str, _, _):
+                        Text(str)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                    case let .emoji(name, resourceName, _):
+                        if let nsImg = QishuiEmojiCatalog.shared.image(forResourceName: resourceName) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .interpolation(.high)
+                                .scaledToFit()
+                                .frame(width: 15, height: 15)
+                        } else {
+                            Text("[\(name)]")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
+                    }
+                }
+            }
         }
-        return String(fallback.prefix(46)) + "…"
     }
 
     private func toggleLike(_ comment: QishuiComment) {
@@ -491,68 +528,5 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                 digged: !currentlyLiked
             )
         }
-    }
-
-    private func loadDanmakuComments() async {
-        guard player.isDanmakuEnabled,
-              let track = player.current,
-              !track.uniqueId.isEmpty,
-              !track.uniqueId.hasPrefix("local:") else {
-            comments = []
-            loadedTrackID = ""
-            return
-        }
-        if loadedTrackID == track.uniqueId, !comments.isEmpty {
-            return
-        }
-        loadedTrackID = track.uniqueId
-        comments = []
-        likedIDs = []
-        pausedElapsed = 0
-        anchorDate = .now
-
-        let targetID = track.uniqueId
-        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
-        var merged: [QishuiComment] = []
-        var seen = Set<String>()
-
-        // 1. Fetch hot comments (`sort_type = 0`) — never discard long story comments (`sanitizedText` clips to 48 chars!)
-        if let hotResp = try? await catalog.commentService.listComments(
-            trackID: targetID,
-            groupType: groupType,
-            count: 24,
-            sortType: 0
-        ) {
-            for item in hotResp.comments ?? [] {
-                let text = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                if (!text.isEmpty || !(item.imageList ?? []).isEmpty), seen.insert(item.id).inserted {
-                    merged.append(item)
-                }
-            }
-        }
-
-        // 2. Fallback / supplement with latest comments (`sort_type = 1`) if hot comments had < 6 items
-        if merged.count < 6,
-           let latestResp = try? await catalog.commentService.listComments(
-               trackID: targetID,
-               groupType: groupType,
-               count: 20,
-               sortType: 1
-           ) {
-            for item in latestResp.comments ?? [] {
-                let text = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty, seen.insert(item.id).inserted {
-                    merged.append(item)
-                }
-            }
-        }
-
-        guard !Task.isCancelled, loadedTrackID == targetID else { return }
-        let avatarURLs = merged.prefix(20).compactMap(\.authorAvatarURL)
-        if !avatarURLs.isEmpty {
-            CoverArtwork.shared.prefetchURLs(avatarURLs, side: 24)
-        }
-        anchorDate = .now
-        comments = merged
     }
 }

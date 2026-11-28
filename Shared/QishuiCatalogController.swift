@@ -33,6 +33,7 @@ final class QishuiCatalogController: ObservableObject {
     @Published private(set) var musicWallListenSeconds: Int?
     @Published private(set) var cloudHistoryListenSeconds: Int = 0
     @Published private(set) var commentCountCache: [String: Int] = [:]
+    @Published private(set) var danmakuCommentsCache: [String: [QishuiComment]] = [:]
     @Published var modeToastMessage: String?
 
     @Published private(set) var isReading = false
@@ -386,11 +387,79 @@ final class QishuiCatalogController: ObservableObject {
 
     func prefetchCommentCount(for trackID: String, mediaType: String = "track") async {
         guard !trackID.isEmpty,
-              !trackID.hasPrefix("local:"),
-              commentCountCache[trackID] == nil else { return }
+              !trackID.hasPrefix("local:") else { return }
+        if commentCountCache[trackID] != nil, !(danmakuCommentsCache[trackID]?.isEmpty ?? true) {
+            return
+        }
         let groupType = QishuiCommentService.groupType(forMediaType: mediaType)
-        let count = await commentService.fetchCommentCount(trackID: trackID, groupType: groupType)
-        commentCountCache[trackID] = count
+        if let resp = try? await commentService.listComments(
+            trackID: trackID,
+            groupType: groupType,
+            cursor: "",
+            count: 24,
+            sortType: 0
+        ) {
+            let list = resp.comments ?? []
+            commentCountCache[trackID] = resp.count ?? list.count
+            storeDanmakuComments(list, for: trackID)
+        }
+    }
+
+    func storeDanmakuComments(_ incoming: [QishuiComment], for trackID: String) {
+        guard !trackID.isEmpty, !incoming.isEmpty else { return }
+        var seen = Set<String>()
+        var valid: [QishuiComment] = []
+        for item in incoming {
+            let trimmed = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if (!trimmed.isEmpty || !(item.imageList ?? []).isEmpty), seen.insert(item.id).inserted {
+                valid.append(item)
+            }
+            for reply in item.replyComments ?? [] {
+                let rTrimmed = reply.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rTrimmed.isEmpty, seen.insert(reply.id).inserted {
+                    valid.append(reply)
+                }
+            }
+        }
+        guard !valid.isEmpty else { return }
+        let avatarURLs = valid.prefix(24).compactMap(\.authorAvatarURL)
+        if !avatarURLs.isEmpty {
+            CoverArtwork.shared.prefetchURLs(avatarURLs, side: 24)
+        }
+        danmakuCommentsCache[trackID] = Array(valid.prefix(28))
+    }
+
+    func loadDanmakuCommentsIfNeeded(for track: any Playable) async {
+        let trackID = track.uniqueId
+        guard !trackID.isEmpty, !trackID.hasPrefix("local:") else { return }
+        if let existing = danmakuCommentsCache[trackID], existing.count >= 4 {
+            return
+        }
+        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
+        var combined: [QishuiComment] = danmakuCommentsCache[trackID] ?? []
+        if let hotResp = try? await commentService.listComments(
+            trackID: trackID,
+            groupType: groupType,
+            cursor: "",
+            count: 24,
+            sortType: 0
+        ) {
+            if let total = hotResp.count {
+                commentCountCache[trackID] = total
+            }
+            combined.append(contentsOf: hotResp.comments ?? [])
+        }
+        if combined.count < 6,
+           let latestResp = try? await commentService.listComments(
+               trackID: trackID,
+               groupType: groupType,
+               cursor: "",
+               count: 24,
+               sortType: 1
+           ) {
+            combined.append(contentsOf: latestResp.comments ?? [])
+        }
+        storeDanmakuComments(combined, for: trackID)
     }
 
     func updateCachedCommentCount(for trackID: String, count: Int) {
@@ -944,6 +1013,7 @@ final class QishuiCatalogController: ObservableObject {
         mixedCollections = []
         cloudHistoryListenSeconds = 0
         commentCountCache = [:]
+        danmakuCommentsCache = [:]
         modeToastMessage = nil
         isReading = false
         statusLine = nil

@@ -9,15 +9,21 @@ enum DesktopLyricsLayoutMetrics {
     static func lineSpacing(
         setting: Double,
         compact: Bool,
-        usesAppleMusicMotion: Bool
+        usesAppleMusicMotion: Bool,
+        fontSize: CGFloat? = nil
     ) -> CGFloat {
-        let spacing = CGFloat(setting)
-        // Music keeps its recovered 39-point paragraph interval in the
-        // 258-point inspector. Only MeloX's legacy editable spacing is
-        // compressed for compact surfaces.
-        if usesAppleMusicMotion { return spacing }
-        guard compact else { return spacing }
-        return max(spacing * compactLineSpacingScale, 22)
+        let base = CGFloat(setting)
+        let scale: CGFloat = {
+            guard let fontSize, fontSize > 0 else { return 1.0 }
+            return min(max(fontSize / 34.0, 0.48), 1.22)
+        }()
+        if usesAppleMusicMotion {
+            return max(base * scale, compact ? 14 : 16)
+        }
+        guard compact else {
+            return max(base * scale, 16)
+        }
+        return max(base * compactLineSpacingScale * scale, 16)
     }
 
     /// Keeps expensive timed-text and ruby layout cache keys stable while a

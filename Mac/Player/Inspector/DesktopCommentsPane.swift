@@ -1057,6 +1057,7 @@ struct DesktopCommentsPane: View {
             Self.prefetchCommentMedia(fetched)
             totalCount = resp.count ?? comments.count
             catalog.updateCachedCommentCount(for: track.uniqueId, count: totalCount)
+            catalog.storeDanmakuComments(fetched, for: track.uniqueId)
             cursor = resp.cursor ?? ""
             hasMore = resp.hasMore ?? false
             if let prompts = resp.prompts, let picked = prompts.randomElement(), !picked.isEmpty {

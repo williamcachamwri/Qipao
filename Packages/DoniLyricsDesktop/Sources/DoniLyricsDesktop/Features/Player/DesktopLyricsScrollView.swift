@@ -723,6 +723,12 @@ struct DesktopLyricsScrollView: View {
         // Initial positioning controls animation, not content availability.
         // Keeping loaded lyrics visible also covers clamped scroll targets.
         surfacedScrollView(viewportSize: viewportSize)
+            .onChange(of: model.settings.lyricsFontSize) { _, _ in
+                geometryCache = DesktopLyricsGeometryCache()
+                if let focusID = requestedFocusID ?? positionedLyricID ?? visualCascadeFocusLyricID {
+                    requestScroll(to: focusID)
+                }
+            }
             .task(id: lyricFocusColorTransition?.id) {
                 guard let lyricFocusColorTransition else { return }
                 await finishFocusColorTransition(
@@ -2264,7 +2270,8 @@ struct DesktopLyricsScrollView: View {
                     ?? model.settings.lyricsLineSpacing,
             compact: compact,
             usesAppleMusicMotion:
-                resolvedAppleMusicLyricsMotionProfile != nil
+                resolvedAppleMusicLyricsMotionProfile != nil,
+            fontSize: resolvedFontSize
         )
         let blurFocusIndex = lyrics.firstIndex {
             $0.id == blurFocusID
@@ -2588,15 +2595,11 @@ struct DesktopLyricsScrollView: View {
     private func resolvedLyricFontSize(
         for proposedViewportWidth: CGFloat
     ) -> CGFloat {
-        guard resolvedAppleMusicLyricsMotionProfile != nil else {
-            return CGFloat(model.settings.lyricsFontSize)
+        let userBase = CGFloat(min(max(model.settings.lyricsFontSize, 16), 44))
+        if compact {
+            return min(max(round(userBase * 0.74), 14), 24)
         }
-        let viewportWidth = proposedViewportWidth.isFinite
-                && proposedViewportWidth > 0
-            ? proposedViewportWidth
-            : 384
-        return AppleMusicLyricsTypographyProfile.macOS26_6
-            .primaryFontSize(for: viewportWidth)
+        return userBase
     }
 
     private var lyricsCurrentLineScale: CGFloat {

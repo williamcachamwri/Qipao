@@ -332,6 +332,10 @@ public enum QishuiL10n {
                 ? "匯入 \(num) 首至雲端歌單"
                 : "Import \(num) Songs to Cloud Playlist"
         }
+        if raw.hasSuffix(" pt（标准）") {
+            let num = String(raw.dropLast(" pt（标准）".count))
+            return lang == .zhHant ? "\(num) pt（標準）" : "\(num) pt (Default)"
+        }
         if raw.hasPrefix("已成功导入 "), let mid = raw.range(of: " 首歌曲至「"), raw.hasSuffix("」") {
             let num = String(raw[raw.index(raw.startIndex, offsetBy: "已成功导入 ".count)..<mid.lowerBound])
             let name = String(raw[mid.upperBound..<raw.index(raw.endIndex, offsetBy: -1)])
@@ -1541,6 +1545,13 @@ public enum QishuiL10n {
         "个人资料已更新": ("個人資料已更新", "Profile updated"),
         "保存个人资料失败，请稍后重试": ("儲存個人資料失敗，請稍後重試", "Failed to update profile, please try again"),
         "已开启气氛弹幕": ("已開啟氣氛彈幕", "Comment Danmaku enabled"),
-        "已关闭气氛弹幕": ("已關閉氣氛彈幕", "Comment Danmaku off")
+        "已关闭气氛弹幕": ("已關閉氣氛彈幕", "Comment Danmaku off"),
+        "歌词字号": ("歌詞字級", "Lyrics Font Size"),
+        "缩小歌词字号": ("縮小歌詞字級", "Smaller Lyrics"),
+        "放大歌词字号": ("放大歌詞字級", "Larger Lyrics"),
+        "点击重置默认字号（26pt）": ("點擊重置預設字級（26pt）", "Reset Lyrics Size (26pt)"),
+        "播放页歌词字号": ("播放頁歌詞字級", "Now Playing Lyrics Size"),
+        "桌面悬浮歌词字号": ("桌面懸浮歌詞字級", "Desktop Floating Lyrics Size"),
+        "分享了图片": ("分享了圖片", "shared a photo")
     ]
 }

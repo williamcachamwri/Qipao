@@ -356,6 +356,48 @@ struct DesktopSettingsView: View {
                 SettingsDivider()
 
                 SettingsRow(
+                    title: "播放页歌词字号",
+                    subtitle: "\(Int(lyricSettings.lyricsFontSize.rounded())) pt"
+                ) {
+                    HStack(spacing: 8) {
+                        if Int(lyricSettings.lyricsFontSize.rounded()) != 26 {
+                            Button("26pt") {
+                                lyricSettings.lyricsFontSize = 26
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        }
+
+                        Stepper("", value: $lyricSettings.lyricsFontSize, in: 16...44, step: 2)
+                            .labelsHidden()
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "桌面悬浮歌词字号",
+                    subtitle: "\(Int(lyricsPrefs.desktopLyricsFontSize.rounded())) pt"
+                ) {
+                    HStack(spacing: 8) {
+                        if Int(lyricsPrefs.desktopLyricsFontSize.rounded()) != 28 {
+                            Button("28pt") {
+                                lyricsPrefs.desktopLyricsFontSize = 28
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        }
+
+                        Stepper("", value: $lyricsPrefs.desktopLyricsFontSize, in: 18...48, step: 2)
+                            .labelsHidden()
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
                     title: "歌词时间轴偏移",
                     subtitle: localized("%+.1f 秒", lyricsPrefs.offset)
                 ) {
@@ -393,6 +435,7 @@ struct DesktopSettingsView: View {
         player.isLoudnessNormalizationEnabled = true
         player.isVinylTurntableMode = false
         player.isDanmakuEnabled = false
+        Lyrics.settings.lyricsFontSize = 26
         lyricsPrefs.networkAllowed = true
         lyricsPrefs.offset = 0
         lyricsPrefs.showPlain = true

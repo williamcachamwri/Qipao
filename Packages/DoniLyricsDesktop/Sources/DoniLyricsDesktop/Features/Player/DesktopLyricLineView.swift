@@ -77,7 +77,8 @@ struct DesktopLyricLineView: View, Equatable {
                     ?? model.settings.lyricsLineSpacing,
             compact: compact,
             usesAppleMusicMotion:
-                motionProfile != nil
+                motionProfile != nil,
+            fontSize: resolvedFontSize
         )
         let lyricStride = max(
             resolvedFontSize * 1.2

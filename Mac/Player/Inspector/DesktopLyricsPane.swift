@@ -19,6 +19,9 @@ struct DesktopLyricsPane: View {
     var focusLift: CGFloat = 0
 
     var body: some View {
+        @Bindable var lyricSettings = Lyrics.settings
+        let currentSize = Int(lyricSettings.lyricsFontSize.rounded())
+
         // Pass plain references (NOT `@ObservedObject`) so `Player.elapsed` 5Hz ticks
         // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt 120Hz lyric cascades!
         ZStack(alignment: .topTrailing) {
@@ -33,30 +36,84 @@ struct DesktopLyricsPane: View {
                 focusLift: focusLift
             )
 
-            if compact, let track = player.current {
-                Button {
-                    model.ui.openLyricPoster(for: track)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "photo.artframe")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(tr("歌词海报"))
-                            .font(.system(size: 11, weight: .medium))
+            HStack(spacing: 6) {
+                // Live Lyrics Font Size Control (`A−  26  A+`)
+                HStack(spacing: 0) {
+                    Button {
+                        lyricSettings.lyricsFontSize = max(16, (lyricSettings.lyricsFontSize - 2).rounded())
+                    } label: {
+                        Text("A−")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                            .contentShape(.rect)
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(.regularMaterial, in: .capsule)
-                    .overlay {
-                        Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .buttonStyle(.plain)
+                    .disabled(currentSize <= 16)
+                    .help(tr("缩小歌词字号"))
+
+                    Button {
+                        lyricSettings.lyricsFontSize = 26
+                    } label: {
+                        Text("\(currentSize)")
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .opacity(0.76)
+                            .frame(minWidth: 22, minHeight: 24)
+                            .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
+                    .help(tr("点击重置默认字号（26pt）"))
+
+                    Button {
+                        lyricSettings.lyricsFontSize = min(44, (lyricSettings.lyricsFontSize + 2).rounded())
+                    } label: {
+                        Text("A+")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(currentSize >= 44)
+                    .help(tr("放大歌词字号"))
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 10)
-                .padding(.trailing, 12)
-                .opacity(isPaneHovered ? 1.0 : 0.0)
-                .help(tr("打开歌词海报工坊"))
+                .foregroundStyle(compact ? Color.secondary : Color.white.opacity(0.86))
+                .padding(.horizontal, 4)
+                .background(
+                    compact ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.black.opacity(0.34)),
+                    in: .capsule
+                )
+                .overlay {
+                    Capsule().strokeBorder(
+                        compact ? Color.primary.opacity(0.08) : Color.white.opacity(0.16),
+                        lineWidth: 0.5
+                    )
+                }
+
+                if compact, let track = player.current {
+                    Button {
+                        model.ui.openLyricPoster(for: track)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "photo.artframe")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(tr("歌词海报"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(.regularMaterial, in: .capsule)
+                        .overlay {
+                            Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("打开歌词海报工坊"))
+                }
             }
+            .padding(.top, compact ? 10 : 6)
+            .padding(.trailing, compact ? 12 : 4)
+            .opacity(isPaneHovered ? 1.0 : 0.0)
+            .animation(.easeOut(duration: 0.16), value: isPaneHovered)
         }
         .onHover { isPaneHovered = $0 }
     }

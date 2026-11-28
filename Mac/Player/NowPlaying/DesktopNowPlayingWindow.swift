@@ -47,7 +47,7 @@ struct DesktopNowPlayingWindow: View {
         .task(id: player.current?.uniqueId) {
             guard let track = player.current else { return }
             await CoverArtwork.shared.load(track: track, side: MusicArtworkMetrics.heroSide)
-            await catalog.prefetchCommentCount(for: track.uniqueId)
+            await catalog.prefetchCommentCount(for: track.uniqueId, mediaType: track.qishuiMediaType)
             await prefetchMoreStreamIfNeeded(currentID: track.uniqueId)
         }
         .onAppear {
@@ -101,8 +101,8 @@ struct DesktopNowPlayingWindow: View {
 
             if player.isDanmakuEnabled, isActive {
                 DesktopAtmosphereDanmakuOverlay(viewportWidth: proxy.size.width)
-                    .offset(x: 0, y: layout.chromeHeight + 6)
-                    .zIndex(3)
+                    .offset(x: 0, y: layout.chromeHeight + 2)
+                    .zIndex(5)
                     .transition(.opacity)
             }
 
