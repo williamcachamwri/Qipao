@@ -6,24 +6,24 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.1.5</title>
-      <pubDate>Sat, 28 Nov 2026 16:44:00 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.5</link>
-      <sparkle:version>9000105</sparkle:version>
-      <sparkle:shortVersionString>0.1.5</sparkle:shortVersionString>
+      <title>气泡音 0.1.6</title>
+      <pubDate>Sat, 28 Nov 2026 17:06:04 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.6</link>
+      <sparkle:version>9000106</sparkle:version>
+      <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.1.5</h2>
+<h2>版本 0.1.6</h2>
 <ul>
-  <li><strong>自动更新：</strong>集成官方 Sparkle 2.10.1 原生更新窗口、EdDSA 签名校验与固定证书无损权限升级</li>
+  <li><strong>自动更新：</strong>修复版本升级期间未签名 Appcast 竞态并重构 C++17 MetaSec 强类型桥接与精简 arm64 运行时</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.5/Qipao-0.1.5-macos-arm64.zip"
-        sparkle:version="9000105"
-        sparkle:shortVersionString="0.1.5"
-        sparkle:edSignature="VlE6fqyHB4fs2nvRJEzfTHCJ0iXKl6nWDUaki7Cfpry6qTAt85HIoVXGQraSobZHUgv8ht793pZYRzC9Z9ADBA=="
-        length="13002034"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.6/Qipao-0.1.6-macos-arm64.zip"
+        sparkle:version="9000106"
+        sparkle:shortVersionString="0.1.6"
+        sparkle:edSignature="alSLptX8RVuFyqpobawKnS3Vm7mbyY9/LKCdtpng+Q+t+/CBdjGJhpYJ+d40+4Y2jAgGCHLbigNpaNooP393DQ=="
+        length="10049119"
         type="application/octet-stream" />
     </item>
   </channel>
