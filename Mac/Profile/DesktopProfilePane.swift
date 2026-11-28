@@ -19,11 +19,11 @@ struct DesktopProfilePane: View {
     }
 
     /// Official `FollowListSceneType` (`SourceLuna = 2`, `SourceAweme = 1`).
-    fileprivate enum RelationScene: Int, CaseIterable, Identifiable {
+    fileprivate enum RelationScene: Int, CaseIterable, Identifiable, Hashable {
         case qishui = 2
         case douyin = 1
 
-        var id: Int { rawValue }
+        var id: Self { self }
         var title: String { tr(self == .qishui ? "汽水音乐" : "抖音同步") }
     }
 
@@ -98,13 +98,17 @@ struct DesktopProfilePane: View {
             }
             .padding(.horizontal, 36)
             .padding(.top, 26)
-            .padding(.bottom, 36)
+            .padding(.bottom, 56)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(Text(tr("个人主页")))
         .onAppear {
             applyDefaultRelationScenesIfNeeded()
         }
         .onChange(of: session.stats) { _, _ in
+            applyDefaultRelationScenesIfNeeded()
+        }
+        .onChange(of: selectedTab) { _, _ in
             applyDefaultRelationScenesIfNeeded()
         }
         .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
@@ -470,7 +474,7 @@ struct DesktopProfilePane: View {
         let favPlaylist = createdPlaylists.first(where: \.isFavoritePlaylist)
 
         return LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
+            columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 24)],
             alignment: .leading,
             spacing: 22
         ) {
@@ -509,6 +513,7 @@ struct DesktopProfilePane: View {
                 systemImage: "chart.bar",
                 description: Text(tr("多听几首喜欢的歌，你的常听歌曲排行榜会自动生成。"))
             )
+            .frame(maxWidth: .infinity)
             .padding(.top, 48)
         } else {
             VStack(alignment: .leading, spacing: 16) {
@@ -563,10 +568,11 @@ struct DesktopProfilePane: View {
                 systemImage: "square.stack",
                 description: Text(tr("你在汽水音乐收藏的歌单与专辑将自动同步到这里。"))
             )
+            .frame(maxWidth: .infinity)
             .padding(.top, 48)
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
+                columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 24)],
                 alignment: .leading,
                 spacing: 22
             ) {
@@ -609,6 +615,7 @@ struct DesktopProfilePane: View {
                 tr("暂无播放记录"),
                 systemImage: "clock"
             )
+            .frame(maxWidth: .infinity)
             .padding(.top, 48)
         } else {
             VStack(alignment: .leading, spacing: 14) {
@@ -656,7 +663,6 @@ struct DesktopProfilePane: View {
                     ForEach(RelationScene.allCases) { sc in
                         let cnt = sc == .qishui ? qishuiCount : douyinCount
                         Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
-                            .lineLimit(1)
                             .tag(sc)
                     }
                 }
@@ -674,6 +680,7 @@ struct DesktopProfilePane: View {
                     .padding(.vertical, 56)
             } else if items.isEmpty {
                 ContentUnavailableView(tr(emptyTitle), systemImage: "person.2")
+                    .frame(maxWidth: .infinity)
                     .padding(.top, 40)
             } else {
                 LazyVStack(spacing: 2) {
@@ -717,7 +724,9 @@ struct DesktopProfilePane: View {
     // MARK: - Data Loading
 
     private func applyDefaultRelationScenesIfNeeded() {
-        guard !didAutoSelectFollowScene, let st = session.stats else { return }
+        guard !didAutoSelectFollowScene,
+              let st = session.stats,
+              (st.countFollowing != nil || st.countFollower != nil) else { return }
         didAutoSelectFollowScene = true
         if (st.countLunaFollowing ?? 0) == 0 && st.countDouyinFollowing > 0 {
             followingScene = .douyin
@@ -1429,7 +1438,6 @@ struct DesktopUserDetail: View {
                     ForEach(DesktopProfilePane.RelationScene.allCases) { sc in
                         let cnt = sc == .qishui ? qishuiCount : douyinCount
                         Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
-                            .lineLimit(1)
                             .tag(sc)
                     }
                 }
@@ -1443,7 +1451,9 @@ struct DesktopUserDetail: View {
             if isLoadingFollows && items.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 48)
             } else if items.isEmpty {
-                ContentUnavailableView(tr(emptyTitle), systemImage: "person.2").padding(.top, 40)
+                ContentUnavailableView(tr(emptyTitle), systemImage: "person.2")
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
             } else {
                 LazyVStack(spacing: 2) {
                     ForEach(items) { item in

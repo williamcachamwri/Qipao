@@ -238,7 +238,7 @@ final class DesktopMenuBarController: NSObject {
     private var cancellables = Set<AnyCancellable>()
     private weak var appModel: DesktopAppModel?
     private var lastAppliedTitle: String = "__init__"
-    private var lastAppliedPlayingIcon: Bool?
+    private var didInstallStatusIcon = false
 
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var eventHandlerRef: EventHandlerRef?
@@ -250,7 +250,7 @@ final class DesktopMenuBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 356, height: 306)
+        popover.contentSize = NSSize(width: 404, height: 312)
 
         DesktopMenuBarPreferences.shared.onChange = { [weak self] in
             self?.syncAll()
@@ -315,7 +315,7 @@ final class DesktopMenuBarController: NSObject {
                 self.statusItem = nil
             }
             lastAppliedTitle = "__removed__"
-            lastAppliedPlayingIcon = nil
+            didInstallStatusIcon = false
         }
 
         if prefs.isGlobalHotKeysEnabled {
@@ -346,15 +346,15 @@ final class DesktopMenuBarController: NSObject {
         }
         self.statusItem = item
         lastAppliedTitle = "__created__"
-        lastAppliedPlayingIcon = nil
+        didInstallStatusIcon = true
     }
 
     private func updateStatusButtonAppearance(playbackElapsed: TimeInterval? = nil, force: Bool = false) {
         guard let button = statusItem?.button, let model = appModel else { return }
         let isPlaying = model.player.isPlaying
-        if force || lastAppliedPlayingIcon != isPlaying {
-            button.image = Self.makeTemplateStatusIcon(isPlaying: isPlaying)
-            lastAppliedPlayingIcon = isPlaying
+        if force || !didInstallStatusIcon || button.image == nil {
+            button.image = Self.makeTemplateStatusIcon()
+            didInstallStatusIcon = true
         }
 
         let prefs = DesktopMenuBarPreferences.shared
@@ -498,6 +498,7 @@ final class DesktopMenuBarController: NSObject {
         let rootView = DesktopMenuBarMiniPlayerView(closePopover: { [weak self] in
             self?.popover.performClose(nil)
         })
+        .environment(\.locale, AppLocalization.shared.language.locale)
         .environment(model)
         .environmentObject(model.session)
         .environmentObject(model.catalog)
@@ -506,23 +507,82 @@ final class DesktopMenuBarController: NSObject {
         .environmentObject(model.lyricsPrefs)
         .environmentObject(model.artwork)
 
-        popover.contentViewController = NSHostingController(rootView: rootView)
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
+        popover.contentSize = NSSize(width: 404, height: 312)
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// Draws a clean 18×18 monochrome template icon (`isTemplate = true`) so macOS adapts it to light/dark menu bars.
-    private static func makeTemplateStatusIcon(isPlaying: Bool = false) -> NSImage {
-        let symbolName = isPlaying ? "waveform.circle.fill" : "music.note.circle"
-        if let sys = NSImage(systemSymbolName: symbolName, accessibilityDescription: "汽水音乐") {
-            let config = NSImage.SymbolConfiguration(pointSize: 14.5, weight: .semibold)
-            let configured = sys.withSymbolConfiguration(config) ?? sys
-            configured.isTemplate = true
-            return configured
+    /// Cached 18×18 vector monochrome Qishui Music App Icon (`isTemplate = true`) for the macOS Menu Bar.
+    /// Always remains visible whether playing, paused, or idle, and adapts automatically to light/dark menu bars.
+    private static let cachedTemplateStatusIcon: NSImage = {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+
+            let s: CGFloat = 15.2 / 680.0
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: 9.0 + (x - 492.0) * s, y: 9.0 + (y - 518.0) * s)
+            }
+
+            let cx: CGFloat = 488.0
+            let cy: CGFloat = 640.0
+            let r: CGFloat = 216.0
+            let rHole: CGFloat = 56.0
+
+            let path = CGMutablePath()
+            // Exact Qishui vinyl-note outer contour (1024-grid coordinates mapped to 18x18pt)
+            path.move(to: pt(420.0, 180.0))
+            path.addLine(to: pt(586.0, 180.0))
+            path.addLine(to: pt(694.75, 615.0))
+            path.addLine(to: pt(820.0, 615.0))
+            path.addLine(to: pt(582.0, 680.0))
+            path.addLine(to: pt(700.26, 680.0))
+
+            let center = pt(cx, cy)
+            let radius = r * s
+            let aRightBot = atan2(680.0 - cy, 700.26 - cx)
+            let aLeftBot  = atan2(650.0 - cy, 272.23 - cx)
+            path.addArc(center: center, radius: radius, startAngle: aRightBot, endAngle: aLeftBot, clockwise: false)
+
+            path.addLine(to: pt(164.0, 650.0))
+            path.addLine(to: pt(408.0, 585.0))
+            path.addLine(to: pt(279.12, 585.0))
+
+            let aLeftTop = atan2(585.0 - cy, 279.12 - cx)
+            let aStemTop = atan2(424.13 - cy, 481.03 - cx)
+            path.addArc(center: center, radius: radius, startAngle: aLeftTop, endAngle: aStemTop, clockwise: false)
+            path.closeSubpath()
+
+            // Center vinyl spindle aperture (cut out via even-odd fill)
+            path.addEllipse(in: CGRect(
+                x: center.x - rHole * s,
+                y: center.y - rHole * s,
+                width: rHole * 2 * s,
+                height: rHole * 2 * s
+            ))
+
+            // Cantilevered split-beam flag
+            path.move(to: pt(614.0, 180.0))
+            path.addLine(to: pt(750.0, 180.0))
+            path.addLine(to: pt(790.0, 340.0))
+            path.addLine(to: pt(654.0, 340.0))
+            path.closeSubpath()
+
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath(using: .evenOdd)
+            return true
         }
-        let fallback = NSImage(size: NSSize(width: 18, height: 18))
-        fallback.isTemplate = true
-        return fallback
+        img.isTemplate = true
+        img.accessibilityDescription = "汽水音乐"
+        return img
+    }()
+
+    private static func makeTemplateStatusIcon() -> NSImage {
+        cachedTemplateStatusIcon
     }
 
     // MARK: - Carbon Global Media Hotkeys (Customizable via `DesktopMenuBarPreferences`)
@@ -860,7 +920,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 }
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Menu {
                     ForEach(QishuiAudioEffect.allCases) { preset in
                         Button {
@@ -876,7 +936,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                     }
                 } label: {
                     Label(player.audioEffect.displayTitle, systemImage: "waveform.badge.magnifyingglass")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .lineLimit(1)
                 }
                 .menuStyle(.borderlessButton)
@@ -900,14 +960,14 @@ private struct DesktopMenuBarMiniPlayerView: View {
                         player.sleepTimerStatusLabel ?? tr("定时"),
                         systemImage: player.sleepTimerOption == .off ? "moon.zzz" : "moon.zzz.fill"
                     )
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 11))
                     .lineLimit(1)
                     .foregroundStyle(player.sleepTimerOption == .off ? Color.secondary : MusicTint.accent)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: true, vertical: false)
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
 
                 Button {
                     mbPrefs.showsLyricsInMenuBar.toggle()
@@ -939,9 +999,11 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 .buttonStyle(.plain)
                 .help(tr("打开或关闭悬浮桌面歌词"))
             }
+            .frame(maxWidth: .infinity)
         }
-        .padding(14)
-        .frame(width: 356)
+        .frame(width: 372)
+        .padding(16)
+        .frame(width: 404)
     }
 
     private func clock(_ time: TimeInterval) -> String {

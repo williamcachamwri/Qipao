@@ -2,8 +2,11 @@ import AppKit
 import SwiftUI
 
 enum DesktopMainWindowMetrics {
-    static let minimumContentWidth: CGFloat = 980
-    static let minimumContentHeight: CGFloat = 540
+    /// Minimum window frame matching Screenshot 4 (`1085 × 651` pt) — window cannot shrink below this horizontally or vertically.
+    static let minimumWindowWidth: CGFloat = 1_085
+    static let minimumWindowHeight: CGFloat = 651
+    static let minimumContentWidth: CGFloat = 1_085
+    static let minimumContentHeight: CGFloat = 613
     /// Music 1.6.6 grows the ordinary window by exactly 258 points before
     /// mounting the lyrics/up-next inspector.
     static let playerSidePanelWidth: CGFloat = 258
@@ -11,6 +14,13 @@ enum DesktopMainWindowMetrics {
     static let presentationAnimation: Animation = .easeInOut(
         duration: presentationDuration
     )
+
+    static func minimumWindowWidth(
+        isPlayerSidePanelPresented: Bool
+    ) -> CGFloat {
+        minimumWindowWidth
+            + (isPlayerSidePanelPresented ? playerSidePanelWidth : 0)
+    }
 
     static func minimumContentWidth(
         isPlayerSidePanelPresented: Bool
@@ -216,20 +226,13 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
             var targetFrame = window.frame
             targetFrame.origin.x -= adjustment.originX
             targetFrame.size.width -= adjustment.width
-
-            let minimumContentRect = NSRect(
-                origin: .zero,
-                size: NSSize(
-                    width: DesktopMainWindowMetrics.minimumContentWidth,
-                    height: DesktopMainWindowMetrics.minimumContentHeight
-                )
-            )
-            let minimumFrameWidth = window.frameRect(
-                forContentRect: minimumContentRect
-            ).width
             targetFrame.size.width = max(
                 targetFrame.width,
-                minimumFrameWidth
+                DesktopMainWindowMetrics.minimumWindowWidth
+            )
+            targetFrame.size.height = max(
+                targetFrame.height,
+                DesktopMainWindowMetrics.minimumWindowHeight
             )
 
             // Clear the adjustment before `setFrame` starts a synchronous
@@ -242,26 +245,46 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
         private func applyMinimumContentSize() {
             guard let window = installedWindow else { return }
 
-            let requestedWidth = DesktopMainWindowMetrics.minimumContentWidth(
+            let requestedWinWidth = DesktopMainWindowMetrics.minimumWindowWidth(
                 isPlayerSidePanelPresented: requestedPresentation
             )
-            let availableWidth = window.screen.map { screen in
-                window.contentRect(forFrameRect: screen.visibleFrame).width
-            }
-            let minimumWidth = min(
-                requestedWidth,
-                max(
-                    DesktopMainWindowMetrics.minimumContentWidth,
-                    availableWidth ?? requestedWidth
-                )
-            )
+            let availableWinWidth = window.screen?.visibleFrame.width ?? requestedWinWidth
+            let availableWinHeight = window.screen?.visibleFrame.height ?? DesktopMainWindowMetrics.minimumWindowHeight
 
-            let minimumContentSize = NSSize(
-                width: minimumWidth,
-                height: DesktopMainWindowMetrics.minimumContentHeight
+            let minWinWidth = min(requestedWinWidth, availableWinWidth)
+            let minWinHeight = min(DesktopMainWindowMetrics.minimumWindowHeight, availableWinHeight)
+            let minWinSize = NSSize(width: minWinWidth, height: minWinHeight)
+
+            if window.minSize != minWinSize {
+                window.minSize = minWinSize
+            }
+
+            let minContentRect = window.contentRect(forFrameRect: NSRect(origin: .zero, size: minWinSize))
+            let minContentSize = NSSize(
+                width: max(minContentRect.width, minWinWidth),
+                height: max(minContentRect.height, DesktopMainWindowMetrics.minimumContentHeight)
             )
-            guard window.contentMinSize != minimumContentSize else { return }
-            window.contentMinSize = minimumContentSize
+            if window.contentMinSize != minContentSize {
+                window.contentMinSize = minContentSize
+            }
+
+            if !window.styleMask.contains(.fullScreen) {
+                var clampedFrame = window.frame
+                var needsResize = false
+                if clampedFrame.width < minWinWidth - 0.5 {
+                    clampedFrame.size.width = minWinWidth
+                    needsResize = true
+                }
+                if clampedFrame.height < minWinHeight - 0.5 {
+                    let deltaH = minWinHeight - clampedFrame.height
+                    clampedFrame.origin.y -= deltaH
+                    clampedFrame.size.height = minWinHeight
+                    needsResize = true
+                }
+                if needsResize {
+                    setFrame(clampedFrame, on: window)
+                }
+            }
         }
 
         private func setFrame(_ frame: NSRect, on window: NSWindow) {

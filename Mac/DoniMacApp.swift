@@ -27,7 +27,7 @@ struct QishuiMacApp: App {
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .windowToolbarLabelStyle(fixed: .iconOnly)
-        .defaultSize(width: 1_272, height: 680)
+        .defaultSize(width: 1_085, height: 651)
         .commands {
             DesktopCommands(model: model)
         }

@@ -30,11 +30,11 @@ struct DesktopSettingsView: View {
                     .padding(.bottom, 28)
 
                 tabContent(for: ui.settingsTab)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 36)
             .padding(.top, 26)
-            .padding(.bottom, 44)
+            .padding(.bottom, 56)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .environment(\.locale, activeLang.locale)

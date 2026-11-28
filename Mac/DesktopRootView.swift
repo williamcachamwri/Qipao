@@ -22,6 +22,10 @@ struct DesktopRootView: View {
         let activeLang = AppLocalization.shared.language
 
         content
+            .frame(
+                minWidth: DesktopMainWindowMetrics.minimumContentWidth,
+                minHeight: DesktopMainWindowMetrics.minimumContentHeight
+            )
             .environment(\.locale, activeLang.locale)
             .containerBackground(
                 session.isAuthorized ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.thickMaterial),
