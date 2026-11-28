@@ -186,7 +186,7 @@ final class TunedAudioSongEngine: SongEngine {
 
     private var playbackClock: AudioNodePlaybackClock
     private var scheduleGeneration: UInt64 = 0
-    private var configChangeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var configChangeObserver: NSObjectProtocol?
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
     private let measuredLoudnessGainDB: Float
