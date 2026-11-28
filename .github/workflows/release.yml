@@ -20,6 +20,7 @@ jobs:
     runs-on: macos-15
     env:
       CI: "true"
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,9 +57,24 @@ jobs:
         run: |
           chmod +x Scripts/bump-version.sh Scripts/generate-appcast.sh Scripts/generate-release-notes.sh
           ./Scripts/bump-version.sh "${{ steps.meta.outputs.version }}"
-          XCODE_MAJOR="$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)"
-          if [[ "${XCODE_MAJOR:-16}" -lt 26 ]]; then
-            perl -0777 -pi -e 's/\n\s*- path: Icon\/AppIcon\.icon\n\s*buildPhase: resources\n\s*type: file//g' project.yml
+          MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+          if [[ "${MACOS_MAJOR:-15}" -lt 26 ]]; then
+            ICONSET="Shared/Assets.xcassets/AppIcon.appiconset"
+            mkdir -p "$ICONSET"
+            cp Docs/qipao.png "$ICONSET/icon_1024.png"
+            cat > "$ICONSET/Contents.json" <<'JSON'
+          {
+            "images" : [
+              { "filename" : "icon_1024.png", "idiom" : "mac", "scale" : "2x", "size" : "512x512" }
+            ],
+            "info" : { "author" : "xcode", "version" : 1 }
+          }
+          JSON
+            python3 -c '
+          p = "project.yml"
+          t = open(p).read().replace("      - path: Icon/AppIcon.icon\n        buildPhase: resources\n        type: file\n", "")
+          open(p, "w").write(t)
+          '
             xcodegen generate --quiet
           fi
           xcodebuild \
