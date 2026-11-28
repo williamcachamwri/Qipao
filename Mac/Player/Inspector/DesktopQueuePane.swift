@@ -131,8 +131,8 @@ struct DesktopQueuePane: View {
         .overlay {
             Capsule().stroke(.primary.opacity(0.07), lineWidth: 0.5)
         }
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(isSelected ? "已开启" : "已关闭"))
+        .accessibilityLabel(Text(tr(title)))
+        .accessibilityValue(Text(tr(isSelected ? "已开启" : "已关闭")))
         .animation(.easeInOut(duration: 0.18), value: isSelected)
     }
 
@@ -143,7 +143,7 @@ struct DesktopQueuePane: View {
                     header
 
                     if upcoming.isEmpty {
-                        Text("待播队列为空")
+                        Text(tr("待播队列为空"))
                             .font(.system(size: 15))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity,
@@ -167,7 +167,7 @@ struct DesktopQueuePane: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("接下来播放")
+                Text(tr("接下来播放"))
                     .font(.system(size: 15, weight: .bold))
                 if let performer = player.current?.displayPerformer, !performer.isEmpty {
                     Text(localized("来自：%@", performer))
@@ -179,7 +179,7 @@ struct DesktopQueuePane: View {
 
             Spacer()
 
-            Button("清空") {
+            Button(tr("清空")) {
                 player.remove(at: IndexSet(upcoming.map(\.offset)))
             }
             .buttonStyle(.plain)
@@ -248,8 +248,8 @@ struct DesktopQueueRow: View {
             .buttonStyle(.plain)
 
             Menu {
-                Button("立即播放", systemImage: "play.fill") { player.play(at: offset) }
-                Button("从队列移除", systemImage: "minus.circle", role: .destructive) {
+                Button(tr("立即播放"), systemImage: "play.fill") { player.play(at: offset) }
+                Button(tr("从队列移除"), systemImage: "minus.circle", role: .destructive) {
                     player.remove(at: IndexSet(integer: offset))
                 }
             } label: {

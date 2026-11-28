@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Search category supported by `GET /luna/pc/search/{search_type}`.
 public enum QishuiSearchType: String, CaseIterable, Identifiable, Sendable {
@@ -12,11 +13,11 @@ public enum QishuiSearchType: String, CaseIterable, Identifiable, Sendable {
 
     public var displayTitle: String {
         switch self {
-        case .all: return "综合"
-        case .track: return "单曲"
-        case .playlist: return "歌单"
-        case .album: return "专辑"
-        case .artist: return "歌手"
+        case .all: return QishuiL10n.s("综合")
+        case .track: return QishuiL10n.s("单曲")
+        case .playlist: return QishuiL10n.s("歌单")
+        case .album: return QishuiL10n.s("专辑")
+        case .artist: return QishuiL10n.s("歌手")
         }
     }
 }

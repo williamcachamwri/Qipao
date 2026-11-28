@@ -130,7 +130,7 @@ struct DesktopBottomPlayer: View {
                         .font(.caption)
                         .lineLimit(1)
                     Spacer()
-                    Button("重试") { player.retry() }
+                    Button(tr("重试")) { player.retry() }
                         .controlSize(.small)
                 }
                 .padding(.horizontal, 18)
@@ -198,7 +198,7 @@ struct DesktopBottomPlayer: View {
                 )
         }
         .buttonStyle(.plain)
-        .help("汽水音效与副歌巡航")
+        .help(tr("汽水音效与副歌巡航"))
         .popover(isPresented: $showsEffectPopover, arrowEdge: .top) {
             QishuiAudioEffectPopover()
                 .environmentObject(player)
@@ -236,7 +236,7 @@ struct DesktopBottomPlayer: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .help("音质详情、倍速与音频输出设备")
+        .help(tr("音质详情、倍速与音频输出设备"))
         .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
             QishuiSoundQualityPopover()
                 .environment(model)
@@ -251,6 +251,7 @@ struct DesktopBottomPlayer: View {
         title: String
     ) -> some View {
         let isSelected = model.ui.inspector == destination
+        let localizedTitle = tr(title)
 
         return Button {
             model.ui.toggleInspector(destination)
@@ -262,7 +263,7 @@ struct DesktopBottomPlayer: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(Text(title))
+        .help(localizedTitle)
+        .accessibilityLabel(Text(localizedTitle))
     }
 }

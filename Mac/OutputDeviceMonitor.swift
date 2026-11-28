@@ -85,8 +85,8 @@ enum OutputDeviceMonitor {
         if let hit = cachedOutputDevices.first(where: \.isCurrentDefault) {
             return hit.name
         }
-        guard let cur = cachedDefaultID else { return "系统默认输出" }
-        return deviceName(cur) ?? "系统默认输出"
+        guard let cur = cachedDefaultID else { return tr("系统默认输出") }
+        return deviceName(cur) ?? tr("系统默认输出")
     }
 
     static func availableOutputDevices() -> [AudioOutputDeviceItem] {

@@ -1,5 +1,6 @@
 import AppKit
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
@@ -27,7 +28,7 @@ struct DesktopCommentsPane: View {
         case latest = 1
 
         var id: Int { rawValue }
-        var label: String { self == .hot ? "最热" : "最新" }
+        var label: String { tr(self == .hot ? "最热" : "最新") }
     }
 
     // Level-1 state
@@ -61,6 +62,7 @@ struct DesktopCommentsPane: View {
     private static let maxCommentLength = 280
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(spacing: 0) {
             header
 
@@ -112,7 +114,7 @@ struct DesktopCommentsPane: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("\(Self.formatAbbreviatedCount(max(parent.countReply, level2Replies.count))) 条回复")
+                        Text(tr("\(Self.formatAbbreviatedCount(max(parent.countReply, level2Replies.count))) 条回复"))
                             .font(.system(size: 14, weight: .bold))
                     }
                     .contentShape(.rect)
@@ -120,10 +122,12 @@ struct DesktopCommentsPane: View {
                 .buttonStyle(.plain)
             } else {
                 HStack(spacing: 2) {
-                    Text("评论")
+                    Text(tr("评论"))
                         .font(.system(size: 14.5, weight: .bold))
                     if totalCount > 0 {
-                        Text("（\(Self.formatAbbreviatedCount(totalCount))）")
+                        Text(AppLocalization.shared.language == .en
+                            ? " (\(Self.formatAbbreviatedCount(totalCount)))"
+                            : "（\(Self.formatAbbreviatedCount(totalCount))）")
                             .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -166,7 +170,7 @@ struct DesktopCommentsPane: View {
         if isLoading && comments.isEmpty {
             VStack(spacing: 10) {
                 ProgressView()
-                Text("正在加载评论…")
+                Text(tr("正在加载评论…"))
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
             }
@@ -181,7 +185,7 @@ struct DesktopCommentsPane: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
-                Button("重试") {
+                Button(tr("重试")) {
                     Task { await reloadForCurrentTrack() }
                 }
                 .buttonStyle(.bordered)
@@ -193,7 +197,7 @@ struct DesktopCommentsPane: View {
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(.system(size: 28))
                     .foregroundStyle(.tertiary)
-                Text("暂无评论，快来抢沙发吧")
+                Text(tr("暂无评论，快来抢沙发吧"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
@@ -247,7 +251,7 @@ struct DesktopCommentsPane: View {
                                 if isLoading {
                                     ProgressView().controlSize(.mini)
                                 }
-                                Text(isLoading ? "加载中…" : "加载更多")
+                                Text(tr(isLoading ? "加载中…" : "加载更多"))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(MusicTint.accent)
                             }
@@ -284,14 +288,14 @@ struct DesktopCommentsPane: View {
                     if isLoadingLevel2 && level2Replies.isEmpty {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在加载回复…")
+                            Text(tr("正在加载回复…"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 24)
                     } else if level2Replies.isEmpty {
-                        Text("暂无更多回复")
+                        Text(tr("暂无更多回复"))
                             .font(.system(size: 12.5))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
@@ -321,7 +325,7 @@ struct DesktopCommentsPane: View {
                                     if isLoadingLevel2 {
                                         ProgressView().controlSize(.mini)
                                     }
-                                    Text(isLoadingLevel2 ? "加载中…" : "加载更多回复")
+                                    Text(tr(isLoadingLevel2 ? "加载中…" : "加载更多回复"))
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(MusicTint.accent)
                                 }
@@ -352,7 +356,7 @@ struct DesktopCommentsPane: View {
         let isQuoted = activeQuotedComment?.id == item.id
         let isExpanded = expandedCommentIDs.contains(item.id)
         let shouldCollapse = !isExpanded && item.content.count > 180
-        let replyPrefix = item.replyTo.map { "回复 @\($0.authorName)：" } ?? ""
+        let replyPrefix = item.replyTo.map { tr("回复 @\($0.authorName)：") } ?? ""
 
         return HStack(alignment: .top, spacing: 10) {
             Button {
@@ -420,7 +424,7 @@ struct DesktopCommentsPane: View {
                                     .background(MusicTint.accent.opacity(0.11), in: .capsule)
                                 }
                                 .buttonStyle(.plain)
-                                .help("查看被提及用户主页")
+                                .help(tr("查看被提及用户主页"))
                             }
                         }
                     }
@@ -466,7 +470,7 @@ struct DesktopCommentsPane: View {
                     }
 
                     if shouldCollapse {
-                        Button("展开") {
+                        Button(tr("展开")) {
                             expandedCommentIDs.insert(item.id)
                         }
                         .buttonStyle(.plain)
@@ -474,7 +478,7 @@ struct DesktopCommentsPane: View {
                         .foregroundStyle(.secondary)
                     }
 
-                    Button(isQuoted ? "取消回复" : "回复") {
+                    Button(tr(isQuoted ? "取消回复" : "回复")) {
                         if isQuoted {
                             clearQuote()
                         } else {
@@ -486,7 +490,7 @@ struct DesktopCommentsPane: View {
                     .foregroundStyle(isQuoted ? MusicTint.accent : .secondary)
 
                     if canDelete(item) {
-                        Button("删除") {
+                        Button(tr("删除")) {
                             Task { await deleteComment(item, parentComment: parentComment, replyTarget: replyTarget) }
                         }
                         .buttonStyle(.plain)
@@ -521,11 +525,11 @@ struct DesktopCommentsPane: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help(item.isDigged ? "取消点赞" : "点赞")
+            .help(tr(item.isDigged ? "取消点赞" : "点赞"))
         }
         .padding(.vertical, 2)
         .contextMenu {
-            Button(isQuoted ? "取消回复" : "回复 @\(item.authorName)", systemImage: "arrowshape.turn.up.left") {
+            Button(isQuoted ? tr("取消回复") : tr("回复 @\(item.authorName)"), systemImage: "arrowshape.turn.up.left") {
                 if isQuoted {
                     clearQuote()
                 } else {
@@ -533,17 +537,17 @@ struct DesktopCommentsPane: View {
                 }
             }
             if !item.content.isEmpty {
-                Button("复制评论", systemImage: "doc.on.doc") {
+                Button(tr("复制评论"), systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(item.content, forType: .string)
                     catalog.showToast("已复制评论内容")
                 }
             }
-            Button("查看「\(item.authorName)」主页", systemImage: "person.crop.circle") {
+            Button(tr("查看「\(item.authorName)」主页"), systemImage: "person.crop.circle") {
                 navigateToAuthor(of: item)
             }
             if let imgs = item.imageList, !imgs.isEmpty {
-                Button("查看评论配图", systemImage: "photo") {
+                Button(tr("查看评论配图"), systemImage: "photo") {
                     DesktopCommentImagePreviewController.shared.present(
                         images: imgs,
                         initialIndex: 0,
@@ -553,15 +557,15 @@ struct DesktopCommentsPane: View {
             }
             Divider()
             if canDelete(item) {
-                Button("删除评论", systemImage: "trash", role: .destructive) {
+                Button(tr("删除评论"), systemImage: "trash", role: .destructive) {
                     Task { await deleteComment(item, parentComment: parentComment, replyTarget: replyTarget) }
                 }
             } else {
-                Button("举报评论…", systemImage: "exclamationmark.bubble") {
+                Button(tr("举报评论…"), systemImage: "exclamationmark.bubble") {
                     reportingComment = item
                 }
                 if let authorID = item.user?.id, !authorID.isEmpty, authorID != session.profile?.id {
-                    Button("拉黑「@\(item.authorName)」", systemImage: "hand.raised.slash", role: .destructive) {
+                    Button(tr("拉黑「@\(item.authorName)」"), systemImage: "hand.raised.slash", role: .destructive) {
                         let targetName = item.authorName
                         Task {
                             await catalog.setAccountBlocked(id: authorID, itemType: "user", name: targetName, blocked: true)
@@ -583,7 +587,7 @@ struct DesktopCommentsPane: View {
                     .fill(Color.secondary.opacity(0.35))
                     .frame(width: 16, height: 1)
 
-                Text("展开 \(Self.formatAbbreviatedCount(comment.countReply)) 条回复")
+                Text(tr("展开 \(Self.formatAbbreviatedCount(comment.countReply)) 条回复"))
                     .font(.system(size: 11.5, weight: .medium))
 
                 Image(systemName: "chevron.down")
@@ -603,12 +607,22 @@ struct DesktopCommentsPane: View {
 
     private var effectivePlaceholder: String {
         if let quoted = activeQuotedComment {
-            return "回复 @\(quoted.authorName)"
+            return tr("回复 @\(quoted.authorName)")
         }
         if let parent = activeReplyParent {
-            return "回复 @\(parent.authorName)"
+            return tr("回复 @\(parent.authorName)")
         }
-        return promptPlaceholder.isEmpty ? "说点什么…" : promptPlaceholder
+        if promptPlaceholder.isEmpty || promptPlaceholder == "说点什么…" {
+            return tr("说点什么…")
+        }
+        if AppLocalization.shared.language == .en {
+            let translated = tr(promptPlaceholder)
+            if translated == promptPlaceholder {
+                return tr("说点什么…")
+            }
+            return translated
+        }
+        return tr(promptPlaceholder)
     }
 
     private func composerBar(trackID: String) -> some View {
@@ -622,21 +636,34 @@ struct DesktopCommentsPane: View {
             if !pendingImages.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(pendingImages) { pending in
+                    ForEach(pendingImages) { pending in
                             ZStack(alignment: .topTrailing) {
-                                DesktopArtworkView(url: pending.localPreviewURL, side: 48, cornerRadius: 7)
-                                    .frame(width: 48, height: 48)
-                                    .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                                Button {
+                                    DesktopCommentImagePreviewController.shared.present(
+                                        images: pendingImages.map { QishuiCommentImage(localFileURL: $0.localPreviewURL) },
+                                        initialIndex: pendingImages.firstIndex(where: { $0.id == pending.id }) ?? 0,
+                                        authorName: session.profile?.displayName ?? tr("我")
+                                    )
+                                } label: {
+                                    DesktopArtworkView(url: pending.localPreviewURL, side: 48, cornerRadius: 7)
+                                        .frame(width: 48, height: 48)
+                                        .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.7)
+                                        }
+                                }
+                                .buttonStyle(.plain)
 
                                 Button {
                                     pendingImages.removeAll { $0.id == pending.id }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(.white, .black.opacity(0.65))
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(.white, .black.opacity(0.72))
                                 }
                                 .buttonStyle(.plain)
-                                .offset(x: 4, y: -4)
+                                .offset(x: 5, y: -5)
                             }
                         }
                     }
@@ -649,7 +676,7 @@ struct DesktopCommentsPane: View {
             if let quoted = activeQuotedComment {
                 HStack(spacing: 6) {
                     QishuiRichCommentText(
-                        prefix: "回复 @\(quoted.authorName)：",
+                        prefix: tr("回复 @\(quoted.authorName)："),
                         content: quoted.content,
                         textExtra: quoted.textExtra,
                         fontSize: 11.5,
@@ -668,7 +695,7 @@ struct DesktopCommentsPane: View {
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
-                    .help("取消回复")
+                    .help(tr("取消回复"))
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
@@ -702,12 +729,12 @@ struct DesktopCommentsPane: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(pendingImages.count >= 3)
-                    .help("添加评论图片（右键可从剪贴板粘贴图片）")
+                    .help(tr("添加评论图片（右键可从剪贴板粘贴图片）"))
                     .contextMenu {
-                        Button("从文件选择图片…", systemImage: "photo") {
+                        Button(tr("从文件选择图片…"), systemImage: "photo") {
                             pickCommentImageFromDisk()
                         }
-                        Button("粘贴剪贴板图片", systemImage: "doc.on.clipboard") {
+                        Button(tr("粘贴剪贴板图片"), systemImage: "doc.on.clipboard") {
                             pasteCommentImageFromClipboard()
                         }
                     }
@@ -722,7 +749,7 @@ struct DesktopCommentsPane: View {
                             .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
-                    .help("选择表情")
+                    .help(tr("选择表情"))
                     .popover(isPresented: $isEmojiPopoverPresented, arrowEdge: .top) {
                         QishuiEmojiPickerPopover { emoji in
                             composerText.append(emoji.token)
@@ -756,10 +783,20 @@ struct DesktopCommentsPane: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(trimmedEmpty || remaining < 0 || isSending)
-                .help("发送评论")
+                .help(tr("发送评论"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            var added = false
+            for url in urls where pendingImages.count < 3 {
+                if let nsImg = NSImage(contentsOf: url) {
+                    appendPendingNSImage(nsImg)
+                    added = true
+                }
+            }
+            return added
         }
     }
 
@@ -906,8 +943,8 @@ struct DesktopCommentsPane: View {
     private func pickCommentImageFromDisk() {
         guard pendingImages.count < 3 else { return }
         let panel = NSOpenPanel()
-        panel.title = "选择评论配图"
-        panel.prompt = "添加"
+        panel.title = tr("选择评论配图")
+        panel.prompt = tr("添加")
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image]
@@ -930,7 +967,22 @@ struct DesktopCommentsPane: View {
     }
 
     private func appendPendingNSImage(_ image: NSImage) {
-        guard let tiff = image.tiffRepresentation,
+        guard pendingImages.count < 3 else { return }
+        let maxEdge: CGFloat = 1920
+        let targetImage: NSImage = {
+            let sz = image.size
+            guard max(sz.width, sz.height) > maxEdge, sz.width > 0, sz.height > 0 else { return image }
+            let scale = maxEdge / max(sz.width, sz.height)
+            let newSize = NSSize(width: (sz.width * scale).rounded(), height: (sz.height * scale).rounded())
+            let resized = NSImage(size: newSize)
+            resized.lockFocus()
+            NSGraphicsContext.current?.imageInterpolation = .high
+            image.draw(in: NSRect(origin: .zero, size: newSize), from: .zero, operation: .copy, fraction: 1.0)
+            resized.unlockFocus()
+            return resized
+        }()
+
+        guard let tiff = targetImage.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.88]) else {
             return
@@ -939,9 +991,44 @@ struct DesktopCommentsPane: View {
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let localURL = tempDir.appendingPathComponent("\(UUID().uuidString).jpg")
         try? jpeg.write(to: localURL, options: .atomic)
-        let w = max(rep.pixelsWide, Int(image.size.width))
-        let h = max(rep.pixelsHigh, Int(image.size.height))
+        // Warm both CoverArtwork (`file://` thumbnail) and Lightbox full-res cache for 0ms instant preview!
+        _ = CoverArtwork.shared.cachedImage(forURL: localURL, side: 64)
+        if let diskNSImage = NSImage(data: jpeg) {
+            DesktopCommentImagePreviewController.imageCache.setObject(diskNSImage, forKey: localURL as NSURL)
+            DesktopCommentImagePreviewController.dataCache.setObject(jpeg as NSData, forKey: localURL as NSURL)
+        }
+        let w = max(rep.pixelsWide, max(1, Int(targetImage.size.width)))
+        let h = max(rep.pixelsHigh, max(1, Int(targetImage.size.height)))
         pendingImages.append(QishuiPendingCommentImage(data: jpeg, width: w, height: h, localPreviewURL: localURL))
+    }
+
+    private static func prefetchCommentMedia(_ list: [QishuiComment]) {
+        var avatarURLs: [URL] = []
+        var photoURLs: [URL] = []
+        for item in list {
+            if let av = item.authorAvatarURL { avatarURLs.append(av) }
+            if let imgs = item.imageList {
+                for img in imgs {
+                    if let p = img.previewURL ?? img.fullSizeURL { photoURLs.append(p) }
+                }
+            }
+            if let replies = item.replyComments {
+                for r in replies.prefix(3) {
+                    if let av = r.authorAvatarURL { avatarURLs.append(av) }
+                    if let imgs = r.imageList {
+                        for img in imgs {
+                            if let p = img.previewURL ?? img.fullSizeURL { photoURLs.append(p) }
+                        }
+                    }
+                }
+            }
+        }
+        if !avatarURLs.isEmpty {
+            CoverArtwork.shared.prefetchURLs(avatarURLs, side: 28)
+        }
+        if !photoURLs.isEmpty {
+            CoverArtwork.shared.prefetchURLs(photoURLs, side: 128)
+        }
     }
 
     private func reloadForCurrentTrack() async {
@@ -953,17 +1040,21 @@ struct DesktopCommentsPane: View {
         expandedCommentIDs = []
         closeReplyThread()
         guard let track = player.current, !track.uniqueId.hasPrefix("local:") else { return }
+        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
 
         isLoading = true
         defer { isLoading = false }
         do {
             let resp = try await catalog.commentService.listComments(
                 trackID: track.uniqueId,
+                groupType: groupType,
                 count: 20,
                 sortType: sortMode.rawValue
             )
             guard !Task.isCancelled else { return }
-            comments = resp.comments ?? []
+            let fetched = resp.comments ?? []
+            comments = fetched
+            Self.prefetchCommentMedia(fetched)
             totalCount = resp.count ?? comments.count
             catalog.updateCachedCommentCount(for: track.uniqueId, count: totalCount)
             cursor = resp.cursor ?? ""
@@ -981,10 +1072,12 @@ struct DesktopCommentsPane: View {
 
     private func loadMoreComments() async {
         guard let track = player.current, !isLoading, hasMore else { return }
+        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
         isLoading = true
         defer { isLoading = false }
         guard let resp = try? await catalog.commentService.listComments(
             trackID: track.uniqueId,
+            groupType: groupType,
             cursor: cursor,
             count: 20,
             sortType: sortMode.rawValue
@@ -992,12 +1085,14 @@ struct DesktopCommentsPane: View {
         let existing = Set(comments.map(\.id))
         let fresh = (resp.comments ?? []).filter { !existing.contains($0.id) }
         comments.append(contentsOf: fresh)
+        Self.prefetchCommentMedia(fresh)
         cursor = resp.cursor ?? ""
         hasMore = resp.hasMore ?? false
     }
 
     private func openReplyThread(for parent: QishuiComment) async {
         guard let track = player.current else { return }
+        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
         clearQuote()
         activeReplyParent = parent
         level2Replies = parent.replyComments ?? []
@@ -1010,12 +1105,14 @@ struct DesktopCommentsPane: View {
             let resp = try await catalog.commentService.listReplies(
                 commentID: parent.id,
                 trackID: track.uniqueId,
+                groupType: groupType,
                 cursor: "",
                 count: 20
             )
             guard activeReplyParent?.id == parent.id else { return }
             if let fetched = resp.replyInfos, !fetched.isEmpty {
                 level2Replies = fetched
+                Self.prefetchCommentMedia(fetched)
             }
             level2Cursor = resp.cursor ?? ""
             level2HasMore = resp.hasMore ?? false
@@ -1029,17 +1126,20 @@ struct DesktopCommentsPane: View {
               let parent = activeReplyParent,
               !isLoadingLevel2,
               level2HasMore else { return }
+        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
         isLoadingLevel2 = true
         defer { isLoadingLevel2 = false }
         guard let resp = try? await catalog.commentService.listReplies(
             commentID: parent.id,
             trackID: track.uniqueId,
+            groupType: groupType,
             cursor: level2Cursor,
             count: 20
         ) else { return }
         let existing = Set(level2Replies.map(\.id))
         let fresh = (resp.replyInfos ?? []).filter { !existing.contains($0.id) }
         level2Replies.append(contentsOf: fresh)
+        Self.prefetchCommentMedia(fresh)
         level2Cursor = resp.cursor ?? ""
         level2HasMore = resp.hasMore ?? false
     }
@@ -1079,16 +1179,27 @@ struct DesktopCommentsPane: View {
         let targetParentID = quoteParentComment?.id ?? activeReplyParent?.id
         let targetReply = quoteTargetReply
         let attachments = pendingImages
+        let groupType = QishuiCommentService.groupType(
+            forMediaType: player.current?.qishuiMediaType ?? "track"
+        )
 
-        guard let created = try? await catalog.commentService.createComment(
-            trackID: trackID,
-            text: trimmed,
-            attachedImages: attachments,
-            replyToCommentID: targetParentID,
-            replyToReply: targetReply,
-            author: session.profile
-        ) else {
-            catalog.showToast("评论发布失败，请稍后重试")
+        let created: QishuiComment
+        do {
+            guard let postResult = try await catalog.commentService.createComment(
+                trackID: trackID,
+                groupType: groupType,
+                text: trimmed,
+                attachedImages: attachments,
+                replyToCommentID: targetParentID,
+                replyToReply: targetReply,
+                author: session.profile
+            ) else {
+                catalog.showToast("评论发布失败，请稍后重试")
+                return
+            }
+            created = postResult
+        } catch {
+            catalog.showToast(error.localizedDescription.isEmpty ? "评论发布失败，请稍后重试" : error.localizedDescription)
             return
         }
 
@@ -1193,13 +1304,13 @@ struct DesktopCommentsPane: View {
 
         let rel: String
         if minutes < 1 {
-            rel = "刚刚"
+            rel = tr("刚刚")
         } else if minutes < 60 {
-            rel = "\(minutes) 分钟前"
+            rel = tr("\(minutes) 分钟前")
         } else if hours < 24 {
-            rel = "\(hours) 小时前"
+            rel = tr("\(hours) 小时前")
         } else if days < 7 {
-            rel = "\(days) 天前"
+            rel = tr("\(days) 天前")
         } else {
             let cal = Calendar.current
             let comps = cal.dateComponents([.year, .month, .day], from: date)
@@ -1212,19 +1323,39 @@ struct DesktopCommentsPane: View {
         }
 
         if let ip, !ip.isEmpty {
-            return "\(rel) · \(ip)"
+            let localizedIP = QishuiL10n.currentLanguage() == .zhHant ? QishuiL10n.toTraditionalChinese(ip) : ip
+            return "\(rel) · \(localizedIP)"
         }
         return rel
     }
 
     private static func formatAbbreviatedCount(_ count: Int) -> String {
-        if count >= 100_000_000 {
-            return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+        switch QishuiL10n.currentLanguage() {
+        case .en:
+            if count >= 1_000_000 {
+                return String(format: "%.1fM", Double(count) / 1_000_000.0)
+            }
+            if count >= 1_000 {
+                return String(format: "%.1fK", Double(count) / 1_000.0)
+            }
+            return "\(count)"
+        case .zhHant:
+            if count >= 100_000_000 {
+                return String(format: "%.1f億", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1f萬", Double(count) / 10_000.0)
+            }
+            return "\(count)"
+        case .zhHans:
+            if count >= 100_000_000 {
+                return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1fw", Double(count) / 10_000.0)
+            }
+            return "\(count)"
         }
-        if count >= 10_000 {
-            return String(format: "%.1fw", Double(count) / 10_000.0)
-        }
-        return "\(count)"
     }
 }
 
@@ -1276,6 +1407,7 @@ private struct QishuiEmojiPickerPopover: View {
         case keyboard = "常用"
 
         var id: String { rawValue }
+        var displayTitle: String { tr(rawValue) }
     }
 
     let onSelect: (QishuiEmojiItem) -> Void
@@ -1292,11 +1424,14 @@ private struct QishuiEmojiPickerPopover: View {
     }
 
     var body: some View {
+        let lang = AppLocalization.shared.language
         let list = displayedEmojis
 
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(hoveredItem.map { "[\($0.name)]" } ?? "抖音与汽水全量表情（\(list.count)）")
+                Text(hoveredItem.map {
+                    "[\(lang == .zhHant ? QishuiL10n.toTraditionalChinese($0.name) : $0.name)]"
+                } ?? tr("抖音与汽水全量表情（\(list.count)）"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(hoveredItem != nil ? Color.primary : Color.secondary)
                     .lineLimit(1)
@@ -1305,7 +1440,7 @@ private struct QishuiEmojiPickerPopover: View {
 
                 Picker("", selection: $scope) {
                     ForEach(Scope.allCases) { s in
-                        Text(s.rawValue).tag(s)
+                        Text(s.displayTitle).tag(s)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -1329,7 +1464,7 @@ private struct QishuiEmojiPickerPopover: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
 
-                TextField("搜索表情（如：尴尬流汗、无语流汗、星星眼）", text: $searchQuery)
+                TextField(tr("搜索表情（如：尴尬流汗、无语流汗、星星眼）"), text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
 
@@ -1438,16 +1573,16 @@ private struct CommentImageThumbnailButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("点击查看大图")
+        .help(tr("点击查看大图"))
         .contextMenu {
-            Button("查看大图", systemImage: "magnifyingglass") {
+            Button(tr("查看大图"), systemImage: "magnifyingglass") {
                 onOpen()
             }
             if let url = image.fullSizeURL ?? image.previewURL {
-                Button("复制图片", systemImage: "doc.on.doc") {
+                Button(tr("复制图片"), systemImage: "doc.on.doc") {
                     Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
                 }
-                Button("保存图片…", systemImage: "arrow.down.to.line") {
+                Button(tr("保存图片…"), systemImage: "arrow.down.to.line") {
                     Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: url) }
                 }
             }
@@ -1466,7 +1601,7 @@ final class DesktopCommentImagePreviewController {
 
     func presentCover(url: URL, title: String) {
         let wrapped = QishuiCommentImage(localFileURL: url)
-        present(images: [wrapped], initialIndex: 0, authorName: title, customHeaderTitle: "《\(title)》高清封面")
+        present(images: [wrapped], initialIndex: 0, authorName: title, customHeaderTitle: tr("《\(title)》高清封面"))
     }
 
     func present(
@@ -1545,7 +1680,20 @@ final class DesktopCommentImagePreviewController {
            let cachedData = dataCache.object(forKey: url as NSURL) {
             return (cachedImg, cachedData as Data)
         }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
+        if url.isFileURL {
+            guard let data = try? Data(contentsOf: url),
+                  let img = NSImage(data: data) else {
+                return nil
+            }
+            imageCache.setObject(img, forKey: url as NSURL)
+            dataCache.setObject(data as NSData, forKey: url as NSURL)
+            return (img, data)
+        }
+        var req = URLRequest(url: url)
+        req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
+        req.timeoutInterval = 12
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
               let img = NSImage(data: data) else {
             return nil
         }
@@ -1564,13 +1712,13 @@ final class DesktopCommentImagePreviewController {
     static func saveRemoteImage(from url: URL, suggestedName: String? = nil) async {
         guard let (img, rawData) = await fetchImageAndData(for: url) else { return }
         let savePanel = NSSavePanel()
-        savePanel.title = "保存图片"
-        savePanel.prompt = "保存"
+        savePanel.title = tr("保存图片")
+        savePanel.prompt = tr("保存")
         let baseName = suggestedName?.replacingOccurrences(of: "/", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         savePanel.nameFieldStringValue = (baseName?.isEmpty == false)
             ? "\(baseName!).jpg"
-            : "汽水音乐图片-\(Int(Date().timeIntervalSince1970)).jpg"
+            : "\(tr("汽水音乐图片"))-\(Int(Date().timeIntervalSince1970)).jpg"
         savePanel.canCreateDirectories = true
         guard savePanel.runModal() == .OK, let dest = savePanel.url else { return }
 
@@ -1634,6 +1782,7 @@ private struct DesktopCommentImageLightboxView: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         GeometryReader { geo in
             ZStack {
                 // Dimmed frosted backdrop — click outside image to dismiss
@@ -1667,7 +1816,7 @@ private struct DesktopCommentImageLightboxView: View {
                 VStack {
                     HStack(spacing: 10) {
                         HStack(spacing: 8) {
-                            Text(customHeaderTitle ?? "来自 @\(authorName) 的评论配图")
+                            Text(customHeaderTitle ?? tr("来自 @\(authorName) 的评论配图"))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.9))
                                 .lineLimit(1)
@@ -1705,7 +1854,7 @@ private struct DesktopCommentImageLightboxView: View {
                                 .contentShape(.circle)
                         }
                         .buttonStyle(.plain)
-                        .help("关闭预览（Esc）")
+                        .help(tr("关闭预览（Esc）"))
                     }
                     .padding(.horizontal, 22)
                     .padding(.top, 18)
@@ -1807,14 +1956,14 @@ private struct DesktopCommentImageLightboxView: View {
                         }
                 )
                 .contextMenu {
-                    Button("复制图片", systemImage: "doc.on.doc") {
+                    Button(tr("复制图片"), systemImage: "doc.on.doc") {
                         copyCurrentImage()
                     }
-                    Button("保存图片…", systemImage: "arrow.down.to.line") {
+                    Button(tr("保存图片…"), systemImage: "arrow.down.to.line") {
                         Task { await saveCurrentImage() }
                     }
                     Divider()
-                    Button("关闭预览", systemImage: "xmark") {
+                    Button(tr("关闭预览"), systemImage: "xmark") {
                         onDismiss()
                     }
                 }
@@ -1823,7 +1972,7 @@ private struct DesktopCommentImageLightboxView: View {
                 ProgressView()
                     .controlSize(.regular)
                     .tint(.white)
-                Text("正在加载原图…")
+                Text(tr("正在加载原图…"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
             }
@@ -1860,7 +2009,7 @@ private struct DesktopCommentImageLightboxView: View {
                 Image(systemName: "minus.magnifyingglass")
             }
             .disabled(scale <= 1.01)
-            .help("缩小")
+            .help(tr("缩小"))
 
             Button {
                 withAnimation(.spring(duration: 0.24)) {
@@ -1874,7 +2023,7 @@ private struct DesktopCommentImageLightboxView: View {
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .frame(minWidth: 44)
             }
-            .help("重置缩放与旋转")
+            .help(tr("重置缩放与旋转"))
 
             Button {
                 withAnimation(.spring(duration: 0.22)) {
@@ -1884,7 +2033,7 @@ private struct DesktopCommentImageLightboxView: View {
                 Image(systemName: "plus.magnifyingglass")
             }
             .disabled(scale >= 4.4)
-            .help("放大")
+            .help(tr("放大"))
 
             Divider().frame(height: 14).overlay(.white.opacity(0.22))
 
@@ -1895,32 +2044,32 @@ private struct DesktopCommentImageLightboxView: View {
             } label: {
                 Image(systemName: "rotate.right")
             }
-            .help("顺时针旋转 90°")
+            .help(tr("顺时针旋转 90°"))
 
             Button {
                 copyCurrentImage()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: copiedBadge ? "checkmark" : "doc.on.doc")
-                    Text(copiedBadge ? "已复制" : "复制")
+                    Text(tr(copiedBadge ? "已复制" : "复制"))
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundStyle(copiedBadge ? QishuiBrandTokens.sodaMint : .white)
             }
             .disabled(loadedImage == nil)
-            .help("复制图片到剪贴板")
+            .help(tr("复制图片到剪贴板"))
 
             Button {
                 Task { await saveCurrentImage() }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.down.to.line")
-                    Text("保存")
+                    Text(tr("保存"))
                         .font(.system(size: 12, weight: .semibold))
                 }
             }
             .disabled(loadedImage == nil)
-            .help("保存原图到本地")
+            .help(tr("保存原图到本地"))
         }
         .buttonStyle(.plain)
         .font(.system(size: 14, weight: .semibold))
@@ -2012,11 +2161,12 @@ private struct DesktopReportCommentSheet: View {
     @State private var extraNote = ""
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 14) {
-            Text("举报评论")
+            Text(tr("举报评论"))
                 .font(.system(size: 16, weight: .semibold))
 
-            Text("举报 @\(comment.authorName) 的评论：「\(comment.content.prefix(40))」")
+            Text(tr("举报 @\(comment.authorName) 的评论：「\(comment.content.prefix(40))」"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -2029,7 +2179,7 @@ private struct DesktopReportCommentSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: selectedCode == reason.code ? "largecircle.fill.circle" : "circle")
                                 .foregroundStyle(selectedCode == reason.code ? MusicTint.accent : .secondary)
-                            Text(reason.title)
+                            Text(tr(reason.title))
                                 .font(.system(size: 13))
                                 .foregroundStyle(.primary)
                             Spacer()
@@ -2041,14 +2191,14 @@ private struct DesktopReportCommentSheet: View {
                 }
             }
 
-            TextField("选填：补充举报说明…", text: $extraNote)
+            TextField(tr("选填：补充举报说明…"), text: $extraNote)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12.5))
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
-                Button("提交举报") {
+                Button(tr("取消")) { dismiss() }
+                Button(tr("提交举报")) {
                     onSubmit(selectedCode, extraNote.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 .buttonStyle(.borderedProminent)

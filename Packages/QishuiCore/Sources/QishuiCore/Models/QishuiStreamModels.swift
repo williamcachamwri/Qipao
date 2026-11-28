@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Native Qishui DSP audio effect presets (`汽水音效` rendered zero-latency via `AVAudioEngine`).
 public enum QishuiAudioEffect: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -13,34 +14,34 @@ public enum QishuiAudioEffect: String, CaseIterable, Identifiable, Codable, Send
 
     public var displayTitle: String {
         switch self {
-        case .off: return "原声关闭"
-        case .intelligent: return "智能音效"
-        case .spatial: return "空间环绕"
-        case .superBass: return "超重低音"
-        case .pureVocal: return "清澈人声"
-        case .vinylRetro: return "黑胶复古"
+        case .off: return QishuiL10n.s("原声关闭")
+        case .intelligent: return QishuiL10n.s("智能音效")
+        case .spatial: return QishuiL10n.s("空间环绕")
+        case .superBass: return QishuiL10n.s("超重低音")
+        case .pureVocal: return QishuiL10n.s("清澈人声")
+        case .vinylRetro: return QishuiL10n.s("黑胶复古")
         }
     }
 
     public var shortBadge: String {
         switch self {
-        case .off: return "音效"
-        case .intelligent: return "智能"
-        case .spatial: return "环绕"
-        case .superBass: return "重低音"
-        case .pureVocal: return "人声"
-        case .vinylRetro: return "黑胶"
+        case .off: return QishuiL10n.s("音效")
+        case .intelligent: return QishuiL10n.s("智能")
+        case .spatial: return QishuiL10n.s("环绕")
+        case .superBass: return QishuiL10n.s("重低音")
+        case .pureVocal: return QishuiL10n.s("人声")
+        case .vinylRetro: return QishuiL10n.s("黑胶")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .off: return "直通原盘无染回放"
-        case .intelligent: return "曲风自适应均衡与声场微调"
-        case .spatial: return "沉浸式立体声厅堂混响"
-        case .superBass: return "饱满下潜与鼓点弹性增强"
-        case .pureVocal: return "突出主唱结像与呼吸细节"
-        case .vinylRetro: return "温暖模拟磁带与高频柔化"
+        case .off: return QishuiL10n.s("直通原盘无染回放")
+        case .intelligent: return QishuiL10n.s("曲风自适应均衡与声场微调")
+        case .spatial: return QishuiL10n.s("沉浸式立体声厅堂混响")
+        case .superBass: return QishuiL10n.s("饱满下潜与鼓点弹性增强")
+        case .pureVocal: return QishuiL10n.s("突出主唱结像与呼吸细节")
+        case .vinylRetro: return QishuiL10n.s("温暖模拟磁带与高频柔化")
         }
     }
 
@@ -87,23 +88,23 @@ public enum QishuiAudioQuality: String, CaseIterable, Identifiable, Codable, Sen
 
     public var displayTitle: String {
         switch self {
-        case .medium: return "标准音质"
-        case .higher: return "较高音质"
-        case .highest: return "极高音质"
-        case .lossless: return "无损音质"
-        case .hiRes: return "录音室音质"
-        case .spatial: return "全景声"
+        case .medium: return QishuiL10n.s("标准音质")
+        case .higher: return QishuiL10n.s("较高音质")
+        case .highest: return QishuiL10n.s("极高音质")
+        case .lossless: return QishuiL10n.s("无损音质")
+        case .hiRes: return QishuiL10n.s("录音室音质")
+        case .spatial: return QishuiL10n.s("全景声")
         }
     }
 
     public var badgeLabel: String {
         switch self {
-        case .medium: return "标准"
-        case .higher: return "较高"
-        case .highest: return "极高"
-        case .lossless: return "无损"
-        case .hiRes: return "录音室"
-        case .spatial: return "全景声"
+        case .medium: return QishuiL10n.s("标准")
+        case .higher: return QishuiL10n.s("较高")
+        case .highest: return QishuiL10n.s("极高")
+        case .lossless: return QishuiL10n.s("无损")
+        case .hiRes: return QishuiL10n.s("录音室")
+        case .spatial: return QishuiL10n.s("全景声")
         }
     }
 

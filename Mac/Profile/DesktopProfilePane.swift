@@ -15,6 +15,7 @@ struct DesktopProfilePane: View {
         case followers = "粉丝"
 
         var id: String { rawValue }
+        var displayTitle: String { tr(rawValue) }
     }
 
     fileprivate enum RelationScene: Int, CaseIterable, Identifiable {
@@ -22,7 +23,7 @@ struct DesktopProfilePane: View {
         case douyin = 2
 
         var id: Int { rawValue }
-        var title: String { self == .qishui ? "汽水音乐" : "抖音同步" }
+        var title: String { tr(self == .qishui ? "汽水音乐" : "抖音同步") }
     }
 
     @Environment(DesktopAppModel.self) private var model
@@ -82,6 +83,7 @@ struct DesktopProfilePane: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 profileHeader
@@ -96,28 +98,28 @@ struct DesktopProfilePane: View {
             .padding(.top, 26)
             .padding(.bottom, 36)
         }
-        .navigationTitle("个人主页")
+        .navigationTitle(Text(tr("个人主页")))
         .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
             await loadFollowTabIfNeeded()
         }
-        .alert("获赞详情", isPresented: $showsLikedPraiseAlert) {
-            Button("知道啦", role: .cancel) {}
+        .alert(tr("获赞详情"), isPresented: $showsLikedPraiseAlert) {
+            Button(tr("知道啦"), role: .cancel) {}
         } message: {
             let praised = session.stats?.allCommentsLikedDetail?.count ?? 0
-            Text("你分享的音乐及评论共获得了 \(praised) 次赞。")
+            Text(tr("你分享的音乐及评论共获得了 \(praised) 次赞。"))
         }
         .confirmationDialog(
-            "确定要退出汽水音乐登录吗？",
+            tr("确定要退出汽水音乐登录吗？"),
             isPresented: $confirmsLogout,
             titleVisibility: .visible
         ) {
-            Button("退出登录", role: .destructive) {
+            Button(tr("退出登录"), role: .destructive) {
                 let appModel = model
                 Task { await appModel.signOut() }
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消"), role: .cancel) {}
         } message: {
-            Text("当前账号的登录凭证、试听缓存与封面缓存将被清理。")
+            Text(tr("当前账号的登录凭证、试听缓存与封面缓存将被清理。"))
         }
     }
 
@@ -133,7 +135,7 @@ struct DesktopProfilePane: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(session.profile?.displayName ?? "汽水音乐用户")
+                    Text(session.profile?.displayName ?? tr("汽水音乐用户"))
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -191,9 +193,9 @@ struct DesktopProfilePane: View {
                         .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
-                .help("刷新资料")
+                .help(tr("刷新资料"))
 
-                Button("退出登录") {
+                Button(tr("退出登录")) {
                     confirmsLogout = true
                 }
                 .buttonStyle(.bordered)
@@ -209,7 +211,7 @@ struct DesktopProfilePane: View {
         return HStack(alignment: .firstTextBaseline, spacing: 18) {
             clickableStat(
                 count: session.stats?.countFollowing ?? 0,
-                label: "关注"
+                label: tr("关注")
             ) {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
                     selectedTab = .following
@@ -218,7 +220,7 @@ struct DesktopProfilePane: View {
 
             clickableStat(
                 count: session.stats?.countFollower ?? 0,
-                label: "粉丝"
+                label: tr("粉丝")
             ) {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
                     selectedTab = .followers
@@ -227,7 +229,7 @@ struct DesktopProfilePane: View {
 
             clickableStat(
                 count: session.stats?.allCommentsLikedDetail?.count ?? 0,
-                label: "获赞"
+                label: tr("获赞")
             ) {
                 showsLikedPraiseAlert = true
             }
@@ -241,7 +243,7 @@ struct DesktopProfilePane: View {
                 showsListenCalibration = true
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text("累计听歌")
+                    Text(tr("累计听歌"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .padding(.trailing, 2)
@@ -250,7 +252,7 @@ struct DesktopProfilePane: View {
                         .font(.system(size: 14, weight: .medium).monospacedDigit())
                         .foregroundStyle(.primary)
                         .contentTransition(.numericText(value: Double(hm.hours)))
-                    Text("小时")
+                    Text(tr("小时"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .padding(.trailing, 2)
@@ -259,12 +261,12 @@ struct DesktopProfilePane: View {
                         .font(.system(size: 14, weight: .medium).monospacedDigit())
                         .foregroundStyle(.primary)
                         .contentTransition(.numericText(value: Double(hm.minutes)))
-                    Text("分钟")
+                    Text(tr("分钟"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
 
                     if !library.hasCalibratedListenDuration && !serverHasExact {
-                        Text("同步App时长")
+                        Text(tr("同步App时长"))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(MusicTint.accent)
                             .padding(.leading, 4)
@@ -279,7 +281,7 @@ struct DesktopProfilePane: View {
             }
             .buttonStyle(.plain)
             .onHover { isListenStatHovered = $0 }
-            .help("点击校准或同步汽水音乐手机 App 累计/年度听歌时长")
+            .help(tr("点击校准或同步汽水音乐手机 App 累计/年度听歌时长"))
             .popover(isPresented: $showsListenCalibration, arrowEdge: .bottom) {
                 ListenDurationCalibrationPopover(
                     initialHours: hm.hours,
@@ -298,7 +300,7 @@ struct DesktopProfilePane: View {
                 )
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("累计听歌 \(hm.hours) 小时 \(hm.minutes) 分钟")
+            .accessibilityLabel(Text(tr("累计听歌 \(hm.hours) 小时 \(hm.minutes) 分钟")))
         }
     }
 
@@ -319,35 +321,37 @@ struct DesktopProfilePane: View {
 
     private var metadataSummaryLine: String {
         guard let profile = session.profile else { return "" }
+        let lang = AppLocalization.shared.language
         var parts: [String] = []
 
         let g = profile.gender?.uppercased()
         if let age = profile.age, age > 0 {
             if g == "MALE" {
-                parts.append("男 · \(age)岁")
+                parts.append(tr("男 · \(age)岁"))
             } else if g == "FEMALE" {
-                parts.append("女 · \(age)岁")
+                parts.append(tr("女 · \(age)岁"))
             } else {
-                parts.append("\(age)岁")
+                parts.append(tr("\(age)岁"))
             }
         } else if g == "MALE" {
-            parts.append("男")
+            parts.append(tr("男"))
         } else if g == "FEMALE" {
-            parts.append("女")
+            parts.append(tr("女"))
         }
 
         if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
-            parts.append(locs.joined(separator: " "))
+            let locJoined = locs.joined(separator: " ")
+            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(locJoined) : locJoined)
         }
         if let school = profile.school, !school.isEmpty {
-            parts.append(school)
+            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(school) : school)
         }
         if let douyinID = profile.douyinID, !douyinID.isEmpty {
-            parts.append("抖音号 \(douyinID)")
+            parts.append(tr("抖音号 \(douyinID)"))
         }
         if let reg = profile.lunaRegisterTime, reg > 1_500_000_000 {
             let days = max(1, Int((Date().timeIntervalSince1970 - Double(reg)) / 86_400))
-            parts.append("村龄 \(days) 天")
+            parts.append(tr("村龄 \(days) 天"))
         }
         return parts.joined(separator: "  ·  ")
     }
@@ -366,7 +370,7 @@ struct DesktopProfilePane: View {
                     } label: {
                         VStack(spacing: 8) {
                             HStack(spacing: 4) {
-                                Text(tab.rawValue)
+                                Text(tab.displayTitle)
                                     .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
 
@@ -456,8 +460,8 @@ struct DesktopProfilePane: View {
             spacing: 22
         ) {
             DesktopMediaCard(
-                title: "我喜欢的音乐",
-                subtitle: "\(max(favorites.count, favPlaylist?.countTracks ?? 0)) 首",
+                title: tr("我喜欢的音乐"),
+                subtitle: tr("\(max(favorites.count, favPlaylist?.countTracks ?? 0)) 首"),
                 artwork: favPlaylist?.coverURL != nil
                     ? .url(favPlaylist?.coverURL)
                     : (favorites.first.map { .track($0) } ?? .glyph("heart.fill"))
@@ -471,8 +475,8 @@ struct DesktopProfilePane: View {
 
             ForEach(nonFavoritePlaylists) { pl in
                 DesktopMediaCard(
-                    title: pl.title,
-                    subtitle: pl.countTracks.map { pl.isPrivate == true ? "隐私 · \($0) 首" : "\($0) 首" },
+                    title: pl.localizedTitle,
+                    subtitle: pl.countTracks.map { pl.isPrivate == true ? tr("隐私 · \($0) 首") : tr("\($0) 首") },
                     artwork: .url(pl.coverURL)
                 ) {
                     model.ui.navigate(to: .cloudPlaylist(pl))
@@ -486,9 +490,9 @@ struct DesktopProfilePane: View {
     @ViewBuilder private var musicWallSection: some View {
         if catalog.musicWallTracks.isEmpty {
             ContentUnavailableView(
-                "暂无听歌排行",
+                tr("暂无听歌排行"),
                 systemImage: "chart.bar",
-                description: Text("多听几首喜欢的歌，你的常听歌曲排行榜会自动生成。")
+                description: Text(tr("多听几首喜欢的歌，你的常听歌曲排行榜会自动生成。"))
             )
             .padding(.top, 48)
         } else {
@@ -499,7 +503,7 @@ struct DesktopProfilePane: View {
                             player.play(first, in: catalog.musicWallTracks)
                         }
                     } label: {
-                        Label("播放常听排行", systemImage: "play.fill")
+                        Label(tr("播放常听排行"), systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
@@ -508,7 +512,7 @@ struct DesktopProfilePane: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(catalog.musicWallTags, id: \.self) { tag in
-                                    Text(tag)
+                                    Text(tr(tag))
                                         .font(.system(size: 11.5, weight: .medium))
                                         .foregroundStyle(.secondary)
                                         .padding(.horizontal, 10)
@@ -540,9 +544,9 @@ struct DesktopProfilePane: View {
     @ViewBuilder private var collectionsSection: some View {
         if catalog.mixedCollections.isEmpty {
             ContentUnavailableView(
-                "暂无收藏的歌单与专辑",
+                tr("暂无收藏的歌单与专辑"),
                 systemImage: "square.stack",
-                description: Text("你在汽水音乐收藏的歌单与专辑将自动同步到这里。")
+                description: Text(tr("你在汽水音乐收藏的歌单与专辑将自动同步到这里。"))
             )
             .padding(.top, 48)
         } else {
@@ -554,8 +558,8 @@ struct DesktopProfilePane: View {
                 ForEach(catalog.mixedCollections) { item in
                     if let pl = item.playlist {
                         DesktopMediaCard(
-                            title: pl.title,
-                            subtitle: pl.countTracks.map { "歌单 · \($0) 首" } ?? "收藏歌单",
+                            title: pl.localizedTitle,
+                            subtitle: pl.countTracks.map { tr("歌单 · \($0) 首") } ?? tr("收藏歌单"),
                             artwork: .url(pl.coverURL)
                         ) {
                             model.ui.navigate(to: .cloudPlaylist(pl))
@@ -565,7 +569,7 @@ struct DesktopProfilePane: View {
                     } else if let alb = item.album {
                         DesktopMediaCard(
                             title: alb.name,
-                            subtitle: alb.artistDisplayName.isEmpty ? "收藏专辑" : "专辑 · \(alb.artistDisplayName)",
+                            subtitle: alb.artistDisplayName.isEmpty ? tr("收藏专辑") : tr("专辑 · \(alb.artistDisplayName)"),
                             artwork: .url(alb.coverURL)
                         ) {
                             model.ui.navigate(to: .album(alb))
@@ -573,7 +577,7 @@ struct DesktopProfilePane: View {
                     } else if let art = item.artist {
                         DesktopMediaCard(
                             title: art.name,
-                            subtitle: art.countTracks.map { "歌手 · \($0) 首歌曲" } ?? "关注的歌手",
+                            subtitle: art.countTracks.map { tr("歌手 · \($0) 首歌曲") } ?? tr("关注的歌手"),
                             artwork: .url(art.avatarURL)
                         ) {
                             model.ui.navigate(to: .artist(art))
@@ -587,7 +591,7 @@ struct DesktopProfilePane: View {
     @ViewBuilder private var recentTracksSection: some View {
         if recentTracks.isEmpty {
             ContentUnavailableView(
-                "暂无播放记录",
+                tr("暂无播放记录"),
                 systemImage: "clock"
             )
             .padding(.top, 48)
@@ -599,7 +603,7 @@ struct DesktopProfilePane: View {
                             player.play(first, in: recentTracks)
                         }
                     } label: {
-                        Label("播放全部", systemImage: "play.fill")
+                        Label(tr("播放全部"), systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
@@ -649,7 +653,7 @@ struct DesktopProfilePane: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 56)
             } else if items.isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: "person.2")
+                ContentUnavailableView(tr(emptyTitle), systemImage: "person.2")
                     .padding(.top, 40)
             } else {
                 LazyVStack(spacing: 2) {
@@ -677,7 +681,7 @@ struct DesktopProfilePane: View {
                         Button {
                             onLoadMore()
                         } label: {
-                            Text(isLoadingFollows ? "正在加载…" : "加载更多")
+                            Text(tr(isLoadingFollows ? "正在加载…" : "加载更多"))
                                 .font(.system(size: 13, weight: .medium))
                         }
                         .buttonStyle(.bordered)
@@ -789,13 +793,32 @@ struct DesktopProfilePane: View {
     }
 
     private static func formatCompactCount(_ count: Int) -> String {
-        if count >= 100_000_000 {
-            return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+        switch QishuiL10n.currentLanguage() {
+        case .en:
+            if count >= 1_000_000 {
+                return String(format: "%.1fM", Double(count) / 1_000_000.0)
+            }
+            if count >= 1_000 {
+                return String(format: "%.1fK", Double(count) / 1_000.0)
+            }
+            return "\(count)"
+        case .zhHant:
+            if count >= 100_000_000 {
+                return String(format: "%.1f億", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1f萬", Double(count) / 10_000.0)
+            }
+            return "\(count)"
+        case .zhHans:
+            if count >= 100_000_000 {
+                return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1fw", Double(count) / 10_000.0)
+            }
+            return "\(count)"
         }
-        if count >= 10_000 {
-            return String(format: "%.1fw", Double(count) / 10_000.0)
-        }
-        return "\(count)"
     }
 }
 
@@ -824,11 +847,12 @@ private struct ListenDurationCalibrationPopover: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 14) {
-            Text("同步汽水音乐累计听歌时长")
+            Text(tr("同步汽水音乐累计听歌时长"))
                 .font(.system(size: 14.5, weight: .semibold))
 
-            Text("由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。")
+            Text(tr("由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -839,7 +863,7 @@ private struct ListenDurationCalibrationPopover: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 13.5, weight: .medium).monospacedDigit())
                         .frame(width: 84)
-                    Text("小时")
+                    Text(tr("小时"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
@@ -849,7 +873,7 @@ private struct ListenDurationCalibrationPopover: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 13.5, weight: .medium).monospacedDigit())
                         .frame(width: 62)
-                    Text("分钟")
+                    Text(tr("分钟"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
@@ -857,7 +881,7 @@ private struct ListenDurationCalibrationPopover: View {
 
             HStack {
                 if hasCalibration {
-                    Button("恢复自动估算") {
+                    Button(tr("恢复自动估算")) {
                         onReset()
                     }
                     .buttonStyle(.plain)
@@ -867,7 +891,7 @@ private struct ListenDurationCalibrationPopover: View {
 
                 Spacer()
 
-                Button("保存同步") {
+                Button(tr("保存同步")) {
                     let h = max(0, Int(hoursString.filter(\.isNumber)) ?? 0)
                     let m = min(59, max(0, Int(minutesString.filter(\.isNumber)) ?? 0))
                     onSave(h, m)
@@ -906,6 +930,7 @@ private struct ProfileFollowRow: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         let isNavigable = item.navigableArtist != nil || (item.user?.id.isEmpty == false)
 
         HStack(spacing: 12) {
@@ -928,7 +953,7 @@ private struct ProfileFollowRow: View {
                         }
 
                         if let sub = item.subtitle, !sub.isEmpty {
-                            Text(sub)
+                            Text(tr(sub))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -944,7 +969,7 @@ private struct ProfileFollowRow: View {
 
             if let onToggleFollow, !isSelf {
                 Button(action: onToggleFollow) {
-                    Text(isFollowed ? (item.resolvedFollowStatus == 2 ? "互相关注" : "已关注") : item.followButtonTitle)
+                    Text(isFollowed ? tr(item.resolvedFollowStatus == 2 ? "互相关注" : "已关注") : item.followButtonTitle)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(isFollowed ? Color.secondary : MusicTint.accent)
                         .padding(.horizontal, 11)
@@ -981,6 +1006,7 @@ struct DesktopUserDetail: View {
         case followers = "粉丝"
 
         var id: String { rawValue }
+        var displayTitle: String { tr(rawValue) }
     }
 
     @Environment(DesktopAppModel.self) private var model
@@ -1021,6 +1047,7 @@ struct DesktopUserDetail: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -1056,7 +1083,7 @@ struct DesktopUserDetail: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(profile.displayName.isEmpty ? "汽水音乐用户" : profile.displayName)
+                    Text(profile.displayName.isEmpty ? tr("汽水音乐用户") : profile.displayName)
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -1067,16 +1094,16 @@ struct DesktopUserDetail: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
-                    statButton(count: stats?.countFollowing ?? 0, label: "关注") {
+                    statButton(count: stats?.countFollowing ?? 0, label: tr("关注")) {
                         selectedTab = .following
                     }
-                    statButton(count: stats?.countFollower ?? 0, label: "粉丝") {
+                    statButton(count: stats?.countFollower ?? 0, label: tr("粉丝")) {
                         selectedTab = .followers
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(stats?.allCommentsLikedDetail?.count ?? 0)")
                             .font(.system(size: 14, weight: .medium).monospacedDigit())
-                        Text("获赞")
+                        Text(tr("获赞"))
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }
@@ -1106,7 +1133,7 @@ struct DesktopUserDetail: View {
                     Button {
                         model.ui.navigate(to: .artist(artist))
                     } label: {
-                        Label("歌手页", systemImage: "music.mic")
+                        Label(tr("歌手页"), systemImage: "music.mic")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -1116,7 +1143,7 @@ struct DesktopUserDetail: View {
                         toggleFollow()
                     } label: {
                         Label(
-                            isFollowing ? "已关注" : "关注",
+                            tr(isFollowing ? "已关注" : "关注"),
                             systemImage: isFollowing ? "checkmark" : "plus"
                         )
                     }
@@ -1138,12 +1165,12 @@ struct DesktopUserDetail: View {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
-                .help("复制用户主页分享链接")
+                .help(tr("复制用户主页分享链接"))
 
                 if !isMe && !profile.id.isEmpty {
                     Menu {
                         Button(
-                            isBlocked ? "解除拉黑该用户" : "拉黑该用户",
+                            tr(isBlocked ? "解除拉黑该用户" : "拉黑该用户"),
                             systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
                             role: isBlocked ? nil : .destructive
                         ) {
@@ -1184,15 +1211,17 @@ struct DesktopUserDetail: View {
     }
 
     private var metadataLine: String {
+        let lang = AppLocalization.shared.language
         var parts: [String] = []
         if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
-            parts.append(locs.joined(separator: " "))
+            let locJoined = locs.joined(separator: " ")
+            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(locJoined) : locJoined)
         }
         if let school = profile.school, !school.isEmpty {
-            parts.append(school)
+            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(school) : school)
         }
         if let douyin = profile.douyinID, !douyin.isEmpty {
-            parts.append("抖音号 \(douyin)")
+            parts.append(tr("抖音号 \(douyin)"))
         }
         return parts.joined(separator: "  ·  ")
     }
@@ -1208,7 +1237,7 @@ struct DesktopUserDetail: View {
                         }
                     } label: {
                         VStack(spacing: 8) {
-                            Text(tab.rawValue)
+                            Text(tab.displayTitle)
                                 .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                                 .foregroundStyle(isSelected ? Color.primary : Color.secondary)
 
@@ -1233,7 +1262,7 @@ struct DesktopUserDetail: View {
             if isLoading && playlists.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
             } else if playlists.isEmpty {
-                ContentUnavailableView("暂无公开歌单", systemImage: "music.note.list")
+                ContentUnavailableView(tr("暂无公开歌单"), systemImage: "music.note.list")
                     .padding(.top, 44)
             } else {
                 LazyVGrid(
@@ -1243,8 +1272,8 @@ struct DesktopUserDetail: View {
                 ) {
                     ForEach(playlists) { pl in
                         DesktopMediaCard(
-                            title: pl.title,
-                            subtitle: pl.countTracks.map { "\($0) 首" },
+                            title: pl.localizedTitle,
+                            subtitle: pl.countTracks.map { tr("\($0) 首") },
                             artwork: .url(pl.coverURL)
                         ) {
                             model.ui.navigate(to: .cloudPlaylist(pl))
@@ -1265,7 +1294,7 @@ struct DesktopUserDetail: View {
             if isLoading && collections.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
             } else if collections.isEmpty {
-                ContentUnavailableView("暂无公开收藏", systemImage: "square.stack")
+                ContentUnavailableView(tr("暂无公开收藏"), systemImage: "square.stack")
                     .padding(.top, 44)
             } else {
                 LazyVGrid(
@@ -1276,8 +1305,8 @@ struct DesktopUserDetail: View {
                     ForEach(collections) { item in
                         if let pl = item.playlist {
                             DesktopMediaCard(
-                                title: pl.title,
-                                subtitle: pl.countTracks.map { "歌单 · \($0) 首" } ?? "收藏歌单",
+                                title: pl.localizedTitle,
+                                subtitle: pl.countTracks.map { tr("歌单 · \($0) 首") } ?? tr("收藏歌单"),
                                 artwork: .url(pl.coverURL)
                             ) {
                                 model.ui.navigate(to: .cloudPlaylist(pl))
@@ -1285,7 +1314,7 @@ struct DesktopUserDetail: View {
                         } else if let alb = item.album {
                             DesktopMediaCard(
                                 title: alb.name,
-                                subtitle: alb.artistDisplayName.isEmpty ? "收藏专辑" : "专辑 · \(alb.artistDisplayName)",
+                                subtitle: alb.artistDisplayName.isEmpty ? tr("收藏专辑") : tr("专辑 · \(alb.artistDisplayName)"),
                                 artwork: .url(alb.coverURL)
                             ) {
                                 model.ui.navigate(to: .album(alb))
@@ -1293,7 +1322,7 @@ struct DesktopUserDetail: View {
                         } else if let art = item.artist {
                             DesktopMediaCard(
                                 title: art.name,
-                                subtitle: "关注的歌手",
+                                subtitle: tr("关注的歌手"),
                                 artwork: .url(art.avatarURL)
                             ) {
                                 model.ui.navigate(to: .artist(art))
@@ -1347,7 +1376,7 @@ struct DesktopUserDetail: View {
             if isLoadingFollows && items.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 48)
             } else if items.isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: "person.2").padding(.top, 40)
+                ContentUnavailableView(tr(emptyTitle), systemImage: "person.2").padding(.top, 40)
             } else {
                 LazyVStack(spacing: 2) {
                     ForEach(items) { item in
@@ -1371,7 +1400,7 @@ struct DesktopUserDetail: View {
                         Button {
                             onLoadMore()
                         } label: {
-                            Text(isLoadingFollows ? "正在加载…" : "加载更多")
+                            Text(tr(isLoadingFollows ? "正在加载…" : "加载更多"))
                                 .font(.system(size: 13, weight: .medium))
                         }
                         .buttonStyle(.bordered)

@@ -20,7 +20,7 @@ struct DesktopAccountMark: View {
             } else {
                 ZStack {
                     Circle().fill(MusicTint.accent.gradient)
-                    Text(session.profile?.displayName.first.map { String($0).uppercased() } ?? "汽")
+                    Text(session.profile?.displayName.first.map { String($0).uppercased() } ?? tr("汽"))
                         .font(.system(size: max(11, size * 0.45), weight: .bold))
                         .foregroundStyle(.white)
                 }
@@ -45,7 +45,7 @@ struct DesktopAccountSheet: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(session.profile?.displayName ?? "未登录")
+                        Text(session.profile?.displayName ?? tr("未登录"))
                             .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
 
@@ -55,7 +55,7 @@ struct DesktopAccountSheet: View {
                     }
 
                     if let douyinID = session.profile?.douyinID, !douyinID.isEmpty {
-                        Text("抖音号：\(douyinID)")
+                        Text(tr("抖音号：\(douyinID)"))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
@@ -85,26 +85,26 @@ struct DesktopAccountSheet: View {
             Divider()
 
             HStack {
-                Button("取消") { dismiss() }
+                Button(tr("取消")) { dismiss() }
                 Spacer()
-                Button("退出登录", role: .destructive) { confirmsLogout = true }
+                Button(tr("退出登录"), role: .destructive) { confirmsLogout = true }
             }
         }
         .padding(20)
         .frame(width: 348)
         .confirmationDialog(
-            "确定要退出汽水音乐登录吗？",
+            tr("确定要退出汽水音乐登录吗？"),
             isPresented: $confirmsLogout,
             titleVisibility: .visible
         ) {
-            Button("退出登录", role: .destructive) {
+            Button(tr("退出登录"), role: .destructive) {
                 dismiss()
                 let appModel = model
                 Task { await appModel.signOut() }
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消"), role: .cancel) {}
         } message: {
-            Text("当前账号的登录凭证、音频缓存与封面缓存将被清理。")
+            Text(tr("当前账号的登录凭证、音频缓存与封面缓存将被清理。"))
         }
     }
 
@@ -112,7 +112,7 @@ struct DesktopAccountSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(value.formatted())
                 .font(.system(size: 13.5, weight: .bold).monospacedDigit())
-            Text(title)
+            Text(tr(title))
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
         }
@@ -120,7 +120,7 @@ struct DesktopAccountSheet: View {
 
     private func count(_ label: String, _ value: Int) -> some View {
         GridRow {
-            Text(label).foregroundStyle(.secondary)
+            Text(tr(label)).foregroundStyle(.secondary)
             Text(value.formatted()).gridColumnAlignment(.trailing)
         }
     }

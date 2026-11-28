@@ -4,6 +4,7 @@ import Combine
 import DoniLyrics
 import Observation
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -21,13 +22,13 @@ enum QishuiHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .playPause: "播放 / 暂停"
-        case .nextTrack: "下一首"
-        case .previousTrack: "上一首"
-        case .toggleLike: "喜欢 / 取消喜欢当前歌曲"
-        case .toggleDesktopLyrics: "打开 / 关闭桌面歌词"
-        case .seekToChorus: "跳至副歌高潮段落"
-        case .toggleMenuBarLyrics: "打开 / 关闭菜单栏歌词"
+        case .playPause: tr("播放 / 暂停")
+        case .nextTrack: tr("下一首")
+        case .previousTrack: tr("上一首")
+        case .toggleLike: tr("喜欢 / 取消喜欢当前歌曲")
+        case .toggleDesktopLyrics: tr("打开 / 关闭桌面歌词")
+        case .seekToChorus: tr("跳至副歌高潮段落")
+        case .toggleMenuBarLyrics: tr("打开 / 关闭菜单栏歌词")
         }
     }
 
@@ -266,6 +267,13 @@ final class DesktopMenuBarController: NSObject {
             }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: .qishuiLanguageDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateStatusButtonAppearance(force: true)
+            }
+            .store(in: &cancellables)
+
         // Zero-idle-CPU Menu Bar lyric line follower: `elapsedSubject` only emits while audio is playing,
         // and `button.title` is only mutated when the active lyric line string actually changes!
         model.player.elapsedSubject
@@ -334,7 +342,7 @@ final class DesktopMenuBarController: NSObject {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "汽水音乐迷你播放器"
+            button.toolTip = tr("汽水音乐迷你播放器")
         }
         self.statusItem = item
         lastAppliedTitle = "__created__"
@@ -365,16 +373,18 @@ final class DesktopMenuBarController: NSObject {
                     return nil
                 }
                 let snap = model.lyrics.activeSnapshot(at: t)
-                let raw = snap.active?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return raw.isEmpty ? nil : raw
+                guard let activeLine = snap.active else { return nil }
+                let raw = activeLine.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else { return nil }
+                return Self.menuBarLyricWindow(for: activeLine, rawText: raw, at: t)
             }()
 
             if let lyricLine = activeLyricText {
-                computedTitle = " \(Self.clip(lyricLine, limit: 22))"
+                computedTitle = " \(lyricLine)"
             } else if prefs.showsSongTitleInMenuBar {
                 let cleanTitle = Self.stripTrailingHashtags(from: fullTitle)
-                let clippedTitle = Self.clip(cleanTitle, limit: 15)
-                let clippedArtist = Self.clip(fullArtist, limit: 10)
+                let clippedTitle = Self.clip(cleanTitle, limit: 22)
+                let clippedArtist = Self.clip(fullArtist, limit: 14)
                 if !clippedArtist.isEmpty {
                     computedTitle = " \(clippedTitle) - \(clippedArtist)"
                 } else {
@@ -386,7 +396,7 @@ final class DesktopMenuBarController: NSObject {
         } else {
             computedTitle = ""
             if force || playbackElapsed == nil {
-                button.toolTip = "汽水音乐迷你播放器"
+                button.toolTip = tr("汽水音乐迷你播放器")
             }
         }
 
@@ -406,6 +416,77 @@ final class DesktopMenuBarController: NSObject {
     private static func clip(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(limit)) + "…"
+    }
+
+    /// Renders full lyric lines in the macOS Menu Bar without `…` truncation.
+    /// Lines up to ~58 visual columns (~58 Latin chars or ~29 CJK chars) display in full;
+    /// unusually long verses smoothly pan a window following word/time progress with clean word boundaries.
+    private static func menuBarLyricWindow(
+        for line: LyricLine,
+        rawText: String,
+        at playbackTime: TimeInterval
+    ) -> String {
+        let maxVisualUnits = 58
+        let chars = Array(rawText)
+        var prefixUnits: [Int] = [0]
+        prefixUnits.reserveCapacity(chars.count + 1)
+        var running = 0
+        for ch in chars {
+            let isWide = ch.unicodeScalars.contains { $0.value >= 0x2E80 }
+            running += isWide ? 2 : 1
+            prefixUnits.append(running)
+        }
+        guard running > maxVisualUnits else {
+            return rawText
+        }
+
+        // Determine sung progress fraction [0, 1] from syllable-level KRC timestamps or line span
+        let progress: Double = {
+            if !line.syllables.isEmpty {
+                var sungChars: Double = 0
+                var totalChars: Double = 0
+                for syl in line.syllables {
+                    let wLen = Double(max(syl.text.count, 1))
+                    totalChars += wLen
+                    if playbackTime >= syl.endTime {
+                        sungChars += wLen
+                    } else if playbackTime > syl.startTime {
+                        let span = max(0.05, syl.endTime - syl.startTime)
+                        let frac = min(max((playbackTime - syl.startTime) / span, 0), 1)
+                        sungChars += wLen * frac
+                    }
+                }
+                if totalChars > 0 {
+                    return min(max(sungChars / totalChars, 0), 1)
+                }
+            }
+            if let dur = line.duration, dur > 0 {
+                return min(max((playbackTime - line.time) / dur, 0), 1)
+            }
+            return min(max((playbackTime - line.time) / 4.2, 0), 1)
+        }()
+
+        let targetCenterUnit = Int((Double(running) * progress).rounded())
+        let startUnit = min(max(targetCenterUnit - maxVisualUnits / 2, 0), running - maxVisualUnits)
+        let endUnit = startUnit + maxVisualUnits
+
+        var startIdx = prefixUnits.firstIndex(where: { $0 >= startUnit }) ?? 0
+        var endIdx = prefixUnits.lastIndex(where: { $0 <= endUnit }) ?? chars.count
+
+        // Snap Latin boundaries cleanly to whitespace so words aren't sliced mid-syllable
+        if startIdx > 0, startIdx < chars.count, chars[startIdx].isASCII && !chars[startIdx].isWhitespace {
+            while startIdx > 0 && !chars[startIdx - 1].isWhitespace && (prefixUnits[endIdx] - prefixUnits[startIdx - 1]) <= maxVisualUnits + 6 {
+                startIdx -= 1
+            }
+        }
+        if endIdx < chars.count, endIdx > startIdx, chars[endIdx - 1].isASCII && !chars[endIdx].isWhitespace {
+            while endIdx < chars.count && !chars[endIdx].isWhitespace && (prefixUnits[endIdx + 1] - prefixUnits[startIdx]) <= maxVisualUnits + 6 {
+                endIdx += 1
+            }
+        }
+
+        let sliced = String(chars[startIdx..<max(startIdx, endIdx)]).trimmingCharacters(in: .whitespaces)
+        return sliced.isEmpty ? rawText : sliced
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
@@ -579,7 +660,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Text(player.current?.displayTitle ?? "暂未播放歌曲")
+                        Text(player.current?.displayTitle ?? tr("暂未播放歌曲"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .lineLimit(1)
 
@@ -587,7 +668,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             QishuiTrackVIPBadge()
                         }
                     }
-                    Text(player.current?.displayPerformer ?? "点击下方电台开启汽水音乐")
+                    Text(player.current?.displayPerformer ?? tr("点击下方电台开启汽水音乐"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -605,7 +686,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             .frame(width: 26, height: 26)
                     }
                     .buttonStyle(.plain)
-                    .help(isKept ? "取消喜欢" : "喜欢")
+                    .help(tr(isKept ? "取消喜欢" : "喜欢"))
 
                     Button {
                         Task { await catalog.dislike(track, player: player) }
@@ -616,7 +697,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             .frame(width: 26, height: 26)
                     }
                     .buttonStyle(.plain)
-                    .help("不喜欢此歌曲")
+                    .help(tr("不喜欢此歌曲"))
                 }
 
                 Button {
@@ -633,7 +714,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
-                .help("显示主窗口")
+                .help(tr("显示主窗口"))
             }
 
             // 2. Progress & Chorus Bar
@@ -675,7 +756,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 HStack {
                     Text(clock(player.clock.elapsed))
                     if player.activeChorus != nil {
-                        Button("跳至副歌") {
+                        Button(tr("跳至副歌")) {
                             player.seekToChorus()
                         }
                         .buttonStyle(.plain)
@@ -762,7 +843,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                         Button {
                             Task { await catalog.playSceneMode(mode, player: player, library: library) }
                         } label: {
-                            Text(mode.title)
+                            Text(mode.localizedTitle)
                                 .font(.system(size: 11.5, weight: active ? .semibold : .regular))
                                 .foregroundStyle(active ? MusicTint.accent : .primary)
                                 .padding(.horizontal, 9)
@@ -813,7 +894,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                     }
                 } label: {
                     Label(
-                        player.sleepTimerStatusLabel ?? "定时",
+                        player.sleepTimerStatusLabel ?? tr("定时"),
                         systemImage: player.sleepTimerOption == .off ? "moon.zzz" : "moon.zzz.fill"
                     )
                     .font(.system(size: 11.5))
@@ -829,26 +910,26 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 } label: {
                     HStack(spacing: 3.5) {
                         Image(systemName: "menubar.rectangle")
-                        Text("状态栏词")
+                        Text(tr("状态栏词"))
                     }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(mbPrefs.showsLyricsInMenuBar ? MusicTint.accent : .secondary)
                 }
                 .buttonStyle(.plain)
-                .help("在顶部状态栏实时显示当前歌词（⌃⌥M）")
+                .help(tr("在顶部状态栏实时显示当前歌词（⌃⌥M）"))
 
                 Button {
                     model.floatingLyrics.toggle()
                 } label: {
                     HStack(spacing: 3.5) {
                         Image(systemName: "captions.bubble")
-                        Text("桌面词")
+                        Text(tr("桌面词"))
                     }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
                 }
                 .buttonStyle(.plain)
-                .help("打开或关闭悬浮桌面歌词")
+                .help(tr("打开或关闭悬浮桌面歌词"))
             }
         }
         .padding(14)

@@ -2,6 +2,15 @@ import CryptoKit
 import Foundation
 import zlib
 
+public enum QishuiImageUploadScene: Int, Sendable {
+    /// Feedback / report attachment bucket (`b829550vbb`).
+    case feedback = 0
+    /// Song / video comment image bucket (`p14lwwcsbr`, `biz_tag=aweme_comment`).
+    case comment = 1
+    /// Custom playlist cover / avatar bucket (`0wx4r9yasq`).
+    case playlistCover = 4
+}
+
 public struct QishuiPendingCommentImage: Sendable, Identifiable {
     public let id = UUID()
     public let data: Data
@@ -24,6 +33,17 @@ public final class QishuiCommentService: Sendable {
 
     public init(client: QishuiHTTPClient = .shared) {
         self.client = client
+    }
+
+    /// Maps Qishui `media_type` (`track`, `ugc_video`, `mv`, `ugc_clip`, `playlist`) to GoAPI comment `group_type`.
+    public static func groupType(forMediaType mediaType: String) -> Int {
+        switch mediaType.lowercased() {
+        case "ugc_video": return 1
+        case "mv", "video": return 2
+        case "ugc_clip": return 3
+        case "playlist": return 4
+        default: return 0
+        }
     }
 
     /// `GET /luna/pc/comments` (`group_type=0` for tracks, `image_strategy=2`, `sort_type`: `0` = 最热, `1` = 最新).
@@ -106,20 +126,21 @@ public final class QishuiCommentService: Sendable {
     ) async throws -> QishuiComment? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachedImages.isEmpty else { return nil }
-        let effectiveText = trimmed.isEmpty ? "[图片]" : trimmed
+        let effectiveText = trimmed
 
         var uploadedImageDicts: [[String: Any]] = []
         var optimisticImages: [QishuiCommentImage] = []
         for pending in attachedImages {
             optimisticImages.append(QishuiCommentImage(localFileURL: pending.localPreviewURL))
-            if let uploadedURI = try? await uploadImageToImageX(pending) {
-                uploadedImageDicts.append([
-                    "uri": uploadedURI,
-                    "image_uri": uploadedURI,
-                    "width": pending.width,
-                    "height": pending.height
-                ])
+            guard let uploadedURI = try await uploadImageToImageX(pending, scene: .comment),
+                  !uploadedURI.isEmpty else {
+                throw QishuiAPIError.businessError(code: -2, message: "图片上传失败，请检查网络后重试")
             }
+            uploadedImageDicts.append([
+                "uri": uploadedURI,
+                "width": max(1, pending.width),
+                "height": max(1, pending.height)
+            ])
         }
 
         let segments = QishuiEmojiCatalog.shared.tokenize(effectiveText, textExtra: nil)
@@ -215,11 +236,22 @@ public final class QishuiCommentService: Sendable {
 
     // MARK: - ByteDance ImageX STS Upload (`GET /luna/pc/video/uploader` + `ApplyImageUpload` + TOS + `CommitImageUpload`)
 
-    /// Uploads raw JPEG/PNG image bytes to ByteDance ImageX and returns the committed `Uri` (used for comment images & custom playlist covers).
-    public func uploadImageData(_ data: Data, width: Int = 600, height: Int = 600) async throws -> String? {
+    /// Uploads raw JPEG/PNG image bytes to ByteDance ImageX and returns the committed `Uri` (used for custom playlist covers & comment images).
+    public func uploadImageData(
+        _ data: Data,
+        width: Int = 600,
+        height: Int = 600,
+        scene: QishuiImageUploadScene = .playlistCover
+    ) async throws -> String? {
         let dummyURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
         let item = QishuiPendingCommentImage(data: data, width: width, height: height, localPreviewURL: dummyURL)
-        return try await uploadImageToImageX(item)
+        if let uri = try? await uploadImageToImageX(item, scene: scene), !uri.isEmpty {
+            return uri
+        }
+        if scene != .comment {
+            return try await uploadImageToImageX(item, scene: .comment)
+        }
+        return nil
     }
 
     private struct UploaderInfoResponse: Decodable {
@@ -250,10 +282,13 @@ public final class QishuiCommentService: Sendable {
         }
     }
 
-    private func uploadImageToImageX(_ item: QishuiPendingCommentImage) async throws -> String? {
+    private func uploadImageToImageX(
+        _ item: QishuiPendingCommentImage,
+        scene: QishuiImageUploadScene = .comment
+    ) async throws -> String? {
         let infoResp: UploaderInfoResponse = try await client.get(
             "/luna/pc/video/uploader",
-            query: ["upload_type": "0", "scene": "0", "sdk_version": "1"]
+            query: ["upload_type": "0", "scene": String(scene.rawValue), "sdk_version": "1"]
         )
         guard let serviceID = infoResp.uploaderInfo?.serviceID, !serviceID.isEmpty,
               let ak = infoResp.uploaderInfo?.securityToken?.accessKeyID, !ak.isEmpty,

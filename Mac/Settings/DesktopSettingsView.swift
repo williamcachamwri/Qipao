@@ -26,6 +26,8 @@ struct DesktopSettingsView: View {
     }
 
     var body: some View {
+        let activeLang = AppLocalization.shared.language
+
         VStack(spacing: 0) {
             NavigationStack(path: $path) {
                 ScrollView { scrollContent }
@@ -54,11 +56,11 @@ struct DesktopSettingsView: View {
                 Divider()
 
                 HStack(spacing: 12) {
-                    Button("恢复默认设置…", role: .destructive) { showsReset = true }
+                    Button(tr("恢复默认设置…"), role: .destructive) { showsReset = true }
 
                     Spacer()
 
-                    Button("完成") { dismiss() }
+                    Button(tr("完成")) { dismiss() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .tint(MusicTint.accent)
@@ -68,21 +70,23 @@ struct DesktopSettingsView: View {
                 .frame(height: 62)
             }
         }
+        .environment(\.locale, activeLang.locale)
         .frame(width: 620, height: 640)
-        .alert("恢复默认设置？", isPresented: $showsReset) {
-            Button("恢复默认", role: .destructive) { resetPreferences() }
-            Button("取消", role: .cancel) {}
+        .alert(tr("恢复默认设置？"), isPresented: $showsReset) {
+            Button(tr("恢复默认"), role: .destructive) { resetPreferences() }
+            Button(tr("取消"), role: .cancel) {}
         } message: {
-            Text("在线播放音质、歌词时间偏移与桌面歌词外观将恢复为初始设置。")
+            Text(tr("在线播放音质、歌词时间偏移与桌面歌词外观将恢复为初始设置。"))
         }
     }
 
     private var scrollContent: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("设置")
+            Text(tr("设置"))
                 .font(.system(size: 22, weight: .bold))
                 .padding(.leading, 4)
 
+            languageCard
             audioAndDesktopLyricsCard
             menuBarAndShortcutsCard
             privacyAndSecurityCard
@@ -93,6 +97,26 @@ struct DesktopSettingsView: View {
         .padding(24)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var languageCard: some View {
+        @Bindable var appLoc = AppLocalization.shared
+        return SettingsCard(title: "语言与外观") {
+            SettingsRow(
+                symbol: "globe",
+                title: "界面语言",
+                subtitle: "切换简体中文、繁体中文或英文界面（实时生效，无需重启）"
+            ) {
+                Picker("", selection: $appLoc.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.nativeTitle).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 224)
+            }
+        }
     }
 
     private var menuBarAndShortcutsCard: some View {
@@ -244,7 +268,7 @@ struct DesktopSettingsView: View {
                 title: "已下载到本地",
                 subtitle: "离线状态下可直接无损播放"
             ) {
-                SettingsValue("\(library.downloadedCount) 首")
+                SettingsValue(tr("\(library.downloadedCount) 首"))
             }
 
             SettingsDivider()
@@ -312,7 +336,7 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title)
+                Text(tr(title))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 6)
@@ -364,12 +388,12 @@ struct SettingsRow<Trailing: View>: View {
                     .background(MusicTint.accent.opacity(0.13), in: .rect(cornerRadius: 7, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(tr(title))
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(destructive ? MusicTint.accent : Color.primary)
                         .lineLimit(2)
                     if let subtitle {
-                        Text(subtitle)
+                        Text(tr(subtitle))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -405,7 +429,7 @@ struct SettingsValue: View {
     }
 
     var body: some View {
-        Text(text)
+        Text(tr(text))
             .font(.system(size: 13, weight: isBold ? .semibold : .regular).monospacedDigit())
             .foregroundStyle(isBold ? .primary : .secondary)
     }

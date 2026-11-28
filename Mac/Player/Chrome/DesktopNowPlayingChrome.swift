@@ -208,14 +208,15 @@ struct DesktopNowPlayingWindowControls: View {
 
     private func chromeButton(_ title: String, systemImage: String,
                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(LocalizedStringKey(title), systemImage: systemImage)
+        let labelText = tr(title)
+        return Button(action: action) {
+            Label(labelText, systemImage: systemImage)
                 .labelStyle(.iconOnly)
                 .frame(width: 26, height: 26)
                 .contentShape(.rect)
         }
-        .accessibilityLabel(Text(localized(title)))
-        .help(title)
+        .accessibilityLabel(Text(labelText))
+        .help(labelText)
     }
 }
 
@@ -226,16 +227,18 @@ struct DesktopNowPlayingVolumeControl: View {
     @State private var volumeBeforeMute: Float?
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         HStack(spacing: 1) {
             slider
             Button(action: toggleMute) {
-                Label(localized(volumeLabel), systemImage: volumeSymbol)
+                Label(tr(volumeLabel), systemImage: volumeSymbol)
                     .labelStyle(.iconOnly)
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized(volumeLabel)))
+            .accessibilityLabel(Text(tr(volumeLabel)))
+            .help(tr(volumeLabel))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
@@ -263,7 +266,7 @@ struct DesktopNowPlayingVolumeControl: View {
         .controlSize(.mini)
         .frame(width: 130, height: 22)
         .contentShape(.rect)
-        .accessibilityLabel("音量")
+        .accessibilityLabel(Text(tr("音量")))
     }
 
     private var volumeLabel: String {

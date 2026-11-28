@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Support
 
 /// Loopback-only (`127.0.0.1:0`) Second-Verify (`error_code=2046`) bridge ported from `sodahub-org/libresoda` (`http_login.rs`).
 /// Hosts official `security_host.html` + `ucWebSecondVerify` assets and proxies whitelisted HTTPS verification calls
@@ -348,7 +349,7 @@ final class QishuiSecondVerifyBridge: @unchecked Sendable {
     }
 
     private func bridgeError(_ message: String) -> Data {
-        let obj: [String: Any] = ["success": false, "error": message]
+        let obj: [String: Any] = ["success": false, "error": QishuiL10n.s(message)]
         return (try? JSONSerialization.data(withJSONObject: obj)) ?? Data(#"{"success":false}"#.utf8)
     }
 

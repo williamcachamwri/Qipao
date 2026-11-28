@@ -182,7 +182,7 @@ public final class LibraryStore: @unchecked Sendable {
         guard sqlite3_open_v2(path, &opened, flags, nil) == SQLITE_OK, let opened else {
             handle = nil
             let text = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "no handle"
-            failure = "无法打开本地音乐资料库：\(text)"
+            failure = QishuiL10n.s("无法打开本地音乐资料库：\(text)")
             return
         }
         handle = opened
@@ -193,7 +193,7 @@ public final class LibraryStore: @unchecked Sendable {
         Self.createSchema(opened)
         // A schema that could not be built saves nothing, even though the file opened fine.
         if let problem = drainSchemaProblems().first {
-            failure = "无法初始化本地资料库结构：\(problem)"
+            failure = QishuiL10n.s("无法初始化本地资料库结构：\(problem)")
         }
     }
 
@@ -1342,7 +1342,7 @@ public final class LibraryStore: @unchecked Sendable {
         else {
             Self.log(sql, in: handle)
             // Worth reporting: the handle here is an open one, and a closed one failed above.
-            failure = "资料库查询预处理失败：\(sql)"
+            failure = QishuiL10n.s("资料库查询预处理失败：\(sql)")
             return nil
         }
         return statement

@@ -1,4 +1,5 @@
 import DoniLyrics
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -62,7 +63,7 @@ struct DesktopFloatingLyricsView: View {
 
     private var hoverToolbar: some View {
         HStack(spacing: 10) {
-            Text(player.current?.displayTitle ?? "汽水音乐")
+            Text(player.current?.displayTitle ?? tr("汽水音乐"))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1)
@@ -110,27 +111,27 @@ struct DesktopFloatingLyricsView: View {
                                 .strokeBorder(.white, lineWidth: palette == preset ? 1.6 : 0)
                         }
                 }
-                .help(preset.title)
+                .help(tr(preset.title))
             }
 
             Button {
                 prefs.desktopLyricsBilingual.toggle()
             } label: {
-                Text("译")
+                Text(tr("译"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(prefs.desktopLyricsBilingual ? QishuiBrandTokens.sodaMint : .white.opacity(0.55))
             }
-            .help("显示 / 隐藏双语歌词")
+            .help(tr("显示 / 隐藏双语歌词"))
 
             Button(action: onToggleLock) {
                 Image(systemName: prefs.desktopLyricsLocked ? "lock.fill" : "lock.open")
             }
-            .help("锁定桌面歌词（可通过 ⌘⌥L 或程序坞菜单解锁）")
+            .help(tr("锁定桌面歌词（可通过 ⌘⌥L 或程序坞菜单解锁）"))
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
             }
-            .help("关闭桌面歌词（⌘⇧D）")
+            .help(tr("关闭桌面歌词（⌘⇧D）"))
         }
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .semibold))
@@ -140,6 +141,7 @@ struct DesktopFloatingLyricsView: View {
 
     @ViewBuilder
     private func lyricStage(active: LyricLine?, next: LyricLine?, now: TimeInterval) -> some View {
+        let _ = AppLocalization.shared.language
         if let active {
             VStack(spacing: 4) {
                 karaokeLine(active, now: now)
@@ -162,7 +164,7 @@ struct DesktopFloatingLyricsView: View {
             }
         } else if player.current != nil {
             VStack(spacing: 3) {
-                Text(lyrics.isLoading ? "正在加载歌词…" : (lyrics.errorMessage ?? "暂无歌词"))
+                Text(lyrics.isLoading ? tr("正在加载歌词…") : tr(lyrics.errorMessage ?? "暂无歌词"))
                     .font(.system(size: prefs.desktopLyricsFontSize * 0.82, weight: .bold))
                     .foregroundStyle(palette.activeGradient)
                     .shadow(color: .black.opacity(0.88), radius: 4, y: 1.5)
@@ -177,7 +179,7 @@ struct DesktopFloatingLyricsView: View {
                 }
             }
         } else {
-            Text("汽水音乐")
+            Text(tr("汽水音乐"))
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(.white.opacity(0.75))
                 .shadow(color: .black.opacity(0.85), radius: 4, y: 1.5)

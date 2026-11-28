@@ -125,7 +125,7 @@ struct QishuiTrackAIBadge: View {
         HStack(spacing: 2.5) {
             Image(systemName: "sparkles")
                 .font(.system(size: 8.5, weight: .bold))
-            Text("AI 创作")
+            Text(tr("AI 创作"))
                 .font(.system(size: 9.5, weight: .bold))
         }
         .foregroundStyle(darkBackground ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.55, blue: 0.28))
@@ -139,20 +139,20 @@ struct QishuiTrackAIBadge: View {
             Capsule()
                 .strokeBorder(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.34), lineWidth: 0.6)
         }
-        .accessibilityLabel("AI 创作歌曲")
+        .accessibilityLabel(tr("AI 创作歌曲"))
     }
 }
 
 /// Official Qishui `TrackBadges` `原唱` pill (`label_info.is_original`).
 struct QishuiTrackOriginalBadge: View {
     var body: some View {
-        Text("原唱")
+        Text(tr("原唱"))
             .font(.system(size: 9.5, weight: .semibold))
             .foregroundStyle(Color(red: 0.02, green: 0.55, blue: 0.28))
             .padding(.horizontal, 4.5)
             .padding(.vertical, 1)
             .background(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.14), in: .rect(cornerRadius: 3.5, style: .continuous))
-            .accessibilityLabel("原唱")
+            .accessibilityLabel(tr("原唱"))
     }
 }
 
@@ -227,7 +227,7 @@ struct QishuiProfileVIPBadge: View {
                 }
             }
             .frame(width: dims.width, height: dims.height)
-            .accessibilityLabel(tier == .svip ? "超级会员 SVIP" : "会员 VIP")
+            .accessibilityLabel(tr(tier == .svip ? "超级会员 SVIP" : "会员 VIP"))
         }
     }
 }
@@ -252,7 +252,7 @@ struct QishuiTrackVIPBadge: View {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(Color(rgb: 0x0DF283).opacity(0.32), lineWidth: 0.5)
         }
-        .accessibilityLabel("VIP 专享")
+        .accessibilityLabel(tr("VIP 专享"))
     }
 }
 

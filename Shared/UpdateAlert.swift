@@ -9,7 +9,7 @@ struct UpdateAlert: Identifiable, Equatable {
 
     static func available(_ result: AppUpdateResult, version: String) -> UpdateAlert {
         UpdateAlert(
-            title: "发现新版本",
+            title: tr("发现新版本"),
             message: localized("当前版本 %@，最新版本 %@。可前往发布页查看更新详情。",
                                version, AppVersion.displayName(result.latestVersion)),
             releaseURL: result.releaseURL
@@ -18,7 +18,7 @@ struct UpdateAlert: Identifiable, Equatable {
 
     static func current(version: String) -> UpdateAlert {
         UpdateAlert(
-            title: "已是最新版本",
+            title: tr("已是最新版本"),
             message: localized("当前版本 %@ 已是最新。", version),
             releaseURL: nil
         )
@@ -26,7 +26,7 @@ struct UpdateAlert: Identifiable, Equatable {
 
     static func failed(_ error: Error) -> UpdateAlert {
         UpdateAlert(
-            title: "检查更新失败",
+            title: tr("检查更新失败"),
             message: (error as? AppUpdateError).map(\.message) ?? "\(error)",
             releaseURL: nil
         )
@@ -47,10 +47,10 @@ private struct UpdateAlertModifier: ViewModifier {
         content.alert(alert?.title ?? "",
                       isPresented: presented, presenting: alert) { shown in
             if let url = shown.releaseURL {
-                Button("前往发布页") { openURL(url) }
-                Button("稍后再说", role: .cancel) {}
+                Button(tr("前往发布页")) { openURL(url) }
+                Button(tr("稍后再说"), role: .cancel) {}
             } else {
-                Button("知道了", role: .cancel) {}
+                Button(tr("知道了"), role: .cancel) {}
             }
         } message: { shown in
             Text(shown.message)

@@ -44,11 +44,12 @@ struct DesktopTrackPane: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(title)
+                        Text(tr(title))
                             .font(.system(size: 32, weight: .bold))
                         Spacer()
                         headerActions
@@ -56,7 +57,7 @@ struct DesktopTrackPane: View {
 
                     HStack(spacing: 12) {
                         if let subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
+                            Text(tr(subtitle))
                                 .font(.system(size: 13.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -99,7 +100,7 @@ struct DesktopTrackPane: View {
             .padding(.horizontal, 34)
             .padding(.vertical, 28)
         }
-        .navigationTitle(Text(title))
+        .navigationTitle(Text(tr(title)))
         .overlay {
             if acceptsAudioFileDrop && isDropTargeted {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -122,14 +123,14 @@ struct DesktopTrackPane: View {
             isDropTargeted = targeted
         }
         .confirmationDialog(
-            destructiveConfirmPrompt ?? "确定要执行此操作吗？",
+            tr(destructiveConfirmPrompt ?? "确定要执行此操作吗？"),
             isPresented: $confirmsDestructive,
             titleVisibility: .visible
         ) {
             if let destructiveToolbarTitle, let destructiveToolbarAction {
-                Button(destructiveToolbarTitle, role: .destructive, action: destructiveToolbarAction)
+                Button(tr(destructiveToolbarTitle), role: .destructive, action: destructiveToolbarAction)
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消"), role: .cancel) {}
         }
         .task(id: Array(tracks.prefix(Self.coverWarm).map(\.uniqueId))) {
             CoverArtwork.shared.prefetch(Array(tracks.prefix(Self.coverWarm)), side: Self.rowArtworkSide)
@@ -166,9 +167,9 @@ struct DesktopTrackPane: View {
             if let extraToolbarTitle, let extraToolbarAction {
                 Button(action: extraToolbarAction) {
                     if let extraToolbarIcon {
-                        Label(extraToolbarTitle, systemImage: extraToolbarIcon)
+                        Label(tr(extraToolbarTitle), systemImage: extraToolbarIcon)
                     } else {
-                        Text(extraToolbarTitle)
+                        Text(tr(extraToolbarTitle))
                     }
                 }
                 .buttonStyle(.bordered)
@@ -179,7 +180,7 @@ struct DesktopTrackPane: View {
                     guard let first = filteredTracks.first ?? tracks.first else { return }
                     player.play(first, in: filteredTracks.isEmpty ? tracks : filteredTracks)
                 } label: {
-                    Label("播放全部", systemImage: "play.fill")
+                    Label(tr("播放全部"), systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MusicTint.accent)
@@ -190,7 +191,7 @@ struct DesktopTrackPane: View {
                     player.setShuffled(true)
                     player.play(first, in: list)
                 } label: {
-                    Label("随机播放", systemImage: "shuffle")
+                    Label(tr("随机播放"), systemImage: "shuffle")
                 }
                 .buttonStyle(.bordered)
 
@@ -198,7 +199,7 @@ struct DesktopTrackPane: View {
                     isPicking.toggle()
                     if !isPicking { selectedIDs.removeAll() }
                 } label: {
-                    Label(isPicking ? "退出批量" : "批量操作", systemImage: "checkmark.circle")
+                    Label(tr(isPicking ? "退出批量" : "批量操作"), systemImage: "checkmark.circle")
                 }
                 .buttonStyle(.bordered)
 
@@ -206,7 +207,7 @@ struct DesktopTrackPane: View {
                     Button(role: .destructive) {
                         confirmsDestructive = true
                     } label: {
-                        Label(destructiveToolbarTitle, systemImage: "trash")
+                        Label(tr(destructiveToolbarTitle), systemImage: "trash")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -217,16 +218,16 @@ struct DesktopTrackPane: View {
 
     @ViewBuilder private var emptyState: some View {
         ContentUnavailableView {
-            Label(emptyPrompt ?? title, systemImage: "music.note.list")
+            Label(tr(emptyPrompt ?? title), systemImage: "music.note.list")
         } description: {
-            Text(acceptsAudioFileDrop ? "可将本地 FLAC / MP3 / M4A 音频文件直接拖入此处，或点击右上角导入。" : "当前列表暂无歌曲。")
+            Text(tr(acceptsAudioFileDrop ? "可将本地 FLAC / MP3 / M4A 音频文件直接拖入此处，或点击右上角导入。" : "当前列表暂无歌曲。"))
         } actions: {
             if let extraToolbarTitle, let extraToolbarAction {
-                Button(action: extraToolbarAction) { Text(extraToolbarTitle) }
+                Button(action: extraToolbarAction) { Text(tr(extraToolbarTitle)) }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
             } else if let openDoor {
-                Button(action: openDoor) { Text("去发现音乐") }
+                Button(action: openDoor) { Text(tr("去发现音乐")) }
                     .buttonStyle(.borderedProminent)
                     .tint(MusicTint.accent)
             }
@@ -245,7 +246,7 @@ struct DesktopInlineTrackFilterField: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.secondary)
 
-            TextField("筛选歌曲或歌手", text: $query)
+            TextField(tr("筛选歌曲或歌手"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .frame(width: 156)
@@ -344,6 +345,7 @@ struct DesktopBatchPickbar: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         let picked = selectedTracks
         let editableCloud = catalog.editableCloudPlaylists(myUserID: session.profile?.id)
 
@@ -358,13 +360,13 @@ struct DesktopBatchPickbar: View {
                 HStack(spacing: 6) {
                     Image(systemName: isAllSelected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(isAllSelected ? MusicTint.accent : Color.secondary)
-                    Text(isAllSelected ? "取消全选" : "全选")
+                    Text(tr(isAllSelected ? "取消全选" : "全选"))
                 }
                 .font(.system(size: 12.5, weight: .medium))
             }
             .buttonStyle(.plain)
 
-            Text("已选 \(picked.count) 首")
+            Text(tr("已选 \(picked.count) 首"))
                 .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -375,7 +377,7 @@ struct DesktopBatchPickbar: View {
                 guard let first = picked.first else { return }
                 player.play(first, in: picked)
             } label: {
-                Label("播放选中", systemImage: "play.fill")
+                Label(tr("播放选中"), systemImage: "play.fill")
             }
             .buttonStyle(.borderedProminent)
             .tint(MusicTint.accent)
@@ -383,9 +385,9 @@ struct DesktopBatchPickbar: View {
 
             Menu {
                 if !editableCloud.isEmpty {
-                    Section("汽水云端歌单") {
+                    Section(tr("汽水云端歌单")) {
                         ForEach(editableCloud) { pl in
-                            Button(pl.title) {
+                            Button(pl.localizedTitle) {
                                 let items = picked
                                 Task { await catalog.appendTracksBatch(items, toCloudPlaylist: pl.id) }
                                 onExit()
@@ -394,7 +396,7 @@ struct DesktopBatchPickbar: View {
                     }
                 }
                 if !library.playlists.isEmpty {
-                    Section("本机歌单") {
+                    Section(tr("本机歌单")) {
                         ForEach(library.playlists) { local in
                             Button(local.name) {
                                 for item in picked {
@@ -407,7 +409,7 @@ struct DesktopBatchPickbar: View {
                     }
                 }
             } label: {
-                Label("添加到歌单", systemImage: "text.badge.plus")
+                Label(tr("添加到歌单"), systemImage: "text.badge.plus")
             }
             .menuStyle(.borderedButton)
             .disabled(picked.isEmpty || (editableCloud.isEmpty && library.playlists.isEmpty))
@@ -428,7 +430,7 @@ struct DesktopBatchPickbar: View {
                 }
                 onExit()
             } label: {
-                Label("批量下载", systemImage: "arrow.down.circle")
+                Label(tr("批量下载"), systemImage: "arrow.down.circle")
             }
             .buttonStyle(.bordered)
             .disabled(picked.isEmpty)
@@ -439,7 +441,7 @@ struct DesktopBatchPickbar: View {
                     onBatchRemove(items)
                     selectedIDs.removeAll()
                 } label: {
-                    Label(removeTitle, systemImage: "trash")
+                    Label(tr(removeTitle), systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
                 .disabled(picked.isEmpty)
@@ -447,7 +449,7 @@ struct DesktopBatchPickbar: View {
 
             Spacer()
 
-            Button("完成", action: onExit)
+            Button(tr("完成"), action: onExit)
                 .buttonStyle(.bordered)
         }
         .controlSize(.small)

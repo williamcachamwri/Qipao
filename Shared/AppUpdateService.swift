@@ -21,8 +21,8 @@ enum AppUpdateError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .noRelease: return "暂无已发布的更新版本。"
-        case .invalidRelease: return "版本发布信息不完整。"
+        case .noRelease: return tr("暂无已发布的更新版本。")
+        case .invalidRelease: return tr("版本发布信息不完整。")
         }
     }
 }

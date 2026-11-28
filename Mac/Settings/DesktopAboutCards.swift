@@ -9,7 +9,7 @@ struct DesktopAboutPage: View {
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("关于")
+        .navigationTitle(tr("关于"))
     }
 }
 
@@ -23,9 +23,9 @@ struct DesktopAboutSection: View {
             SettingsCard(title: nil) {
                 VStack(spacing: 10) {
                     DoniLogo(side: 72)
-                    Text("汽水音乐")
+                    Text(tr("汽水音乐"))
                         .font(.system(size: 17, weight: .bold))
-                    Text("macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统")
+                    Text(tr("macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -46,7 +46,7 @@ struct DesktopAboutSection: View {
             }
 
             SettingsCard(title: "原生技术架构") {
-                Text("基于 Swift 6 与 AppKit / SwiftUI 原生打造，融合 Liquid Glass 流体视觉体系、C++ `libMetaSecML.dylib`（`X-Helios` / `X-Medusa`）安全签名桥接、`Spade` 密钥解码以及基于 `CommonCrypto` 的内存级 ISO-BMFF `cenc` AES-128-CTR 实时解密引擎，无需外部进程即可流畅播放 256 kbps AAC、无损 FLAC 与录音室母带音源。")
+                Text(tr("基于 Swift 6 与 AppKit / SwiftUI 原生打造，融合 Liquid Glass 流体视觉体系、C++ `libMetaSecML.dylib`（`X-Helios` / `X-Medusa`）安全签名桥接、`Spade` 密钥解码以及基于 `CommonCrypto` 的内存级 ISO-BMFF `cenc` AES-128-CTR 实时解密引擎，无需外部进程即可流畅播放 256 kbps AAC、无损 FLAC 与录音室母带音源。"))
                     .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

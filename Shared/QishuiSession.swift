@@ -89,7 +89,7 @@ final class QishuiSession: ObservableObject {
             } else {
                 isAuthorized = false
                 vipTier = .none
-                lastError = "登录状态无效或已过期，请重新扫码登录"
+                lastError = tr("登录状态无效或已过期，请重新扫码登录")
                 client.cookieJar.clear()
                 qrController.startQRSession()
             }
@@ -132,7 +132,7 @@ final class QishuiSession: ObservableObject {
         guard isAuthorized else { return }
         await onSessionEnded?()
         logOut()
-        lastError = "汽水音乐登录已过期，请重新扫码登录"
+        lastError = tr("汽水音乐登录已过期，请重新扫码登录")
     }
 
     private func loadAvatar(from url: URL?) async {

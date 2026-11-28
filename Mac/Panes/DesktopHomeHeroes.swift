@@ -8,34 +8,34 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
 
     var eyebrow: String {
         switch self {
-        case .dailyRadio: "专属推荐"
-        case .resume: "继续收听"
-        case .liked: "红心珍藏"
-        case .discover: "热歌榜单"
-        case .playlists: "私人收藏"
-        case .downloaded: "离线畅听"
+        case .dailyRadio: tr("专属推荐")
+        case .resume: tr("继续收听")
+        case .liked: tr("红心珍藏")
+        case .discover: tr("热歌榜单")
+        case .playlists: tr("私人收藏")
+        case .downloaded: tr("离线畅听")
         }
     }
 
     var title: String {
         switch self {
-        case .dailyRadio: "个性电台"
-        case .resume: "最近播放"
-        case .liked: "我喜欢的音乐"
-        case .discover: "发现音乐"
-        case .playlists: "我的歌单"
-        case .downloaded: "离线下载"
+        case .dailyRadio: tr("个性电台")
+        case .resume: tr("最近播放")
+        case .liked: tr("我喜欢的音乐")
+        case .discover: tr("发现音乐")
+        case .playlists: tr("我的歌单")
+        case .downloaded: tr("离线下载")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .dailyRadio: "根据你的听歌口味实时推荐好音乐"
-        case .resume: "接着播放最近听过的歌曲"
-        case .liked: "同步你在汽水音乐收藏的全部红心单曲"
-        case .discover: "全站热歌榜、新歌榜与精选歌单"
-        case .playlists: "自建歌单与收藏歌单"
-        case .downloaded: "无网络也能畅听无损与高品质音乐"
+        case .dailyRadio: tr("根据你的听歌口味实时推荐好音乐")
+        case .resume: tr("接着播放最近听过的歌曲")
+        case .liked: tr("同步你在汽水音乐收藏的全部红心单曲")
+        case .discover: tr("全站热歌榜、新歌榜与精选歌单")
+        case .playlists: tr("自建歌单与收藏歌单")
+        case .downloaded: tr("无网络也能畅听无损与高品质音乐")
         }
     }
 
@@ -90,7 +90,7 @@ struct DesktopHomeHeroes: View {
         let actions = visible
         if !actions.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                Text("为你精选")
+                Text(tr("为你精选"))
                     .font(.system(size: 17, weight: .bold))
 
                 LazyVGrid(
@@ -170,7 +170,7 @@ struct DesktopHeroCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Spacer()
-                        Label("汽水音乐", systemImage: "music.note")
+                        Label(tr("汽水音乐"), systemImage: "music.note")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white.opacity(0.9))
                     }

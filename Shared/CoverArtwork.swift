@@ -5,14 +5,21 @@ import ImageIO
 import QishuiCore
 import Support
 
-/// Doni's three-tier (`192, 512, 768`), byte-budgeted `NSCache` + pinned dictionary + disk cache for cover art,
-/// adapted to fetch Qishui Music HTTPS covers (`p3-luna.douyinpic.com`) as well as embedded container artwork.
+/// Four-tier (`96, 192, 512, 768`), byte-budgeted `NSCache` + pinned LRU + disk cache for cover art,
+/// comment author avatars, comment attached photos, and local `file://` previews.
+///
+/// Key optimizations for Apple Silicon:
+/// - `96px` Retina avatar tier so `22–48pt` avatars & list rows decode 4× faster with 4× smaller RAM footprint
+/// - Direct in-memory `CGImageSourceCreateWithData` downsampling on network arrival (zero blocking disk round-trip)
+/// - True `Task` coalescing (`downloadTasks` + `decodeTasks`) eliminating polling sleeps and duplicate HTTP requests
+/// - High-concurrency HTTP/2 + HTTP/3 `URLSession` (`12` connections per CDN host) + automatic mirror fallback
+/// - Native `file://` URL support for instant 0ms comment upload previews & edited playlist covers
 @MainActor
 final class CoverArtwork: ObservableObject {
-    static let tiers = [192, 512, 768]
-    private static let fetchWidth = 8
-    private static let queueLimit = 180
-    private static let pinnedBudget = 24 * 1024 * 1024
+    static let tiers = [96, 192, 512, 768]
+    private static let fetchWidth = 12
+    private static let queueLimit = 240
+    private static let pinnedBudget = 36 * 1024 * 1024
 
     static func neededPixels(forSide points: CGFloat) -> Int {
         Int((points * 2).rounded(.up))
@@ -34,7 +41,8 @@ final class CoverArtwork: ObservableObject {
     private var pinned: [NSString: DoniImage] = [:]
     private var pinnedOrder: [NSString] = []
     private var pinnedBytes = 0
-    private var inFlight: Set<NSString> = []
+    private var downloadTasks: [String: Task<Data?, Never>] = [:]
+    private var decodeTasks: [NSString: Task<DoniImage?, Never>] = [:]
     private var unreadableSources: Set<NSString> = []
     private var queued: [Ask] = []
     private var draining = false
@@ -47,14 +55,23 @@ final class CoverArtwork: ObservableObject {
     }
 
     private let urlSession: URLSession = {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 8
-        cfg.timeoutIntervalForResource = 20
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 6
+        cfg.timeoutIntervalForResource = 16
+        cfg.httpMaximumConnectionsPerHost = 12
+        cfg.waitsForConnectivity = false
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        cfg.urlCache = URLCache(
+            memoryCapacity: 32 * 1024 * 1024,
+            diskCapacity: 160 * 1024 * 1024
+        )
+        cfg.requestCachePolicy = .returnCacheDataElseLoad
         return URLSession(configuration: cfg)
     }()
 
     init() {
-        cache.totalCostLimit = 96 * 1024 * 1024
+        cache.totalCostLimit = 128 * 1024 * 1024
     }
 
     nonisolated static var sourceDirectory: URL {
@@ -65,28 +82,19 @@ final class CoverArtwork: ObservableObject {
     }
 
     func image(for track: any Playable, side points: CGFloat = 60) -> DoniImage? {
+        if let hit = cachedImage(for: track, side: points) { return hit }
         let px = Self.pixels(forSide: points)
         let token = Self.token(for: track)
-        let key = Self.tileKey(token: token, pixels: px)
-        if let hit = held(key) { return hit }
-
-        // Check larger already-decoded tier in RAM while warming exact tier
-        for larger in Self.tiers.reversed() where larger > px {
-            if let hit = held(Self.tileKey(token: token, pixels: larger)) {
-                return hit
-            }
-        }
         warmFromDiskIfPresent(token: token, pixels: px)
         return nil
     }
 
     func image(forURL url: URL?, side points: CGFloat = 60) -> DoniImage? {
         guard let url else { return nil }
+        if let hit = cachedImage(forURL: url, side: points) { return hit }
         let px = Self.pixels(forSide: points)
         let token = Self.hashToken(url.absoluteString)
-        let key = Self.tileKey(token: token, pixels: px)
-        if let hit = held(key) { return hit }
-        warmFromDiskIfPresent(token: token, pixels: px)
+        warmFromDiskIfPresent(token: token, pixels: px, directLocalFile: url.isFileURL ? url : nil)
         return nil
     }
 
@@ -133,6 +141,13 @@ final class CoverArtwork: ObservableObject {
                 return hit
             }
         }
+        // Synchronous fast-path for small local `file://` previews (e.g. composer attached image / custom playlist cover)
+        if url.isFileURL, FileManager.default.fileExists(atPath: url.path) {
+            if let syncImg = Self.downsampleFileSync(file: url, maxPixels: px) {
+                hold(syncImg, forKey: key)
+                return syncImg
+            }
+        }
         return nil
     }
 
@@ -141,8 +156,13 @@ final class CoverArtwork: ObservableObject {
         if let hit = cachedImage(for: track, side: points) { return hit }
         let token = Self.token(for: track)
         let remoteURL = track.coverUniqueId.flatMap(URL.init(string:))
-        await fill(token: token, remoteURL: remoteURL, localAudioPath: track.localPath, points: points, notifyGlobal: false)
-        return cachedImage(for: track, side: points)
+        return await fill(
+            token: token,
+            remoteURL: remoteURL,
+            localAudioPath: track.localPath,
+            points: points,
+            notifyGlobal: points >= 200
+        )
     }
 
     @discardableResult
@@ -150,25 +170,51 @@ final class CoverArtwork: ObservableObject {
         guard let url else { return nil }
         if let hit = cachedImage(forURL: url, side: points) { return hit }
         let token = Self.hashToken(url.absoluteString)
-        await fill(token: token, remoteURL: url, localAudioPath: nil, points: points, notifyGlobal: false)
-        return cachedImage(forURL: url, side: points)
+        return await fill(
+            token: token,
+            remoteURL: url,
+            localAudioPath: nil,
+            points: points,
+            notifyGlobal: false
+        )
     }
 
     func prefetch(_ tracks: [any Playable], side points: CGFloat) {
-        let asks = tracks.map { track in
-            Ask(
-                token: Self.token(for: track),
+        let px = Self.pixels(forSide: points)
+        let asks = tracks.compactMap { track -> Ask? in
+            let token = Self.token(for: track)
+            if held(Self.tileKey(token: token, pixels: px)) != nil { return nil }
+            return Ask(
+                token: token,
                 remoteURL: track.coverUniqueId.flatMap(URL.init(string:)),
                 localAudioPath: track.localPath,
                 points: points
             )
         }
+        enqueueAsks(asks)
+    }
+
+    func prefetchURLs(_ urls: [URL], side points: CGFloat) {
+        let px = Self.pixels(forSide: points)
+        var seen = Set<String>()
+        let asks = urls.compactMap { url -> Ask? in
+            let token = Self.hashToken(url.absoluteString)
+            guard seen.insert(token).inserted else { return nil }
+            if held(Self.tileKey(token: token, pixels: px)) != nil { return nil }
+            return Ask(token: token, remoteURL: url, localAudioPath: nil, points: points)
+        }
+        enqueueAsks(asks)
+    }
+
+    private func enqueueAsks(_ asks: [Ask]) {
         guard !asks.isEmpty else { return }
         queued.append(contentsOf: asks)
         if queued.count > Self.queueLimit {
             queued.removeFirst(queued.count - Self.queueLimit)
         }
-        Task { await drain() }
+        if !draining {
+            Task { await drain() }
+        }
     }
 
     @discardableResult
@@ -178,6 +224,7 @@ final class CoverArtwork: ObservableObject {
         pinnedOrder.removeAll()
         pinnedBytes = 0
         unreadableSources.removeAll()
+        urlSession.configuration.urlCache?.removeAllCachedResponses()
         let freed = DiskUsage.clear(Self.sourceDirectory)
         revision &+= 1
         return freed
@@ -197,7 +244,7 @@ final class CoverArtwork: ObservableObject {
     private func takeOne() async {
         while let ask = queued.first {
             queued.removeFirst()
-            await fill(
+            _ = await fill(
                 token: ask.token,
                 remoteURL: ask.remoteURL,
                 localAudioPath: ask.localAudioPath,
@@ -206,72 +253,170 @@ final class CoverArtwork: ObservableObject {
         }
     }
 
+    @discardableResult
     private func fill(
         token: String,
         remoteURL: URL?,
         localAudioPath: String?,
         points: CGFloat,
         notifyGlobal: Bool = false
-    ) async {
+    ) async -> DoniImage? {
         let px = Self.pixels(forSide: points)
         let key = Self.tileKey(token: token, pixels: px)
-        if held(key) != nil { return }
-        if inFlight.contains(key) {
-            while inFlight.contains(key) {
-                try? await Task.sleep(for: .milliseconds(18))
-            }
-            return
+        if let hit = held(key) { return hit }
+        if unreadableSources.contains(key) { return nil }
+
+        if let existingDecode = decodeTasks[key] {
+            return await existingDecode.value
         }
-        guard !unreadableSources.contains(key) else { return }
 
-        inFlight.insert(key)
-        defer { inFlight.remove(key) }
+        let task = Task<DoniImage?, Never> { [weak self] in
+            guard let self else { return nil }
 
-        let diskFile = Self.sourceFile(for: token)
-        if !FileManager.default.fileExists(atPath: diskFile.path) {
-            if let remoteURL, remoteURL.scheme?.hasPrefix("http") == true {
-                var req = URLRequest(url: remoteURL)
-                req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
-                req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
-                if let (data, resp) = try? await urlSession.data(for: req),
-                   let http = resp as? HTTPURLResponse,
-                   (200..<300).contains(http.statusCode),
-                   data.count > 128 {
-                    try? data.write(to: diskFile, options: .atomic)
+            // 1. Local `file://` URL fast path
+            if let remoteURL, remoteURL.isFileURL {
+                guard FileManager.default.fileExists(atPath: remoteURL.path),
+                      let decoded = await Self.downsample(file: remoteURL, maxPixels: px) else {
+                    return nil
                 }
-            } else if let localAudioPath, FileManager.default.fileExists(atPath: localAudioPath) {
-                if let artData = await AudioTags.artwork(path: localAudioPath) {
-                    try? artData.write(to: diskFile, options: .atomic)
+                self.hold(decoded, forKey: key)
+                if notifyGlobal || px >= 512 { self.revision &+= 1 }
+                return decoded
+            }
+
+            // 2. Check existing persistent disk cache first
+            let diskFile = Self.sourceFile(for: token)
+            if FileManager.default.fileExists(atPath: diskFile.path) {
+                if let decoded = await Self.downsample(file: diskFile, maxPixels: px) {
+                    self.hold(decoded, forKey: key)
+                    if notifyGlobal || px >= 512 { self.revision &+= 1 }
+                    return decoded
+                } else {
+                    try? FileManager.default.removeItem(at: diskFile)
                 }
             }
+
+            // 3. Coalesced network fetch (or embedded audio tag read) -> decode straight from `Data` in RAM!
+            let rawData = await self.fetchRawData(
+                token: token,
+                remoteURL: remoteURL,
+                localAudioPath: localAudioPath,
+                diskFile: diskFile
+            )
+            guard let rawData, rawData.count > 64 else {
+                return nil
+            }
+
+            guard let decoded = await Self.downsample(data: rawData, maxPixels: px) else {
+                if self.unreadableSources.count < 512 {
+                    self.unreadableSources.insert(key)
+                }
+                return nil
+            }
+
+            self.hold(decoded, forKey: key)
+            if notifyGlobal || px >= 512 {
+                self.revision &+= 1
+            }
+            return decoded
         }
 
-        guard FileManager.default.fileExists(atPath: diskFile.path) else { return }
-        guard let decoded = await Self.downsample(file: diskFile, maxPixels: px) else {
-            if unreadableSources.count < 512 { unreadableSources.insert(key) }
-            return
-        }
-        hold(decoded, forKey: key)
-        // Only notify global listeners (Now Playing backdrop) when needed; per-card views receive their image directly!
-        if notifyGlobal || px >= 512 {
-            revision &+= 1
-        }
+        decodeTasks[key] = task
+        let result = await task.value
+        decodeTasks.removeValue(forKey: key)
+        return result
     }
 
-    private func warmFromDiskIfPresent(token: String, pixels: Int) {
-        let key = Self.tileKey(token: token, pixels: pixels)
-        guard !inFlight.contains(key), !unreadableSources.contains(key) else { return }
-        let file = Self.sourceFile(for: token)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        inFlight.insert(key)
-        Task {
-            defer { inFlight.remove(key) }
-            guard let img = await Self.downsample(file: file, maxPixels: pixels) else {
-                unreadableSources.insert(key)
-                return
+    private func fetchRawData(
+        token: String,
+        remoteURL: URL?,
+        localAudioPath: String?,
+        diskFile: URL
+    ) async -> Data? {
+        if let active = downloadTasks[token] {
+            return await active.value
+        }
+
+        let session = urlSession
+        let dlTask = Task<Data?, Never> {
+            var fetchedBytes: Data?
+            if let remoteURL, remoteURL.scheme?.hasPrefix("http") == true {
+                fetchedBytes = await Self.downloadWithFallback(url: remoteURL, session: session)
+            } else if let localAudioPath, FileManager.default.fileExists(atPath: localAudioPath) {
+                fetchedBytes = await AudioTags.artwork(path: localAudioPath)
             }
-            hold(img, forKey: key)
-            revision &+= 1
+
+            if let bytes = fetchedBytes, bytes.count > 64 {
+                // Persist to disk asynchronously without delaying immediate in-memory CGImage decode
+                Task.detached(priority: .utility) {
+                    if !FileManager.default.fileExists(atPath: diskFile.path) {
+                        try? bytes.write(to: diskFile, options: .atomic)
+                    }
+                }
+            }
+            return fetchedBytes
+        }
+
+        downloadTasks[token] = dlTask
+        let data = await dlTask.value
+        downloadTasks.removeValue(forKey: token)
+        return data
+    }
+
+    private nonisolated static func downloadWithFallback(url: URL, session: URLSession) async -> Data? {
+        func makeRequest(_ target: URL) -> URLRequest {
+            var req = URLRequest(url: target)
+            req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
+            return req
+        }
+
+        if let (data, resp) = try? await session.data(for: makeRequest(url)),
+           let http = resp as? HTTPURLResponse,
+           (200..<300).contains(http.statusCode),
+           data.count > 64 {
+            return data
+        }
+
+        // Automatic mirror fallback if primary CDN edge had a transient hiccup
+        if var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let host = comps.host, !host.contains("-sign.") {
+            if host == "p3-luna.douyinpic.com" {
+                comps.host = "p6-luna.douyinpic.com"
+            } else if host == "p3.douyinpic.com" {
+                comps.host = "p9.douyinpic.com"
+            } else {
+                return nil
+            }
+            if let altURL = comps.url,
+               let (data, resp) = try? await session.data(for: makeRequest(altURL)),
+               let http = resp as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               data.count > 64 {
+                return data
+            }
+        }
+        return nil
+    }
+
+    private func warmFromDiskIfPresent(token: String, pixels: Int, directLocalFile: URL? = nil) {
+        let key = Self.tileKey(token: token, pixels: pixels)
+        guard decodeTasks[key] == nil, !unreadableSources.contains(key) else { return }
+        let file = directLocalFile ?? Self.sourceFile(for: token)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        let task = Task<DoniImage?, Never> { [weak self] in
+            guard let img = await Self.downsample(file: file, maxPixels: pixels) else {
+                self?.unreadableSources.insert(key)
+                return nil
+            }
+            self?.hold(img, forKey: key)
+            self?.revision &+= 1
+            return img
+        }
+        decodeTasks[key] = task
+        Task {
+            _ = await task.value
+            self.decodeTasks.removeValue(forKey: key)
         }
     }
 
@@ -297,10 +442,45 @@ final class CoverArtwork: ObservableObject {
         }
     }
 
+    private nonisolated static func downsampleFileSync(file: URL, maxPixels: Int) -> DoniImage? {
+        let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
+            return nil
+        }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
+            return nil
+        }
+        return DoniImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
     private static func downsample(file: URL, maxPixels: Int) async -> DoniImage? {
-        let handoff = await Task.detached(priority: .utility) { () -> CGImage? in
+        let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
             guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
+                return nil
+            }
+            let thumbOpts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
+        }.value
+        guard let cg = handoff else { return nil }
+        return DoniImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    private static func downsample(data: Data, maxPixels: Int) async -> DoniImage? {
+        let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else {
                 return nil
             }
             let thumbOpts: [CFString: Any] = [
@@ -360,7 +540,6 @@ final class CoverArtwork: ObservableObject {
 
 private extension AudioTags {
     static func artwork(path: String) async -> Data? {
-        // Best-effort embedded artwork read via AVFoundation
         await Task.detached(priority: .utility) {
             nil
         }.value

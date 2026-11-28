@@ -1,4 +1,5 @@
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -37,6 +38,7 @@ struct DesktopSearchPane: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerAndSearchBar
@@ -50,7 +52,7 @@ struct DesktopSearchPane: View {
                 if trimmedQuery.isEmpty {
                     discoveryByScopeContent
                 } else if isSearching && isCurrentScopeEmpty {
-                    ProgressView("正在搜索…")
+                    ProgressView(tr("正在搜索…"))
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 64)
@@ -62,7 +64,7 @@ struct DesktopSearchPane: View {
             .padding(.top, 24)
             .padding(.bottom, 32)
         }
-        .navigationTitle("搜索")
+        .navigationTitle(Text(tr("搜索")))
         .onAppear {
             recentQueries = Self.loadHistory()
             DispatchQueue.main.async {
@@ -81,7 +83,7 @@ struct DesktopSearchPane: View {
 
     private var headerAndSearchBar: some View {
         HStack(alignment: .center, spacing: 16) {
-            Text("搜索")
+            Text(tr("搜索"))
                 .font(.system(size: 28, weight: .bold))
 
             HStack(spacing: 8) {
@@ -89,7 +91,7 @@ struct DesktopSearchPane: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
 
-                TextField("搜索歌曲、歌手、专辑、歌单", text: $query)
+                TextField(tr("搜索歌曲、歌手、专辑、歌单"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5))
                     .focused($isSearchFieldFocused)
@@ -109,7 +111,7 @@ struct DesktopSearchPane: View {
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
-                    .help("清空搜索词")
+                    .help(tr("清空搜索词"))
                 }
             }
             .padding(.horizontal, 12)
@@ -163,7 +165,7 @@ struct DesktopSearchPane: View {
 
     private var suggestionStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("搜索建议")
+            Text(tr("搜索建议"))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.tertiary)
 
@@ -208,12 +210,12 @@ struct DesktopSearchPane: View {
     private var recentSearchHistorySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("搜索历史")
+                Text(tr("搜索历史"))
                     .font(.system(size: 15, weight: .semibold))
 
                 Spacer()
 
-                Button("清空") {
+                Button(tr("清空")) {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                         clearHistory()
                     }
@@ -256,7 +258,7 @@ struct DesktopSearchPane: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("移除此条记录")
+                                .help(tr("移除此条记录"))
                             }
                         }
                         .padding(.horizontal, 11)
@@ -331,10 +333,10 @@ struct DesktopSearchPane: View {
                 if !pool.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("大家都在听")
+                            Text(tr("大家都在听"))
                                 .font(.system(size: 16, weight: .semibold))
                             Spacer()
-                            Button("查看全部") { scope = .track }
+                            Button(tr("查看全部")) { scope = .track }
                                 .buttonStyle(.link)
                                 .controlSize(.small)
                         }
@@ -348,7 +350,7 @@ struct DesktopSearchPane: View {
 
                 if !browsePlaylists.isEmpty {
                     DesktopShelf(
-                        title: "热门歌单",
+                        title: tr("热门歌单"),
                         showsSeeAll: browsePlaylists.count > 6,
                         seeAll: { scope = .playlist }
                     ) {
@@ -360,7 +362,7 @@ struct DesktopSearchPane: View {
 
                 if !browseArtists.isEmpty {
                     DesktopShelf(
-                        title: "热门音乐人",
+                        title: tr("热门音乐人"),
                         showsSeeAll: browseArtists.count > 6,
                         seeAll: { scope = .artist }
                     ) {
@@ -373,11 +375,11 @@ struct DesktopSearchPane: View {
 
         case .track:
             if pool.isEmpty {
-                ContentUnavailableView("暂无推荐单曲", systemImage: "music.note")
+                ContentUnavailableView(tr("暂无推荐单曲"), systemImage: "music.note")
                     .padding(.top, 50)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("热门单曲")
+                    Text(tr("热门单曲"))
                         .font(.system(size: 16, weight: .semibold))
                     LazyVStack(spacing: 2) {
                         ForEach(Array(pool.prefix(40).enumerated()), id: \.element.uniqueId) { idx, item in
@@ -389,10 +391,10 @@ struct DesktopSearchPane: View {
 
         case .playlist:
             if browsePlaylists.isEmpty {
-                ContentUnavailableView("暂无推荐歌单", systemImage: "music.note.list")
+                ContentUnavailableView(tr("暂无推荐歌单"), systemImage: "music.note.list")
                     .padding(.top, 50)
             } else {
-                DesktopShelf(title: "推荐歌单") {
+                DesktopShelf(title: tr("推荐歌单")) {
                     ForEach(browsePlaylists) { pl in
                         playlistCard(pl)
                     }
@@ -401,10 +403,10 @@ struct DesktopSearchPane: View {
 
         case .album:
             if browseAlbums.isEmpty {
-                ContentUnavailableView("暂无推荐专辑", systemImage: "square.stack")
+                ContentUnavailableView(tr("暂无推荐专辑"), systemImage: "square.stack")
                     .padding(.top, 50)
             } else {
-                DesktopShelf(title: "热门专辑") {
+                DesktopShelf(title: tr("热门专辑")) {
                     ForEach(browseAlbums.prefix(24)) { alb in
                         albumCard(alb)
                     }
@@ -413,10 +415,10 @@ struct DesktopSearchPane: View {
 
         case .artist:
             if browseArtists.isEmpty {
-                ContentUnavailableView("暂无推荐音乐人", systemImage: "music.mic")
+                ContentUnavailableView(tr("暂无推荐音乐人"), systemImage: "music.mic")
                     .padding(.top, 50)
             } else {
-                DesktopShelf(title: "热门音乐人") {
+                DesktopShelf(title: tr("热门音乐人")) {
                     ForEach(browseArtists.prefix(24)) { art in
                         artistCard(art)
                     }
@@ -451,7 +453,7 @@ struct DesktopSearchPane: View {
                 VStack(alignment: .leading, spacing: 28) {
                     if !artists.isEmpty {
                         DesktopShelf(
-                            title: "歌手",
+                            title: tr("歌手"),
                             showsSeeAll: true,
                             seeAll: { scope = .artist }
                         ) {
@@ -464,10 +466,10 @@ struct DesktopSearchPane: View {
                     if !tracks.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline) {
-                                Text("单曲")
+                                Text(tr("单曲"))
                                     .font(.system(size: 16, weight: .semibold))
                                 Spacer()
-                                Button("查看全部") { scope = .track }
+                                Button(tr("查看全部")) { scope = .track }
                                     .buttonStyle(.link)
                                     .controlSize(.small)
                             }
@@ -481,7 +483,7 @@ struct DesktopSearchPane: View {
 
                     if !playlists.isEmpty {
                         DesktopShelf(
-                            title: "歌单",
+                            title: tr("歌单"),
                             showsSeeAll: true,
                             seeAll: { scope = .playlist }
                         ) {
@@ -493,7 +495,7 @@ struct DesktopSearchPane: View {
 
                     if !albums.isEmpty {
                         DesktopShelf(
-                            title: "专辑",
+                            title: tr("专辑"),
                             showsSeeAll: true,
                             seeAll: { scope = .album }
                         ) {
@@ -573,7 +575,7 @@ struct DesktopSearchPane: View {
                     if isLoadingMore {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("加载更多")
+                        Text(tr("加载更多"))
                     }
                 }
                 .buttonStyle(.bordered)
@@ -586,8 +588,8 @@ struct DesktopSearchPane: View {
 
     private func playlistCard(_ pl: QishuiPlaylist) -> some View {
         DesktopMediaCard(
-            title: pl.title,
-            subtitle: pl.countTracks.map { "\($0) 首" },
+            title: pl.localizedTitle,
+            subtitle: pl.countTracks.map { tr("\($0) 首") },
             artwork: .url(pl.coverURL)
         ) {
             model.ui.navigate(to: .cloudPlaylist(pl))
@@ -615,7 +617,7 @@ struct DesktopSearchPane: View {
     private func artistCard(_ art: QishuiArtist) -> some View {
         DesktopMediaCard(
             title: art.name,
-            subtitle: art.countTracks.map { "\($0) 首单曲" },
+            subtitle: art.countTracks.map { tr("\($0) 首单曲") },
             artwork: .url(art.avatarURL),
             isCircular: true
         ) {
@@ -667,10 +669,10 @@ struct DesktopSearchPane: View {
 
     private static func sugBadge(for contentType: String?) -> String? {
         guard let ct = contentType?.lowercased() else { return nil }
-        if ct.contains("artist") { return "歌手" }
-        if ct.contains("album") { return "专辑" }
-        if ct.contains("playlist") { return "歌单" }
-        if ct.contains("track") || ct.contains("song") { return "单曲" }
+        if ct.contains("artist") { return tr("歌手") }
+        if ct.contains("album") { return tr("专辑") }
+        if ct.contains("playlist") { return tr("歌单") }
+        if ct.contains("track") || ct.contains("song") { return tr("单曲") }
         return nil
     }
 

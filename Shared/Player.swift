@@ -44,11 +44,11 @@ enum QishuiPlaybackSpeed: Float, CaseIterable, Identifiable, Sendable {
 
     var menuTitle: String {
         switch self {
-        case .x0_75: "0.75x（慢速细品）"
-        case .x1_0: "1.0x（原速）"
-        case .x1_25: "1.25x（轻快）"
-        case .x1_5: "1.5x（加速）"
-        case .x2_0: "2.0x（倍速）"
+        case .x0_75: tr("0.75x（慢速细品）")
+        case .x1_0: tr("1.0x（原速）")
+        case .x1_25: tr("1.25x（轻快）")
+        case .x1_5: tr("1.5x（加速）")
+        case .x2_0: tr("2.0x（倍速）")
         }
     }
 }
@@ -66,13 +66,13 @@ enum QishuiSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
 
     var displayTitle: String {
         switch self {
-        case .off: "关闭定时"
-        case .afterCurrentTrack: "播完当前歌曲后暂停"
-        case .minutes15: "15 分钟后"
-        case .minutes30: "30 分钟后"
-        case .minutes45: "45 分钟后"
-        case .minutes60: "60 分钟后"
-        case .minutes90: "90 分钟后"
+        case .off: tr("关闭定时")
+        case .afterCurrentTrack: tr("播完当前歌曲后暂停")
+        case .minutes15: tr("15 分钟后")
+        case .minutes30: tr("30 分钟后")
+        case .minutes45: tr("45 分钟后")
+        case .minutes60: tr("60 分钟后")
+        case .minutes90: tr("90 分钟后")
         }
     }
 
@@ -207,7 +207,7 @@ final class Player: ObservableObject {
         case .off:
             return nil
         case .afterCurrentTrack:
-            return "本首后停"
+            return tr("本首后停")
         default:
             guard let secs = sleepTimerRemainingSeconds, secs > 0 else { return nil }
             return String(format: "%d:%02d", secs / 60, secs % 60)
@@ -645,6 +645,12 @@ final class Player: ObservableObject {
         onTrackStarted?(track)
         requestAutoplayExtensionIfNeeded()
         Lyrics.shared.load(track)
+        // Proactively pre-warm high-resolution (`768px`) covers for the upcoming 3 tracks in the queue
+        // so track transitions render the new song's artwork on Frame 0 with 0ms wait!
+        if index + 1 < queue.count {
+            let upcoming = Array(queue[(index + 1)..<min(index + 4, queue.count)])
+            CoverArtwork.shared.prefetch(upcoming, side: 300)
+        }
         Task { [weak self] in
             await CoverArtwork.shared.load(track: track, side: 300)
             guard let self, self.current?.uniqueId == track.uniqueId else { return }
@@ -700,6 +706,16 @@ final class Player: ObservableObject {
                         self.activeChorus = updatedChorus
                     }
                     self.library.upsertQishuiTracks([updatedTrack])
+                    if (self.current?.coverUniqueId?.isEmpty ?? true),
+                       let newCover = updatedTrack.coverUniqueId,
+                       !newCover.isEmpty {
+                        self.current = updatedTrack
+                        Task { [weak self] in
+                            await CoverArtwork.shared.load(track: updatedTrack, side: 300)
+                            guard let self, self.current?.uniqueId == targetID else { return }
+                            self.publishNowPlaying(elapsed: self.elapsed)
+                        }
+                    }
                 }
 
                 await self.mountLocalEngine(
@@ -757,7 +773,7 @@ final class Player: ObservableObject {
             isBuffering = false
             isPlaying = false
             playbackProblem = PlaybackProblem(
-                message: "无法打开解密后的媒体流",
+                message: tr("无法打开解密后的媒体流"),
                 symbol: "waveform.slash"
             )
             return
@@ -1029,8 +1045,8 @@ final class Player: ObservableObject {
             Task { @MainActor in box.player?.seek(to: targetTime) }
             return .success
         }
-        center.likeCommand.localizedTitle = "喜欢"
-        center.likeCommand.localizedShortTitle = "喜欢"
+        center.likeCommand.localizedTitle = tr("喜欢")
+        center.likeCommand.localizedShortTitle = tr("喜欢")
         center.likeCommand.addTarget { _ in
             Task { @MainActor in
                 guard let player = box.player, let track = player.current else { return }

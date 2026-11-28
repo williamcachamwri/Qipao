@@ -1,5 +1,6 @@
 import AppKit
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
@@ -18,8 +19,10 @@ struct DesktopRootView: View {
 
     var body: some View {
         @Bindable var ui = model.ui
+        let activeLang = AppLocalization.shared.language
 
         content
+            .environment(\.locale, activeLang.locale)
             .containerBackground(
                 session.isAuthorized ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.thickMaterial),
                 for: .window
@@ -219,7 +222,7 @@ struct DesktopRootView: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
 
-                            Text(activeMode?.title ?? "个性推荐")
+                            Text(activeMode?.localizedTitle ?? tr("个性推荐"))
                                 .font(.system(size: 12.5, weight: .semibold))
 
                             Image(systemName: "chevron.down")
@@ -233,7 +236,7 @@ struct DesktopRootView: View {
                         .modifier(DesktopNowPlayingGlassCapsule())
                     }
                     .buttonStyle(.plain)
-                    .help("切换漫游听歌模式")
+                    .help(tr("切换漫游听歌模式"))
                     .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
                         DesktopNowPlayingModePopoverView(
                             catalog: catalog,
@@ -262,7 +265,7 @@ struct DesktopRootView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(catalog.isLoadingStream)
-                    .help("刷新漫游推荐歌曲")
+                    .help(tr("刷新漫游推荐歌曲"))
 
                     Spacer()
 
@@ -353,7 +356,7 @@ struct DesktopTabPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
-        .navigationTitle(Text(ui.isProfilePresented ? "个人主页" : section.title))
+        .navigationTitle(Text(ui.isProfilePresented ? tr("个人主页") : section.title))
         .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: ui.isProfilePresented)
 
         ZStack(alignment: .trailing) {
@@ -402,19 +405,19 @@ struct DesktopSectionContentView: View {
             DesktopDiscoverPane()
         case .liked:
             DesktopTrackPane(
-                title: "我喜欢的音乐",
+                title: tr("我喜欢的音乐"),
                 tracks: DesktopPanes.favorites(model),
-                emptyPrompt: "暂无喜欢的音乐"
+                emptyPrompt: tr("暂无喜欢的音乐")
             )
         case .playlists:
             DesktopPlaylistsPane()
         case .downloaded:
             DesktopTrackPane(
-                title: "下载与本地",
-                subtitle: "包含汽水无损离线缓存与本机导入的音频文件（支持直接拖入音频文件）",
+                title: tr("下载与本地"),
+                subtitle: tr("包含汽水无损离线缓存与本机导入的音频文件（支持直接拖入音频文件）"),
                 tracks: DesktopPanes.downloaded(model),
-                emptyPrompt: "暂无已下载或本地导入歌曲",
-                extraToolbarTitle: "导入本地音乐…",
+                emptyPrompt: tr("暂无已下载或本地导入歌曲"),
+                extraToolbarTitle: tr("导入本地音乐…"),
                 extraToolbarIcon: "square.and.arrow.down",
                 extraToolbarAction: {
                     Task {
@@ -428,15 +431,15 @@ struct DesktopSectionContentView: View {
             )
         case .recent:
             DesktopTrackPane(
-                title: "历史播放",
+                title: tr("历史播放"),
                 tracks: DesktopPanes.recent(model),
-                emptyPrompt: "暂无最近播放记录",
+                emptyPrompt: tr("暂无最近播放记录"),
                 onRemove: { removed in
                     Task { await model.catalog.removeRecentTrack(removed, library: model.library) }
                 },
-                removeMenuLabel: "从历史播放移除",
-                destructiveToolbarTitle: "清空历史",
-                destructiveConfirmPrompt: "确定要清空全部历史播放记录吗？（将同步清理汽水音乐云端历史）",
+                removeMenuLabel: tr("从历史播放移除"),
+                destructiveToolbarTitle: tr("清空历史"),
+                destructiveConfirmPrompt: tr("确定要清空全部历史播放记录吗？（将同步清理汽水音乐云端历史）"),
                 destructiveToolbarAction: {
                     Task { await model.catalog.clearAllRecentHistory(library: model.library) }
                 }
@@ -478,15 +481,15 @@ private struct DesktopOpenShareLinkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("打开汽水分享口令或链接")
+            Text(tr("打开汽水分享口令或链接"))
                 .font(.system(size: 16, weight: .semibold))
 
-            Text("粘贴来自汽水音乐或抖音的歌曲、歌单、专辑、歌手分享口令或短链（如 qishui.douyin.com/s/…），即可立即跳转或播放。")
+            Text(tr("粘贴来自汽水音乐或抖音的歌曲、歌单、专辑、歌手分享口令或短链（如 qishui.douyin.com/s/…），即可立即跳转或播放。"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("粘贴分享口令或 https:// 链接…", text: $inputText, axis: .vertical)
+            TextField(tr("粘贴分享口令或 https:// 链接…"), text: $inputText, axis: .vertical)
                 .lineLimit(2...4)
                 .textFieldStyle(.roundedBorder)
                 .onAppear {
@@ -499,7 +502,7 @@ private struct DesktopOpenShareLinkSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
+                Button(tr("取消")) { dismiss() }
                 Button {
                     let raw = inputText
                     isResolving = true
@@ -514,7 +517,7 @@ private struct DesktopOpenShareLinkSheet: View {
                         dismiss()
                     }
                 } label: {
-                    Text(isResolving ? "正在解析…" : "立即打开")
+                    Text(tr(isResolving ? "正在解析…" : "立即打开"))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MusicTint.accent)

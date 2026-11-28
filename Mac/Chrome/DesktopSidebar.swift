@@ -39,7 +39,7 @@ struct DesktopSidebar: View {
                 tab(for: section)
             }
 
-            TabSection("我的音乐") {
+            TabSection(tr("我的音乐")) {
                 ForEach(visible(librarySections)) { section in
                     tab(for: section)
                 }
@@ -102,10 +102,10 @@ struct DesktopSidebar: View {
     }
 
     private var loadingMessage: String? {
-        if session.isAuthorized, let failure = catalog.failureLine { return failure }
-        if catalog.isReading { return catalog.statusLine }
-        if session.isAuthorized && session.profile == nil { return "正在加载个人资料…" }
-        if player.isFetchingFile { return "正在解析音频流…" }
+        if session.isAuthorized, let failure = catalog.failureLine { return tr(failure) }
+        if catalog.isReading { return catalog.statusLine.map { tr($0) } }
+        if session.isAuthorized && session.profile == nil { return tr("正在加载个人资料…") }
+        if player.isFetchingFile { return tr("正在解析音频流…") }
         return nil
     }
 
@@ -141,7 +141,7 @@ struct DesktopSidebarAccountFooter: View {
 
                     VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 5) {
-                            Text(session.profile?.displayName ?? "未登录")
+                            Text(session.profile?.displayName ?? tr("未登录"))
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
@@ -151,7 +151,7 @@ struct DesktopSidebarAccountFooter: View {
                             }
                         }
 
-                        Text(isProfileSelected ? "个人主页" : (session.profile?.douyinID.map { "抖音号：\($0)" } ?? "查看个人主页"))
+                        Text(isProfileSelected ? tr("个人主页") : (session.profile?.douyinID.map { tr("抖音号：\($0)") } ?? tr("查看个人主页")))
                             .font(.system(size: 10))
                             .foregroundStyle(isProfileSelected ? MusicTint.accent : .secondary)
                             .lineLimit(1)
@@ -171,7 +171,7 @@ struct DesktopSidebarAccountFooter: View {
             }
             .buttonStyle(.plain)
             .onHover { isHoveringProfile = $0 }
-            .help("打开个人主页")
+            .help(tr("打开个人主页"))
 
             HStack(spacing: 2) {
                 Button {
@@ -191,7 +191,7 @@ struct DesktopSidebarAccountFooter: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { isHoveringLyrics = $0 }
-                .help("开启 / 关闭桌面歌词（⌘⇧D）")
+                .help(tr("开启 / 关闭桌面歌词（⌘⇧D）"))
 
                 Button {
                     model.ui.sheet = .settings
@@ -208,7 +208,7 @@ struct DesktopSidebarAccountFooter: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { isHoveringSettings = $0 }
-                .help("设置（⌘,）")
+                .help(tr("设置（⌘,）"))
             }
         }
         .padding(.horizontal, 6)

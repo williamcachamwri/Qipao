@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Response from `POST /luna/pc/discover` (`DiscoverView`).
 public struct QishuiDiscoverResponse: Codable, Sendable {
@@ -67,6 +68,9 @@ public struct QishuiChartSection: Equatable, Identifiable, Sendable {
     public let title: String
     public let subtitle: String?
     public let tracks: [QishuiTrack]
+
+    public var localizedTitle: String { QishuiL10n.s(title) }
+    public var localizedSubtitle: String? { subtitle.map { QishuiL10n.s($0) } }
 }
 
 public struct QishuiDiscoverBlock: Codable, Sendable {
@@ -226,6 +230,10 @@ public struct QishuiSceneModeItem: Codable, Equatable, Hashable, Identifiable, S
         subQueueType.isEmpty ? "scene:\(sceneModeID)" : subQueueType
     }
 
+    public var localizedTitle: String {
+        QishuiL10n.s(title)
+    }
+
     public var iconURL: URL? {
         urlInfo?.resolvedIconURL(sidePixels: 96)
     }
@@ -364,6 +372,9 @@ public struct QishuiDiscoverRadio: Codable, Equatable, Hashable, Identifiable, S
 
     public var id: String { radioID }
 
+    public var localizedTitle: String { QishuiL10n.s(title) }
+    public var localizedSubtitle: String? { subtitle.map { QishuiL10n.s($0) } }
+
     public var coverURL: URL? {
         coverURLInfo?.resolvedURL(sidePixels: 512)
     }
@@ -391,6 +402,8 @@ public struct QishuiPlaylistSquareCategory: Codable, Equatable, Hashable, Identi
     public var id: Int
     public var name: String
     public var symbol: String?
+
+    public var localizedName: String { QishuiL10n.s(name) }
 
     public init(id: Int, name: String, symbol: String? = nil) {
         self.id = id

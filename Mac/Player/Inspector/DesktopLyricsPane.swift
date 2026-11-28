@@ -1,6 +1,7 @@
 import Combine
 import DoniLyrics
 import DoniLyricsDesktop
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -144,7 +145,10 @@ private struct DesktopLyricsPaneIsolator: View {
             words.isLoading = loading
         }
         .onReceive(lyrics.$errorMessage) { err in
-            words.errorMessage = err
+            words.errorMessage = err.map { tr($0) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .qishuiLanguageDidChange)) { _ in
+            words.errorMessage = lyrics.errorMessage.map { tr($0) }
         }
     }
 
@@ -214,8 +218,9 @@ private struct DesktopLyricsPaneIsolator: View {
         if words.isLoading != lyrics.isLoading {
             words.isLoading = lyrics.isLoading
         }
-        if words.errorMessage != lyrics.errorMessage {
-            words.errorMessage = lyrics.errorMessage
+        let localizedErr = lyrics.errorMessage.map { tr($0) }
+        if words.errorMessage != localizedErr {
+            words.errorMessage = localizedErr
         }
         if words.songID != player.current?.uniqueId {
             words.songID = player.current?.uniqueId

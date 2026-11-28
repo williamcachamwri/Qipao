@@ -1,4 +1,5 @@
 import AppKit
+import Support
 import SwiftUI
 
 @main
@@ -12,7 +13,7 @@ struct QishuiMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("汽水音乐") {
+        WindowGroup(tr("汽水音乐")) {
             DesktopRootView()
                 .environment(model)
                 .environmentObject(model.session)

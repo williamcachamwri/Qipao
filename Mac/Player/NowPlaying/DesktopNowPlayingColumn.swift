@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -85,16 +86,16 @@ struct DesktopNowPlayingArtwork: View {
         }
         .contextMenu {
             if let coverURL = track?.highResCoverURL {
-                Button("查看高清封面", systemImage: "magnifyingglass") {
+                Button(tr("查看高清封面"), systemImage: "magnifyingglass") {
                     DesktopCommentImagePreviewController.shared.presentCover(
                         url: coverURL,
-                        title: track?.displayTitle ?? "歌曲封面"
+                        title: track?.displayTitle ?? tr("歌曲封面")
                     )
                 }
-                Button("复制封面图片", systemImage: "doc.on.doc") {
+                Button(tr("复制封面图片"), systemImage: "doc.on.doc") {
                     Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: coverURL) }
                 }
-                Button("保存封面图片…", systemImage: "arrow.down.to.line") {
+                Button(tr("保存封面图片…"), systemImage: "arrow.down.to.line") {
                     Task {
                         await DesktopCommentImagePreviewController.saveRemoteImage(
                             from: coverURL,
@@ -163,7 +164,7 @@ struct DesktopNowPlayingProgress: View {
                     Button {
                         player.seekToChorus()
                     } label: {
-                        Text("副歌")
+                        Text(tr("副歌"))
                             .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.86))
                             .padding(.horizontal, 6)
@@ -171,7 +172,7 @@ struct DesktopNowPlayingProgress: View {
                             .background(MusicTint.accent.opacity(0.38), in: .capsule)
                     }
                     .buttonStyle(.plain)
-                    .help("跳至副歌高潮")
+                    .help(tr("跳至副歌高潮"))
 
                     Spacer()
                 }
@@ -189,7 +190,7 @@ struct DesktopNowPlayingProgress: View {
                             .contentShape(.capsule)
                     }
                     .buttonStyle(.plain)
-                    .help("查看音质详情、倍速与输出设备")
+                    .help(tr("查看音质详情、倍速与输出设备"))
                     .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
                         QishuiSoundQualityPopover()
                             .environment(model)
@@ -202,7 +203,7 @@ struct DesktopNowPlayingProgress: View {
                     Button {
                         showsQualityPopover.toggle()
                     } label: {
-                        Text(player.playbackRate != 1.0 ? "本地·\(player.playbackSpeedLabel)" : "本地原盘")
+                        Text(player.playbackRate != 1.0 ? tr("本地·\(player.playbackSpeedLabel)") : tr("本地原盘"))
                             .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.84))
                             .padding(.horizontal, 6.5)
@@ -371,7 +372,7 @@ struct DesktopNowPlayingColumn: View {
                     Button {
                         player.prefersVideoDisplay.toggle()
                     } label: {
-                        Text(player.prefersVideoDisplay ? "封面" : "视频")
+                        Text(player.prefersVideoDisplay ? tr("封面") : tr("视频"))
                             .font(.system(size: 11 * elementScale, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 9 * elementScale)
@@ -405,7 +406,7 @@ struct DesktopNowPlayingColumn: View {
     private func metadata(elementScale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 5 * elementScale) {
             HStack(spacing: 6 * elementScale) {
-                Text(player.current?.displayTitle ?? "暂未播放")
+                Text(player.current?.displayTitle ?? tr("暂未播放"))
                     .font(.system(size: 18 * elementScale, weight: .bold))
                     .lineLimit(1)
 
@@ -432,7 +433,7 @@ struct DesktopNowPlayingColumn: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .help("查看歌手详情")
+                .help(tr("查看歌手详情"))
             } else {
                 Text(player.current?.displayPerformer ?? "")
                     .font(.system(size: 14 * elementScale, weight: .medium))
@@ -475,17 +476,36 @@ struct DesktopNowPlayingColumn: View {
             }
         }
         .buttonStyle(.plain)
-        .help("查看评论")
+        .help(tr("查看评论"))
     }
 
     private static func abbreviateCount(_ count: Int) -> String {
-        if count >= 100_000_000 {
-            return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+        switch QishuiL10n.currentLanguage() {
+        case .en:
+            if count >= 1_000_000 {
+                return String(format: "%.1fM", Double(count) / 1_000_000.0)
+            }
+            if count >= 1_000 {
+                return String(format: "%.1fK", Double(count) / 1_000.0)
+            }
+            return "\(count)"
+        case .zhHant:
+            if count >= 100_000_000 {
+                return String(format: "%.1f億", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1f萬", Double(count) / 10_000.0)
+            }
+            return "\(count)"
+        case .zhHans:
+            if count >= 100_000_000 {
+                return String(format: "%.1f亿", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1fw", Double(count) / 10_000.0)
+            }
+            return "\(count)"
         }
-        if count >= 10_000 {
-            return String(format: "%.1fw", Double(count) / 10_000.0)
-        }
-        return "\(count)"
     }
 
     private func favouriteButton(elementScale: CGFloat) -> some View {
@@ -508,7 +528,7 @@ struct DesktopNowPlayingColumn: View {
     private func rowMenu(elementScale: CGFloat) -> some View {
         Menu {
             if let track = player.current {
-                Section("汽水音效") {
+                Section(tr("汽水音效")) {
                     ForEach(QishuiAudioEffect.allCases) { preset in
                         Button {
                             player.audioEffect = preset
@@ -522,7 +542,7 @@ struct DesktopNowPlayingColumn: View {
                         }
                     }
                 }
-                Section("音质选择") {
+                Section(tr("音质选择")) {
                     ForEach(QishuiAudioQuality.allCases) { q in
                         Button {
                             player.preferredQuality = q
@@ -536,7 +556,7 @@ struct DesktopNowPlayingColumn: View {
                         }
                     }
                 }
-                Section("倍速播放") {
+                Section(tr("倍速播放")) {
                     ForEach(QishuiPlaybackSpeed.allCases) { speed in
                         Button {
                             player.playbackRate = speed.rawValue
@@ -552,7 +572,7 @@ struct DesktopNowPlayingColumn: View {
                 }
                 let outputDevs = OutputDeviceMonitor.availableOutputDevices()
                 if !outputDevs.isEmpty {
-                    Menu("音频输出设备") {
+                    Menu(tr("音频输出设备")) {
                         ForEach(outputDevs) { dev in
                             Button {
                                 player.selectAudioOutputDevice(dev.id)
@@ -568,11 +588,11 @@ struct DesktopNowPlayingColumn: View {
                     }
                 }
                 Divider()
-                Toggle("副歌巡航模式", isOn: Binding(
+                Toggle(tr("副歌巡航模式"), isOn: Binding(
                     get: { player.isChorusPreviewMode },
                     set: { player.isChorusPreviewMode = $0 }
                 ))
-                Toggle("无限漫游续播", isOn: Binding(
+                Toggle(tr("无限漫游续播"), isOn: Binding(
                     get: { player.isAutoplayEnabled },
                     set: { player.isAutoplayEnabled = $0 }
                 ))
@@ -591,20 +611,20 @@ struct DesktopNowPlayingColumn: View {
                     }
                 } label: {
                     if let badge = player.sleepTimerStatusLabel {
-                        Label("睡眠定时（\(badge)）", systemImage: "moon.zzz.fill")
+                        Label(tr("睡眠定时（\(badge)）"), systemImage: "moon.zzz.fill")
                     } else {
-                        Label("睡眠定时", systemImage: "moon.zzz")
+                        Label(tr("睡眠定时"), systemImage: "moon.zzz")
                     }
                 }
-                Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                Button(tr("开启相似歌曲漫游"), systemImage: "sparkles") {
                     Task { await model.catalog.startRelatedRadio(seedTrack: track, player: player, library: library) }
                 }
-                Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
+                Button(tr("不喜欢此内容"), systemImage: "hand.thumbsdown") {
                     Task { await model.catalog.dislike(track, player: player) }
                 }
                 Divider()
                 if !track.uniqueId.hasPrefix("local:") {
-                    Button("复制分享口令", systemImage: "square.and.arrow.up") {
+                    Button(tr("复制分享口令"), systemImage: "square.and.arrow.up") {
                         let held = track
                         Task {
                             await model.catalog.copyShareLink(
@@ -617,12 +637,12 @@ struct DesktopNowPlayingColumn: View {
                     }
                 }
                 if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-                    Button("下载到本地", systemImage: "arrow.down.circle") {
+                    Button(tr("下载到本地"), systemImage: "arrow.down.circle") {
                         let sound = player, held = track
                         Task { await sound.download(held) }
                     }
                 }
-                Button("桌面歌词", systemImage: "captions.bubble") {
+                Button(tr("桌面歌词"), systemImage: "captions.bubble") {
                     model.floatingLyrics.toggle()
                 }
                 Divider()

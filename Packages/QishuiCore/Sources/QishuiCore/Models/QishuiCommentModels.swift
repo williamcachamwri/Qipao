@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Inline `@mention` or native `[比心]` emoji span inside a Qishui comment (`text_extra[]`).
 public struct QishuiCommentTextExtra: Codable, Equatable, Hashable, Sendable {
@@ -157,7 +158,7 @@ public struct QishuiComment: Codable, Equatable, Identifiable, Sendable {
         if let nick = user?.nickname, !nick.isEmpty {
             return nick
         }
-        return "汽水听众"
+        return QishuiL10n.s("汽水听众")
     }
 
     /// Resolves author avatar URL matching Qishui's `CommentBlock` (`artist_brief?.url_avatar ?? user?.thumb_avatar_url`).

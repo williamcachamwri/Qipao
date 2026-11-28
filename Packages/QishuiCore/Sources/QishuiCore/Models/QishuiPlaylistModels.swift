@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Qishui playlist entity (`playlists[]` / `playlist`).
 public struct QishuiPlaylist: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -61,6 +62,14 @@ public struct QishuiPlaylist: Codable, Equatable, Hashable, Identifiable, Sendab
     /// Qishui marks the user's built-in "我喜欢的音乐" (Liked Songs) playlist with `title == "我喜欢的音乐"` or `type == 1` / first playlist.
     public var isFavoritePlaylist: Bool {
         title.contains("喜欢") || type == 1
+    }
+
+    /// Translates built-in system playlist titles (`我喜欢的音乐`, `抖音收藏的音乐`) while preserving user-named playlists.
+    public var localizedTitle: String {
+        if title == "我喜欢的音乐" || title == "抖音收藏的音乐" {
+            return QishuiL10n.s(title)
+        }
+        return title
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
+import Support
 
-/// Direct Simplified Chinese (`简体中文`) strings for the lyrics engine (zero i18n catalog indirection).
+/// 3-language (`简体中文`, `繁體中文`, `English`) localization seam for `DoniLyrics`.
 public enum L10n {
     private static let strings: [String: String] = [
         "ui.common.cancel": "取消",
@@ -54,11 +55,13 @@ public enum L10n {
     ]
 
     public static func string(_ key: String, comment: StaticString? = nil) -> String {
-        strings[key] ?? key
+        guard let base = strings[key] else { return key }
+        return QishuiL10n.s(base)
     }
 
     public static func format(_ key: String, _ arguments: CVarArg...) -> String {
-        String(format: string(key), arguments: arguments)
+        guard let base = strings[key] else { return key }
+        return QishuiL10n.format(base, arguments)
     }
 
     public static func joined(_ values: [String], separatorKey: String) -> String {

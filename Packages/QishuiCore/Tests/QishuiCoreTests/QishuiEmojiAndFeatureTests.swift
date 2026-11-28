@@ -1,4 +1,5 @@
 import Foundation
+import Support
 import Testing
 @testable import QishuiCore
 
@@ -101,5 +102,60 @@ struct QishuiEmojiAndFeatureTests {
         #expect(blkResp.items.first?.displayName == "测试号")
         #expect(blkResp.hasMore == true)
         #expect(blkResp.nextCursor == "cur_50")
+    }
+
+    @Test("100% 3-language localization coverage across zh-Hans, zh-Hant, and English with zero CJK leaks in English")
+    func verifyThreeLanguageLocalizationCompleteness() {
+        let keys = QishuiL10n.allSimplifiedKeys
+        #expect(keys.count >= 695)
+
+        var englishCJKLeaks: [String] = []
+        for key in keys {
+            let hans = QishuiL10n.s(key, language: .zhHans)
+            let hant = QishuiL10n.s(key, language: .zhHant)
+            let en = QishuiL10n.s(key, language: .en)
+            #expect(hans == key)
+            #expect(!hant.isEmpty)
+            #expect(!en.isEmpty)
+            if en.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) {
+                englishCJKLeaks.append("\(key) -> \(en)")
+            }
+        }
+        #expect(englishCJKLeaks.isEmpty, "English translations leaked CJK: \(englishCJKLeaks.joined(separator: "; "))")
+
+        // Verify dynamic profile, comment, and playlist interpolations
+        #expect(QishuiL10n.s("累计听歌 30 小时 35 分钟", language: .zhHant) == "累計聽歌 30 小時 35 分鐘")
+        #expect(QishuiL10n.s("累计听歌 30 小时 35 分钟", language: .en) == "Listened 30 hr 35 min")
+        #expect(QishuiL10n.s("村龄 252 天", language: .zhHant) == "樂齡 252 天")
+        #expect(QishuiL10n.s("村龄 252 天", language: .en) == "252 days on Qishui")
+        #expect(QishuiL10n.s("抖音号 55002372357", language: .en) == "Douyin ID 55002372357")
+        #expect(QishuiL10n.s("隐私 · 17 首", language: .zhHant) == "隱私 · 17 首")
+        #expect(QishuiL10n.s("隐私 · 17 首", language: .en) == "Private · 17 songs")
+        #expect(QishuiL10n.s("展开 12 条回复", language: .zhHant) == "展開 12 則回覆")
+        #expect(QishuiL10n.s("展开 12 条回复", language: .en) == "View 12 replies")
+        #expect(QishuiL10n.s("5 分钟前", language: .en) == "5m ago")
+        #expect(QishuiL10n.toTraditionalChinese("重庆 大渡口") == "重慶 大渡口")
+    }
+
+    @Test("Comment image local file:// URL passthrough, JPEG priority, and groupType mapping")
+    func verifyCommentImageURLAndGroupType() {
+        #expect(QishuiCommentService.groupType(forMediaType: "track") == 0)
+        #expect(QishuiCommentService.groupType(forMediaType: "ugc_video") == 1)
+        #expect(QishuiCommentService.groupType(forMediaType: "mv") == 2)
+        #expect(QishuiCommentService.groupType(forMediaType: "ugc_clip") == 3)
+        #expect(QishuiCommentService.groupType(forMediaType: "playlist") == 4)
+
+        let localFile = URL(fileURLWithPath: "/tmp/qishui-preview-test.jpg")
+        let localImg = QishuiCommentImage(localFileURL: localFile)
+        #expect(localImg.previewURL == localFile)
+        #expect(localImg.fullSizeURL == localFile)
+        #expect(localImg.previewURL?.isFileURL == true)
+
+        let signedInfo = QishuiURLInfo(urls: [
+            "https://p3-luna.douyinpic.com/img/tos-cn-i-p14lwwcsbr/abc~tplv-p14lwwcsbr-image.image",
+            "https://p3-luna.douyinpic.com/img/tos-cn-i-p14lwwcsbr/abc~tplv-p14lwwcsbr-jpeg.jpeg"
+        ])
+        let resolved = QishuiImageURLBuilder.coverURL(from: signedInfo, sidePixels: 256)
+        #expect(resolved?.absoluteString.hasSuffix(".jpeg") == true)
     }
 }

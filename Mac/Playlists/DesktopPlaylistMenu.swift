@@ -13,12 +13,12 @@ struct DesktopPlaylistMenuItems: View {
     var body: some View {
         let writableCloud = catalog.editableCloudPlaylists(myUserID: session.profile?.id)
 
-        Button("新建云端歌单并收藏…", systemImage: "plus") {
+        Button(tr("新建云端歌单并收藏…"), systemImage: "plus") {
             model.ui.playlistTarget = DesktopPlaylistTarget(track: track)
         }
 
         if !writableCloud.isEmpty && !track.uniqueId.hasPrefix("local:") {
-            Section("收藏到汽水云端歌单") {
+            Section(tr("收藏到汽水云端歌单")) {
                 ForEach(writableCloud.prefix(15)) { cloudList in
                     Button {
                         let pid = cloudList.id
@@ -27,7 +27,7 @@ struct DesktopPlaylistMenuItems: View {
                         Task { await cat.addTrack(held, toCloudPlaylist: pid) }
                     } label: {
                         Label(
-                            cloudList.title,
+                            cloudList.localizedTitle,
                             systemImage: cloudList.isFavoritePlaylist ? "heart.fill" : "music.note.list"
                         )
                     }
@@ -36,7 +36,7 @@ struct DesktopPlaylistMenuItems: View {
         }
 
         if !library.playlists.isEmpty {
-            Section("本机歌单") {
+            Section(tr("本机歌单")) {
                 ForEach(library.playlists) { list in
                     Button(localized("添加到「%@」", list.name), systemImage: "folder") {
                         library.add(track, to: list.id)
@@ -57,7 +57,7 @@ struct DesktopNewPlaylistSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("新建云端歌单")
+            Text(tr("新建云端歌单"))
                 .font(.system(size: 15, weight: .semibold))
 
             Text(localized("《%@》将同步加入该汽水云端歌单。", track.displayTitle))
@@ -65,14 +65,14 @@ struct DesktopNewPlaylistSheet: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            TextField("请输入歌单名称", text: $name)
+            TextField(tr("请输入歌单名称"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
                 .onSubmit(create)
 
             HStack {
-                Button("取消") { dismiss() }
-                Button("创建", action: create)
+                Button(tr("取消")) { dismiss() }
+                Button(tr("创建"), action: create)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

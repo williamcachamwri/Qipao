@@ -1,5 +1,6 @@
 import DoniLyrics
 import AppKit
+import Support
 import SwiftUI
 
 struct DesktopLyricsScrollView: View {
@@ -652,6 +653,7 @@ struct DesktopLyricsScrollView: View {
 
     @ViewBuilder
     private func emptyOrLoadingLyricsView(viewportSize: CGSize) -> some View {
+        let _ = AppLocalization.shared.language
         let anchorFraction = focusPosition(
             for: viewportSize.height,
             viewportWidth: viewportSize.width
@@ -662,18 +664,22 @@ struct DesktopLyricsScrollView: View {
                 max(viewportSize.height * anchorFraction, 110),
                 max(viewportSize.height - 110, 110)
             )
+        let pureMusicLabel = QishuiL10n.s("纯音乐，请欣赏")
+        let noLyricsLabel = QishuiL10n.s("暂无歌词")
         let isPureMusic = model.lyrics.errorMessage == "纯音乐，请欣赏"
-        let headlineText: String = isPureMusic ? "纯音乐，请欣赏" : "暂无歌词"
+            || model.lyrics.errorMessage == pureMusicLabel
+        let headlineText: String = isPureMusic ? pureMusicLabel : noLyricsLabel
         let subtitleText: String = {
             if isPureMusic {
-                return "此曲目为纯音乐，暂无歌词显示"
+                return QishuiL10n.s("此曲目为纯音乐，暂无歌词显示")
             }
             if let msg = model.lyrics.errorMessage,
                !msg.isEmpty,
-               msg != "暂无歌词" {
-                return msg
+               msg != "暂无歌词",
+               msg != noLyricsLabel {
+                return QishuiL10n.s(msg)
             }
-            return "当前歌曲暂未提供歌词"
+            return QishuiL10n.s("当前歌曲暂未提供歌词")
         }()
         let iconName = isPureMusic ? "music.quarternote.3" : "quote.bubble"
 
@@ -683,7 +689,7 @@ struct DesktopLyricsScrollView: View {
                     ProgressView()
                         .controlSize(compact ? .small : .regular)
                         .tint(compact ? nil : .white.opacity(0.62))
-                    Text("正在加载歌词…")
+                    Text(QishuiL10n.s("正在加载歌词…"))
                         .font(.system(size: compact ? 13 : 15, weight: .medium))
                         .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white.opacity(0.52)))
                 }

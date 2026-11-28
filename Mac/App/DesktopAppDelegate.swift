@@ -79,7 +79,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func item(_ title: String, action: Selector, enabled: Bool) -> NSMenuItem {
-        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        let menuItem = NSMenuItem(title: tr(title), action: action, keyEquivalent: "")
         menuItem.target = self
         menuItem.isEnabled = enabled
         return menuItem

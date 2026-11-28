@@ -97,7 +97,7 @@ final class QishuiCatalogController: ObservableObject {
             guard let self else { return }
             isReading = true
             failureLine = nil
-            statusLine = "正在同步汽水音乐资料库…"
+            statusLine = tr("正在同步汽水音乐资料库…")
             defer {
                 isReading = false
                 statusLine = nil
@@ -197,7 +197,7 @@ final class QishuiCatalogController: ObservableObject {
             cloudHistoryListenSeconds = max(uniqueDurations.values.reduce(0, +), estimatedFromPlaylists)
 
             if feedTracks.isEmpty && discoverPlaylists.isEmpty && cloudPlaylists.isEmpty {
-                failureLine = "无法加载汽水音乐数据，请检查网络连接"
+                failureLine = tr("无法加载汽水音乐数据，请检查网络连接")
             }
         }
     }
@@ -376,11 +376,12 @@ final class QishuiCatalogController: ObservableObject {
         showToast("已开启「\(artist.name)」歌手电台")
     }
 
-    func prefetchCommentCount(for trackID: String) async {
+    func prefetchCommentCount(for trackID: String, mediaType: String = "track") async {
         guard !trackID.isEmpty,
               !trackID.hasPrefix("local:"),
               commentCountCache[trackID] == nil else { return }
-        let count = await commentService.fetchCommentCount(trackID: trackID)
+        let groupType = QishuiCommentService.groupType(forMediaType: mediaType)
+        let count = await commentService.fetchCommentCount(trackID: trackID, groupType: groupType)
         commentCountCache[trackID] = count
     }
 
@@ -764,7 +765,7 @@ final class QishuiCatalogController: ObservableObject {
     func appendTracksBatch(_ tracks: [any Playable], toCloudPlaylist playlistID: String) async {
         let remoteTracks = tracks.filter { !$0.uniqueId.hasPrefix("local:") }
         guard !remoteTracks.isEmpty else { return }
-        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.localizedTitle ?? tr("歌单")
         do {
             try await playlistService.appendTracks(
                 playlistID: playlistID,
@@ -798,7 +799,7 @@ final class QishuiCatalogController: ObservableObject {
 
     func addTrack(_ track: any Playable, toCloudPlaylist playlistID: String) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
-        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.localizedTitle ?? tr("歌单")
         do {
             try await playlistService.appendTracks(
                 playlistID: playlistID,
@@ -823,7 +824,7 @@ final class QishuiCatalogController: ObservableObject {
 
     func removeTrack(_ track: any Playable, fromCloudPlaylist playlistID: String) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
-        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.localizedTitle ?? tr("歌单")
         do {
             try await playlistService.removeTracks(
                 playlistID: playlistID,
@@ -859,8 +860,9 @@ final class QishuiCatalogController: ObservableObject {
 
     func showToast(_ message: String) {
         toastDismissTask?.cancel()
+        let localizedMessage = tr(message)
         withAnimation(.smooth(duration: 0.20)) {
-            modeToastMessage = message
+            modeToastMessage = localizedMessage
         }
         toastDismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.4))

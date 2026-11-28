@@ -10,7 +10,7 @@ struct DoniLogo: View {
             .interpolation(.high)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
-            .accessibilityLabel("汽水音乐")
+            .accessibilityLabel(tr("汽水音乐"))
     }
 }
 
@@ -20,16 +20,18 @@ enum AppAbout {
     static let telegramURL = URL(string: "https://t.me/w1lliamcachamwri")!
 
     struct Licence: Identifiable {
-        let name: String
-        let licence: String
-        var id: String { name }
+        let nameKey: String
+        let licenceKey: String
+        var id: String { nameKey }
+        var name: String { tr(nameKey) }
+        var licence: String { tr(licenceKey) }
     }
 
     static let licences: [Licence] = [
-        Licence(name: "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）", licence: "GPL-3.0"),
-        Licence(name: "QishuiCore Swift 6 + CENC 音频引擎", licence: "MIT"),
-        Licence(name: "SQLite3 本地资料库", licence: "Public Domain"),
-        Licence(name: "CommonCrypto / Security / CoreAudio", licence: "Apple SDK"),
-        Licence(name: "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐", licence: "歌词数据源")
+        Licence(nameKey: "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）", licenceKey: "GPL-3.0"),
+        Licence(nameKey: "QishuiCore Swift 6 + CENC 音频引擎", licenceKey: "MIT"),
+        Licence(nameKey: "SQLite3 本地资料库", licenceKey: "Public Domain"),
+        Licence(nameKey: "CommonCrypto / Security / CoreAudio", licenceKey: "Apple SDK"),
+        Licence(nameKey: "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐", licenceKey: "歌词数据源")
     ]
 }

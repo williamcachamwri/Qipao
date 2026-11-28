@@ -182,7 +182,7 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public var artistDisplayName: String {
         let joined = (artists ?? []).map(\.name).filter { !$0.isEmpty }.joined(separator: " / ")
-        return joined.isEmpty ? "未知歌手" : joined
+        return joined.isEmpty ? QishuiL10n.s("未知歌手") : joined
     }
 
     public var albumDisplayName: String {
@@ -363,7 +363,7 @@ public struct QishuiVideo: Codable, Equatable, Hashable, Identifiable, Sendable 
         }
         return QishuiTrack(
             id: videoID,
-            name: title.isEmpty ? "视频音乐" : title,
+            name: title.isEmpty ? QishuiL10n.s("视频音乐") : title,
             subName: nil,
             mediaType: normalizedType,
             durationMs: durationMs,

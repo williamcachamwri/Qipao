@@ -68,7 +68,7 @@ struct DesktopStoragePage: View {
                 }
 
                 if let message {
-                    Text(message)
+                    Text(tr(message))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
@@ -77,7 +77,7 @@ struct DesktopStoragePage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("存储空间")
+        .navigationTitle(tr("存储空间"))
         .task { await measure() }
         .confirmationDialog(
             cleaning?.title ?? "",
@@ -89,7 +89,7 @@ struct DesktopStoragePage: View {
                     Task { await perform(action) }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消"), role: .cancel) {}
         } message: {
             Text(cleaning?.confirmMessage ?? "")
         }
@@ -145,7 +145,7 @@ struct DesktopLyricsPage: View {
                     }
                 }
 
-                Text("「自动」模式优先使用汽水音乐官方逐字 KRC 歌词与双语翻译（`track_v2`），缺失时自动匹配 AMLL TTML、网易云 YRC、QQ 音乐 QRC 与 LRCLIB。")
+                Text(tr("「自动」模式优先使用汽水音乐官方逐字 KRC 歌词与双语翻译（`track_v2`），缺失时自动匹配 AMLL TTML、网易云 YRC、QQ 音乐 QRC 与 LRCLIB。"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -165,7 +165,7 @@ struct DesktopLyricsPage: View {
                     SettingsRow(
                         symbol: "clock.arrow.2.circlepath",
                         title: "歌词时间轴偏移",
-                        subtitle: String(format: "%+.1f 秒", prefs.offset)
+                        subtitle: localized("%+.1f 秒", prefs.offset)
                     ) {
                         Stepper("", value: $prefs.offset, in: -5.0...5.0, step: 0.2)
                             .labelsHidden()
@@ -187,15 +187,15 @@ struct DesktopLyricsPage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("歌词设置")
+        .navigationTitle(tr("歌词设置"))
     }
 
     private func sourceTitle(_ pref: LyricSourcePreference) -> String {
         switch pref {
-        case .automatic: "自动（优先汽水音乐逐字 KRC）"
+        case .automatic: tr("自动（优先汽水音乐逐字 KRC）")
         case .amll: "AMLL TTML"
-        case .netease: "网易云音乐（YRC）"
-        case .qqMusic: "QQ 音乐（QRC）"
+        case .netease: tr("网易云音乐（YRC）")
+        case .qqMusic: tr("QQ 音乐（QRC）")
         case .lrclib: "LRCLIB"
         }
     }
@@ -232,7 +232,7 @@ struct DesktopShortcutsPage: View {
                                         startRecording(for: action)
                                     }
                                 } label: {
-                                    Text(isRecording ? "正在录制…" : binding.displayString)
+                                    Text(isRecording ? tr("正在录制…") : binding.displayString)
                                         .font(.system(size: 12.5, weight: .semibold).monospaced())
                                         .foregroundStyle(isRecording ? MusicTint.accent : Color.primary)
                                         .padding(.horizontal, 10)
@@ -271,11 +271,11 @@ struct DesktopShortcutsPage: View {
                 }
 
                 HStack {
-                    Text("全局快捷键在后台工作或全屏使用其他应用时均可触发，无需切回主窗口。")
+                    Text(tr("全局快捷键在后台工作或全屏使用其他应用时均可触发，无需切回主窗口。"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("恢复默认快捷键") {
+                    Button(tr("恢复默认快捷键")) {
                         stopRecording()
                         mbPrefs.resetDefaultHotKeys()
                         model.catalog.showToast("已恢复默认全局快捷键")
@@ -288,7 +288,7 @@ struct DesktopShortcutsPage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("全局快捷键")
+        .navigationTitle(tr("全局快捷键"))
         .onDisappear {
             stopRecording()
         }
@@ -437,7 +437,7 @@ struct DesktopPrivacyAndBlacklistPage: View {
                         HStack(spacing: 10) {
                             Image(systemName: "checkmark.shield")
                                 .foregroundStyle(.secondary)
-                            Text("当前黑名单为空。可在歌曲评论右键菜单或用户主页拉黑打扰账号。")
+                            Text(tr("当前黑名单为空。可在歌曲评论右键菜单或用户主页拉黑打扰账号。"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -456,14 +456,14 @@ struct DesktopPrivacyAndBlacklistPage: View {
                                     Text(item.displayName)
                                         .font(.system(size: 13.5, weight: .medium))
                                         .lineLimit(1)
-                                    Text(item.itemType == "artist" ? "已拉黑音乐人" : "已拉黑用户")
+                                    Text(tr(item.itemType == "artist" ? "已拉黑音乐人" : "已拉黑用户"))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                 }
 
                                 Spacer()
 
-                                Button("解除拉黑") {
+                                Button(tr("解除拉黑")) {
                                     Task { await unblock(item) }
                                 }
                                 .buttonStyle(.bordered)
@@ -478,7 +478,7 @@ struct DesktopPrivacyAndBlacklistPage: View {
                             Button {
                                 Task { await loadMoreBlocks() }
                             } label: {
-                                Text(isLoadingBlocks ? "加载中…" : "加载更多")
+                                Text(tr(isLoadingBlocks ? "加载中…" : "加载更多"))
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(MusicTint.accent)
                                     .frame(maxWidth: .infinity)
@@ -494,7 +494,7 @@ struct DesktopPrivacyAndBlacklistPage: View {
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .navigationTitle("隐私与黑名单")
+        .navigationTitle(tr("隐私与黑名单"))
         .task {
             await loadInitialData()
         }

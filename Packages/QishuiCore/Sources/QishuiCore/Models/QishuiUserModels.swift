@@ -1,4 +1,5 @@
 import Foundation
+import Support
 
 /// Official Qishui Music membership tier (`vip_stage` / `membership_type`).
 public enum QishuiVIPTier: String, Codable, Equatable, Hashable, Sendable {
@@ -347,15 +348,15 @@ public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
     public var displayName: String {
         if let name = artist?.name, !name.isEmpty { return name }
         if let name = userArtistInfo?.artistBrief?.name, !name.isEmpty { return name }
-        return user?.displayName ?? "汽水用户"
+        return user?.displayName ?? QishuiL10n.s("汽水用户")
     }
 
     public var subtitle: String? {
         if let count = artist?.countTracks, count > 0 {
-            return "音乐人 · \(count) 首单曲"
+            return QishuiL10n.s("音乐人 · \(count) 首单曲")
         }
         if userArtistInfo?.artistBrief != nil {
-            return "汽水音乐人"
+            return QishuiL10n.s("汽水音乐人")
         }
         if let sig = user?.signature?.trimmingCharacters(in: .whitespacesAndNewlines), !sig.isEmpty {
             return sig
@@ -387,10 +388,10 @@ public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
 
     public var followButtonTitle: String {
         switch resolvedFollowStatus {
-        case 2: return "互相关注"
-        case 1: return "已关注"
-        case 3: return "回关"
-        default: return "关注"
+        case 2: return QishuiL10n.s("互相关注")
+        case 1: return QishuiL10n.s("已关注")
+        case 3: return QishuiL10n.s("回关")
+        default: return QishuiL10n.s("关注")
         }
     }
 }
@@ -476,7 +477,7 @@ public struct QishuiBlockItem: Codable, Equatable, Identifiable, Sendable {
 
     public var displayName: String {
         if let aname = artistBrief?.name, !aname.isEmpty { return aname }
-        return userBrief?.displayName ?? "已拉黑账号"
+        return userBrief?.displayName ?? QishuiL10n.s("已拉黑账号")
     }
 
     public var avatarURL: URL? {

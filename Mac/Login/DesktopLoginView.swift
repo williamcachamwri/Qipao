@@ -1,5 +1,6 @@
 import AppKit
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -22,24 +23,56 @@ struct DesktopLoginView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerSection
-                .padding(.top, 14)
+        @Bindable var appLoc = AppLocalization.shared
 
-            Spacer(minLength: 16)
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                headerSection
+                    .padding(.top, 14)
 
-            qrPedestal
+                Spacer(minLength: 16)
 
-            Spacer(minLength: 16)
+                qrPedestal
 
-            refreshControl
+                Spacer(minLength: 16)
+
+                refreshControl
+            }
+            .padding(.horizontal, QishuiLoginMetrics.cardPadding)
+            .padding(.bottom, 24)
+            .frame(
+                width: QishuiLoginMetrics.windowWidth,
+                height: QishuiLoginMetrics.windowHeight
+            )
+
+            Menu {
+                ForEach(AppLanguage.allCases) { lang in
+                    Button {
+                        appLoc.language = lang
+                    } label: {
+                        HStack {
+                            Text(lang.nativeTitle)
+                            if appLoc.language == lang {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "globe")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(.circle)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(.top, 8)
+            .padding(.trailing, 12)
+            .help(tr("界面语言"))
         }
-        .padding(.horizontal, QishuiLoginMetrics.cardPadding)
-        .padding(.bottom, 24)
-        .frame(
-            width: QishuiLoginMetrics.windowWidth,
-            height: QishuiLoginMetrics.windowHeight
-        )
+        .environment(\.locale, appLoc.language.locale)
         .opacity(appearsActive ? 1.0 : 0.88)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
@@ -56,7 +89,7 @@ struct DesktopLoginView: View {
                 .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
 
             VStack(spacing: 4) {
-                Text("汽水音乐")
+                Text(tr("汽水音乐"))
                     .font(.system(size: 19, weight: .semibold))
                     .kerning(-0.3)
                     .foregroundStyle(.primary)
@@ -73,23 +106,23 @@ struct DesktopLoginView: View {
 
     private var subtitleText: String {
         if let err = session.lastError, !err.isEmpty {
-            return err
+            return tr(err)
         }
         switch qr.step {
         case .idle, .generating:
-            return "正在获取登录二维码…"
+            return tr("正在获取登录二维码…")
         case .readyToScan:
-            return "使用汽水音乐或抖音扫码登录"
+            return tr("使用汽水音乐或抖音扫码登录")
         case .scannedWaitingConfirmation:
-            return "已扫码，请在手机上确认登录"
+            return tr("已扫码，请在手机上确认登录")
         case .needSecondVerify:
-            return "请在浏览器中完成账号安全验证"
+            return tr("请在浏览器中完成账号安全验证")
         case .confirming:
-            return "正在同步个人音乐资料库…"
+            return tr("正在同步个人音乐资料库…")
         case .expired:
-            return "二维码已过期，点击重新获取"
+            return tr("二维码已过期，点击重新获取")
         case .failed:
-            return "二维码加载失败，请重试"
+            return tr("二维码加载失败，请重试")
         }
     }
 
@@ -150,12 +183,12 @@ struct DesktopLoginView: View {
                     .font(.system(size: 30, weight: .medium))
                     .foregroundStyle(.black.opacity(0.86))
 
-                Text(nickname ?? "扫码成功")
+                Text(nickname ?? tr("扫码成功"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.9))
                     .lineLimit(1)
 
-                Text("请在手机上点击确认登录")
+                Text(tr("请在手机上点击确认登录"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.black.opacity(0.56))
                     .multilineTextAlignment(.center)
@@ -168,12 +201,12 @@ struct DesktopLoginView: View {
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.black.opacity(0.82))
 
-                Text("需要完成安全验证")
+                Text(tr("需要完成安全验证"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.black.opacity(0.88))
                     .multilineTextAlignment(.center)
 
-                Button("打开浏览器验证") {
+                Button(tr("打开浏览器验证")) {
                     qr.openSecondVerifyInBrowser()
                 }
                 .buttonStyle(.borderedProminent)
@@ -188,7 +221,7 @@ struct DesktopLoginView: View {
                     .controlSize(.regular)
                     .environment(\.colorScheme, .light)
 
-                Text("正在登录…")
+                Text(tr("正在登录…"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
             }
@@ -199,7 +232,7 @@ struct DesktopLoginView: View {
                     .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
 
-                Button("刷新二维码") {
+                Button(tr("刷新二维码")) {
                     qr.startQRSession()
                 }
                 .buttonStyle(.borderedProminent)
@@ -213,14 +246,14 @@ struct DesktopLoginView: View {
                     .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.black.opacity(0.72))
 
-                Text(reason)
+                Text(tr(reason))
                     .font(.system(size: 11))
                     .foregroundStyle(.black.opacity(0.66))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .padding(.horizontal, 16)
 
-                Button("重试") {
+                Button(tr("重试")) {
                     qr.startQRSession()
                 }
                 .buttonStyle(.borderedProminent)
@@ -242,7 +275,7 @@ struct DesktopLoginView: View {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11, weight: .medium))
-                Text("刷新二维码")
+                Text(tr("刷新二维码"))
                     .font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(isHoveringRefresh ? .primary : .secondary)
@@ -252,7 +285,7 @@ struct DesktopLoginView: View {
         .keyboardShortcut("r", modifiers: [.command])
         .disabled(session.isBusy || qr.step == .generating || qr.step == .confirming)
         .onHover { isHoveringRefresh = $0 }
-        .help("刷新二维码（⌘R）")
+        .help(tr("刷新二维码（⌘R）"))
     }
 }
 

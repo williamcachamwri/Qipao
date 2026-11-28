@@ -1,5 +1,6 @@
 import AppKit
 import QishuiCore
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -77,14 +78,46 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         private var isPresented = false
         private var lastRenderedIsPresented: Bool?
         private var lastRenderedModeID: String??
+        private var lastRenderedLanguage: AppLanguage?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
         private let modePopover = NSPopover()
+        private var lastCatalog: QishuiCatalogController?
+        private var lastPlayer: Player?
+        private var lastLibrary: Library?
+        private var lastClose: (() -> Void)?
+        nonisolated(unsafe) private var languageObserver: NSObjectProtocol?
 
         override init() {
             super.init()
             modePopover.behavior = .transient
             modePopover.animates = true
+            languageObserver = NotificationCenter.default.addObserver(
+                forName: .qishuiLanguageDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          let catalog = self.lastCatalog,
+                          let player = self.lastPlayer,
+                          let library = self.lastLibrary,
+                          let close = self.lastClose else { return }
+                    self.update(
+                        isPresented: self.isPresented,
+                        catalog: catalog,
+                        player: player,
+                        library: library,
+                        close: close
+                    )
+                }
+            }
+        }
+
+        deinit {
+            if let languageObserver {
+                NotificationCenter.default.removeObserver(languageObserver)
+            }
         }
 
         func update(
@@ -94,21 +127,28 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             library: Library,
             close: @escaping () -> Void
         ) {
+            self.lastCatalog = catalog
+            self.lastPlayer = player
+            self.lastLibrary = library
+            self.lastClose = close
             if !isPresented, modePopover.isShown {
                 modePopover.performClose(nil)
             }
             self.isPresented = isPresented
 
             let currentModeID = catalog.activeSceneModeID
+            let currentLanguage = AppLocalization.shared.language
             if let hostingView,
                lastRenderedIsPresented == isPresented,
-               lastRenderedModeID == .some(currentModeID) {
+               lastRenderedModeID == .some(currentModeID),
+               lastRenderedLanguage == currentLanguage {
                 hostingView.isInteractive = isPresented
                 ensureInstalled()
                 return
             }
             lastRenderedIsPresented = isPresented
             lastRenderedModeID = .some(currentModeID)
+            lastRenderedLanguage = currentLanguage
 
             let root = DesktopNowPlayingLeadingBarView(
                 isPresented: isPresented,
@@ -247,7 +287,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                             .font(.system(size: 11.5, weight: .semibold))
                     }
 
-                    Text(activeMode?.title ?? "个性推荐")
+                    Text(activeMode?.localizedTitle ?? tr("个性推荐"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
 
@@ -262,7 +302,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                 .modifier(DesktopNowPlayingGlassCapsule())
             }
             .buttonStyle(.plain)
-            .help("切换漫游听歌模式")
+            .help(tr("切换漫游听歌模式"))
 
             Button(action: refreshStream) {
                 Image(systemName: "arrow.clockwise")
@@ -281,7 +321,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
             }
             .buttonStyle(.plain)
             .disabled(catalog.isLoadingStream)
-            .help("刷新漫游推荐歌曲")
+            .help(tr("刷新漫游推荐歌曲"))
         }
         .padding(.leading, 4)
         .opacity(isPresented ? 1 : 0)
@@ -297,15 +337,16 @@ struct DesktopNowPlayingModePopoverView: View {
     let dismissPopover: () -> Void
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("切换漫游模式")
+                Text(tr("切换漫游模式"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
 
                 Spacer()
 
-                Toggle("副歌巡航", isOn: Binding(
+                Toggle(tr("副歌巡航"), isOn: Binding(
                     get: { player.isChorusPreviewMode },
                     set: { player.isChorusPreviewMode = $0 }
                 ))
@@ -322,7 +363,7 @@ struct DesktopNowPlayingModePopoverView: View {
                     spacing: 8
                 ) {
                     modeCell(
-                        title: "个性推荐",
+                        title: tr("个性推荐"),
                         iconURL: nil,
                         isSelected: catalog.activeSceneModeID == nil
                     ) {
@@ -332,7 +373,7 @@ struct DesktopNowPlayingModePopoverView: View {
 
                     ForEach(catalog.sceneModes) { mode in
                         modeCell(
-                            title: mode.title,
+                            title: mode.localizedTitle,
                             iconURL: mode.iconURL,
                             isSelected: catalog.activeSceneModeID == mode.id
                         ) {

@@ -1,12 +1,14 @@
 import QishuiCore
+import Support
 import SwiftUI
 
 struct DesktopCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
+        let _ = AppLocalization.shared.language
         CommandGroup(replacing: .appInfo) {
-            Button("关于汽水音乐") {
+            Button(tr("关于汽水音乐")) {
                 model.ui.openSettingsAtAbout = true
                 model.ui.sheet = .settings
             }
@@ -32,36 +34,37 @@ private struct DesktopPlaybackCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
-        CommandMenu("控制") {
-            Button("播放 / 暂停") {
+        let _ = AppLocalization.shared.language
+        CommandMenu(tr("控制")) {
+            Button(tr("播放 / 暂停")) {
                 model.player.toggle()
             }
             .keyboardShortcut(DesktopPlaybackKeyboardShortcuts.togglePlayback)
 
-            Button("上一首") {
+            Button(tr("上一首")) {
                 model.player.previous()
             }
             .keyboardShortcut(.leftArrow, modifiers: .command)
 
-            Button("下一首") {
+            Button(tr("下一首")) {
                 model.player.next()
             }
             .keyboardShortcut(.rightArrow, modifiers: .command)
 
             Divider()
 
-            Button("随机播放") {
+            Button(tr("随机播放")) {
                 let player = model.player
                 player.setShuffled(!player.isShuffled)
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
 
-            Button("循环模式") {
+            Button(tr("循环模式")) {
                 model.player.cycleRepeatMode()
             }
             .keyboardShortcut("r", modifiers: [.command, .option])
 
-            Menu("汽水音效") {
+            Menu(tr("汽水音效")) {
                 ForEach(QishuiAudioEffect.allCases) { preset in
                     Button(preset.displayTitle) {
                         model.player.audioEffect = preset
@@ -69,7 +72,7 @@ private struct DesktopPlaybackCommands: Commands {
                 }
             }
 
-            Menu("音质选择") {
+            Menu(tr("音质选择")) {
                 ForEach(QishuiAudioQuality.allCases) { quality in
                     Button(quality.displayTitle) {
                         model.player.preferredQuality = quality
@@ -77,7 +80,7 @@ private struct DesktopPlaybackCommands: Commands {
                 }
             }
 
-            Menu("倍速播放") {
+            Menu(tr("倍速播放")) {
                 ForEach(QishuiPlaybackSpeed.allCases) { speed in
                     Button(speed.menuTitle) {
                         model.player.playbackRate = speed.rawValue
@@ -85,7 +88,7 @@ private struct DesktopPlaybackCommands: Commands {
                 }
             }
 
-            Menu("音频输出设备") {
+            Menu(tr("音频输出设备")) {
                 ForEach(OutputDeviceMonitor.availableOutputDevices()) { dev in
                     Button(dev.isCurrentDefault ? "✓ \(dev.name)" : dev.name) {
                         model.player.selectAudioOutputDevice(dev.id)
@@ -93,13 +96,13 @@ private struct DesktopPlaybackCommands: Commands {
                 }
             }
 
-            Button("跳至副歌高潮") {
+            Button(tr("跳至副歌高潮")) {
                 model.player.seekToChorus()
             }
             .keyboardShortcut("g", modifiers: [.command, .option])
             .disabled(model.player.activeChorus == nil)
 
-            Button("喜欢 / 取消喜欢当前歌曲") {
+            Button(tr("喜欢 / 取消喜欢当前歌曲")) {
                 if let current = model.player.current {
                     model.library.toggleFavorite(current)
                 }
@@ -109,23 +112,23 @@ private struct DesktopPlaybackCommands: Commands {
 
             Divider()
 
-            Button("歌词") { model.ui.toggleInspector(.lyrics) }
+            Button(tr("歌词")) { model.ui.toggleInspector(.lyrics) }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
 
-            Button("歌曲评论") { model.ui.toggleInspector(.comments) }
+            Button(tr("歌曲评论")) { model.ui.toggleInspector(.comments) }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
 
-            Button("播放队列") { model.ui.toggleInspector(.queue) }
+            Button(tr("播放队列")) { model.ui.toggleInspector(.queue) }
                 .keyboardShortcut("q", modifiers: [.command, .shift])
 
             Divider()
 
-            Button("开启 / 关闭桌面歌词") {
+            Button(tr("开启 / 关闭桌面歌词")) {
                 model.floatingLyrics.toggle()
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
 
-            Button("锁定 / 解锁桌面歌词") {
+            Button(tr("锁定 / 解锁桌面歌词")) {
                 model.floatingLyrics.setLocked(!model.lyricsPrefs.desktopLyricsLocked)
             }
             .keyboardShortcut("l", modifiers: [.command, .option])
@@ -137,24 +140,25 @@ private struct DesktopNavigationCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
-        CommandMenu("浏览") {
-            Button("搜索") { model.ui.selection = .search }
+        let _ = AppLocalization.shared.language
+        CommandMenu(tr("浏览")) {
+            Button(tr("搜索")) { model.ui.selection = .search }
                 .keyboardShortcut("f", modifiers: .command)
-            Button("推荐") { model.ui.selection = .home }
+            Button(tr("推荐")) { model.ui.selection = .home }
                 .keyboardShortcut("1", modifiers: .command)
-            Button("发现") { model.ui.selection = .discover }
+            Button(tr("发现")) { model.ui.selection = .discover }
                 .keyboardShortcut("2", modifiers: .command)
 
             Divider()
 
-            Button("我喜欢的音乐") { model.ui.selection = .liked }
+            Button(tr("我喜欢的音乐")) { model.ui.selection = .liked }
                 .keyboardShortcut("3", modifiers: .command)
-            Button("歌单") { model.ui.selection = .playlists }
+            Button(tr("歌单")) { model.ui.selection = .playlists }
                 .keyboardShortcut("4", modifiers: .command)
 
             Divider()
 
-            Button("导入本地音乐…") {
+            Button(tr("导入本地音乐…")) {
                 Task {
                     let count = await model.library.promptImportAudioFiles()
                     if count > 0 {
@@ -166,14 +170,14 @@ private struct DesktopNavigationCommands: Commands {
             }
             .keyboardShortcut("i", modifiers: .command)
 
-            Button("打开汽水分享口令 / 链接…") {
+            Button(tr("打开汽水分享口令 / 链接…")) {
                 model.ui.showsOpenLinkSheet = true
             }
             .keyboardShortcut("u", modifiers: .command)
 
             Divider()
 
-            Button("个人主页") { model.ui.openProfile() }
+            Button(tr("个人主页")) { model.ui.openProfile() }
                 .keyboardShortcut("0", modifiers: .command)
         }
     }

@@ -32,7 +32,7 @@ struct DesktopBottomSeekBar: View {
         .allowsHitTesting(isExpanded)
         .frame(maxWidth: .infinity)
         .accessibilityElement()
-        .accessibilityLabel("播放进度")
+        .accessibilityLabel(Text(tr("播放进度")))
     }
 
     private func progressTrack(width: CGFloat) -> some View {
@@ -192,16 +192,16 @@ struct DesktopBottomMetadataSlot: View {
         .accessibilityAddTraits(.isButton)
         .contextMenu {
             if let coverURL = track.highResCoverURL {
-                Button("查看高清封面", systemImage: "magnifyingglass") {
+                Button(tr("查看高清封面"), systemImage: "magnifyingglass") {
                     DesktopCommentImagePreviewController.shared.presentCover(
                         url: coverURL,
                         title: track.displayTitle
                     )
                 }
-                Button("复制封面图片", systemImage: "doc.on.doc") {
+                Button(tr("复制封面图片"), systemImage: "doc.on.doc") {
                     Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: coverURL) }
                 }
-                Button("保存封面图片…", systemImage: "arrow.down.to.line") {
+                Button(tr("保存封面图片…"), systemImage: "arrow.down.to.line") {
                     Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: coverURL, suggestedName: track.displayTitle) }
                 }
             }
@@ -214,7 +214,7 @@ struct DesktopBottomMetadataSlot: View {
                 HStack(spacing: 6) {
                     Text(clock(player.clock.elapsed))
                     if player.activeChorus != nil {
-                        Button("跳至副歌") {
+                        Button(tr("跳至副歌")) {
                             player.seekToChorus()
                         }
                         .buttonStyle(.plain)
@@ -253,17 +253,17 @@ struct DesktopBottomMetadataSlot: View {
     private var playerMenu: some View {
         let isKept = library.isFavorite(track.uniqueId)
         return Menu {
-            Button(isKept ? "取消喜欢" : "喜欢",
+            Button(isKept ? tr("取消喜欢") : tr("喜欢"),
                    systemImage: isKept ? "heart.slash" : "heart") {
                 library.toggleFavorite(track)
             }
             if player.activeChorus != nil {
-                Button("跳至副歌高潮", systemImage: "bolt.horizontal") {
+                Button(tr("跳至副歌高潮"), systemImage: "bolt.horizontal") {
                     player.seekToChorus()
                 }
             }
             if !track.uniqueId.hasPrefix("local:") {
-                Button("开启相似歌曲漫游", systemImage: "sparkles") {
+                Button(tr("开启相似歌曲漫游"), systemImage: "sparkles") {
                     let held = track
                     Task {
                         await model.catalog.startRelatedRadio(seedTrack: held, player: player, library: library)
@@ -285,21 +285,21 @@ struct DesktopBottomMetadataSlot: View {
                 }
             } label: {
                 if let badge = player.sleepTimerStatusLabel {
-                    Label("睡眠定时（\(badge)）", systemImage: "moon.zzz.fill")
+                    Label(tr("睡眠定时（\(badge)）"), systemImage: "moon.zzz.fill")
                 } else {
-                    Label("睡眠定时", systemImage: "moon.zzz")
+                    Label(tr("睡眠定时"), systemImage: "moon.zzz")
                 }
             }
-            Button("不喜欢此内容", systemImage: "hand.thumbsdown") {
+            Button(tr("不喜欢此内容"), systemImage: "hand.thumbsdown") {
                 Task { await model.catalog.dislike(track, player: player) }
             }
             if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-                Button("下载到本地", systemImage: "arrow.down.circle") {
+                Button(tr("下载到本地"), systemImage: "arrow.down.circle") {
                     let sound = player, held = track
                     Task { await sound.download(held) }
                 }
             }
-            Button("查看歌曲评论", systemImage: "bubble.left.and.bubble.right") {
+            Button(tr("查看歌曲评论"), systemImage: "bubble.left.and.bubble.right") {
                 model.ui.toggleInspector(.comments)
             }
 

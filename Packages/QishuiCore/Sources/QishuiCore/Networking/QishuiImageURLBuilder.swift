@@ -1,13 +1,23 @@
 import Foundation
 
-/// Resolves Qishui `url_cover`, `url_avatar`, and `medium_avatar_url` descriptors into fast HTTPS image URLs.
+/// Resolves Qishui `url_cover`, `url_avatar`, `medium_avatar_url`, and comment `image_list` descriptors into fast HTTPS or local `file://` image URLs.
 public enum QishuiImageURLBuilder {
     public static func coverURL(from info: QishuiURLInfo?, sidePixels: Int = 600) -> URL? {
         guard let info else { return nil }
+        if let localFile = info.urls?.first(where: { $0.hasPrefix("file://") }),
+           let fileURL = URL(string: localFile) {
+            return fileURL
+        }
+
         let clamped = max(96, min(sidePixels, 1080))
 
         if let uri = info.uri, !uri.isEmpty {
-            // Avatar URIs when `urls` already carry full signed URLs (e.g. `https://p3.douyinpic.com/aweme/...`)
+            // Prefer hardware-accelerated `.jpeg` / `.jpg` full URLs (e.g. signed comment images on `-sign.douyinpic.com`) over `.image` WebP/HEIC
+            if let preferredJPEG = info.urls?.first(where: {
+                $0.contains(uri) && $0.hasPrefix("http") && ($0.contains(".jpeg") || $0.contains(".jpg"))
+            }) {
+                return URL(string: rewriteFastHost(preferredJPEG))
+            }
             if let firstFull = info.urls?.first(where: { $0.contains(uri) && $0.hasPrefix("http") }) {
                 return URL(string: rewriteFastHost(firstFull))
             }
@@ -32,6 +42,11 @@ public enum QishuiImageURLBuilder {
             return URL(string: joined)
         }
 
+        if let preferredDirectJPEG = info.urls?.first(where: {
+            $0.hasPrefix("http") && ($0.contains(".jpeg") || $0.contains(".jpg"))
+        }) {
+            return URL(string: rewriteFastHost(preferredDirectJPEG))
+        }
         if let direct = info.urls?.first(where: { $0.hasPrefix("http") }) {
             return URL(string: rewriteFastHost(direct))
         }

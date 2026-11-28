@@ -22,14 +22,15 @@ struct DesktopSceneModeSection: View {
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 26) {
             // 1. Official Qishui Scene & Mood Modes (`常用模式` / `场景音乐`)
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("听歌模式")
+                    Text(tr("听歌模式"))
                         .font(.system(size: 17, weight: .bold))
 
-                    Text("场景与心情电台")
+                    Text(tr("场景与心情电台"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
 
@@ -42,7 +43,7 @@ struct DesktopSceneModeSection: View {
                             }
                         } label: {
                             HStack(spacing: 3) {
-                                Text(isExpandedAllModes ? "收起" : "全部 \(catalog.sceneModes.count) 种模式")
+                                Text(isExpandedAllModes ? tr("收起") : tr("全部 \(catalog.sceneModes.count) 种模式"))
                                 Image(systemName: isExpandedAllModes ? "chevron.up" : "chevron.down")
                                     .font(.system(size: 10, weight: .semibold))
                             }
@@ -79,10 +80,10 @@ struct DesktopSceneModeSection: View {
             if !catalog.discoverRadios.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("探索更多新模式")
+                        Text(tr("探索更多新模式"))
                             .font(.system(size: 17, weight: .bold))
                         Spacer()
-                        Button("加载更多电台") {
+                        Button(tr("加载更多电台")) {
                             Task { await catalog.loadMoreDiscoverRadios() }
                         }
                         .buttonStyle(.link)
@@ -200,7 +201,7 @@ struct QishuiFeedModePill: View {
                 leadingIconView
                     .frame(width: 24, height: 24)
 
-                Text(mode.title)
+                Text(mode.localizedTitle)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(foregroundColor)
                     .lineLimit(1)
@@ -362,12 +363,12 @@ struct QishuiDiscoverRadioCard: View {
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(radio.title)
+                        Text(radio.localizedTitle)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
 
-                        if let sub = radio.subtitle, !sub.isEmpty {
+                        if let sub = radio.localizedSubtitle, !sub.isEmpty {
                             Text(sub)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.white.opacity(0.76))
@@ -431,13 +432,14 @@ struct QishuiAudioEffectPopover: View {
     @EnvironmentObject private var player: Player
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("汽水音效")
+                Text(tr("汽水音效"))
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
                 if player.audioEffect != .off {
-                    Text("实时生效中")
+                    Text(tr("实时生效中"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(QishuiBrandTokens.sodaMint)
                 }
@@ -493,9 +495,9 @@ struct QishuiAudioEffectPopover: View {
 
             Toggle(isOn: $player.isChorusPreviewMode) {
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("副歌巡航模式（抢先听高潮）")
+                    Text(tr("副歌巡航模式（抢先听高潮）"))
                         .font(.system(size: 12.5, weight: .medium))
-                    Text("自动从每首歌的副歌起点播放，副歌结束后平滑切至下一首")
+                    Text(tr("自动从每首歌的副歌起点播放，副歌结束后平滑切至下一首"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -530,10 +532,11 @@ struct QishuiSoundQualityPopover: View {
             let mb = Double(player.activeStreamBytes) / (1024.0 * 1024.0)
             parts.append(String(format: "%.1f MB", mb))
         }
-        return parts.isEmpty ? "实时 CENC 原生无损音频管线" : parts.joined(separator: "  ·  ")
+        return parts.isEmpty ? tr("实时 CENC 原生无损音频管线") : parts.joined(separator: "  ·  ")
     }
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -541,7 +544,7 @@ struct QishuiSoundQualityPopover: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(QishuiBrandTokens.sodaMint)
 
-                    Text(player.activeQuality?.displayTitle ?? "本地原盘音频")
+                    Text(player.activeQuality?.displayTitle ?? tr("本地原盘音频"))
                         .font(.system(size: 13, weight: .bold))
 
                     Spacer()
@@ -564,7 +567,7 @@ struct QishuiSoundQualityPopover: View {
             .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("音质选择")
+                Text(tr("音质选择"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
 
@@ -607,12 +610,12 @@ struct QishuiSoundQualityPopover: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("倍速播放（保持原调）")
+                    Text(tr("倍速播放（保持原调）"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
                     if player.playbackRate != 1.0 {
-                        Button("重置 1.0x") {
+                        Button(tr("重置 1.0x")) {
                             player.playbackRate = 1.0
                         }
                         .buttonStyle(.plain)
@@ -647,7 +650,7 @@ struct QishuiSoundQualityPopover: View {
                 Divider()
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("音频输出设备")
+                    Text(tr("音频输出设备"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
 
@@ -695,7 +698,7 @@ struct QishuiSoundQualityPopover: View {
             } label: {
                 HStack {
                     Label(
-                        lyricsPrefs.desktopLyricsEnabled ? "关闭桌面歌词" : "开启桌面歌词",
+                        tr(lyricsPrefs.desktopLyricsEnabled ? "关闭桌面歌词" : "开启桌面歌词"),
                         systemImage: "captions.bubble"
                     )
                     .font(.system(size: 12.5, weight: .medium))

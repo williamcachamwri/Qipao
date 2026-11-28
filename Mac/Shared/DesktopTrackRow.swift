@@ -77,7 +77,7 @@ struct DesktopTrackRow: View {
                         .lineLimit(1)
 
                     if track.isVideoMedia {
-                        Text(track.qishuiMediaType == "mv" ? "MV" : "视频")
+                        Text(track.qishuiMediaType == "mv" ? "MV" : tr("视频"))
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4.5)
@@ -118,7 +118,7 @@ struct DesktopTrackRow: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
-                    .accessibilityLabel("已下载")
+                    .accessibilityLabel(Text(tr("已下载")))
             }
 
             Button {
@@ -182,16 +182,16 @@ struct DesktopTrackRow: View {
     }
 
     @ViewBuilder private var rowMenuContent: some View {
-        Button("立即播放", systemImage: "play.fill") {
+        Button(tr("立即播放"), systemImage: "play.fill") {
             player.play(track, in: tracks)
         }
 
-        Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") {
+        Button(tr("下一首播放"), systemImage: "text.line.first.and.arrowtriangle.forward") {
             player.playNext(track)
         }
 
         if !track.uniqueId.hasPrefix("local:") {
-            Button("开启相似歌曲漫游", systemImage: "sparkles") {
+            Button(tr("开启相似歌曲漫游"), systemImage: "sparkles") {
                 let held = track
                 Task {
                     await model.catalog.startRelatedRadio(seedTrack: held, player: player, library: library)
@@ -201,16 +201,16 @@ struct DesktopTrackRow: View {
 
         Divider()
 
-        Button(isKept ? "取消喜欢" : "喜欢", systemImage: isKept ? "heart.slash" : "heart") {
+        Button(isKept ? tr("取消喜欢") : tr("喜欢"), systemImage: isKept ? "heart.slash" : "heart") {
             library.toggleFavorite(track)
         }
 
-        Button("不喜欢", systemImage: "hand.thumbsdown") {
+        Button(tr("不喜欢"), systemImage: "hand.thumbsdown") {
             Task { await model.catalog.dislike(track, player: player) }
         }
 
         if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
-            Button("下载到本地", systemImage: "arrow.down.circle") {
+            Button(tr("下载到本地"), systemImage: "arrow.down.circle") {
                 let sound = player, held = track
                 Task { await sound.download(held) }
             }
@@ -218,18 +218,18 @@ struct DesktopTrackRow: View {
 
         if let qTrack = track as? QishuiTrack {
             if let album = qTrack.album, !album.id.isEmpty {
-                Button("查看专辑《\(album.name)》", systemImage: "square.stack") {
+                Button(tr("查看专辑《\(album.name)》"), systemImage: "square.stack") {
                     model.ui.navigate(to: .album(album))
                 }
             }
             if let firstArtist = qTrack.artists?.first, !firstArtist.id.isEmpty {
-                Button("查看歌手「\(firstArtist.name)」", systemImage: "music.mic") {
+                Button(tr("查看歌手「\(firstArtist.name)」"), systemImage: "music.mic") {
                     model.ui.navigate(to: .artist(firstArtist))
                 }
             }
         }
 
-        Button("查看歌曲评论", systemImage: "bubble.left.and.bubble.right") {
+        Button(tr("查看歌曲评论"), systemImage: "bubble.left.and.bubble.right") {
             if player.current?.uniqueId != track.uniqueId {
                 player.play(track, in: tracks)
             }
@@ -237,7 +237,7 @@ struct DesktopTrackRow: View {
         }
 
         if !track.uniqueId.hasPrefix("local:") {
-            Button("复制分享口令", systemImage: "square.and.arrow.up") {
+            Button(tr("复制分享口令"), systemImage: "square.and.arrow.up") {
                 let held = track
                 Task {
                     await model.catalog.copyShareLink(
@@ -255,7 +255,7 @@ struct DesktopTrackRow: View {
 
         if let onRemove {
             Divider()
-            Button(removeLabel, systemImage: "minus.circle", role: .destructive) {
+            Button(tr(removeLabel), systemImage: "minus.circle", role: .destructive) {
                 onRemove(track)
             }
         }

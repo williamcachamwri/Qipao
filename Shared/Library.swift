@@ -263,9 +263,9 @@ final class Library: ObservableObject {
 
     func promptImportAudioFiles() async -> Int {
         let panel = NSOpenPanel()
-        panel.title = "导入本地音乐"
-        panel.message = "选择要导入汽水音乐的本地音频文件（支持 FLAC / MP3 / M4A / WAV / AAC）"
-        panel.prompt = "导入"
+        panel.title = tr("导入本地音乐")
+        panel.message = tr("选择要导入汽水音乐的本地音频文件（支持 FLAC / MP3 / M4A / WAV / AAC）")
+        panel.prompt = tr("导入")
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -293,7 +293,7 @@ final class Library: ObservableObject {
                 messageId: 0,
                 fileId: 0,
                 title: tags.title.isEmpty ? url.deletingPathExtension().lastPathComponent : tags.title,
-                performer: tags.performer.isEmpty ? "本地音乐" : tags.performer,
+                performer: tags.performer.isEmpty ? tr("本地音乐") : tags.performer,
                 fileName: url.lastPathComponent,
                 duration: dur,
                 size: Int64(data.count),
