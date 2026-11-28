@@ -130,6 +130,24 @@ public struct QishuiArtistTracksResponse: Codable, Sendable {
         case tracks
         case hasMore = "has_more"
         case cursor
+        case nextCursor = "next_cursor"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.tracks = try? c.decodeIfPresent([QishuiTrack].self, forKey: .tracks)
+        self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
+        self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
+            ?? QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(tracks, forKey: .tracks)
+        try c.encodeIfPresent(hasMore, forKey: .hasMore)
+        try c.encodeIfPresent(cursor, forKey: .cursor)
     }
 }
 
@@ -144,5 +162,23 @@ public struct QishuiArtistAlbumsResponse: Codable, Sendable {
         case albums
         case hasMore = "has_more"
         case cursor
+        case nextCursor = "next_cursor"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.albums = try? c.decodeIfPresent([QishuiAlbum].self, forKey: .albums)
+        self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
+        self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
+            ?? QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(albums, forKey: .albums)
+        try c.encodeIfPresent(hasMore, forKey: .hasMore)
+        try c.encodeIfPresent(cursor, forKey: .cursor)
     }
 }

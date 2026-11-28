@@ -115,11 +115,12 @@ struct QishuiCoreTests {
         #expect(jar.allCookies["Path"] == nil)
     }
 
-    @Test("QishuiEmojiCatalog loads all 226 native Qishui emojis, PNGs, and tokenizes [表情] & @mentions")
+    @Test("QishuiEmojiCatalog loads all 277+ native Qishui + Douyin emojis, PNGs, and tokenizes [表情] & @mentions")
     func nativeEmojiCatalogAndTokenizer() throws {
         let catalog = QishuiEmojiCatalog.shared
-        #expect(catalog.allEmojis.count == 226)
-        #expect(catalog.keyboardEmojis.count > 100)
+        #expect(catalog.allEmojis.count >= 277)
+        #expect(catalog.allUniqueEmojis.count >= 270)
+        #expect(catalog.keyboardEmojis.count > 150)
 
         for item in catalog.allEmojis {
             let img = catalog.image(forName: item.name)

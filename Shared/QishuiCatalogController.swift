@@ -26,6 +26,9 @@ final class QishuiCatalogController: ObservableObject {
     @Published private(set) var likedTracks: [QishuiTrack] = []
     @Published private(set) var cloudRecentTracks: [QishuiTrack] = []
     @Published private(set) var mixedCollections: [QishuiMixedCollectionItem] = []
+    @Published private(set) var musicWallTracks: [QishuiTrack] = []
+    @Published private(set) var musicWallTags: [String] = []
+    @Published private(set) var musicWallListenSeconds: Int?
     @Published private(set) var cloudHistoryListenSeconds: Int = 0
     @Published private(set) var commentCountCache: [String: Int] = [:]
     @Published var modeToastMessage: String?
@@ -45,6 +48,7 @@ final class QishuiCatalogController: ObservableObject {
     private var toastDismissTask: Task<Void, Never>?
     private var streamRequestCount = 0
     private var sessionPlayedMedia: [(id: String, type: String)] = []
+    private var lastCloudReportedTrackID: String?
     private var squareCategoryCache: [Int: [QishuiPlaylist]] = [:]
 
     init(client: QishuiHTTPClient = .shared) {
@@ -62,6 +66,21 @@ final class QishuiCatalogController: ObservableObject {
         sessionPlayedMedia.append((id: track.uniqueId, type: track.qishuiMediaType))
         if sessionPlayedMedia.count > 80 {
             sessionPlayedMedia.removeFirst(sessionPlayedMedia.count - 80)
+        }
+
+        // Sync 2-way cloud playback history (`AppendRecentlyPlayedMedia`) so mobile Qishui sees Mac plays immediately
+        if lastCloudReportedTrackID != track.uniqueId {
+            lastCloudReportedTrackID = track.uniqueId
+            if let qTrack = track as? QishuiTrack {
+                cloudRecentTracks.removeAll { $0.id == qTrack.id }
+                cloudRecentTracks.insert(qTrack, at: 0)
+            }
+            let reportedID = track.uniqueId
+            let reportedType = track.qishuiMediaType
+            let service = accountService
+            Task.detached(priority: .utility) {
+                try? await service.appendRecentlyPlayed(trackID: reportedID, mediaType: reportedType)
+            }
         }
     }
 
@@ -96,9 +115,10 @@ final class QishuiCatalogController: ObservableObject {
             async let playlistsTask = try? playlistService.getMyPlaylists(count: 60)
             async let recentTask = try? accountService.getRecentlyPlayed(count: 300)
             async let mixedTask = try? accountService.getMyMixedCollections(count: 200)
+            async let musicWallTask = try? accountService.getMusicWall()
 
-            let (fetchedFeed, fetchedModes, fetchedDiscover, fetchedSquare, fetchedPlaylists, fetchedRecent, fetchedMixed) =
-                await (feedTask, modesTask, discoverTask, squareTask, playlistsTask, recentTask, mixedTask)
+            let (fetchedFeed, fetchedModes, fetchedDiscover, fetchedSquare, fetchedPlaylists, fetchedRecent, fetchedMixed, fetchedWall) =
+                await (feedTask, modesTask, discoverTask, squareTask, playlistsTask, recentTask, mixedTask, musicWallTask)
             guard !Task.isCancelled else { return }
 
             if let fetchedModes, !fetchedModes.isEmpty {
@@ -129,13 +149,29 @@ final class QishuiCatalogController: ObservableObject {
             if let fetchedMixed {
                 mixedCollections = fetchedMixed.mixedCollections ?? []
             }
+            if let fetchedWall {
+                musicWallTracks = fetchedWall.tracks
+                musicWallTags = fetchedWall.tags
+                if let wallSecs = fetchedWall.listenDurationSeconds, wallSecs > 0 {
+                    musicWallListenSeconds = wallSecs
+                }
+                if !fetchedWall.tracks.isEmpty {
+                    library.upsertQishuiTracks(fetchedWall.tracks)
+                }
+            }
             if let fetchedPlaylists {
                 cloudPlaylists = fetchedPlaylists
                 if let favList = fetchedPlaylists.first(where: \.isFavoritePlaylist) ?? fetchedPlaylists.first {
                     likedPlaylistID = favList.id
                     if let detail = try? await playlistService.getPlaylistDetail(playlistID: favList.id, count: 200) {
-                        likedTracks = detail.tracks
-                        library.upsertQishuiTracks(detail.tracks, syncFavorites: true)
+                        var allLiked = detail.tracks
+                        if detail.hasMore == true, let nextCur = detail.nextCursor, !nextCur.isEmpty,
+                           let page2 = try? await playlistService.getPlaylistDetail(playlistID: favList.id, cursor: nextCur, count: 200) {
+                            let seen = Set(allLiked.map(\.id))
+                            allLiked.append(contentsOf: page2.tracks.filter { !seen.contains($0.id) })
+                        }
+                        likedTracks = allLiked
+                        library.upsertQishuiTracks(allLiked, syncFavorites: true)
                     }
                 }
             }
@@ -151,7 +187,14 @@ final class QishuiCatalogController: ObservableObject {
             for track in likedTracks where uniqueDurations[track.id] == nil {
                 uniqueDurations[track.id] = track.durationSeconds ?? 210
             }
-            cloudHistoryListenSeconds = uniqueDurations.values.reduce(0, +)
+            for track in musicWallTracks where uniqueDurations[track.id] == nil {
+                uniqueDurations[track.id] = track.durationSeconds ?? 210
+            }
+            let playlistTrackTotal = cloudPlaylists.reduce(0) { acc, pl in
+                acc + max(0, pl.countTracks ?? 0)
+            }
+            let estimatedFromPlaylists = playlistTrackTotal * 215
+            cloudHistoryListenSeconds = max(uniqueDurations.values.reduce(0, +), estimatedFromPlaylists)
 
             if feedTracks.isEmpty && discoverPlaylists.isEmpty && cloudPlaylists.isEmpty {
                 failureLine = "无法加载汽水音乐数据，请检查网络连接"
@@ -685,15 +728,66 @@ final class QishuiCatalogController: ObservableObject {
         }
     }
 
-    func updateCloudPlaylist(playlistID: String, name: String, description: String?) async {
+    func updateCloudPlaylist(
+        playlistID: String,
+        name: String,
+        description: String?,
+        isPrivate: Bool? = nil,
+        coverURI: String? = nil,
+        localCoverPreviewURL: URL? = nil
+    ) async {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlistID }) {
             cloudPlaylists[idx].title = trimmed
             cloudPlaylists[idx].desc = description
+            if let isPrivate {
+                cloudPlaylists[idx].isPrivate = isPrivate
+            }
+            if let localCoverPreviewURL {
+                cloudPlaylists[idx].urlCover = QishuiURLInfo(urls: [localCoverPreviewURL.absoluteString])
+            }
         }
-        try? await playlistService.updatePlaylist(playlistID: playlistID, name: trimmed, description: description)
+        try? await playlistService.updatePlaylist(
+            playlistID: playlistID,
+            name: trimmed,
+            description: description,
+            isPrivate: isPrivate,
+            coverURI: coverURI
+        )
+        if let updated = try? await playlistService.getMyPlaylists(count: 60) {
+            cloudPlaylists = updated
+        }
         showToast("歌单资料已更新")
+    }
+
+    func appendTracksBatch(_ tracks: [any Playable], toCloudPlaylist playlistID: String) async {
+        let remoteTracks = tracks.filter { !$0.uniqueId.hasPrefix("local:") }
+        guard !remoteTracks.isEmpty else { return }
+        let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.title ?? "歌单"
+        do {
+            try await playlistService.appendTracks(
+                playlistID: playlistID,
+                trackIDs: remoteTracks.map(\.uniqueId),
+                mediaType: "track"
+            )
+            if let updated = try? await playlistService.getMyPlaylists(count: 60) {
+                cloudPlaylists = updated
+            }
+            showToast("已将 \(remoteTracks.count) 首歌曲添加到「\(targetTitle)」")
+        } catch {
+            showToast("批量添加失败，请稍后重试")
+        }
+    }
+
+    func setAccountBlocked(id: String, itemType: String = "user", name: String, blocked: Bool) async {
+        guard !id.isEmpty else { return }
+        do {
+            try await accountService.setBlocked(id: id, itemType: itemType, blocked: blocked)
+            showToast(blocked ? "已将「\(name)」加入黑名单" : "已将「\(name)」移出黑名单")
+        } catch {
+            showToast("操作失败，请稍后重试")
+        }
     }
 
     func deleteCloudPlaylist(playlistID: String) async {
@@ -798,6 +892,10 @@ final class QishuiCatalogController: ObservableObject {
         discoverPlaylists = []
         chartSections = []
         cloudPlaylists = []
+        musicWallTracks = []
+        musicWallTags = []
+        musicWallListenSeconds = nil
+        lastCloudReportedTrackID = nil
         likedPlaylistID = nil
         likedTracks = []
         cloudRecentTracks = []

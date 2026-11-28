@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+@testable import QishuiCore
+
+@Suite("Qishui Complete Emoji Catalog & Feature Models")
+struct QishuiEmojiAndFeatureTests {
+    @Test("Every bundled emoji in emoji-manifest.json resolves a valid PNG image with 0 missing assets")
+    func verifyAllBundledEmojisLoadPNG() {
+        let catalog = QishuiEmojiCatalog.shared
+        #expect(catalog.allEmojis.count >= 277)
+        #expect(catalog.allUniqueEmojis.count >= 270)
+
+        var missing: [String] = []
+        for item in catalog.allEmojis {
+            if catalog.image(forResourceName: item.resourceName) == nil {
+                missing.append("\(item.name) (\(item.resourceName))")
+            }
+        }
+        #expect(missing.isEmpty, "Missing emoji PNGs: \(missing.joined(separator: ", "))")
+
+        let requiredDouyinTags = [
+            "尴尬流汗", "无语流汗", "星星眼", "发呆", "哭哭", "贴贴", "求求了", "加功德", "躺平", "比心", "666"
+        ]
+        for tag in requiredDouyinTags {
+            #expect(catalog.item(forName: tag) != nil, "Missing emoji mapping for [\(tag)]")
+            #expect(catalog.inlineImage(forName: "[\(tag)]", height: 20) != nil, "Missing inline image for [\(tag)]")
+        }
+    }
+
+    @Test("Comment tokenizer maps Douyin & Qishui emojis alongside @mentions")
+    func verifyEmojiAndMentionTokenization() {
+        let catalog = QishuiEmojiCatalog.shared
+        let text = "前奏绝了[尴尬流汗][星星眼] @林清 [比心]"
+        let mentionStart = ("前奏绝了[尴尬流汗][星星眼] " as NSString).length
+        let mentionEnd = mentionStart + ("@林清" as NSString).length
+        let extras = [
+            QishuiCommentTextExtra(start: mentionStart, end: mentionEnd, type: 0, userID: "2948252183562426")
+        ]
+
+        let segments = catalog.tokenize(text, textExtra: extras)
+        #expect(segments.count == 7)
+        #expect(segments[0] == .text("前奏绝了"))
+        if case .emoji(let name1, _, _) = segments[1] {
+            #expect(name1 == "尴尬流汗")
+        } else {
+            Issue.record("Expected [尴尬流汗] emoji segment")
+        }
+        if case .emoji(let name2, _, _) = segments[2] {
+            #expect(name2 == "星星眼")
+        } else {
+            Issue.record("Expected [星星眼] emoji segment")
+        }
+        if case .mention(let mText, let uid, _) = segments[4] {
+            #expect(mText == "@林清")
+            #expect(uid == "2948252183562426")
+        } else {
+            Issue.record("Expected @林清 mention segment")
+        }
+    }
+
+    @Test("MusicWall, PrivacySetting, FollowList next_cursor, and BlockList decode cleanly")
+    func verifyCloudModelsDecoding() throws {
+        let wallJSON = """
+        {
+          "tags": ["华语流行", {"name": "电音新浪潮"}],
+          "visibility": 2,
+          "listen_duration": {"total_duration": 5400600},
+          "tracks": [{"track": {"id": "12345", "name": "晴天"}}]
+        }
+        """.data(using: .utf8)!
+        let wall = try JSONDecoder().decode(QishuiMusicWallResponse.self, from: wallJSON)
+        #expect(wall.tags == ["华语流行", "电音新浪潮"])
+        #expect(wall.listenDurationSeconds == 5_400_600)
+        #expect(wall.tracks.first?.name == "晴天")
+
+        let privJSON = """
+        {
+          "privacy_setting": {
+            "follow_info_visibility": 0,
+            "my_favorite_visibility": 1,
+            "music_wall_visibility": 2,
+            "sync_video_to_luna": 2
+          }
+        }
+        """.data(using: .utf8)!
+        let privResp = try JSONDecoder().decode(QishuiPrivacySettingResponse.self, from: privJSON)
+        #expect(privResp.privacySetting?.isFollowPublic == true)
+        #expect(privResp.privacySetting?.isFavoritePublic == false)
+        #expect(privResp.privacySetting?.isMusicWallPublic == true)
+        #expect(privResp.privacySetting?.isSyncDouyinEnabled == true)
+
+        let blkJSON = """
+        {
+          "user_artist_list": [{"user_brief": {"id": "99", "nickname": "测试号"}}],
+          "has_more": true,
+          "next_cursor": "cur_50"
+        }
+        """.data(using: .utf8)!
+        let blkResp = try JSONDecoder().decode(QishuiBlockListResponse.self, from: blkJSON)
+        #expect(blkResp.items.count == 1)
+        #expect(blkResp.items.first?.displayName == "测试号")
+        #expect(blkResp.hasMore == true)
+        #expect(blkResp.nextCursor == "cur_50")
+    }
+}

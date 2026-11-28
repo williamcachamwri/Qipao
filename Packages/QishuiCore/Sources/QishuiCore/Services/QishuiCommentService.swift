@@ -215,6 +215,13 @@ public final class QishuiCommentService: Sendable {
 
     // MARK: - ByteDance ImageX STS Upload (`GET /luna/pc/video/uploader` + `ApplyImageUpload` + TOS + `CommitImageUpload`)
 
+    /// Uploads raw JPEG/PNG image bytes to ByteDance ImageX and returns the committed `Uri` (used for comment images & custom playlist covers).
+    public func uploadImageData(_ data: Data, width: Int = 600, height: Int = 600) async throws -> String? {
+        let dummyURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        let item = QishuiPendingCommentImage(data: data, width: width, height: height, localPreviewURL: dummyURL)
+        return try await uploadImageToImageX(item)
+    }
+
     private struct UploaderInfoResponse: Decodable {
         struct UploaderInfo: Decodable {
             struct SecurityToken: Decodable {

@@ -1,7 +1,9 @@
+import AppKit
 import QishuiCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
+import UniformTypeIdentifiers
 
 struct DesktopShelf<Content: View>: View {
     let title: String
@@ -437,6 +439,7 @@ struct DesktopCloudPlaylistDetail: View {
     @State private var confirmsDelete = false
     @State private var editTitle = ""
     @State private var editDesc = ""
+    @State private var editIsPrivate = false
 
     private var info: QishuiPlaylist {
         fullPlaylist ?? playlist
@@ -454,7 +457,7 @@ struct DesktopCloudPlaylistDetail: View {
         let collected = catalog.isPlaylistCollected(info.id)
 
         DesktopCollectionHeroPage(
-            eyebrow: "歌单",
+            eyebrow: info.isPrivate == true ? "隐私歌单" : "歌单",
             title: info.title,
             authorLine: info.owner?.displayName ?? "汽水音乐",
             onTapAuthor: info.owner.flatMap { owner in
@@ -489,6 +492,7 @@ struct DesktopCloudPlaylistDetail: View {
             onEditOwned: isEditableOwned ? {
                 editTitle = info.title
                 editDesc = info.desc ?? ""
+                editIsPrivate = info.isPrivate ?? false
                 showsEditSheet = true
             } : nil,
             onDeleteOwned: isEditableOwned ? {
@@ -511,21 +515,35 @@ struct DesktopCloudPlaylistDetail: View {
         .sheet(isPresented: $showsEditSheet) {
             DesktopEditPlaylistSheet(
                 title: $editTitle,
-                descriptionText: $editDesc
-            ) {
+                descriptionText: $editDesc,
+                isPrivate: $editIsPrivate,
+                currentCoverURL: info.coverURL
+            ) { pickedJPEGData, pickedPreviewURL in
                 let updatedName = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 let updatedDesc = editDesc.trimmingCharacters(in: .whitespacesAndNewlines)
+                let updatedPrivate = editIsPrivate
                 showsEditSheet = false
                 guard !updatedName.isEmpty else { return }
                 var copy = info
                 copy.title = updatedName
                 copy.desc = updatedDesc
+                copy.isPrivate = updatedPrivate
+                if let pickedPreviewURL {
+                    copy.urlCover = QishuiURLInfo(urls: [pickedPreviewURL.absoluteString])
+                }
                 fullPlaylist = copy
                 Task {
+                    var uploadedCoverURI: String?
+                    if let pickedJPEGData {
+                        uploadedCoverURI = try? await catalog.commentService.uploadImageData(pickedJPEGData, width: 800, height: 800)
+                    }
                     await catalog.updateCloudPlaylist(
                         playlistID: info.id,
                         name: updatedName,
-                        description: updatedDesc
+                        description: updatedDesc,
+                        isPrivate: updatedPrivate,
+                        coverURI: uploadedCoverURI,
+                        localCoverPreviewURL: pickedPreviewURL
                     )
                 }
             }
@@ -619,6 +637,12 @@ struct DesktopArtistDetail: View {
     @State private var sortMode: TrackSortMode = .hot
     @State private var isLoading = true
     @State private var isSortingTracks = false
+    @State private var tracksCursor = "0"
+    @State private var tracksHasMore = false
+    @State private var isLoadingMoreTracks = false
+    @State private var albumsCursor = "0"
+    @State private var albumsHasMore = false
+    @State private var isLoadingMoreAlbums = false
     @State private var filterQuery = ""
 
     private var filteredTracks: [QishuiTrack] {
@@ -714,20 +738,54 @@ struct DesktopArtistDetail: View {
                                     )
                                 }
                             }
+
+                            if tracksHasMore && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                HStack {
+                                    Spacer()
+                                    Button {
+                                        Task { await loadMoreArtistTracks() }
+                                    } label: {
+                                        Text(isLoadingMoreTracks ? "正在加载单曲…" : "加载更多单曲")
+                                            .font(.system(size: 13, weight: .medium))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .disabled(isLoadingMoreTracks)
+                                    Spacer()
+                                }
+                                .padding(.top, 10)
+                            }
                         }
                     }
                 }
 
                 if !albums.isEmpty {
-                    DesktopShelf(title: "专辑与单曲") {
-                        ForEach(albums) { alb in
-                            DesktopMediaCard(
-                                title: alb.name,
-                                subtitle: alb.artistDisplayName,
-                                artwork: .url(alb.coverURL)
-                            ) {
-                                model.ui.navigate(to: .album(alb))
+                    VStack(alignment: .leading, spacing: 14) {
+                        DesktopShelf(title: "专辑与单曲（\(albums.count)）") {
+                            ForEach(albums) { alb in
+                                DesktopMediaCard(
+                                    title: alb.name,
+                                    subtitle: alb.artistDisplayName,
+                                    artwork: .url(alb.coverURL)
+                                ) {
+                                    model.ui.navigate(to: .album(alb))
+                                }
                             }
+                        }
+
+                        if albumsHasMore {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    Task { await loadMoreArtistAlbums() }
+                                } label: {
+                                    Text(isLoadingMoreAlbums ? "正在加载专辑…" : "加载更多专辑")
+                                        .font(.system(size: 13, weight: .medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isLoadingMoreAlbums)
+                                Spacer()
+                            }
+                            .padding(.top, 4)
                         }
                     }
                 }
@@ -749,7 +807,11 @@ struct DesktopArtistDetail: View {
             let mvList = (det?.hotMVs ?? []).compactMap { $0.asPlayableTrack() }
             hotMVs = mvList
             tracks = Self.mergeUnique(songList + mvList)
+            tracksCursor = trk?.cursor ?? ""
+            tracksHasMore = (trk?.hasMore ?? false) && !tracksCursor.isEmpty
             albums = alb?.albums ?? det?.albums ?? []
+            albumsCursor = alb?.cursor ?? ""
+            albumsHasMore = (alb?.hasMore ?? false) && !albumsCursor.isEmpty
             library.upsertQishuiTracks(tracks)
         }
         .onChange(of: sortMode) { _, newSort in
@@ -772,7 +834,43 @@ struct DesktopArtistDetail: View {
                 tracks = merged
                 library.upsertQishuiTracks(merged)
             }
+            tracksCursor = trk.cursor ?? ""
+            tracksHasMore = (trk.hasMore ?? false) && !tracksCursor.isEmpty
         }
+    }
+
+    private func loadMoreArtistTracks() async {
+        guard tracksHasMore, !tracksCursor.isEmpty, !isLoadingMoreTracks else { return }
+        isLoadingMoreTracks = true
+        defer { isLoadingMoreTracks = false }
+        guard let trk = try? await catalog.catalogService.listArtistTracks(
+            artistID: artist.id,
+            cursor: tracksCursor,
+            count: 50,
+            sortType: sortMode.rawValue
+        ) else { return }
+        let more = trk.tracks ?? []
+        if !more.isEmpty {
+            tracks = Self.mergeUnique(tracks + more)
+            library.upsertQishuiTracks(more)
+        }
+        tracksCursor = trk.cursor ?? ""
+        tracksHasMore = (trk.hasMore ?? false) && !tracksCursor.isEmpty
+    }
+
+    private func loadMoreArtistAlbums() async {
+        guard albumsHasMore, !albumsCursor.isEmpty, !isLoadingMoreAlbums else { return }
+        isLoadingMoreAlbums = true
+        defer { isLoadingMoreAlbums = false }
+        guard let alb = try? await catalog.catalogService.listArtistAlbums(
+            artistID: artist.id,
+            cursor: albumsCursor,
+            count: 30
+        ) else { return }
+        let existing = Set(albums.map(\.id))
+        albums.append(contentsOf: (alb.albums ?? []).filter { !existing.contains($0.id) })
+        albumsCursor = alb.cursor ?? ""
+        albumsHasMore = (alb.hasMore ?? false) && !albumsCursor.isEmpty
     }
 
     private static func mergeUnique(_ input: [QishuiTrack]) -> [QishuiTrack] {
@@ -827,6 +925,8 @@ private struct DesktopCollectionHeroPage: View {
     var onRemove: ((any Playable) -> Void)?
 
     @State private var filterQuery = ""
+    @State private var isPicking = false
+    @State private var selectedIDs = Set<String>()
 
     private var filteredTracks: [any Playable] {
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -853,7 +953,12 @@ private struct DesktopCollectionHeroPage: View {
                     onToggleCollect: onToggleCollect,
                     onShare: onShare,
                     onEditOwned: onEditOwned,
-                    onDeleteOwned: onDeleteOwned
+                    onDeleteOwned: onDeleteOwned,
+                    isPicking: isPicking,
+                    onTogglePicking: tracks.isEmpty ? nil : {
+                        isPicking.toggle()
+                        if !isPicking { selectedIDs.removeAll() }
+                    }
                 )
 
                 HStack {
@@ -861,6 +966,23 @@ private struct DesktopCollectionHeroPage: View {
                     if tracks.count >= 8 {
                         DesktopInlineTrackFilterField(query: $filterQuery)
                     }
+                }
+
+                if isPicking && !tracks.isEmpty {
+                    DesktopBatchPickbar(
+                        allTracks: filteredTracks.isEmpty ? tracks : filteredTracks,
+                        selectedIDs: $selectedIDs,
+                        removeTitle: onRemove != nil ? "从歌单移除" : nil,
+                        onBatchRemove: onRemove.map { removeFn in
+                            { items in
+                                for item in items { removeFn(item) }
+                            }
+                        },
+                        onExit: {
+                            isPicking = false
+                            selectedIDs.removeAll()
+                        }
+                    )
                 }
 
                 Divider()
@@ -885,6 +1007,15 @@ private struct DesktopCollectionHeroPage: View {
                                 index: offset,
                                 tracks: filteredTracks,
                                 showsArtwork: true,
+                                isPicking: isPicking,
+                                isSelected: selectedIDs.contains(track.uniqueId),
+                                onToggleSelect: {
+                                    if selectedIDs.contains(track.uniqueId) {
+                                        selectedIDs.remove(track.uniqueId)
+                                    } else {
+                                        selectedIDs.insert(track.uniqueId)
+                                    }
+                                },
                                 onRemove: onRemove
                             )
                         }
@@ -914,6 +1045,8 @@ private struct DesktopCollectionHeaderView: View {
     var onShare: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
+    var isPicking = false
+    var onTogglePicking: (() -> Void)?
 
     @State private var isCoverHovered = false
 
@@ -1038,6 +1171,13 @@ private struct DesktopCollectionHeaderView: View {
                         .buttonStyle(.bordered)
                     }
 
+                    if let onTogglePicking {
+                        Button(action: onTogglePicking) {
+                            Label(isPicking ? "退出批量" : "批量操作", systemImage: "checkmark.circle")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
                     if let onDeleteOwned {
                         Button(role: .destructive, action: onDeleteOwned) {
                             Image(systemName: "trash")
@@ -1097,12 +1237,41 @@ private struct DesktopEditPlaylistSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var title: String
     @Binding var descriptionText: String
-    let commit: () -> Void
+    @Binding var isPrivate: Bool
+    let currentCoverURL: URL?
+    let commit: (_ pickedJPEGData: Data?, _ localPreviewURL: URL?) -> Void
+
+    @State private var pickedJPEGData: Data?
+    @State private var pickedPreviewURL: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("编辑歌单资料")
                 .font(.system(size: 16, weight: .semibold))
+
+            HStack(spacing: 16) {
+                DesktopArtworkView(url: pickedPreviewURL ?? currentCoverURL, side: 82, cornerRadius: 10)
+                    .frame(width: 82, height: 82)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        pickCoverFromDisk()
+                    } label: {
+                        Label("更换歌单封面…", systemImage: "photo.badge.plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Text("支持 JPG / PNG / HEIC，保存后自动上传同步至汽水音乐云端。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("歌单名称")
@@ -1121,18 +1290,51 @@ private struct DesktopEditPlaylistSheet: View {
                     .textFieldStyle(.roundedBorder)
             }
 
+            Toggle(isOn: $isPrivate) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("设为隐私歌单")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("开启后仅自己可见，不会显示在公开个人主页")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
-                Button("保存", action: commit)
-                    .buttonStyle(.borderedProminent)
-                    .tint(MusicTint.accent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("保存") {
+                    commit(pickedJPEGData, pickedPreviewURL)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MusicTint.accent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.top, 4)
         }
         .padding(22)
-        .frame(width: 360)
+        .frame(width: 400)
+    }
+
+    private func pickCoverFromDisk() {
+        let panel = NSOpenPanel()
+        panel.title = "选择歌单封面图片"
+        panel.prompt = "选择"
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let url = panel.url, let nsImage = NSImage(contentsOf: url) else { return }
+
+        guard let tiff = nsImage.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.90]) else {
+            return
+        }
+        let dest = Library.coverDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        try? jpeg.write(to: dest, options: .atomic)
+        pickedJPEGData = jpeg
+        pickedPreviewURL = dest
     }
 }

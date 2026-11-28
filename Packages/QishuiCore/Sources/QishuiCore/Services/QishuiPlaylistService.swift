@@ -54,12 +54,13 @@ public final class QishuiPlaylistService: Sendable {
         return resp.playlist
     }
 
-    /// `POST /luna/pc/me/playlist/update` — renames or updates description/privacy of a cloud playlist.
+    /// `POST /luna/pc/me/playlist/update` — renames or updates description/privacy/cover of a cloud playlist.
     public func updatePlaylist(
         playlistID: String,
         name: String,
         description: String? = nil,
-        isPrivate: Bool? = nil
+        isPrivate: Bool? = nil,
+        coverURI: String? = nil
     ) async throws {
         var body: [String: Any] = [
             "playlist_id": playlistID,
@@ -67,6 +68,7 @@ public final class QishuiPlaylistService: Sendable {
         ]
         if let description { body["description"] = description }
         if let isPrivate { body["is_private"] = isPrivate }
+        if let coverURI, !coverURI.isEmpty { body["cover_uri"] = coverURI }
         _ = try await client.postDictionary("/luna/pc/me/playlist/update", body: body) as QishuiEmptyResponse
     }
 

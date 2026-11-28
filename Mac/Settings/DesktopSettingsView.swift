@@ -21,6 +21,8 @@ struct DesktopSettingsView: View {
         case about
         case storage
         case lyrics
+        case shortcuts
+        case privacy
     }
 
     var body: some View {
@@ -40,6 +42,10 @@ struct DesktopSettingsView: View {
                             DesktopStoragePage()
                         case .lyrics:
                             DesktopLyricsPage()
+                        case .shortcuts:
+                            DesktopShortcutsPage()
+                        case .privacy:
+                            DesktopPrivacyAndBlacklistPage()
                         }
                     }
             }
@@ -79,6 +85,7 @@ struct DesktopSettingsView: View {
 
             audioAndDesktopLyricsCard
             menuBarAndShortcutsCard
+            privacyAndSecurityCard
             lyricsCard
             libraryCard
             aboutCard
@@ -90,7 +97,7 @@ struct DesktopSettingsView: View {
 
     private var menuBarAndShortcutsCard: some View {
         @Bindable var mbPrefs = model.menuBarPrefs
-        return SettingsCard(title: "菜单栏与全局快捷键") {
+        return SettingsCard(title: "菜单栏歌词与全局快捷键") {
             SettingsRow(
                 symbol: "menubar.rectangle",
                 title: "显示菜单栏迷你播放器",
@@ -105,9 +112,21 @@ struct DesktopSettingsView: View {
                 SettingsDivider()
 
                 SettingsRow(
+                    symbol: "text.bubble.fill",
+                    title: "状态栏实时显示当前歌词",
+                    subtitle: "播放时在顶部状态栏实时跟随当前演唱句，零后台空转开销（⌃⌥M）"
+                ) {
+                    Toggle("", isOn: $mbPrefs.showsLyricsInMenuBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
                     symbol: "music.note",
-                    title: "菜单栏同步显示歌名与歌手",
-                    subtitle: "在状态栏图标旁实时显示正在播放的歌曲与歌手名称"
+                    title: "无歌词或暂停时显示歌名与歌手",
+                    subtitle: "在状态栏图标旁同步显示正在播放的歌曲与歌手名称"
                 ) {
                     Toggle("", isOn: $mbPrefs.showsSongTitleInMenuBar)
                         .labelsHidden()
@@ -120,11 +139,35 @@ struct DesktopSettingsView: View {
             SettingsRow(
                 symbol: "command.square",
                 title: "启用全局媒体快捷键",
-                subtitle: "后台工作时可用：⌃⌥Space 播放/暂停 · ⌃⌥←/→ 切歌 · ⌃⌥L 喜欢 · ⌃⌥D 桌面歌词 · ⌃⌥C 跳至副歌"
+                subtitle: "后台工作时也可一键切歌、红心喜欢、切换桌面歌词与状态栏歌词"
             ) {
                 Toggle("", isOn: $mbPrefs.isGlobalHotKeysEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+            }
+
+            SettingsDivider()
+
+            SettingsRow(
+                symbol: "keyboard",
+                title: "自定义全局快捷键",
+                subtitle: "录制并修改播放、切歌、喜欢、副歌、桌面词与状态栏词组合键",
+                action: { path.append(.shortcuts) }
+            ) {
+                Chevron()
+            }
+        }
+    }
+
+    private var privacyAndSecurityCard: some View {
+        SettingsCard(title: "隐私与黑名单") {
+            SettingsRow(
+                symbol: "hand.raised.fill",
+                title: "账号隐私设置与黑名单管理",
+                subtitle: "管理关注列表、我喜欢的音乐、听歌排行可见性，抖音同步及已拉黑账号",
+                action: { path.append(.privacy) }
+            ) {
+                Chevron()
             }
         }
     }
@@ -256,6 +299,7 @@ struct DesktopSettingsView: View {
         lyricsPrefs.desktopLyricsFontSize = 28
         lyricsPrefs.desktopLyricsPaletteRaw = "classicCrimson"
         model.floatingLyrics.setLocked(false)
+        model.menuBarPrefs.resetDefaultHotKeys()
     }
 }
 

@@ -560,6 +560,16 @@ struct DesktopCommentsPane: View {
                 Button("举报评论…", systemImage: "exclamationmark.bubble") {
                     reportingComment = item
                 }
+                if let authorID = item.user?.id, !authorID.isEmpty, authorID != session.profile?.id {
+                    Button("拉黑「@\(item.authorName)」", systemImage: "hand.raised.slash", role: .destructive) {
+                        let targetName = item.authorName
+                        Task {
+                            await catalog.setAccountBlocked(id: authorID, itemType: "user", name: targetName, blocked: true)
+                            comments.removeAll { $0.user?.id == authorID }
+                            level2Replies.removeAll { $0.user?.id == authorID }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1258,23 +1268,51 @@ struct QishuiRichCommentText: View {
     }
 }
 
-// MARK: - Official Qishui Native Emoji Picker (`CommentDouyinEmojiPanel` — `所有表情`)
+// MARK: - Official Qishui + Douyin Native Emoji Picker (`CommentDouyinEmojiPanel` — 100% Complete 277+ Emojis)
 
 private struct QishuiEmojiPickerPopover: View {
+    enum Scope: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case keyboard = "常用"
+
+        var id: String { rawValue }
+    }
+
     let onSelect: (QishuiEmojiItem) -> Void
     let onClose: () -> Void
 
-    @State private var hoveredID: String?
-    private let emojis = QishuiEmojiCatalog.shared.keyboardEmojis
-    private let columns = Array(repeating: GridItem(.fixed(36), spacing: 6), count: 7)
+    @State private var hoveredItem: QishuiEmojiItem?
+    @State private var searchQuery = ""
+    @State private var scope: Scope = .all
+
+    private let columns = Array(repeating: GridItem(.fixed(38), spacing: 6), count: 7)
+
+    private var displayedEmojis: [QishuiEmojiItem] {
+        QishuiEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
+    }
 
     var body: some View {
+        let list = displayedEmojis
+
         VStack(spacing: 0) {
-            HStack {
-                Text("所有表情")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(hoveredItem.map { "[\($0.name)]" } ?? "抖音与汽水全量表情（\(list.count)）")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(hoveredItem != nil ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+
                 Spacer()
+
+                Picker("", selection: $scope) {
+                    ForEach(Scope.allCases) { s in
+                        Text(s.rawValue).tag(s)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.mini)
+                .frame(width: 88)
+
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
@@ -1282,43 +1320,75 @@ private struct QishuiEmojiPickerPopover: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+
+                TextField("搜索表情（如：尴尬流汗、无语流汗、星星眼）", text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: 7, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
 
             Divider()
 
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 6) {
-                    ForEach(emojis) { item in
-                        Button {
-                            onSelect(item)
-                        } label: {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(hoveredID == item.id ? Color.primary.opacity(0.09) : Color.clear)
+            if list.isEmpty {
+                ContentUnavailableView.search(text: searchQuery)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(list) { item in
+                            Button {
+                                onSelect(item)
+                            } label: {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(hoveredItem?.id == item.id ? Color.primary.opacity(0.09) : Color.clear)
 
-                                if let img = QishuiEmojiCatalog.shared.image(forResourceName: item.resourceName) {
-                                    Image(nsImage: img)
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .scaledToFit()
-                                        .frame(width: 26, height: 26)
+                                    if let img = QishuiEmojiCatalog.shared.image(forResourceName: item.resourceName) {
+                                        Image(nsImage: img)
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .scaledToFit()
+                                            .frame(width: 27, height: 27)
+                                    }
                                 }
+                                .frame(width: 38, height: 38)
+                                .contentShape(.rect)
                             }
-                            .frame(width: 36, height: 36)
-                            .contentShape(.rect)
+                            .buttonStyle(.plain)
+                            .onHover { hovering in
+                                hoveredItem = hovering ? item : (hoveredItem?.id == item.id ? nil : hoveredItem)
+                            }
+                            .help("[\(item.name)]")
                         }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in
-                            hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                        }
-                        .help(item.name)
                     }
+                    .padding(12)
                 }
-                .padding(12)
             }
         }
-        .frame(width: 312, height: 276)
+        .frame(width: 332, height: 328)
     }
 }
 

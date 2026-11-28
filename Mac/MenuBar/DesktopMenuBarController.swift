@@ -1,12 +1,154 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import DoniLyrics
 import Observation
 import QishuiCore
 import SwiftUI
 import TelegramDesignSystem
 
-/// Persistent preferences for Menu Bar Mini Player (`NSStatusItem`) and system-wide Carbon global shortcuts.
+/// System-wide global media actions configurable in `DesktopShortcutsPage` (`ShortcutEditor`).
+enum QishuiHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
+    case playPause = 1
+    case nextTrack = 2
+    case previousTrack = 3
+    case toggleLike = 4
+    case toggleDesktopLyrics = 5
+    case seekToChorus = 6
+    case toggleMenuBarLyrics = 7
+
+    var id: UInt32 { rawValue }
+
+    var title: String {
+        switch self {
+        case .playPause: "播放 / 暂停"
+        case .nextTrack: "下一首"
+        case .previousTrack: "上一首"
+        case .toggleLike: "喜欢 / 取消喜欢当前歌曲"
+        case .toggleDesktopLyrics: "打开 / 关闭桌面歌词"
+        case .seekToChorus: "跳至副歌高潮段落"
+        case .toggleMenuBarLyrics: "打开 / 关闭菜单栏歌词"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .playPause: "playpause.fill"
+        case .nextTrack: "forward.fill"
+        case .previousTrack: "backward.fill"
+        case .toggleLike: "heart.fill"
+        case .toggleDesktopLyrics: "captions.bubble.fill"
+        case .seekToChorus: "sparkles"
+        case .toggleMenuBarLyrics: "menubar.rectangle"
+        }
+    }
+
+    var defaultBinding: QishuiHotKeyBinding {
+        let ctrlOpt = UInt32(controlKey | optionKey)
+        switch self {
+        case .playPause:
+            return QishuiHotKeyBinding(keyCode: kVK_Space, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .nextTrack:
+            return QishuiHotKeyBinding(keyCode: kVK_RightArrow, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .previousTrack:
+            return QishuiHotKeyBinding(keyCode: kVK_LeftArrow, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .toggleLike:
+            return QishuiHotKeyBinding(keyCode: kVK_ANSI_L, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .toggleDesktopLyrics:
+            return QishuiHotKeyBinding(keyCode: kVK_ANSI_D, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .seekToChorus:
+            return QishuiHotKeyBinding(keyCode: kVK_ANSI_C, carbonModifiers: ctrlOpt, isEnabled: true)
+        case .toggleMenuBarLyrics:
+            return QishuiHotKeyBinding(keyCode: kVK_ANSI_M, carbonModifiers: ctrlOpt, isEnabled: true)
+        }
+    }
+}
+
+struct QishuiHotKeyBinding: Codable, Equatable, Sendable {
+    var keyCode: Int
+    var carbonModifiers: UInt32
+    var isEnabled: Bool
+
+    var displayString: String {
+        var parts = ""
+        if (carbonModifiers & UInt32(controlKey)) != 0 { parts += "⌃" }
+        if (carbonModifiers & UInt32(optionKey)) != 0 { parts += "⌥" }
+        if (carbonModifiers & UInt32(shiftKey)) != 0 { parts += "⇧" }
+        if (carbonModifiers & UInt32(cmdKey)) != 0 { parts += "⌘" }
+        parts += Self.keyName(for: keyCode)
+        return parts
+    }
+
+    static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var out: UInt32 = 0
+        if flags.contains(.control) { out |= UInt32(controlKey) }
+        if flags.contains(.option) { out |= UInt32(optionKey) }
+        if flags.contains(.shift) { out |= UInt32(shiftKey) }
+        if flags.contains(.command) { out |= UInt32(cmdKey) }
+        return out
+    }
+
+    static func keyName(for keyCode: Int) -> String {
+        switch keyCode {
+        case kVK_Space: return "Space"
+        case kVK_LeftArrow: return "←"
+        case kVK_RightArrow: return "→"
+        case kVK_UpArrow: return "↑"
+        case kVK_DownArrow: return "↓"
+        case kVK_Return: return "↩"
+        case kVK_Delete: return "⌫"
+        case kVK_Tab: return "⇥"
+        case kVK_ANSI_A: return "A"
+        case kVK_ANSI_B: return "B"
+        case kVK_ANSI_C: return "C"
+        case kVK_ANSI_D: return "D"
+        case kVK_ANSI_E: return "E"
+        case kVK_ANSI_F: return "F"
+        case kVK_ANSI_G: return "G"
+        case kVK_ANSI_H: return "H"
+        case kVK_ANSI_I: return "I"
+        case kVK_ANSI_J: return "J"
+        case kVK_ANSI_K: return "K"
+        case kVK_ANSI_L: return "L"
+        case kVK_ANSI_M: return "M"
+        case kVK_ANSI_N: return "N"
+        case kVK_ANSI_O: return "O"
+        case kVK_ANSI_P: return "P"
+        case kVK_ANSI_Q: return "Q"
+        case kVK_ANSI_R: return "R"
+        case kVK_ANSI_S: return "S"
+        case kVK_ANSI_T: return "T"
+        case kVK_ANSI_U: return "U"
+        case kVK_ANSI_V: return "V"
+        case kVK_ANSI_W: return "W"
+        case kVK_ANSI_X: return "X"
+        case kVK_ANSI_Y: return "Y"
+        case kVK_ANSI_Z: return "Z"
+        case kVK_ANSI_0: return "0"
+        case kVK_ANSI_1: return "1"
+        case kVK_ANSI_2: return "2"
+        case kVK_ANSI_3: return "3"
+        case kVK_ANSI_4: return "4"
+        case kVK_ANSI_5: return "5"
+        case kVK_ANSI_6: return "6"
+        case kVK_ANSI_7: return "7"
+        case kVK_ANSI_8: return "8"
+        case kVK_ANSI_9: return "9"
+        case kVK_ANSI_Minus: return "-"
+        case kVK_ANSI_Equal: return "="
+        case kVK_ANSI_LeftBracket: return "["
+        case kVK_ANSI_RightBracket: return "]"
+        case kVK_ANSI_Semicolon: return ";"
+        case kVK_ANSI_Quote: return "'"
+        case kVK_ANSI_Comma: return ","
+        case kVK_ANSI_Period: return "."
+        case kVK_ANSI_Slash: return "/"
+        default: return "Key\(keyCode)"
+        }
+    }
+}
+
+/// Persistent preferences for Menu Bar Mini Player (`NSStatusItem`), Menu Bar Live Lyrics (`状态栏歌词`), and Carbon global shortcuts.
 @MainActor
 @Observable
 final class DesktopMenuBarPreferences {
@@ -14,7 +156,9 @@ final class DesktopMenuBarPreferences {
 
     private static let enabledKey = "qishui.menubar.enabled"
     private static let showTitleKey = "qishui.menubar.showTrackAndArtist"
+    private static let showLyricsKey = "qishui.menubar.showLiveLyrics"
     private static let globalHotKeysKey = "qishui.hotkeys.enabled"
+    private static let customBindingsKey = "qishui.hotkeys.customBindings"
 
     var isMenuBarEnabled: Bool {
         didSet {
@@ -30,6 +174,13 @@ final class DesktopMenuBarPreferences {
         }
     }
 
+    var showsLyricsInMenuBar: Bool {
+        didSet {
+            UserDefaults.standard.set(showsLyricsInMenuBar, forKey: Self.showLyricsKey)
+            onChange?()
+        }
+    }
+
     var isGlobalHotKeysEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isGlobalHotKeysEnabled, forKey: Self.globalHotKeysKey)
@@ -37,23 +188,56 @@ final class DesktopMenuBarPreferences {
         }
     }
 
+    var customBindings: [UInt32: QishuiHotKeyBinding] {
+        didSet {
+            if let data = try? JSONEncoder().encode(customBindings) {
+                UserDefaults.standard.set(data, forKey: Self.customBindingsKey)
+            }
+            onHotKeyBindingsChanged?()
+        }
+    }
+
     @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored var onHotKeyBindingsChanged: (() -> Void)?
 
     private init() {
         let defaults = UserDefaults.standard
         self.isMenuBarEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         self.showsSongTitleInMenuBar = defaults.object(forKey: Self.showTitleKey) as? Bool ?? true
+        self.showsLyricsInMenuBar = defaults.object(forKey: Self.showLyricsKey) as? Bool ?? true
         self.isGlobalHotKeysEnabled = defaults.object(forKey: Self.globalHotKeysKey) as? Bool ?? true
+        if let data = defaults.data(forKey: Self.customBindingsKey),
+           let decoded = try? JSONDecoder().decode([UInt32: QishuiHotKeyBinding].self, from: data) {
+            self.customBindings = decoded
+        } else {
+            self.customBindings = [:]
+        }
+    }
+
+    func binding(for action: QishuiHotKeyAction) -> QishuiHotKeyBinding {
+        customBindings[action.rawValue] ?? action.defaultBinding
+    }
+
+    func setBinding(_ binding: QishuiHotKeyBinding, for action: QishuiHotKeyAction) {
+        customBindings[action.rawValue] = binding
+    }
+
+    func resetDefaultHotKeys() {
+        customBindings = [:]
+        UserDefaults.standard.removeObject(forKey: Self.customBindingsKey)
+        onHotKeyBindingsChanged?()
     }
 }
 
-/// Manages the macOS `NSStatusItem` + transient `NSPopover` mini-player and Carbon `RegisterEventHotKey` global shortcuts.
+/// Manages the macOS `NSStatusItem` + Menu Bar Live Lyrics (`状态栏歌词`) + transient `NSPopover` mini-player + Carbon global shortcuts.
 @MainActor
 final class DesktopMenuBarController: NSObject {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var cancellables = Set<AnyCancellable>()
     private weak var appModel: DesktopAppModel?
+    private var lastAppliedTitle: String = "__init__"
+    private var lastAppliedPlayingIcon: Bool?
 
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var eventHandlerRef: EventHandlerRef?
@@ -65,17 +249,35 @@ final class DesktopMenuBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 316, height: 296)
+        popover.contentSize = NSSize(width: 316, height: 304)
 
         DesktopMenuBarPreferences.shared.onChange = { [weak self] in
             self?.syncAll()
         }
+        DesktopMenuBarPreferences.shared.onHotKeyBindingsChanged = { [weak self] in
+            self?.reloadGlobalHotKeys()
+        }
 
         model.player.$current
-            .combineLatest(model.player.$isPlaying)
+            .combineLatest(model.player.$isPlaying, model.lyrics.$lines)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.updateStatusButtonAppearance()
+            }
+            .store(in: &cancellables)
+
+        // Zero-idle-CPU Menu Bar lyric line follower: `elapsedSubject` only emits while audio is playing,
+        // and `button.title` is only mutated when the active lyric line string actually changes!
+        model.player.elapsedSubject
+            .sink { [weak self] elapsed in
+                guard let self else { return }
+                let prefs = DesktopMenuBarPreferences.shared
+                guard prefs.isMenuBarEnabled,
+                      prefs.showsLyricsInMenuBar,
+                      self.appModel?.player.isPlaying == true else {
+                    return
+                }
+                self.updateStatusButtonAppearance(playbackElapsed: elapsed)
             }
             .store(in: &cancellables)
 
@@ -97,13 +299,15 @@ final class DesktopMenuBarController: NSObject {
         let prefs = DesktopMenuBarPreferences.shared
         if prefs.isMenuBarEnabled {
             ensureStatusItem()
-            updateStatusButtonAppearance()
+            updateStatusButtonAppearance(force: true)
         } else {
             if popover.isShown { popover.performClose(nil) }
             if let statusItem {
                 NSStatusBar.system.removeStatusItem(statusItem)
                 self.statusItem = nil
             }
+            lastAppliedTitle = "__removed__"
+            lastAppliedPlayingIcon = nil
         }
 
         if prefs.isGlobalHotKeysEnabled {
@@ -113,45 +317,82 @@ final class DesktopMenuBarController: NSObject {
         }
     }
 
+    private func reloadGlobalHotKeys() {
+        unregisterGlobalHotKeys()
+        if DesktopMenuBarPreferences.shared.isGlobalHotKeysEnabled {
+            registerGlobalHotKeysIfNeeded()
+        }
+    }
+
     private func ensureStatusItem() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             button.image = Self.makeTemplateStatusIcon()
             button.imagePosition = .imageLeading
+            button.font = .menuBarFont(ofSize: 12.5)
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "汽水音乐迷你播放器"
         }
         self.statusItem = item
+        lastAppliedTitle = "__created__"
+        lastAppliedPlayingIcon = nil
     }
 
-    private func updateStatusButtonAppearance() {
+    private func updateStatusButtonAppearance(playbackElapsed: TimeInterval? = nil, force: Bool = false) {
         guard let button = statusItem?.button, let model = appModel else { return }
-        button.image = Self.makeTemplateStatusIcon(isPlaying: model.player.isPlaying)
-        button.font = .menuBarFont(ofSize: 12.5)
+        let isPlaying = model.player.isPlaying
+        if force || lastAppliedPlayingIcon != isPlaying {
+            button.image = Self.makeTemplateStatusIcon(isPlaying: isPlaying)
+            lastAppliedPlayingIcon = isPlaying
+        }
+
+        let prefs = DesktopMenuBarPreferences.shared
+        let computedTitle: String
 
         if let current = model.player.current {
             let fullTitle = current.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             let fullArtist = current.displayPerformer.trimmingCharacters(in: .whitespacesAndNewlines)
-            button.toolTip = fullArtist.isEmpty ? fullTitle : "\(fullTitle) — \(fullArtist)"
+            if force || playbackElapsed == nil {
+                button.toolTip = fullArtist.isEmpty ? fullTitle : "\(fullTitle) — \(fullArtist)"
+            }
 
-            if DesktopMenuBarPreferences.shared.showsSongTitleInMenuBar {
+            let t = playbackElapsed ?? model.player.elapsed
+            let activeLyricText: String? = {
+                guard prefs.showsLyricsInMenuBar, isPlaying, !model.lyrics.lines.isEmpty else {
+                    return nil
+                }
+                let snap = model.lyrics.activeSnapshot(at: t)
+                let raw = snap.active?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return raw.isEmpty ? nil : raw
+            }()
+
+            if let lyricLine = activeLyricText {
+                computedTitle = " \(Self.clip(lyricLine, limit: 22))"
+            } else if prefs.showsSongTitleInMenuBar {
                 let cleanTitle = Self.stripTrailingHashtags(from: fullTitle)
                 let clippedTitle = Self.clip(cleanTitle, limit: 15)
                 let clippedArtist = Self.clip(fullArtist, limit: 10)
                 if !clippedArtist.isEmpty {
-                    button.title = " \(clippedTitle) - \(clippedArtist)"
+                    computedTitle = " \(clippedTitle) - \(clippedArtist)"
                 } else {
-                    button.title = " \(clippedTitle)"
+                    computedTitle = " \(clippedTitle)"
                 }
             } else {
-                button.title = ""
+                computedTitle = ""
             }
         } else {
-            button.title = ""
-            button.toolTip = "汽水音乐迷你播放器"
+            computedTitle = ""
+            if force || playbackElapsed == nil {
+                button.toolTip = "汽水音乐迷你播放器"
+            }
+        }
+
+        if force || computedTitle != lastAppliedTitle {
+            button.title = computedTitle
+            lastAppliedTitle = computedTitle
         }
     }
 
@@ -203,7 +444,7 @@ final class DesktopMenuBarController: NSObject {
         return fallback
     }
 
-    // MARK: - Carbon Global Media Hotkeys (`⌃⌥Space`, `⌃⌥→`, `⌃⌥←`, `⌃⌥L`, `⌃⌥D`, `⌃⌥C`)
+    // MARK: - Carbon Global Media Hotkeys (Customizable via `DesktopMenuBarPreferences`)
 
     private func registerGlobalHotKeysIfNeeded() {
         guard hotKeyRefs.isEmpty else { return }
@@ -243,20 +484,20 @@ final class DesktopMenuBarController: NSObject {
         )
         guard status == noErr else { return }
 
-        let mods = UInt32(controlKey | optionKey)
-        let bindings: [(id: UInt32, keyCode: Int)] = [
-            (1, kVK_Space),       // ⌃⌥Space: 播放 / 暂停
-            (2, kVK_RightArrow),  // ⌃⌥→: 下一首
-            (3, kVK_LeftArrow),   // ⌃⌥←: 上一首
-            (4, kVK_ANSI_L),      // ⌃⌥L: 喜欢 / 取消喜欢
-            (5, kVK_ANSI_D),      // ⌃⌥D: 桌面歌词开关
-            (6, kVK_ANSI_C)       // ⌃⌥C: 跳至副歌
-        ]
-
-        for b in bindings {
+        let prefs = DesktopMenuBarPreferences.shared
+        for action in QishuiHotKeyAction.allCases {
+            let binding = prefs.binding(for: action)
+            guard binding.isEnabled else { continue }
             var ref: EventHotKeyRef?
-            let hkID = EventHotKeyID(signature: OSType(0x51534D43), id: b.id) // "QSMC"
-            if RegisterEventHotKey(UInt32(b.keyCode), mods, hkID, GetApplicationEventTarget(), 0, &ref) == noErr {
+            let hkID = EventHotKeyID(signature: OSType(0x51534D43), id: action.rawValue) // "QSMC"
+            if RegisterEventHotKey(
+                UInt32(binding.keyCode),
+                binding.carbonModifiers,
+                hkID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            ) == noErr {
                 hotKeyRefs.append(ref)
             }
         }
@@ -276,26 +517,28 @@ final class DesktopMenuBarController: NSObject {
     }
 
     private func performHotKey(id: UInt32) {
-        guard let model = appModel else { return }
-        switch id {
-        case 1:
+        guard let model = appModel, let action = QishuiHotKeyAction(rawValue: id) else { return }
+        switch action {
+        case .playPause:
             model.player.toggle()
-        case 2:
+        case .nextTrack:
             model.player.next()
-        case 3:
+        case .previousTrack:
             model.player.previous()
-        case 4:
+        case .toggleLike:
             if let track = model.player.current {
                 model.library.toggleFavorite(track)
                 let kept = model.library.isFavorite(track.uniqueId)
                 model.catalog.showToast(kept ? "已加入我喜欢的音乐" : "已取消喜欢")
             }
-        case 5:
+        case .toggleDesktopLyrics:
             model.floatingLyrics.toggle()
-        case 6:
+        case .seekToChorus:
             model.player.seekToChorus()
-        default:
-            break
+        case .toggleMenuBarLyrics:
+            let prefs = DesktopMenuBarPreferences.shared
+            prefs.showsLyricsInMenuBar.toggle()
+            model.catalog.showToast(prefs.showsLyricsInMenuBar ? "已开启菜单栏歌词" : "已关闭菜单栏歌词")
         }
     }
 }
@@ -316,6 +559,8 @@ private struct DesktopMenuBarMiniPlayerView: View {
     }
 
     var body: some View {
+        @Bindable var mbPrefs = model.menuBarPrefs
+
         VStack(alignment: .leading, spacing: 14) {
             // 1. Header Track Row
             HStack(spacing: 11) {
@@ -509,7 +754,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
             Divider()
 
-            // 4. Quick Scene Switcher & Desktop Lyrics / Audio Effect Footer
+            // 4. Quick Scene Switcher & Desktop / Menu Bar Lyrics Footer
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(catalog.sceneModes.prefix(6)) { mode in
@@ -580,16 +825,30 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 Spacer()
 
                 Button {
+                    mbPrefs.showsLyricsInMenuBar.toggle()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "menubar.rectangle")
+                        Text("状态栏词")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(mbPrefs.showsLyricsInMenuBar ? MusicTint.accent : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help("在顶部状态栏实时显示当前歌词（⌃⌥M）")
+
+                Button {
                     model.floatingLyrics.toggle()
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3.5) {
                         Image(systemName: "captions.bubble")
-                        Text("桌面歌词")
+                        Text("桌面词")
                     }
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
                 }
                 .buttonStyle(.plain)
+                .help("打开或关闭悬浮桌面歌词")
             }
         }
         .padding(14)

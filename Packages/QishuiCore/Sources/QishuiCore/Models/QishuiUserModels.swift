@@ -299,14 +299,43 @@ public struct QishuiCommerceInfoResponse: Codable, Equatable, Sendable {
 
 /// Follow / follower list item returned by `GET /luna/pc/users/{user_id}/following` and `/follower`.
 public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
+    public struct MyUserState: Codable, Equatable, Sendable {
+        public var followStatus: Int?
+        public var blockedByMe: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case followStatus = "follow_status"
+            case blockedByMe = "blocked_by_me"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.followStatus = QishuiFlexibleDecode.int(from: c, forKey: .followStatus)
+            self.blockedByMe = QishuiFlexibleDecode.bool(from: c, forKey: .blockedByMe)
+        }
+    }
+
     public var user: QishuiUserProfile?
     public var artist: QishuiArtist?
     public var userArtistInfo: QishuiCommentUserArtistInfo?
+    public var myUserState: MyUserState?
+    public var followStatus: Int?
 
     enum CodingKeys: String, CodingKey {
         case user
         case artist
         case userArtistInfo = "user_artist_info"
+        case myUserState = "my_user_state"
+        case followStatus = "follow_status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.user = try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .user)
+        self.artist = try? c.decodeIfPresent(QishuiArtist.self, forKey: .artist)
+        self.userArtistInfo = try? c.decodeIfPresent(QishuiCommentUserArtistInfo.self, forKey: .userArtistInfo)
+        self.myUserState = try? c.decodeIfPresent(MyUserState.self, forKey: .myUserState)
+        self.followStatus = QishuiFlexibleDecode.int(from: c, forKey: .followStatus) ?? self.myUserState?.followStatus
     }
 
     public var id: String {
@@ -343,6 +372,27 @@ public struct QishuiFollowItem: Codable, Equatable, Identifiable, Sendable {
     public var navigableArtist: QishuiArtist? {
         artist ?? userArtistInfo?.artistBrief
     }
+
+    /// Official Qishui `FollowStatus` (`0` = 未关注, `1` = 已关注, `2` = 互相关注, `3` = 回关).
+    public var resolvedFollowStatus: Int {
+        if let s = followStatus { return s }
+        if user?.isFollowing == true { return 1 }
+        return 0
+    }
+
+    public var isFollowedByMe: Bool {
+        let s = resolvedFollowStatus
+        return s == 1 || s == 2
+    }
+
+    public var followButtonTitle: String {
+        switch resolvedFollowStatus {
+        case 2: return "互相关注"
+        case 1: return "已关注"
+        case 3: return "回关"
+        default: return "关注"
+        }
+    }
 }
 
 public struct QishuiFollowListResponse: Codable, Sendable {
@@ -356,6 +406,7 @@ public struct QishuiFollowListResponse: Codable, Sendable {
         case followItems = "follow_items"
         case hasMore = "has_more"
         case cursor
+        case nextCursor = "next_cursor"
     }
 
     public init(from decoder: Decoder) throws {
@@ -363,7 +414,310 @@ public struct QishuiFollowListResponse: Codable, Sendable {
         self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
         self.followItems = try? c.decodeIfPresent([QishuiFollowItem].self, forKey: .followItems)
         self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore)
-        self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+        self.cursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
+            ?? QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encodeIfPresent(followItems, forKey: .followItems)
+        try c.encodeIfPresent(hasMore, forKey: .hasMore)
+        try c.encodeIfPresent(cursor, forKey: .cursor)
+    }
+}
+
+/// Blocked user / artist item returned by `GET /luna/pc/me/block/list` (`GetBlockUserList`).
+public struct QishuiBlockItem: Codable, Equatable, Identifiable, Sendable {
+    public var userBrief: QishuiUserProfile?
+    public var artistBrief: QishuiArtist?
+
+    enum CodingKeys: String, CodingKey {
+        case userBrief = "user_brief"
+        case artistBrief = "artist_brief"
+        case user
+        case artist
+    }
+
+    public init(userBrief: QishuiUserProfile? = nil, artistBrief: QishuiArtist? = nil) {
+        self.userBrief = userBrief
+        self.artistBrief = artistBrief
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.userBrief = (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .userBrief))
+            ?? (try? c.decodeIfPresent(QishuiUserProfile.self, forKey: .user))
+        self.artistBrief = (try? c.decodeIfPresent(QishuiArtist.self, forKey: .artistBrief))
+            ?? (try? c.decodeIfPresent(QishuiArtist.self, forKey: .artist))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(userBrief, forKey: .userBrief)
+        try c.encodeIfPresent(artistBrief, forKey: .artistBrief)
+    }
+
+    public var id: String {
+        if let aid = artistBrief?.id, !aid.isEmpty { return "artist:\(aid)" }
+        if let uid = userBrief?.id, !uid.isEmpty { return "user:\(uid)" }
+        return UUID().uuidString
+    }
+
+    public var targetID: String {
+        if let aid = artistBrief?.id, !aid.isEmpty { return aid }
+        return userBrief?.id ?? ""
+    }
+
+    public var itemType: String {
+        if let aid = artistBrief?.id, !aid.isEmpty { return "artist" }
+        return "user"
+    }
+
+    public var displayName: String {
+        if let aname = artistBrief?.name, !aname.isEmpty { return aname }
+        return userBrief?.displayName ?? "已拉黑账号"
+    }
+
+    public var avatarURL: URL? {
+        artistBrief?.avatarURL ?? userBrief?.bestAvatarURL
+    }
+}
+
+public struct QishuiBlockListResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var items: [QishuiBlockItem]
+    public var hasMore: Bool
+    public var nextCursor: String
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case userArtistList = "user_artist_list"
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+        case cursor
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.statusInfo = try? c.decodeIfPresent(QishuiStatusInfo.self, forKey: .statusInfo)
+        self.items = (try? c.decodeIfPresent([QishuiBlockItem].self, forKey: .userArtistList)) ?? []
+        self.hasMore = QishuiFlexibleDecode.bool(from: c, forKey: .hasMore) ?? false
+        self.nextCursor = QishuiFlexibleDecode.string(from: c, forKey: .nextCursor)
+            ?? QishuiFlexibleDecode.string(from: c, forKey: .cursor)
+            ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(statusInfo, forKey: .statusInfo)
+        try c.encode(items, forKey: .userArtistList)
+        try c.encode(hasMore, forKey: .hasMore)
+        try c.encode(nextCursor, forKey: .nextCursor)
+    }
+}
+
+/// Official Qishui cloud privacy settings (`GET /luna/pc/me/privacy/setting` & `POST /luna/pc/user/me/privacy/setting`).
+public struct QishuiPrivacySetting: Codable, Equatable, Sendable {
+    /// `0` = 公开可见, `1` = 私密
+    public var followInfoVisibility: Int
+    /// `0` = 公开可见, `1` = 私密
+    public var myFavoriteVisibility: Int
+    /// `2` = 公开可见, `0` = 私密
+    public var musicWallVisibility: Int
+    /// `2` = 开启同步抖音音乐视频与点赞, `1` = 关闭
+    public var syncVideoToLuna: Int
+    /// `2` = 公开可见, `1` = 私密
+    public var playlistAlbumVisibility: Int
+    /// `0` = 公开可见, `1` = 私密
+    public var createdPlaylistVisibility: Int
+
+    enum CodingKeys: String, CodingKey {
+        case followInfoVisibility = "follow_info_visibility"
+        case myFavoriteVisibility = "my_favorite_visibility"
+        case musicWallVisibility = "music_wall_visibility"
+        case syncVideoToLuna = "sync_video_to_luna"
+        case playlistAlbumVisibility = "playlist_album_visibility"
+        case createdPlaylistVisibility = "created_playlist_visibility"
+    }
+
+    public init(
+        followInfoVisibility: Int = 0,
+        myFavoriteVisibility: Int = 0,
+        musicWallVisibility: Int = 2,
+        syncVideoToLuna: Int = 2,
+        playlistAlbumVisibility: Int = 2,
+        createdPlaylistVisibility: Int = 0
+    ) {
+        self.followInfoVisibility = followInfoVisibility
+        self.myFavoriteVisibility = myFavoriteVisibility
+        self.musicWallVisibility = musicWallVisibility
+        self.syncVideoToLuna = syncVideoToLuna
+        self.playlistAlbumVisibility = playlistAlbumVisibility
+        self.createdPlaylistVisibility = createdPlaylistVisibility
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.followInfoVisibility = QishuiFlexibleDecode.int(from: c, forKey: .followInfoVisibility) ?? 0
+        self.myFavoriteVisibility = QishuiFlexibleDecode.int(from: c, forKey: .myFavoriteVisibility) ?? 0
+        self.musicWallVisibility = QishuiFlexibleDecode.int(from: c, forKey: .musicWallVisibility) ?? 0
+        self.syncVideoToLuna = QishuiFlexibleDecode.int(from: c, forKey: .syncVideoToLuna) ?? 2
+        self.playlistAlbumVisibility = QishuiFlexibleDecode.int(from: c, forKey: .playlistAlbumVisibility) ?? 2
+        self.createdPlaylistVisibility = QishuiFlexibleDecode.int(from: c, forKey: .createdPlaylistVisibility) ?? 0
+    }
+
+    public var isFollowPublic: Bool {
+        get { followInfoVisibility == 0 }
+        set { followInfoVisibility = newValue ? 0 : 1 }
+    }
+
+    public var isFavoritePublic: Bool {
+        get { myFavoriteVisibility == 0 }
+        set { myFavoriteVisibility = newValue ? 0 : 1 }
+    }
+
+    public var isMusicWallPublic: Bool {
+        get { musicWallVisibility == 2 }
+        set { musicWallVisibility = newValue ? 2 : 0 }
+    }
+
+    public var isSyncDouyinEnabled: Bool {
+        get { syncVideoToLuna == 2 }
+        set { syncVideoToLuna = newValue ? 2 : 1 }
+    }
+}
+
+public struct QishuiPrivacySettingResponse: Codable, Sendable {
+    public var statusInfo: QishuiStatusInfo?
+    public var privacySetting: QishuiPrivacySetting?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case privacySetting = "privacy_setting"
+    }
+}
+
+/// Official Qishui `听歌排行` (`GET /luna/me/music_wall`) response with top ranked songs, genre tags, and optional listen duration.
+public struct QishuiMusicWallResponse: Sendable {
+    public var tracks: [QishuiTrack]
+    public var tags: [String]
+    public var visibility: Int?
+    public var listenDurationSeconds: Int?
+
+    public init(
+        tracks: [QishuiTrack] = [],
+        tags: [String] = [],
+        visibility: Int? = nil,
+        listenDurationSeconds: Int? = nil
+    ) {
+        self.tracks = tracks
+        self.tags = tags
+        self.visibility = visibility
+        self.listenDurationSeconds = listenDurationSeconds
+    }
+}
+
+extension QishuiMusicWallResponse: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case tracks
+        case tags
+        case visibility
+        case listenDuration = "listen_duration"
+        case totalListenDuration = "total_listen_duration"
+    }
+
+    private struct TagWrapper: Decodable {
+        var name: String?
+        var text: String?
+        var tagName: String?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case text
+            case tagName = "tag_name"
+        }
+
+        init(from decoder: Decoder) throws {
+            if let single = try? decoder.singleValueContainer(),
+               let plain = try? single.decode(String.self) {
+                self.name = plain
+                return
+            }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.name = (try? c.decodeIfPresent(String.self, forKey: .name))
+                ?? (try? c.decodeIfPresent(String.self, forKey: .text))
+                ?? (try? c.decodeIfPresent(String.self, forKey: .tagName))
+        }
+    }
+
+    private struct TrackEntryWrapper: Decodable {
+        var track: QishuiTrack?
+
+        enum CodingKeys: String, CodingKey {
+            case track
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let nested = try? c.decodeIfPresent(QishuiTrack.self, forKey: .track), !nested.id.isEmpty {
+                self.track = nested
+                return
+            }
+            if let direct = try? QishuiTrack(from: decoder), !direct.id.isEmpty {
+                self.track = direct
+                return
+            }
+            self.track = nil
+        }
+    }
+
+    private struct NestedDurationInfo: Decodable {
+        var duration: Int?
+        var totalDuration: Int?
+        var listenDuration: Int?
+        var yearDuration: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case duration
+            case totalDuration = "total_duration"
+            case listenDuration = "listen_duration"
+            case yearDuration = "year_listen_duration"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.duration = QishuiFlexibleDecode.int(from: c, forKey: .duration)
+            self.totalDuration = QishuiFlexibleDecode.int(from: c, forKey: .totalDuration)
+            self.listenDuration = QishuiFlexibleDecode.int(from: c, forKey: .listenDuration)
+            self.yearDuration = QishuiFlexibleDecode.int(from: c, forKey: .yearDuration)
+        }
+
+        var bestSeconds: Int? {
+            let raw = totalDuration ?? yearDuration ?? listenDuration ?? duration
+            guard let raw, raw > 0 else { return nil }
+            // Normalize milliseconds vs seconds
+            return raw > 500_000_000 ? raw / 1000 : raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let wrappedTracks = (try? c.decodeIfPresent([TrackEntryWrapper].self, forKey: .tracks)) ?? []
+        self.tracks = wrappedTracks.compactMap(\.track)
+        let wrappedTags = (try? c.decodeIfPresent([TagWrapper].self, forKey: .tags)) ?? []
+        self.tags = wrappedTags.compactMap(\.name).filter { !$0.isEmpty }
+        self.visibility = QishuiFlexibleDecode.int(from: c, forKey: .visibility)
+
+        if let direct = QishuiFlexibleDecode.int(from: c, forKey: .listenDuration)
+            ?? QishuiFlexibleDecode.int(from: c, forKey: .totalListenDuration),
+           direct > 0 {
+            self.listenDurationSeconds = direct > 500_000_000 ? direct / 1000 : direct
+        } else if let nested = try? c.decodeIfPresent(NestedDurationInfo.self, forKey: .listenDuration) {
+            self.listenDurationSeconds = nested.bestSeconds
+        } else {
+            self.listenDurationSeconds = nil
+        }
     }
 }
 

@@ -8,12 +8,21 @@ import TelegramDesignSystem
 struct DesktopProfilePane: View {
     private enum SectionTab: String, CaseIterable, Identifiable {
         case playlists = "歌单"
+        case musicWall = "听歌排行"
         case collections = "收藏"
         case recent = "历史播放"
         case following = "关注"
         case followers = "粉丝"
 
         var id: String { rawValue }
+    }
+
+    fileprivate enum RelationScene: Int, CaseIterable, Identifiable {
+        case qishui = 1
+        case douyin = 2
+
+        var id: Int { rawValue }
+        var title: String { self == .qishui ? "汽水音乐" : "抖音同步" }
     }
 
     @Environment(DesktopAppModel.self) private var model
@@ -26,21 +35,28 @@ struct DesktopProfilePane: View {
     @State private var selectedTab: SectionTab = .playlists
     @State private var confirmsLogout = false
     @State private var showsLikedPraiseAlert = false
+    @State private var showsListenCalibration = false
+    @State private var isListenStatHovered = false
     @State private var isRefreshing = false
 
-    @State private var followingItems: [QishuiFollowItem] = []
-    @State private var followerItems: [QishuiFollowItem] = []
+    @State private var followingScene: RelationScene = .qishui
+    @State private var followerScene: RelationScene = .qishui
+    @State private var followingItems: [RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followingCursor: [RelationScene: String] = [:]
+    @State private var followingHasMore: [RelationScene: Bool] = [:]
+    @State private var followerItems: [RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followerCursor: [RelationScene: String] = [:]
+    @State private var followerHasMore: [RelationScene: Bool] = [:]
     @State private var isLoadingFollows = false
 
     private let accountService = QishuiAccountService()
 
     private var totalListenSeconds: Int {
-        let serverOrCloudBase = max(
-            session.stats?.listenDurationSeconds ?? 0,
-            catalog.cloudHistoryListenSeconds
+        let serverSeconds = session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds
+        return library.effectiveTotalListenSeconds(
+            serverSeconds: serverSeconds,
+            cloudEstimateSeconds: catalog.cloudHistoryListenSeconds
         )
-        let combined = serverOrCloudBase + library.liveListenSeconds
-        return max(combined, library.totalListenTime)
     }
 
     private var listenHoursAndMinutes: (hours: Int, minutes: Int) {
@@ -81,7 +97,7 @@ struct DesktopProfilePane: View {
             .padding(.bottom, 36)
         }
         .navigationTitle("个人主页")
-        .task(id: "\(selectedTab.rawValue)|\(session.profile?.id ?? "")") {
+        .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
             await loadFollowTabIfNeeded()
         }
         .alert("获赞详情", isPresented: $showsLikedPraiseAlert) {
@@ -105,7 +121,7 @@ struct DesktopProfilePane: View {
         }
     }
 
-    // MARK: - Open Canvas Header (No Container Box, No Pill Clutter)
+    // MARK: - Open Canvas Header
 
     private var profileHeader: some View {
         HStack(alignment: .center, spacing: 22) {
@@ -188,6 +204,7 @@ struct DesktopProfilePane: View {
 
     private var statsAndListeningLine: some View {
         let hm = listenHoursAndMinutes
+        let serverHasExact = (session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds ?? 0) > 0
 
         return HStack(alignment: .firstTextBaseline, spacing: 18) {
             clickableStat(
@@ -220,28 +237,65 @@ struct DesktopProfilePane: View {
                 .frame(width: 1, height: 11)
                 .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 1 }
 
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text("累计听歌")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 2)
+            Button {
+                showsListenCalibration = true
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("累计听歌")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 2)
 
-                Text("\(hm.hours)")
-                    .font(.system(size: 14, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .contentTransition(.numericText(value: Double(hm.hours)))
-                Text("小时")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 2)
+                    Text("\(hm.hours)")
+                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .contentTransition(.numericText(value: Double(hm.hours)))
+                    Text("小时")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 2)
 
-                Text("\(hm.minutes)")
-                    .font(.system(size: 14, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .contentTransition(.numericText(value: Double(hm.minutes)))
-                Text("分钟")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    Text("\(hm.minutes)")
+                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .contentTransition(.numericText(value: Double(hm.minutes)))
+                    Text("分钟")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+
+                    if !library.hasCalibratedListenDuration && !serverHasExact {
+                        Text("同步App时长")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(MusicTint.accent)
+                            .padding(.leading, 4)
+                    } else if isListenStatHovered {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 3)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .onHover { isListenStatHovered = $0 }
+            .help("点击校准或同步汽水音乐手机 App 累计/年度听歌时长")
+            .popover(isPresented: $showsListenCalibration, arrowEdge: .bottom) {
+                ListenDurationCalibrationPopover(
+                    initialHours: hm.hours,
+                    initialMinutes: hm.minutes,
+                    hasCalibration: library.hasCalibratedListenDuration,
+                    onSave: { h, m in
+                        library.setCalibratedListenDuration(hours: h, minutes: m)
+                        showsListenCalibration = false
+                        catalog.showToast("已同步累计听歌时长：\(h) 小时 \(m) 分钟")
+                    },
+                    onReset: {
+                        library.clearCalibratedListenDuration()
+                        showsListenCalibration = false
+                        catalog.showToast("已恢复自动统计时长")
+                    }
+                )
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("累计听歌 \(hm.hours) 小时 \(hm.minutes) 分钟")
@@ -302,7 +356,7 @@ struct DesktopProfilePane: View {
 
     private var tabBar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 26) {
+            HStack(spacing: 24) {
                 ForEach(SectionTab.allCases) { tab in
                     let isSelected = selectedTab == tab
                     Button {
@@ -346,15 +400,17 @@ struct DesktopProfilePane: View {
         case .playlists:
             let total = createdPlaylists.count + (createdPlaylists.contains(where: \.isFavoritePlaylist) ? 0 : 1)
             return total > 0 ? "\(total)" : nil
+        case .musicWall:
+            return catalog.musicWallTracks.isEmpty ? nil : "\(catalog.musicWallTracks.count)"
         case .collections:
             return catalog.mixedCollections.isEmpty ? nil : "\(catalog.mixedCollections.count)"
         case .recent:
             return recentTracks.isEmpty ? nil : "\(recentTracks.count)"
         case .following:
-            let c = session.stats?.countFollowing ?? followingItems.count
+            let c = session.stats?.countFollowing ?? (followingItems[.qishui]?.count ?? 0)
             return c > 0 ? "\(c)" : nil
         case .followers:
-            let c = session.stats?.countFollower ?? followerItems.count
+            let c = session.stats?.countFollower ?? (followerItems[.qishui]?.count ?? 0)
             return c > 0 ? "\(c)" : nil
         }
     }
@@ -365,14 +421,28 @@ struct DesktopProfilePane: View {
         switch selectedTab {
         case .playlists:
             playlistsSection
+        case .musicWall:
+            musicWallSection
         case .collections:
             collectionsSection
         case .recent:
             recentTracksSection
         case .following:
-            followListSection(items: followingItems, emptyTitle: "暂无关注")
+            dualSceneFollowSection(
+                scene: $followingScene,
+                items: followingItems[followingScene] ?? [],
+                hasMore: followingHasMore[followingScene] ?? false,
+                emptyTitle: followingScene == .qishui ? "暂无汽水关注" : "暂无抖音关注同步",
+                onLoadMore: { Task { await loadMoreFollows(isFollowingTab: true) } }
+            )
         case .followers:
-            followListSection(items: followerItems, emptyTitle: "暂无粉丝")
+            dualSceneFollowSection(
+                scene: $followerScene,
+                items: followerItems[followerScene] ?? [],
+                hasMore: followerHasMore[followerScene] ?? false,
+                emptyTitle: followerScene == .qishui ? "暂无汽水粉丝" : "暂无抖音粉丝同步",
+                onLoadMore: { Task { await loadMoreFollows(isFollowingTab: false) } }
+            )
         }
     }
 
@@ -385,7 +455,6 @@ struct DesktopProfilePane: View {
             alignment: .leading,
             spacing: 22
         ) {
-            // Built-in "我喜欢的音乐" card first, matching Qishui `Me` (`is-favorite: z.type === 1`)
             DesktopMediaCard(
                 title: "我喜欢的音乐",
                 subtitle: "\(max(favorites.count, favPlaylist?.countTracks ?? 0)) 首",
@@ -403,12 +472,66 @@ struct DesktopProfilePane: View {
             ForEach(nonFavoritePlaylists) { pl in
                 DesktopMediaCard(
                     title: pl.title,
-                    subtitle: pl.countTracks.map { "\($0) 首" },
+                    subtitle: pl.countTracks.map { pl.isPrivate == true ? "隐私 · \($0) 首" : "\($0) 首" },
                     artwork: .url(pl.coverURL)
                 ) {
                     model.ui.navigate(to: .cloudPlaylist(pl))
                 } playAction: {
                     Task { await playCloudPlaylist(pl) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var musicWallSection: some View {
+        if catalog.musicWallTracks.isEmpty {
+            ContentUnavailableView(
+                "暂无听歌排行",
+                systemImage: "chart.bar",
+                description: Text("多听几首喜欢的歌，你的常听歌曲排行榜会自动生成。")
+            )
+            .padding(.top, 48)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    Button {
+                        if let first = catalog.musicWallTracks.first {
+                            player.play(first, in: catalog.musicWallTracks)
+                        }
+                    } label: {
+                        Label("播放常听排行", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MusicTint.accent)
+
+                    if !catalog.musicWallTags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(catalog.musicWallTags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Color.primary.opacity(0.05), in: .capsule)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer()
+                }
+
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(catalog.musicWallTracks.enumerated()), id: \.element.id) { idx, track in
+                        DesktopTrackRow(
+                            track: track,
+                            index: idx,
+                            tracks: catalog.musicWallTracks,
+                            showsArtwork: true,
+                            displayNumber: String(format: "%02d", idx + 1)
+                        )
+                    }
                 }
             }
         }
@@ -486,7 +609,7 @@ struct DesktopProfilePane: View {
                 }
 
                 LazyVStack(spacing: 2) {
-                    ForEach(Array(recentTracks.prefix(100).enumerated()), id: \.element.uniqueId) { idx, track in
+                    ForEach(Array(recentTracks.prefix(120).enumerated()), id: \.element.uniqueId) { idx, track in
                         DesktopTrackRow(
                             track: track,
                             index: idx,
@@ -499,25 +622,69 @@ struct DesktopProfilePane: View {
         }
     }
 
-    @ViewBuilder private func followListSection(items: [QishuiFollowItem], emptyTitle: String) -> some View {
-        if isLoadingFollows && items.isEmpty {
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 56)
-        } else if items.isEmpty {
-            ContentUnavailableView(emptyTitle, systemImage: "person.2")
-                .padding(.top, 48)
-        } else {
-            LazyVStack(spacing: 2) {
-                ForEach(items) { item in
-                    ProfileFollowRow(item: item) {
-                        if let art = item.navigableArtist, !art.id.isEmpty {
-                            model.ui.navigate(to: .artist(art))
-                        } else if let usr = item.user, !usr.id.isEmpty {
-                            model.ui.navigate(to: .user(usr))
-                        }
+    @ViewBuilder private func dualSceneFollowSection(
+        scene: Binding<RelationScene>,
+        items: [QishuiFollowItem],
+        hasMore: Bool,
+        emptyTitle: String,
+        onLoadMore: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Picker("", selection: scene) {
+                    ForEach(RelationScene.allCases) { sc in
+                        Text(sc.title).tag(sc)
                     }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 190)
+
+                Spacer()
+            }
+
+            if isLoadingFollows && items.isEmpty {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 56)
+            } else if items.isEmpty {
+                ContentUnavailableView(emptyTitle, systemImage: "person.2")
+                    .padding(.top, 40)
+            } else {
+                LazyVStack(spacing: 2) {
+                    ForEach(items) { item in
+                        ProfileFollowRow(
+                            item: item,
+                            myUserID: session.profile?.id,
+                            onNavigate: {
+                                if let art = item.navigableArtist, !art.id.isEmpty {
+                                    model.ui.navigate(to: .artist(art))
+                                } else if let usr = item.user, !usr.id.isEmpty {
+                                    model.ui.navigate(to: .user(usr))
+                                }
+                            },
+                            onToggleFollow: {
+                                Task { await toggleItemFollow(item) }
+                            }
+                        )
+                    }
+                }
+
+                if hasMore {
+                    HStack {
+                        Spacer()
+                        Button {
+                            onLoadMore()
+                        } label: {
+                            Text(isLoadingFollows ? "正在加载…" : "加载更多")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isLoadingFollows)
+                        Spacer()
+                    }
+                    .padding(.top, 10)
                 }
             }
         }
@@ -529,21 +696,88 @@ struct DesktopProfilePane: View {
         guard let userID = session.profile?.id, !userID.isEmpty else { return }
         switch selectedTab {
         case .following:
-            guard force || followingItems.isEmpty else { return }
+            let sc = followingScene
+            guard force || (followingItems[sc]?.isEmpty ?? true) else { return }
             isLoadingFollows = true
             defer { isLoadingFollows = false }
-            if let resp = try? await accountService.getFollowingList(userID: userID, count: 60) {
-                followingItems = resp.followItems ?? []
+            if let resp = try? await accountService.getFollowingList(userID: userID, cursor: "", count: 50, scene: sc.rawValue) {
+                followingItems[sc] = resp.followItems ?? []
+                followingCursor[sc] = resp.cursor ?? ""
+                followingHasMore[sc] = resp.hasMore ?? false
             }
         case .followers:
-            guard force || followerItems.isEmpty else { return }
+            let sc = followerScene
+            guard force || (followerItems[sc]?.isEmpty ?? true) else { return }
             isLoadingFollows = true
             defer { isLoadingFollows = false }
-            if let resp = try? await accountService.getFollowerList(userID: userID, count: 60) {
-                followerItems = resp.followItems ?? []
+            if let resp = try? await accountService.getFollowerList(userID: userID, cursor: "", count: 50, scene: sc.rawValue) {
+                followerItems[sc] = resp.followItems ?? []
+                followerCursor[sc] = resp.cursor ?? ""
+                followerHasMore[sc] = resp.hasMore ?? false
             }
         default:
             break
+        }
+    }
+
+    private func loadMoreFollows(isFollowingTab: Bool) async {
+        guard let userID = session.profile?.id, !userID.isEmpty, !isLoadingFollows else { return }
+        isLoadingFollows = true
+        defer { isLoadingFollows = false }
+
+        if isFollowingTab {
+            let sc = followingScene
+            guard followingHasMore[sc] == true else { return }
+            let cur = followingCursor[sc] ?? ""
+            guard let resp = try? await accountService.getFollowingList(userID: userID, cursor: cur, count: 50, scene: sc.rawValue) else { return }
+            let current = followingItems[sc] ?? []
+            let seen = Set(current.map(\.id))
+            followingItems[sc] = current + (resp.followItems ?? []).filter { !seen.contains($0.id) }
+            followingCursor[sc] = resp.cursor ?? ""
+            followingHasMore[sc] = resp.hasMore ?? false
+        } else {
+            let sc = followerScene
+            guard followerHasMore[sc] == true else { return }
+            let cur = followerCursor[sc] ?? ""
+            guard let resp = try? await accountService.getFollowerList(userID: userID, cursor: cur, count: 50, scene: sc.rawValue) else { return }
+            let current = followerItems[sc] ?? []
+            let seen = Set(current.map(\.id))
+            followerItems[sc] = current + (resp.followItems ?? []).filter { !seen.contains($0.id) }
+            followerCursor[sc] = resp.cursor ?? ""
+            followerHasMore[sc] = resp.hasMore ?? false
+        }
+    }
+
+    private func toggleItemFollow(_ item: QishuiFollowItem) async {
+        if let artist = item.navigableArtist, !artist.id.isEmpty, item.user == nil {
+            await catalog.toggleArtistCollected(artist)
+            return
+        }
+        guard let uid = item.user?.id, !uid.isEmpty else { return }
+        let targetFollow = !item.isFollowedByMe
+        mutateFollowItem(id: item.id) { row in
+            row.followStatus = targetFollow ? 1 : 0
+        }
+        do {
+            try await accountService.setUserFollowed(userID: uid, followed: targetFollow)
+            catalog.showToast(targetFollow ? "已关注「\(item.displayName)」" : "已取消关注「\(item.displayName)」")
+        } catch {
+            mutateFollowItem(id: item.id) { row in
+                row.followStatus = targetFollow ? 0 : 1
+            }
+        }
+    }
+
+    private func mutateFollowItem(id: String, _ update: (inout QishuiFollowItem) -> Void) {
+        for sc in RelationScene.allCases {
+            if var list = followingItems[sc] {
+                for idx in list.indices where list[idx].id == id { update(&list[idx]) }
+                followingItems[sc] = list
+            }
+            if var list = followerItems[sc] {
+                for idx in list.indices where list[idx].id == id { update(&list[idx]) }
+                followerItems[sc] = list
+            }
         }
     }
 
@@ -565,59 +799,174 @@ struct DesktopProfilePane: View {
     }
 }
 
+// MARK: - Listen Duration Calibration Popover (`同步汽水 App 累计听歌时长`)
+
+private struct ListenDurationCalibrationPopover: View {
+    let hasCalibration: Bool
+    let onSave: (Int, Int) -> Void
+    let onReset: () -> Void
+
+    @State private var hoursString: String
+    @State private var minutesString: String
+
+    init(
+        initialHours: Int,
+        initialMinutes: Int,
+        hasCalibration: Bool,
+        onSave: @escaping (Int, Int) -> Void,
+        onReset: @escaping () -> Void
+    ) {
+        self.hasCalibration = hasCalibration
+        self.onSave = onSave
+        self.onReset = onReset
+        _hoursString = State(initialValue: initialHours > 0 ? "\(initialHours)" : "")
+        _minutesString = State(initialValue: "\(initialMinutes)")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("同步汽水音乐累计听歌时长")
+                .font(.system(size: 14.5, weight: .semibold))
+
+            Text("由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    TextField("1500", text: $hoursString)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 13.5, weight: .medium).monospacedDigit())
+                        .frame(width: 84)
+                    Text("小时")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 6) {
+                    TextField("0", text: $minutesString)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 13.5, weight: .medium).monospacedDigit())
+                        .frame(width: 62)
+                    Text("分钟")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                if hasCalibration {
+                    Button("恢复自动估算") {
+                        onReset()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button("保存同步") {
+                    let h = max(0, Int(hoursString.filter(\.isNumber)) ?? 0)
+                    let m = min(59, max(0, Int(minutesString.filter(\.isNumber)) ?? 0))
+                    onSave(h, m)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MusicTint.accent)
+                .controlSize(.small)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 330)
+    }
+}
+
 private struct ProfileFollowRow: View {
+    @EnvironmentObject private var catalog: QishuiCatalogController
+
     let item: QishuiFollowItem
-    let action: () -> Void
+    var myUserID: String? = nil
+    let onNavigate: () -> Void
+    var onToggleFollow: (() -> Void)? = nil
 
     @State private var isHovered = false
+
+    private var isSelf: Bool {
+        guard let myUserID, !myUserID.isEmpty else { return false }
+        return item.user?.id == myUserID
+    }
+
+    private var isFollowed: Bool {
+        if let artist = item.navigableArtist, !artist.id.isEmpty, item.user == nil {
+            return catalog.isArtistCollected(artist.id)
+        }
+        return item.isFollowedByMe
+    }
 
     var body: some View {
         let isNavigable = item.navigableArtist != nil || (item.user?.id.isEmpty == false)
 
-        Button(action: action) {
-            HStack(spacing: 12) {
-                DesktopArtworkView(url: item.avatarURL, side: 44, cornerRadius: 22)
-                    .frame(width: 44, height: 44)
-                    .clipShape(.circle)
+        HStack(spacing: 12) {
+            Button(action: onNavigate) {
+                HStack(spacing: 12) {
+                    DesktopArtworkView(url: item.avatarURL, side: 44, cornerRadius: 22)
+                        .frame(width: 44, height: 44)
+                        .clipShape(.circle)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(item.displayName)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.displayName)
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
 
-                        if let vip = item.user?.vipTier, vip != .none {
-                            QishuiProfileVIPBadge(tier: vip, size: .compact)
+                            if let vip = item.user?.vipTier, vip != .none {
+                                QishuiProfileVIPBadge(tier: vip, size: .compact)
+                            }
+                        }
+
+                        if let sub = item.subtitle, !sub.isEmpty {
+                            Text(sub)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
 
-                    if let sub = item.subtitle, !sub.isEmpty {
-                        Text(sub)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                    Spacer(minLength: 12)
                 }
-
-                Spacer(minLength: 12)
-
-                if isNavigable {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
+                .contentShape(.rect)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 58)
-            .background(
-                isHovered ? Color.primary.opacity(0.045) : Color.clear,
-                in: .rect(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .disabled(!isNavigable)
+
+            if let onToggleFollow, !isSelf {
+                Button(action: onToggleFollow) {
+                    Text(isFollowed ? (item.resolvedFollowStatus == 2 ? "互相关注" : "已关注") : item.followButtonTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isFollowed ? Color.secondary : MusicTint.accent)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            isFollowed ? Color.primary.opacity(0.06) : MusicTint.accent.opacity(0.12),
+                            in: .capsule
+                        )
+                }
+                .buttonStyle(.plain)
+            } else if isNavigable {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!isNavigable)
+        .padding(.horizontal, 12)
+        .frame(height: 58)
+        .background(
+            isHovered ? Color.primary.opacity(0.045) : Color.clear,
+            in: .rect(cornerRadius: 8, style: .continuous)
+        )
         .onHover { isHovered = $0 }
     }
 }
@@ -646,11 +995,18 @@ struct DesktopUserDetail: View {
     @State private var fullProfile: QishuiUserProfile?
     @State private var stats: QishuiUserStats?
     @State private var isFollowing = false
+    @State private var isBlocked = false
     @State private var selectedTab: PublicTab = .playlists
+    @State private var followingScene: DesktopProfilePane.RelationScene = .qishui
+    @State private var followerScene: DesktopProfilePane.RelationScene = .qishui
     @State private var playlists: [QishuiPlaylist] = []
     @State private var collections: [QishuiMixedCollectionItem] = []
-    @State private var followingItems: [QishuiFollowItem] = []
-    @State private var followerItems: [QishuiFollowItem] = []
+    @State private var followingItems: [DesktopProfilePane.RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followingCursor: [DesktopProfilePane.RelationScene: String] = [:]
+    @State private var followingHasMore: [DesktopProfilePane.RelationScene: Bool] = [:]
+    @State private var followerItems: [DesktopProfilePane.RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followerCursor: [DesktopProfilePane.RelationScene: String] = [:]
+    @State private var followerHasMore: [DesktopProfilePane.RelationScene: Bool] = [:]
     @State private var isLoading = true
     @State private var isLoadingFollows = false
 
@@ -683,7 +1039,7 @@ struct DesktopUserDetail: View {
         .task(id: initialProfile.id) {
             await loadAll()
         }
-        .task(id: "\(selectedTab.rawValue)|\(initialProfile.id)") {
+        .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(initialProfile.id)") {
             await loadFollowsIfNeeded()
         }
     }
@@ -783,6 +1139,30 @@ struct DesktopUserDetail: View {
                 }
                 .buttonStyle(.bordered)
                 .help("复制用户主页分享链接")
+
+                if !isMe && !profile.id.isEmpty {
+                    Menu {
+                        Button(
+                            isBlocked ? "解除拉黑该用户" : "拉黑该用户",
+                            systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
+                            role: isBlocked ? nil : .destructive
+                        ) {
+                            let targetBlocked = !isBlocked
+                            isBlocked = targetBlocked
+                            if targetBlocked { isFollowing = false }
+                            let uid = profile.id
+                            let uname = profile.displayName
+                            Task {
+                                await catalog.setAccountBlocked(id: uid, itemType: "user", name: uname, blocked: targetBlocked)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuStyle(.borderedButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
             }
             .controlSize(.regular)
         }
@@ -924,28 +1304,81 @@ struct DesktopUserDetail: View {
             }
 
         case .following:
-            publicFollowRows(items: followingItems, emptyTitle: "暂无公开关注")
+            publicFollowRows(
+                scene: $followingScene,
+                items: followingItems[followingScene] ?? [],
+                hasMore: followingHasMore[followingScene] ?? false,
+                emptyTitle: "暂无公开关注",
+                onLoadMore: { Task { await loadMorePublicFollows(isFollowingTab: true) } }
+            )
 
         case .followers:
-            publicFollowRows(items: followerItems, emptyTitle: "暂无粉丝")
+            publicFollowRows(
+                scene: $followerScene,
+                items: followerItems[followerScene] ?? [],
+                hasMore: followerHasMore[followerScene] ?? false,
+                emptyTitle: "暂无粉丝",
+                onLoadMore: { Task { await loadMorePublicFollows(isFollowingTab: false) } }
+            )
         }
     }
 
-    @ViewBuilder private func publicFollowRows(items: [QishuiFollowItem], emptyTitle: String) -> some View {
-        if isLoadingFollows && items.isEmpty {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 48)
-        } else if items.isEmpty {
-            ContentUnavailableView(emptyTitle, systemImage: "person.2").padding(.top, 44)
-        } else {
-            LazyVStack(spacing: 2) {
-                ForEach(items) { item in
-                    ProfileFollowRow(item: item) {
-                        if let art = item.navigableArtist, !art.id.isEmpty {
-                            model.ui.navigate(to: .artist(art))
-                        } else if let usr = item.user, !usr.id.isEmpty {
-                            model.ui.navigate(to: .user(usr))
-                        }
+    @ViewBuilder private func publicFollowRows(
+        scene: Binding<DesktopProfilePane.RelationScene>,
+        items: [QishuiFollowItem],
+        hasMore: Bool,
+        emptyTitle: String,
+        onLoadMore: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Picker("", selection: scene) {
+                    ForEach(DesktopProfilePane.RelationScene.allCases) { sc in
+                        Text(sc.title).tag(sc)
                     }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 190)
+
+                Spacer()
+            }
+
+            if isLoadingFollows && items.isEmpty {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 48)
+            } else if items.isEmpty {
+                ContentUnavailableView(emptyTitle, systemImage: "person.2").padding(.top, 40)
+            } else {
+                LazyVStack(spacing: 2) {
+                    ForEach(items) { item in
+                        ProfileFollowRow(
+                            item: item,
+                            myUserID: session.profile?.id,
+                            onNavigate: {
+                                if let art = item.navigableArtist, !art.id.isEmpty {
+                                    model.ui.navigate(to: .artist(art))
+                                } else if let usr = item.user, !usr.id.isEmpty {
+                                    model.ui.navigate(to: .user(usr))
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if hasMore {
+                    HStack {
+                        Spacer()
+                        Button {
+                            onLoadMore()
+                        } label: {
+                            Text(isLoadingFollows ? "正在加载…" : "加载更多")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isLoadingFollows)
+                        Spacer()
+                    }
+                    .padding(.top, 10)
                 }
             }
         }
@@ -995,21 +1428,56 @@ struct DesktopUserDetail: View {
         guard !uid.isEmpty else { return }
         switch selectedTab {
         case .following:
-            guard followingItems.isEmpty else { return }
+            let sc = followingScene
+            guard followingItems[sc]?.isEmpty ?? true else { return }
             isLoadingFollows = true
             defer { isLoadingFollows = false }
-            if let resp = try? await accountService.getFollowingList(userID: uid, count: 60) {
-                followingItems = resp.followItems ?? []
+            if let resp = try? await accountService.getFollowingList(userID: uid, cursor: "", count: 50, scene: sc.rawValue) {
+                followingItems[sc] = resp.followItems ?? []
+                followingCursor[sc] = resp.cursor ?? ""
+                followingHasMore[sc] = resp.hasMore ?? false
             }
         case .followers:
-            guard followerItems.isEmpty else { return }
+            let sc = followerScene
+            guard followerItems[sc]?.isEmpty ?? true else { return }
             isLoadingFollows = true
             defer { isLoadingFollows = false }
-            if let resp = try? await accountService.getFollowerList(userID: uid, count: 60) {
-                followerItems = resp.followItems ?? []
+            if let resp = try? await accountService.getFollowerList(userID: uid, cursor: "", count: 50, scene: sc.rawValue) {
+                followerItems[sc] = resp.followItems ?? []
+                followerCursor[sc] = resp.cursor ?? ""
+                followerHasMore[sc] = resp.hasMore ?? false
             }
         default:
             break
+        }
+    }
+
+    private func loadMorePublicFollows(isFollowingTab: Bool) async {
+        let uid = initialProfile.id
+        guard !uid.isEmpty, !isLoadingFollows else { return }
+        isLoadingFollows = true
+        defer { isLoadingFollows = false }
+
+        if isFollowingTab {
+            let sc = followingScene
+            guard followingHasMore[sc] == true else { return }
+            let cur = followingCursor[sc] ?? ""
+            guard let resp = try? await accountService.getFollowingList(userID: uid, cursor: cur, count: 50, scene: sc.rawValue) else { return }
+            let current = followingItems[sc] ?? []
+            let seen = Set(current.map(\.id))
+            followingItems[sc] = current + (resp.followItems ?? []).filter { !seen.contains($0.id) }
+            followingCursor[sc] = resp.cursor ?? ""
+            followingHasMore[sc] = resp.hasMore ?? false
+        } else {
+            let sc = followerScene
+            guard followerHasMore[sc] == true else { return }
+            let cur = followerCursor[sc] ?? ""
+            guard let resp = try? await accountService.getFollowerList(userID: uid, cursor: cur, count: 50, scene: sc.rawValue) else { return }
+            let current = followerItems[sc] ?? []
+            let seen = Set(current.map(\.id))
+            followerItems[sc] = current + (resp.followItems ?? []).filter { !seen.contains($0.id) }
+            followerCursor[sc] = resp.cursor ?? ""
+            followerHasMore[sc] = resp.hasMore ?? false
         }
     }
 }

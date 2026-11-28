@@ -24,6 +24,8 @@ final class Library: ObservableObject {
     @Published private(set) var songsHeardCount = 0
     @Published private(set) var totalListenTime = 0
     @Published private(set) var liveListenSeconds = 0
+    @Published private(set) var calibratedCloudBaseSeconds = 0
+    @Published private(set) var calibratedAtLiveSeconds = 0
     @Published private(set) var disk: DoniStorage?
     @Published private(set) var storeFailure: String?
 
@@ -31,6 +33,8 @@ final class Library: ObservableObject {
 
     private static let recentLimit = 80
     private static let liveListenDefaultsKey = "qishui.listenSeconds.liveAccumulated"
+    private static let calibratedBaseDefaultsKey = "qishui.listenSeconds.calibratedBase"
+    private static let calibratedAnchorDefaultsKey = "qishui.listenSeconds.calibratedAnchorLive"
     private let filename: String
 
     /// Optional hook wired by `QishuiCatalogController` so heart toggles sync straight to Qishui Cloud!
@@ -40,6 +44,8 @@ final class Library: ObservableObject {
         self.filename = filename
         store = LibraryStore(path: Self.supportDirectory.appendingPathComponent(filename).path)
         liveListenSeconds = max(0, UserDefaults.standard.integer(forKey: Self.liveListenDefaultsKey))
+        calibratedCloudBaseSeconds = max(0, UserDefaults.standard.integer(forKey: Self.calibratedBaseDefaultsKey))
+        calibratedAtLiveSeconds = max(0, UserDefaults.standard.integer(forKey: Self.calibratedAnchorDefaultsKey))
         refresh()
         Task { await self.verifyFiles() }
     }
@@ -172,6 +178,35 @@ final class Library: ObservableObject {
             UserDefaults.standard.set(liveListenSeconds, forKey: Self.liveListenDefaultsKey)
             totalListenTime = max(totalListenTime, liveListenSeconds)
         }
+    }
+
+    var hasCalibratedListenDuration: Bool {
+        calibratedCloudBaseSeconds > 0
+    }
+
+    func effectiveTotalListenSeconds(serverSeconds: Int?, cloudEstimateSeconds: Int) -> Int {
+        let server = max(0, serverSeconds ?? 0)
+        if calibratedCloudBaseSeconds > 0 {
+            let delta = max(0, liveListenSeconds - calibratedAtLiveSeconds)
+            return max(calibratedCloudBaseSeconds + delta, server)
+        }
+        let base = max(server, cloudEstimateSeconds)
+        return max(base + liveListenSeconds, totalListenTime)
+    }
+
+    func setCalibratedListenDuration(hours: Int, minutes: Int) {
+        let clampedSeconds = max(0, hours * 3600 + minutes * 60)
+        calibratedCloudBaseSeconds = clampedSeconds
+        calibratedAtLiveSeconds = liveListenSeconds
+        UserDefaults.standard.set(clampedSeconds, forKey: Self.calibratedBaseDefaultsKey)
+        UserDefaults.standard.set(liveListenSeconds, forKey: Self.calibratedAnchorDefaultsKey)
+    }
+
+    func clearCalibratedListenDuration() {
+        calibratedCloudBaseSeconds = 0
+        calibratedAtLiveSeconds = 0
+        UserDefaults.standard.removeObject(forKey: Self.calibratedBaseDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: Self.calibratedAnchorDefaultsKey)
     }
 
     // MARK: Favorites

@@ -1,7 +1,8 @@
 import AppKit
+import CryptoKit
 import Foundation
 
-/// Official Qishui Music (`汽水音乐`) native sticker/emoji definition from `emoji-manifest.json`.
+/// Official Qishui Music (`汽水音乐`) + Douyin (`抖音`) native sticker/emoji definition from `emoji-manifest.json`.
 public struct QishuiEmojiItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let name: String
     public let resourceName: String
@@ -11,8 +12,22 @@ public struct QishuiEmojiItem: Codable, Equatable, Hashable, Identifiable, Senda
 
     public var id: String { "\(name):\(resourceName)" }
 
-    /// Bracketed token inserted into comment text, e.g. `"[比心]"`.
+    /// Bracketed token inserted into comment text, e.g. `"[比心]"` or `"[尴尬流汗]"`.
     public var token: String { "[\(name)]" }
+
+    public init(
+        name: String,
+        resourceName: String,
+        ext: String = "png",
+        aspectRatio: Double = 1.0,
+        showInKeyboard: Bool = true
+    ) {
+        self.name = name
+        self.resourceName = resourceName
+        self.ext = ext
+        self.aspectRatio = aspectRatio
+        self.showInKeyboard = showInKeyboard
+    }
 
     enum CodingKeys: String, CodingKey {
         case name
@@ -33,6 +48,33 @@ private struct QishuiEmojiManifestFile: Codable {
     }
 }
 
+private struct DouyinWebEmojiListResponse: Decodable {
+    struct RawEmoji: Decodable {
+        struct EmojiURL: Decodable {
+            var urlList: [String]?
+
+            enum CodingKeys: String, CodingKey {
+                case urlList = "url_list"
+            }
+        }
+        var displayName: String?
+        var hide: Int?
+        var emojiURL: EmojiURL?
+
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case hide
+            case emojiURL = "emoji_url"
+        }
+    }
+
+    var emojiList: [RawEmoji]?
+
+    enum CodingKeys: String, CodingKey {
+        case emojiList = "emoji_list"
+    }
+}
+
 /// Tokenized inline segment produced by Qishui's `renderComment` parser (`main.ts:28450-28483`).
 public enum QishuiCommentSegment: Equatable, Sendable {
     case text(String)
@@ -40,53 +82,126 @@ public enum QishuiCommentSegment: Equatable, Sendable {
     case emoji(name: String, resourceName: String, aspectRatio: Double)
 }
 
-/// Thread-safe catalog and image loader for all 226 native Qishui Music emojis (`[比心]`, `[流泪]`, `[666]`, etc.).
+/// Thread-safe catalog and image loader for 100% of Qishui Music + Douyin native emojis (`277` bundled PNGs
+/// including `[尴尬流汗]`, `[无语流汗]`, `[星星眼]`, `[发呆]`, `[哭哭]`, `[贴贴]`, `[666]`, etc., plus live runtime
+/// auto-sync from Douyin's master emoji registry so zero `[表情]` tags ever go unmapped).
 public final class QishuiEmojiCatalog: @unchecked Sendable {
     public static let shared = QishuiEmojiCatalog()
 
-    public let allEmojis: [QishuiEmojiItem]
-    public let keyboardEmojis: [QishuiEmojiItem]
-    private let byName: [String: QishuiEmojiItem]
     private let cacheLock = NSLock()
+    private var storedAllEmojis: [QishuiEmojiItem]
+    private var storedKeyboardEmojis: [QishuiEmojiItem]
+    private var storedAllUniqueEmojis: [QishuiEmojiItem]
+    private var byName: [String: QishuiEmojiItem]
     private var rawImageCache: [String: NSImage] = [:]
     private var sizedImageCache: [String: NSImage] = [:]
+    private var hasStartedDynamicSync = false
 
     private let emojiDirectory: URL?
+    private let dynamicEmojiDirectory: URL
+
+    public var allEmojis: [QishuiEmojiItem] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return storedAllEmojis
+    }
+
+    public var keyboardEmojis: [QishuiEmojiItem] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return storedKeyboardEmojis
+    }
+
+    /// Complete deduplicated list of every mapped emoji (both keyboard emojis and hidden/festival emojis).
+    public var allUniqueEmojis: [QishuiEmojiItem] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return storedAllUniqueEmojis
+    }
 
     public init() {
         let directory = Self.resolveEmojiDirectory()
         self.emojiDirectory = directory
-        let manifestURL = directory?.appendingPathComponent("emoji-manifest.json")
-        if let manifestURL,
+
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dynDir = appSupport.appendingPathComponent("QishuiMac/DynamicEmojis", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dynDir, withIntermediateDirectories: true)
+        self.dynamicEmojiDirectory = dynDir
+
+        var loadedItems: [QishuiEmojiItem] = []
+        if let manifestURL = directory?.appendingPathComponent("emoji-manifest.json"),
            let data = try? Data(contentsOf: manifestURL),
            let decoded = try? JSONDecoder().decode(QishuiEmojiManifestFile.self, from: data) {
-            self.allEmojis = decoded.availableEmojis
-        } else {
-            self.allEmojis = []
+            loadedItems.append(contentsOf: decoded.availableEmojis)
         }
 
-        var map: [String: QishuiEmojiItem] = [:]
-        var keyboard: [QishuiEmojiItem] = []
-        var seenKeyboardNames = Set<String>()
-        for item in self.allEmojis {
-            map[item.name] = item
-            if item.showInKeyboard, seenKeyboardNames.insert(item.name).inserted {
-                keyboard.append(item)
+        let dynamicManifestURL = dynDir.appendingPathComponent("dynamic-manifest.json")
+        if let dynData = try? Data(contentsOf: dynamicManifestURL),
+           let dynDecoded = try? JSONDecoder().decode([QishuiEmojiItem].self, from: dynData) {
+            let existingNames = Set(loadedItems.map(\.name))
+            for item in dynDecoded where !existingNames.contains(item.name) {
+                loadedItems.append(item)
             }
         }
-        self.byName = map
-        self.keyboardEmojis = keyboard
+
+        let built = Self.buildIndexes(from: loadedItems)
+        self.storedAllEmojis = loadedItems
+        self.byName = built.byName
+        self.storedKeyboardEmojis = built.keyboard
+        self.storedAllUniqueEmojis = built.allUnique
+
+        refreshDynamicDouyinEmojisIfNeeded()
+    }
+
+    private static func buildIndexes(from items: [QishuiEmojiItem]) -> (
+        byName: [String: QishuiEmojiItem],
+        keyboard: [QishuiEmojiItem],
+        allUnique: [QishuiEmojiItem]
+    ) {
+        var map: [String: QishuiEmojiItem] = [:]
+        var keyboard: [QishuiEmojiItem] = []
+        var hiddenUnique: [QishuiEmojiItem] = []
+        var seenKeyboard = Set<String>()
+        var seenAll = Set<String>()
+
+        for item in items {
+            if map[item.name] == nil || item.showInKeyboard {
+                map[item.name] = item
+            }
+            if item.showInKeyboard, seenKeyboard.insert(item.name).inserted {
+                keyboard.append(item)
+                seenAll.insert(item.name)
+            }
+        }
+        for item in items where !item.showInKeyboard {
+            if seenAll.insert(item.name).inserted {
+                hiddenUnique.append(item)
+            }
+        }
+        return (map, keyboard, keyboard + hiddenUnique)
     }
 
     public func item(forName name: String) -> QishuiEmojiItem? {
-        byName[name]
+        let clean = Self.stripBrackets(name)
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return byName[clean]
     }
 
-    /// Loads the original native PNG for an emoji name (e.g. `"比心"` or `"[比心]"`).
+    public func search(_ query: String, includeHidden: Bool = true) -> [QishuiEmojiItem] {
+        let trimmed = Self.stripBrackets(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let pool = includeHidden ? allUniqueEmojis : keyboardEmojis
+        guard !trimmed.isEmpty else { return pool }
+        return pool.filter {
+            $0.name.localizedCaseInsensitiveContains(trimmed)
+                || $0.resourceName.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    /// Loads the original native PNG for an emoji name (e.g. `"比心"` or `"[尴尬流汗]"`).
     public func image(forName rawName: String) -> NSImage? {
-        let clean = Self.stripBrackets(rawName)
-        guard let item = byName[clean] else { return nil }
-        return image(forResourceName: item.resourceName)
+        guard let matched = item(forName: rawName) else { return nil }
+        return image(forResourceName: matched.resourceName)
     }
 
     public func image(forResourceName resourceName: String) -> NSImage? {
@@ -97,16 +212,118 @@ public final class QishuiEmojiCatalog: @unchecked Sendable {
         }
         cacheLock.unlock()
 
-        guard let dir = emojiDirectory else {
-            return nil
+        var loaded: NSImage?
+        if let dir = emojiDirectory {
+            let bundledURL = dir.appendingPathComponent("\(resourceName).png")
+            loaded = NSImage(contentsOf: bundledURL)
         }
-        let fileURL = dir.appendingPathComponent("\(resourceName).png")
-        guard let loaded = NSImage(contentsOf: fileURL) else { return nil }
+        if loaded == nil {
+            let dynURL = dynamicEmojiDirectory.appendingPathComponent("\(resourceName).png")
+            loaded = NSImage(contentsOf: dynURL)
+        }
+        guard let loaded else { return nil }
 
         cacheLock.lock()
         rawImageCache[resourceName] = loaded
         cacheLock.unlock()
         return loaded
+    }
+
+    /// Background sync against Douyin's live web emoji catalog so any brand-new emoji released in the future
+    /// is automatically cached and mapped without waiting for an app update.
+    public func refreshDynamicDouyinEmojisIfNeeded() {
+        cacheLock.lock()
+        if hasStartedDynamicSync {
+            cacheLock.unlock()
+            return
+        }
+        hasStartedDynamicSync = true
+        let knownNames = Set(byName.keys)
+        cacheLock.unlock()
+
+        let dynDir = dynamicEmojiDirectory
+        Task.detached(priority: .background) { [weak self] in
+            guard let endpoint = URL(string: "https://www.douyin.com/aweme/v1/web/emoji/list") else { return }
+            var req = URLRequest(url: endpoint)
+            req.timeoutInterval = 8
+            req.setValue(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+                forHTTPHeaderField: "User-Agent"
+            )
+            req.setValue("https://www.douyin.com/", forHTTPHeaderField: "Referer")
+
+            guard let (data, _) = try? await URLSession.shared.data(for: req),
+                  let decoded = try? JSONDecoder().decode(DouyinWebEmojiListResponse.self, from: data),
+                  let rawList = decoded.emojiList, !rawList.isEmpty else {
+                return
+            }
+
+            var newlyDiscovered: [QishuiEmojiItem] = []
+            var seenNew = knownNames
+
+            for raw in rawList {
+                guard let rawDisplay = raw.displayName else { continue }
+                let cleanName = Self.stripBrackets(rawDisplay.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard !cleanName.isEmpty, seenNew.insert(cleanName).inserted else { continue }
+                guard let urlStr = raw.emojiURL?.urlList?.first, let imgURL = URL(string: urlStr) else { continue }
+
+                let hashHex = SHA256.hash(data: Data(cleanName.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+                let resName = "dy_dyn_\(hashHex)"
+                let destFile = dynDir.appendingPathComponent("\(resName).png")
+
+                if !FileManager.default.fileExists(atPath: destFile.path) {
+                    guard let (imgData, _) = try? await URLSession.shared.data(from: imgURL),
+                          !imgData.isEmpty,
+                          NSImage(data: imgData) != nil else {
+                        continue
+                    }
+                    try? imgData.write(to: destFile, options: .atomic)
+                }
+
+                let ratio: Double = {
+                    if let nsImg = NSImage(contentsOf: destFile), nsImg.size.height > 0 {
+                        let r = Double(nsImg.size.width / nsImg.size.height)
+                        return (r > 0.2 && r < 5.0) ? (r * 1000).rounded() / 1000 : 1.0
+                    }
+                    return 1.0
+                }()
+
+                newlyDiscovered.append(
+                    QishuiEmojiItem(
+                        name: cleanName,
+                        resourceName: resName,
+                        ext: "png",
+                        aspectRatio: ratio,
+                        showInKeyboard: (raw.hide ?? 0) == 0
+                    )
+                )
+            }
+
+            guard !newlyDiscovered.isEmpty, let self else { return }
+            self.mergeDynamicEmojis(newlyDiscovered)
+        }
+    }
+
+    private func mergeDynamicEmojis(_ fresh: [QishuiEmojiItem]) {
+        cacheLock.lock()
+        let existingNames = Set(storedAllEmojis.map(\.name))
+        let filtered = fresh.filter { !existingNames.contains($0.name) }
+        guard !filtered.isEmpty else {
+            cacheLock.unlock()
+            return
+        }
+        storedAllEmojis.append(contentsOf: filtered)
+        let rebuilt = Self.buildIndexes(from: storedAllEmojis)
+        byName = rebuilt.byName
+        storedKeyboardEmojis = rebuilt.keyboard
+        storedAllUniqueEmojis = rebuilt.allUnique
+        let dynToPersist = storedAllEmojis.filter { $0.resourceName.hasPrefix("dy_dyn_") }
+        cacheLock.unlock()
+
+        if let encoded = try? JSONEncoder().encode(dynToPersist) {
+            let dynamicManifestURL = dynamicEmojiDirectory.appendingPathComponent("dynamic-manifest.json")
+            try? encoded.write(to: dynamicManifestURL, options: .atomic)
+        }
     }
 
     private static func resolveEmojiDirectory() -> URL? {
@@ -126,8 +343,7 @@ public final class QishuiEmojiCatalog: @unchecked Sendable {
 
     /// Returns a point-sized `NSImage` preserving full Retina bitmap representations for inline `Text("\(Image(nsImage:))")`.
     public func inlineImage(forName rawName: String, height: CGFloat) -> NSImage? {
-        let clean = Self.stripBrackets(rawName)
-        guard let item = byName[clean] else { return nil }
+        guard let item = item(forName: rawName) else { return nil }
         let cacheKey = "\(item.resourceName)@\(Int((height * 10).rounded()))"
 
         cacheLock.lock()
@@ -156,10 +372,14 @@ public final class QishuiEmojiCatalog: @unchecked Sendable {
         textExtra: [QishuiCommentTextExtra]? = nil
     ) -> [QishuiCommentSegment] {
         guard !content.isEmpty else { return [] }
+        cacheLock.lock()
+        let lookup = byName
+        cacheLock.unlock()
+
         let utf16 = Array(content.utf16)
         var extraByStart: [Int: QishuiCommentTextExtra] = [:]
         for extra in textExtra ?? [] {
-            if let start = extra.start, start >= 0 {
+            if let start = extra.start, start >= 0, extra.type != 65280 {
                 extraByStart[start] = extra
             }
         }
@@ -199,7 +419,7 @@ public final class QishuiEmojiCatalog: @unchecked Sendable {
             // 0x005B == '[', 0x005D == ']'
             if utf16[i] == 0x005B {
                 var closeIdx: Int?
-                let maxScan = min(i + 24, utf16.count)
+                let maxScan = min(i + 32, utf16.count)
                 var j = i + 1
                 while j < maxScan {
                     if utf16[j] == 0x005D {
@@ -214,7 +434,7 @@ public final class QishuiEmojiCatalog: @unchecked Sendable {
                 if let closeIdx, closeIdx > i + 1 {
                     let nameUnits = Array(utf16[(i + 1)..<closeIdx])
                     let candidate = String(utf16CodeUnits: nameUnits, count: nameUnits.count)
-                    if let matched = byName[candidate] {
+                    if let matched = lookup[candidate] {
                         flushBuffer()
                         segments.append(
                             .emoji(

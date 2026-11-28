@@ -23,6 +23,20 @@ public struct QishuiURLInfo: Codable, Equatable, Hashable, Sendable {
     public var templatePrefix: String?
     public var needCompleteURL: Bool?
 
+    public init(
+        uri: String? = nil,
+        urls: [String]? = nil,
+        template: String? = nil,
+        templatePrefix: String? = nil,
+        needCompleteURL: Bool? = nil
+    ) {
+        self.uri = uri
+        self.urls = urls
+        self.template = template
+        self.templatePrefix = templatePrefix
+        self.needCompleteURL = needCompleteURL
+    }
+
     enum CodingKeys: String, CodingKey {
         case uri
         case urls
@@ -32,7 +46,10 @@ public struct QishuiURLInfo: Codable, Equatable, Hashable, Sendable {
     }
 
     public func resolvedURL(sidePixels: Int = 600) -> URL? {
-        QishuiImageURLBuilder.coverURL(from: self, sidePixels: sidePixels)
+        if let first = urls?.first, first.hasPrefix("file://"), let fileURL = URL(string: first) {
+            return fileURL
+        }
+        return QishuiImageURLBuilder.coverURL(from: self, sidePixels: sidePixels)
     }
 
     public func resolvedIconURL(sidePixels: Int = 96) -> URL? {

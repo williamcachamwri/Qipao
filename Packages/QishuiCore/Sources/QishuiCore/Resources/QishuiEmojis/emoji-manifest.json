@@ -1581,6 +1581,364 @@
       "extension": "png",
       "aspect_ratio": 1,
       "show_in_keyboard": true
+    },
+    {
+      "name": "发呆",
+      "resource_name": "liangdai",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "尴尬流汗",
+      "resource_name": "gangaliuhan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "戳手手",
+      "resource_name": "chuoshoushou",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "星星眼",
+      "resource_name": "xingxingyan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "杀马特",
+      "resource_name": "shamate",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "黄脸干杯",
+      "resource_name": "huanglianganbei",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "抱紧自己",
+      "resource_name": "baojinziji",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "拜拜",
+      "resource_name": "baibai",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "热化了",
+      "resource_name": "rehuale",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "黄脸祈祷",
+      "resource_name": "huanglianqidao",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "懵",
+      "resource_name": "meng",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "举手",
+      "resource_name": "jushou",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "加功德",
+      "resource_name": "jiagongde",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "摊手",
+      "resource_name": "tanshou",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "无语流汗",
+      "resource_name": "wuyuliuhan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "续火花吧",
+      "resource_name": "xuhuohuaba",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "点火",
+      "resource_name": "dianhuo",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "哭哭",
+      "resource_name": "kuku",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "吐舌小狗",
+      "resource_name": "tushexiaogou",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "送花",
+      "resource_name": "songhua",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "爱心手",
+      "resource_name": "aixinshou",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "贴贴",
+      "resource_name": "tietie",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "庆祝",
+      "resource_name": "qingzhu",
+      "extension": "png",
+      "aspect_ratio": 1.125,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "展开说说",
+      "resource_name": "zhankaishuoshuo",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "蜜蜂狗",
+      "resource_name": "mifenggou",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "柴犬",
+      "resource_name": "huangchaiquan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "敢怒不敢言",
+      "resource_name": "gannubuganyan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "求求了",
+      "resource_name": "qiuqiule",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "眼含热泪",
+      "resource_name": "yanhanrelei",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "叹气",
+      "resource_name": "tanqi",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "好开心",
+      "resource_name": "haokaixin",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "不是吧",
+      "resource_name": "bushiba",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "鞠躬",
+      "resource_name": "jugong",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "躺平",
+      "resource_name": "tangping",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "九转大肠",
+      "resource_name": "jiuzhuandachang",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "不你不想",
+      "resource_name": "bunibuxiang",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "一头乱麻",
+      "resource_name": "yitouluanma",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "kisskiss",
+      "resource_name": "kisskiss",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "你不大行",
+      "resource_name": "nibudaxing",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "噢买尬",
+      "resource_name": "omg",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "宕机",
+      "resource_name": "dangji",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "苦涩",
+      "resource_name": "kuse",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "逞强落泪",
+      "resource_name": "chengqiangluolei",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "求机位-黄脸",
+      "resource_name": "huanglianqiujiwei",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "求机位3",
+      "resource_name": "qiujiwei3",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "点赞",
+      "resource_name": "jingxuan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "精选",
+      "resource_name": "jingxuanzan",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "愤怒",
+      "resource_name": "fennu",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "垃圾",
+      "resource_name": "laji",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "减一",
+      "resource_name": "jianyi",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
+    },
+    {
+      "name": "okk",
+      "resource_name": "okk",
+      "extension": "png",
+      "aspect_ratio": 1.0,
+      "show_in_keyboard": true
     }
-  ]
+  ],
+  "version": 1766572369433
 }

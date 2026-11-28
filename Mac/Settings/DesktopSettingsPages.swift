@@ -1,4 +1,7 @@
+import AppKit
+import Carbon.HIToolbox
 import DoniLyrics
+import QishuiCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -195,5 +198,360 @@ struct DesktopLyricsPage: View {
         case .qqMusic: "QQ 音乐（QRC）"
         case .lrclib: "LRCLIB"
         }
+    }
+}
+
+// MARK: - Global Media Shortcut Recorder Page (`ShortcutEditor`)
+
+struct DesktopShortcutsPage: View {
+    @Environment(DesktopAppModel.self) private var model
+    @State private var recordingAction: QishuiHotKeyAction?
+    @State private var keyMonitor: Any?
+
+    var body: some View {
+        @Bindable var mbPrefs = model.menuBarPrefs
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                SettingsCard(title: "系统级全局快捷键") {
+                    ForEach(Array(QishuiHotKeyAction.allCases.enumerated()), id: \.element.id) { idx, action in
+                        if idx > 0 { SettingsDivider() }
+                        let binding = mbPrefs.binding(for: action)
+                        let isRecording = recordingAction == action
+
+                        SettingsRow(
+                            symbol: action.symbol,
+                            title: action.title,
+                            subtitle: isRecording ? "请按下包含 ⌘ / ⌥ / ⌃ 的新组合键（Esc 取消）" : nil
+                        ) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    if isRecording {
+                                        stopRecording()
+                                    } else {
+                                        startRecording(for: action)
+                                    }
+                                } label: {
+                                    Text(isRecording ? "正在录制…" : binding.displayString)
+                                        .font(.system(size: 12.5, weight: .semibold).monospaced())
+                                        .foregroundStyle(isRecording ? MusicTint.accent : Color.primary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .frame(minWidth: 88)
+                                        .background(
+                                            isRecording
+                                                ? MusicTint.accent.opacity(0.15)
+                                                : Color.primary.opacity(0.07),
+                                            in: .rect(cornerRadius: 7, style: .continuous)
+                                        )
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .strokeBorder(
+                                                    isRecording ? MusicTint.accent : Color.primary.opacity(0.12),
+                                                    lineWidth: 0.75
+                                                )
+                                        }
+                                }
+                                .buttonStyle(.plain)
+
+                                Toggle("", isOn: Binding(
+                                    get: { binding.isEnabled },
+                                    set: { newEnabled in
+                                        var updated = binding
+                                        updated.isEnabled = newEnabled
+                                        mbPrefs.setBinding(updated, for: action)
+                                    }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+
+                HStack {
+                    Text("全局快捷键在后台工作或全屏使用其他应用时均可触发，无需切回主窗口。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("恢复默认快捷键") {
+                        stopRecording()
+                        mbPrefs.resetDefaultHotKeys()
+                        model.catalog.showToast("已恢复默认全局快捷键")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .navigationTitle("全局快捷键")
+        .onDisappear {
+            stopRecording()
+        }
+    }
+
+    private func startRecording(for action: QishuiHotKeyAction) {
+        stopRecording()
+        recordingAction = action
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == UInt16(kVK_Escape) {
+                stopRecording()
+                return nil
+            }
+            let cleanFlags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            let carbonMods = QishuiHotKeyBinding.carbonModifiers(from: cleanFlags)
+            // Require at least Control, Option, or Command so normal typing keys are never hijacked
+            guard (carbonMods & UInt32(controlKey | optionKey | cmdKey)) != 0 else {
+                NSSound.beep()
+                return nil
+            }
+            let existing = model.menuBarPrefs.binding(for: action)
+            let updated = QishuiHotKeyBinding(
+                keyCode: Int(event.keyCode),
+                carbonModifiers: carbonMods,
+                isEnabled: existing.isEnabled
+            )
+            model.menuBarPrefs.setBinding(updated, for: action)
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recordingAction = nil
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+}
+
+// MARK: - Cloud Privacy Visibility & Blacklist Management Page (`SettingPrivacyMenu` + `Blacklist`)
+
+struct DesktopPrivacyAndBlacklistPage: View {
+    @EnvironmentObject private var catalog: QishuiCatalogController
+
+    @State private var privacy = QishuiPrivacySetting()
+    @State private var isLoadingPrivacy = true
+    @State private var isSavingPrivacy = false
+
+    @State private var blockedItems: [QishuiBlockItem] = []
+    @State private var blockCursor = ""
+    @State private var blockHasMore = false
+    @State private var isLoadingBlocks = true
+
+    private let accountService = QishuiAccountService()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                SettingsCard(title: "个人主页与听歌隐私") {
+                    SettingsRow(
+                        symbol: "person.2.fill",
+                        title: "公开我的关注与粉丝列表",
+                        subtitle: "关闭后，其他用户访问你的主页将无法查看你的关注与粉丝"
+                    ) {
+                        Toggle("", isOn: Binding(
+                            get: { privacy.isFollowPublic },
+                            set: { val in
+                                privacy.isFollowPublic = val
+                                pushPrivacyUpdate()
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(isLoadingPrivacy || isSavingPrivacy)
+                    }
+
+                    SettingsDivider()
+
+                    SettingsRow(
+                        symbol: "heart.fill",
+                        title: "公开「我喜欢的音乐」",
+                        subtitle: "允许其他用户在你的个人主页浏览你红心收藏的歌曲"
+                    ) {
+                        Toggle("", isOn: Binding(
+                            get: { privacy.isFavoritePublic },
+                            set: { val in
+                                privacy.isFavoritePublic = val
+                                pushPrivacyUpdate()
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(isLoadingPrivacy || isSavingPrivacy)
+                    }
+
+                    SettingsDivider()
+
+                    SettingsRow(
+                        symbol: "chart.bar.fill",
+                        title: "公开我的听歌排行",
+                        subtitle: "在个人主页展示常听歌曲排行与音乐品味标签"
+                    ) {
+                        Toggle("", isOn: Binding(
+                            get: { privacy.isMusicWallPublic },
+                            set: { val in
+                                privacy.isMusicWallPublic = val
+                                pushPrivacyUpdate()
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(isLoadingPrivacy || isSavingPrivacy)
+                    }
+
+                    SettingsDivider()
+
+                    SettingsRow(
+                        symbol: "arrow.triangle.2.circlepath",
+                        title: "抖音音乐与视频同步",
+                        subtitle: "同步你在抖音收藏与点赞的音乐视频到汽水音乐"
+                    ) {
+                        Toggle("", isOn: Binding(
+                            get: { privacy.isSyncDouyinEnabled },
+                            set: { val in
+                                privacy.isSyncDouyinEnabled = val
+                                pushPrivacyUpdate()
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(isLoadingPrivacy || isSavingPrivacy)
+                    }
+                }
+
+                SettingsCard(title: "黑名单管理（\(blockedItems.count)）") {
+                    if isLoadingBlocks && blockedItems.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView().controlSize(.small)
+                            Spacer()
+                        }
+                        .padding(.vertical, 22)
+                    } else if blockedItems.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.shield")
+                                .foregroundStyle(.secondary)
+                            Text("当前黑名单为空。可在歌曲评论右键菜单或用户主页拉黑打扰账号。")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 16)
+                    } else {
+                        ForEach(Array(blockedItems.enumerated()), id: \.element.id) { idx, item in
+                            if idx > 0 { SettingsDivider() }
+                            HStack(spacing: 12) {
+                                DesktopArtworkView(url: item.avatarURL, side: 36, cornerRadius: 18)
+                                    .frame(width: 36, height: 36)
+                                    .clipShape(.circle)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.displayName)
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .lineLimit(1)
+                                    Text(item.itemType == "artist" ? "已拉黑音乐人" : "已拉黑用户")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                Button("解除拉黑") {
+                                    Task { await unblock(item) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                        }
+
+                        if blockHasMore {
+                            SettingsDivider()
+                            Button {
+                                Task { await loadMoreBlocks() }
+                            } label: {
+                                Text(isLoadingBlocks ? "加载中…" : "加载更多")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(MusicTint.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoadingBlocks)
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .navigationTitle("隐私与黑名单")
+        .task {
+            await loadInitialData()
+        }
+    }
+
+    private func loadInitialData() async {
+        isLoadingPrivacy = true
+        isLoadingBlocks = true
+        async let privTask = try? accountService.getPrivacySetting()
+        async let blkTask = try? accountService.getBlockUserList(cursor: "", count: 50)
+        let (fetchedPriv, fetchedBlk) = await (privTask, blkTask)
+        if let fetchedPriv {
+            privacy = fetchedPriv
+        }
+        if let fetchedBlk {
+            blockedItems = fetchedBlk.items
+            blockCursor = fetchedBlk.nextCursor
+            blockHasMore = fetchedBlk.hasMore
+        }
+        isLoadingPrivacy = false
+        isLoadingBlocks = false
+    }
+
+    private func loadMoreBlocks() async {
+        guard blockHasMore, !isLoadingBlocks else { return }
+        isLoadingBlocks = true
+        defer { isLoadingBlocks = false }
+        guard let resp = try? await accountService.getBlockUserList(cursor: blockCursor, count: 50) else { return }
+        let existing = Set(blockedItems.map(\.id))
+        blockedItems.append(contentsOf: resp.items.filter { !existing.contains($0.id) })
+        blockCursor = resp.nextCursor
+        blockHasMore = resp.hasMore
+    }
+
+    private func pushPrivacyUpdate() {
+        let snapshot = privacy
+        isSavingPrivacy = true
+        Task {
+            defer { isSavingPrivacy = false }
+            do {
+                try await accountService.updatePrivacySetting(snapshot)
+                catalog.showToast("隐私设置已同步至云端")
+            } catch {
+                catalog.showToast("保存隐私设置失败，请稍后重试")
+            }
+        }
+    }
+
+    private func unblock(_ item: QishuiBlockItem) async {
+        let targetID = item.targetID
+        guard !targetID.isEmpty else { return }
+        blockedItems.removeAll { $0.id == item.id }
+        await catalog.setAccountBlocked(
+            id: targetID,
+            itemType: item.itemType,
+            name: item.displayName,
+            blocked: false
+        )
     }
 }

@@ -110,39 +110,100 @@ public final class QishuiAccountService: Sendable {
         ) as QishuiEmptyResponse
     }
 
-    /// `GET /luna/pc/users/{user_id}/following` — returns followed artists and users (`scene = 1` Luna).
-    public func getFollowingList(userID: String, cursor: String = "", count: Int = 50) async throws -> QishuiFollowListResponse {
+    /// `GET /luna/pc/users/{user_id}/following` — returns followed artists and users (`scene`: `1` = 汽水, `2` = 抖音).
+    public func getFollowingList(
+        userID: String,
+        cursor: String = "",
+        count: Int = 50,
+        scene: Int = 1
+    ) async throws -> QishuiFollowListResponse {
         try await client.get(
             "/luna/pc/users/\(userID)/following",
             query: [
                 "cursor": cursor,
                 "count": String(count),
-                "scene": "1"
+                "scene": String(scene)
             ]
         )
     }
 
-    /// `GET /luna/pc/users/{user_id}/follower` — returns followers (`scene = 1` Luna).
-    public func getFollowerList(userID: String, cursor: String = "", count: Int = 50) async throws -> QishuiFollowListResponse {
+    /// `GET /luna/pc/users/{user_id}/follower` — returns followers (`scene`: `1` = 汽水, `2` = 抖音).
+    public func getFollowerList(
+        userID: String,
+        cursor: String = "",
+        count: Int = 50,
+        scene: Int = 1
+    ) async throws -> QishuiFollowListResponse {
         try await client.get(
             "/luna/pc/users/\(userID)/follower",
             query: [
                 "cursor": cursor,
                 "count": String(count),
-                "scene": "1"
+                "scene": String(scene)
             ]
         )
     }
 
     /// `POST /luna/pc/me/recently-played-media` — records a song or video play on the Qishui cloud account.
     public func appendRecentlyPlayed(trackID: String, mediaType: String = "track") async throws {
-        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv") ? "video" : "track"
+        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv" || mediaType == "video") ? "video" : "track"
         let body: [String: Any] = [
             "media": [
                 ["id": trackID, "type": normalizedType]
             ]
         ]
         _ = try await client.postDictionary("/luna/pc/me/recently-played-media", body: body) as QishuiEmptyResponse
+    }
+
+    /// `GET /luna/me/music_wall` — returns the signed-in user's top ranked tracks, music taste tags, and optional listen duration.
+    public func getMusicWall() async throws -> QishuiMusicWallResponse {
+        try await client.get("/luna/me/music_wall")
+    }
+
+    /// `GET /luna/pc/me/block/list` — fetches blocked users and artists (`GetBlockUserList`).
+    public func getBlockUserList(cursor: String = "", count: Int = 50) async throws -> QishuiBlockListResponse {
+        try await client.get(
+            "/luna/pc/me/block/list",
+            query: [
+                "cursor": cursor,
+                "count": String(count)
+            ]
+        )
+    }
+
+    /// `POST /luna/pc/me/block_v2` or `/luna/pc/me/block_v2/cancel` — blocks or unblocks a user or artist (`CommitBlockV2` / `CancelBlockV2`).
+    public func setBlocked(id: String, itemType: String = "user", blocked: Bool) async throws {
+        guard !id.isEmpty else { return }
+        let path = blocked ? "/luna/pc/me/block_v2" : "/luna/pc/me/block_v2/cancel"
+        let normalizedType = itemType == "artist" ? "artist" : "user"
+        let body: [String: Any] = [
+            "block_items": [
+                [
+                    "id": id,
+                    "item_type": normalizedType
+                ]
+            ]
+        ]
+        _ = try await client.postDictionary(path, body: body) as QishuiEmptyResponse
+    }
+
+    /// `GET /luna/pc/me/privacy/setting` — reads cloud privacy visibility toggles (`SettingPrivacyMenu`).
+    public func getPrivacySetting() async throws -> QishuiPrivacySetting {
+        let resp: QishuiPrivacySettingResponse = try await client.get("/luna/pc/me/privacy/setting")
+        return resp.privacySetting ?? QishuiPrivacySetting()
+    }
+
+    /// `POST /luna/pc/user/me/privacy/setting` — updates cloud privacy visibility toggles.
+    public func updatePrivacySetting(_ setting: QishuiPrivacySetting) async throws {
+        let body: [String: Any] = [
+            "follow_info_visibility": setting.followInfoVisibility,
+            "my_favorite_visibility": setting.myFavoriteVisibility,
+            "music_wall_visibility": setting.musicWallVisibility,
+            "sync_video_to_luna": setting.syncVideoToLuna,
+            "playlist_album_visibility": setting.playlistAlbumVisibility,
+            "created_playlist_visibility": setting.createdPlaylistVisibility
+        ]
+        _ = try await client.postDictionary("/luna/pc/user/me/privacy/setting", body: body) as QishuiEmptyResponse
     }
 }
 

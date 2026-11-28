@@ -14,6 +14,9 @@ struct DesktopTrackRow: View {
     var showsArtwork = false
     var source: String?
     var displayNumber: String?
+    var isPicking = false
+    var isSelected = false
+    var onToggleSelect: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
     var removeLabel: String = "从歌单移除"
 
@@ -29,24 +32,36 @@ struct DesktopTrackRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                player.play(track, in: tracks)
-            } label: {
-                ZStack {
-                    if isHovered || isCurrent {
-                        Image(systemName: isCurrent && player.isPlaying ? "waveform" : "play.fill")
-                            .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
-                    } else {
-                        Text(displayNumber ?? (index + 1).formatted())
-                            .foregroundStyle(.secondary)
-                    }
+            if isPicking {
+                Button {
+                    onToggleSelect?()
+                } label: {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isSelected ? MusicTint.accent : Color.secondary)
+                        .frame(width: 24)
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 24)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    player.play(track, in: tracks)
+                } label: {
+                    ZStack {
+                        if isHovered || isCurrent {
+                            Image(systemName: isCurrent && player.isPlaying ? "waveform" : "play.fill")
+                                .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+                        } else {
+                            Text(displayNumber ?? (index + 1).formatted())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 24)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+                }
+                .buttonStyle(.plain)
+                .help(localized("播放《%@》", track.displayTitle))
             }
-            .buttonStyle(.plain)
-            .help(localized("播放《%@》", track.displayTitle))
 
             if showsArtwork {
                 DesktopArtworkView(track: track, side: 42, cornerRadius: 6)
@@ -128,13 +143,26 @@ struct DesktopTrackRow: View {
         .padding(.horizontal, 12)
         .frame(minHeight: showsArtwork ? 54 : 46)
         .background(
-            isHovered ? Color.primary.opacity(0.045) : Color.clear,
+            isSelected
+                ? MusicTint.accent.opacity(0.085)
+                : (isHovered ? Color.primary.opacity(0.045) : Color.clear),
             in: .rect(cornerRadius: 8)
         )
         .contentShape(.rect)
         .onTapGesture(count: 2) {
-            player.play(track, in: tracks)
+            if isPicking {
+                onToggleSelect?()
+            } else {
+                player.play(track, in: tracks)
+            }
         }
+        .simultaneousGesture(
+            TapGesture(count: 1).onEnded {
+                if isPicking {
+                    onToggleSelect?()
+                }
+            }
+        )
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
         .contextMenu { rowMenuContent }

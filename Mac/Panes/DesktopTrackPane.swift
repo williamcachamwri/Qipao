@@ -27,6 +27,8 @@ struct DesktopTrackPane: View {
     @State private var filterQuery = ""
     @State private var confirmsDestructive = false
     @State private var isDropTargeted = false
+    @State private var isPicking = false
+    @State private var selectedIDs = Set<String>()
 
     private static let coverWarm = 40
     private static let rowArtworkSide: CGFloat = 42
@@ -64,6 +66,24 @@ struct DesktopTrackPane: View {
                         if tracks.count >= 8 {
                             DesktopInlineTrackFilterField(query: $filterQuery)
                         }
+                    }
+
+                    if isPicking && !tracks.isEmpty {
+                        DesktopBatchPickbar(
+                            allTracks: filteredTracks.isEmpty ? tracks : filteredTracks,
+                            selectedIDs: $selectedIDs,
+                            removeTitle: onRemove != nil ? removeMenuLabel : nil,
+                            onBatchRemove: onRemove.map { removeFn in
+                                { items in
+                                    for item in items { removeFn(item) }
+                                }
+                            },
+                            onExit: {
+                                isPicking = false
+                                selectedIDs.removeAll()
+                            }
+                        )
+                        .padding(.top, 6)
                     }
                 }
 
@@ -125,6 +145,15 @@ struct DesktopTrackPane: View {
                     index: offset,
                     tracks: shown,
                     showsArtwork: true,
+                    isPicking: isPicking,
+                    isSelected: selectedIDs.contains(track.uniqueId),
+                    onToggleSelect: {
+                        if selectedIDs.contains(track.uniqueId) {
+                            selectedIDs.remove(track.uniqueId)
+                        } else {
+                            selectedIDs.insert(track.uniqueId)
+                        }
+                    },
                     onRemove: onRemove,
                     removeLabel: removeMenuLabel
                 )
@@ -162,6 +191,14 @@ struct DesktopTrackPane: View {
                     player.play(first, in: list)
                 } label: {
                     Label("随机播放", systemImage: "shuffle")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    isPicking.toggle()
+                    if !isPicking { selectedIDs.removeAll() }
+                } label: {
+                    Label(isPicking ? "退出批量" : "批量操作", systemImage: "checkmark.circle")
                 }
                 .buttonStyle(.bordered)
 
@@ -281,5 +318,145 @@ enum DesktopPanes {
 
     static func localPlaylist(_ model: DesktopAppModel, id: Int64) -> [any Playable] {
         model.library.tracks(in: id)
+    }
+}
+
+// MARK: - Shared Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
+
+struct DesktopBatchPickbar: View {
+    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+
+    let allTracks: [any Playable]
+    @Binding var selectedIDs: Set<String>
+    var removeTitle: String? = nil
+    var onBatchRemove: (([any Playable]) -> Void)? = nil
+    let onExit: () -> Void
+
+    private var selectedTracks: [any Playable] {
+        allTracks.filter { selectedIDs.contains($0.uniqueId) }
+    }
+
+    private var isAllSelected: Bool {
+        !allTracks.isEmpty && allTracks.allSatisfy { selectedIDs.contains($0.uniqueId) }
+    }
+
+    var body: some View {
+        let picked = selectedTracks
+        let editableCloud = catalog.editableCloudPlaylists(myUserID: session.profile?.id)
+
+        HStack(spacing: 10) {
+            Button {
+                if isAllSelected {
+                    selectedIDs.removeAll()
+                } else {
+                    for t in allTracks { selectedIDs.insert(t.uniqueId) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isAllSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isAllSelected ? MusicTint.accent : Color.secondary)
+                    Text(isAllSelected ? "取消全选" : "全选")
+                }
+                .font(.system(size: 12.5, weight: .medium))
+            }
+            .buttonStyle(.plain)
+
+            Text("已选 \(picked.count) 首")
+                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+
+            Divider().frame(height: 14)
+
+            Button {
+                guard let first = picked.first else { return }
+                player.play(first, in: picked)
+            } label: {
+                Label("播放选中", systemImage: "play.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MusicTint.accent)
+            .disabled(picked.isEmpty)
+
+            Menu {
+                if !editableCloud.isEmpty {
+                    Section("汽水云端歌单") {
+                        ForEach(editableCloud) { pl in
+                            Button(pl.title) {
+                                let items = picked
+                                Task { await catalog.appendTracksBatch(items, toCloudPlaylist: pl.id) }
+                                onExit()
+                            }
+                        }
+                    }
+                }
+                if !library.playlists.isEmpty {
+                    Section("本机歌单") {
+                        ForEach(library.playlists) { local in
+                            Button(local.name) {
+                                for item in picked {
+                                    library.add(item, to: local.id)
+                                }
+                                catalog.showToast("已将 \(picked.count) 首歌曲添加到「\(local.name)」")
+                                onExit()
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("添加到歌单", systemImage: "text.badge.plus")
+            }
+            .menuStyle(.borderedButton)
+            .disabled(picked.isEmpty || (editableCloud.isEmpty && library.playlists.isEmpty))
+
+            Button {
+                let downloadable = picked.filter { !$0.isDownloaded && !$0.uniqueId.hasPrefix("local:") }
+                guard !downloadable.isEmpty else {
+                    catalog.showToast("所选歌曲均已下载")
+                    return
+                }
+                catalog.showToast("已开始后台下载 \(downloadable.count) 首歌曲")
+                let sound = player
+                Task {
+                    for item in downloadable {
+                        await sound.download(item)
+                    }
+                    catalog.showToast("已完成 \(downloadable.count) 首歌曲下载")
+                }
+                onExit()
+            } label: {
+                Label("批量下载", systemImage: "arrow.down.circle")
+            }
+            .buttonStyle(.bordered)
+            .disabled(picked.isEmpty)
+
+            if let removeTitle, let onBatchRemove {
+                Button(role: .destructive) {
+                    let items = picked
+                    onBatchRemove(items)
+                    selectedIDs.removeAll()
+                } label: {
+                    Label(removeTitle, systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+                .disabled(picked.isEmpty)
+            }
+
+            Spacer()
+
+            Button("完成", action: onExit)
+                .buttonStyle(.bordered)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        }
     }
 }
