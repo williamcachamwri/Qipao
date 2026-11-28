@@ -661,20 +661,6 @@ struct DesktopNowPlayingOverflowMenu: View {
                     }
                 }
                 Divider()
-                Menu(tr("歌词字号")) {
-                    ForEach([18, 22, 26, 30, 34, 40], id: \.self) { pt in
-                        Button {
-                            Lyrics.settings.lyricsFontSize = Double(pt)
-                        } label: {
-                            HStack {
-                                Text(pt == 26 ? tr("\(pt) pt（标准）") : "\(pt) pt")
-                                if Int(Lyrics.settings.lyricsFontSize.rounded()) == pt {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
                 Toggle(tr("黑胶唱机模式"), isOn: Binding(
                     get: { player.isVinylTurntableMode },
                     set: { player.isVinylTurntableMode = $0 }
@@ -752,12 +738,13 @@ struct DesktopNowPlayingOverflowMenu: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13 * elementScale, weight: .semibold))
+                .foregroundStyle(.white)
                 .frame(width: 28 * elementScale, height: 28 * elementScale)
                 .contentShape(.circle)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .frame(width: 28 * elementScale, height: 28 * elementScale)
         .tint(.white)
         .foregroundStyle(.white)
         .modifier(DesktopNowPlayingCircularGlass())

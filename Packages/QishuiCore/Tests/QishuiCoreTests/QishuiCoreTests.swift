@@ -287,4 +287,69 @@ struct QishuiCoreTests {
         #expect(custom.pathExtension == "mp4")
         #expect(custom.absoluteString.contains("749102938471"))
     }
+
+    @Test("External Playlist Parser extracts URLs, plain text, and live Spotify, NetEase, Apple Music, and QQ Music playlists")
+    func externalPlaylistParserVerification() async {
+        // 1. URL ID extractors (including hash fragments & regional paths)
+        let spKindID = QishuiExternalPlaylistParser.extractSpotifyKindAndID(
+            from: "https://open.spotify.com/intl-vi/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc123"
+        )
+        #expect(spKindID?.kind == "playlist")
+        #expect(spKindID?.id == "37i9dQZF1DXcBWIGoYBM5M")
+
+        let neID = QishuiExternalPlaylistParser.extractNeteaseID(
+            from: "分享歌单 https://music.163.com/#/playlist?id=3778678&userid=1"
+        )
+        #expect(neID == "3778678")
+
+        let qqID = QishuiExternalPlaylistParser.extractQQMusicDissID(
+            from: "https://y.qq.com/n/ryqq/playlist/7382629476"
+        )
+        #expect(qqID == "7382629476")
+
+        // 2. Plain text tracklist parser
+        let plain = QishuiExternalPlaylistParser.parsePlainTextTracklist("""
+        1. 晴天 - 周杰伦 04:29
+        02 - Midnight City — M83
+        《富士山下》 / 陈奕迅
+        """)
+        #expect(plain.count == 3)
+        #expect(plain[0] == QishuiParsedSeedTrack(title: "晴天", artist: "周杰伦"))
+        #expect(plain[1] == QishuiParsedSeedTrack(title: "Midnight City", artist: "M83"))
+        #expect(plain[2] == QishuiParsedSeedTrack(title: "富士山下", artist: "陈奕迅"))
+
+        // 3. Live Spotify Playlist extraction (`open.spotify.com/playlist/...`)
+        let spotifyLive = await QishuiExternalPlaylistParser.extract(
+            from: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=test"
+        )
+        #expect((spotifyLive.suggestedTitle?.isEmpty ?? true) == false)
+        #expect(spotifyLive.seeds.count >= 25)
+        #expect(spotifyLive.seeds.first?.title.isEmpty == false)
+        #expect(spotifyLive.seeds.first?.artist.isEmpty == false)
+
+        // 4. Live NetEase Cloud Music Playlist extraction (`music.163.com/#/playlist?id=...`)
+        let neteaseLive = await QishuiExternalPlaylistParser.extract(
+            from: "https://music.163.com/#/playlist?id=3778678"
+        )
+        #expect((neteaseLive.suggestedTitle?.isEmpty ?? true) == false)
+        #expect(neteaseLive.seeds.count >= 50)
+        #expect(neteaseLive.seeds.first?.title.isEmpty == false)
+        #expect(neteaseLive.seeds.first?.artist.isEmpty == false)
+
+        // 5. Live Apple Music Playlist extraction (`music.apple.com/.../playlist/...`)
+        let appleLive = await QishuiExternalPlaylistParser.extract(
+            from: "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
+        )
+        #expect(appleLive.seeds.count >= 25)
+        #expect(appleLive.seeds.first?.title.isEmpty == false)
+        #expect(appleLive.seeds.first?.artist.isEmpty == false)
+
+        // 6. Live QQ Music Playlist extraction (`y.qq.com/n/ryqq/playlist/...`)
+        let qqLive = await QishuiExternalPlaylistParser.extract(
+            from: "https://y.qq.com/n/ryqq/playlist/7382629476"
+        )
+        #expect((qqLive.suggestedTitle?.isEmpty ?? true) == false)
+        #expect(qqLive.seeds.count >= 10)
+        #expect(qqLive.seeds.first?.title.isEmpty == false)
+    }
 }

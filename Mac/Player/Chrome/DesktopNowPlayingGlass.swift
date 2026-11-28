@@ -20,15 +20,23 @@ struct DesktopNowPlayingGlassCapsule: ViewModifier {
 }
 
 struct DesktopNowPlayingCircularGlass: ViewModifier {
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .frame(width: 28, height: 28)
-            .foregroundStyle(.white)
-            .background(.white.opacity(0.12), in: .circle)
-            .overlay {
-                Circle()
-                    .stroke(.white.opacity(0.10), lineWidth: 0.5)
-            }
-            .contentShape(.circle)
+        if #available(macOS 26.0, *) {
+            content
+                .contentShape(.circle)
+                .glassEffect(
+                    .clear.interactive(),
+                    in: .circle
+                )
+        } else {
+            content
+                .overlay {
+                    Circle()
+                        .stroke(.white.opacity(0.32), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(.circle)
+        }
     }
 }

@@ -205,7 +205,7 @@ struct DesktopCommentsPane: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(comments) { comment in
+                    ForEach(Array(comments.enumerated()), id: \.element.id) { idx, comment in
                         VStack(alignment: .leading, spacing: 8) {
                             commentBlock(
                                 comment,
@@ -234,6 +234,11 @@ struct DesktopCommentsPane: View {
                                     .padding(.leading, 38)
                             }
                         }
+                        .onAppear {
+                            if hasMore, !isLoading, idx >= max(0, comments.count - 6) {
+                                Task { await loadMoreComments() }
+                            }
+                        }
 
                         Divider()
                             .overlay(
@@ -244,22 +249,18 @@ struct DesktopCommentsPane: View {
                     }
 
                     if hasMore {
-                        Button {
-                            Task { await loadMoreComments() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isLoading {
-                                    ProgressView().controlSize(.mini)
-                                }
-                                Text(tr(isLoading ? "加载中…" : "加载更多"))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(MusicTint.accent)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                                .controlSize(.small)
+                                .padding(.vertical, 8)
+                            Spacer()
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isLoading)
+                        .onAppear {
+                            if !isLoading {
+                                Task { await loadMoreComments() }
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -301,13 +302,18 @@ struct DesktopCommentsPane: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 24)
                     } else {
-                        ForEach(level2Replies) { reply in
+                        ForEach(Array(level2Replies.enumerated()), id: \.element.id) { idx, reply in
                             commentBlock(
                                 reply,
                                 parentComment: parent,
                                 replyTarget: reply,
                                 isIndented: true
                             )
+                            .onAppear {
+                                if level2HasMore, !isLoadingLevel2, idx >= max(0, level2Replies.count - 5) {
+                                    Task { await loadMoreReplies() }
+                                }
+                            }
 
                             Divider()
                                 .overlay(
@@ -318,22 +324,18 @@ struct DesktopCommentsPane: View {
                         }
 
                         if level2HasMore {
-                            Button {
-                                Task { await loadMoreReplies() }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if isLoadingLevel2 {
-                                        ProgressView().controlSize(.mini)
-                                    }
-                                    Text(tr(isLoadingLevel2 ? "加载中…" : "加载更多回复"))
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(MusicTint.accent)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+                            HStack {
+                                Spacer()
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .padding(.vertical, 8)
+                                Spacer()
                             }
-                            .buttonStyle(.plain)
-                            .disabled(isLoadingLevel2)
+                            .onAppear {
+                                if !isLoadingLevel2 {
+                                    Task { await loadMoreReplies() }
+                                }
+                            }
                         }
                     }
                 }
@@ -1043,15 +1045,17 @@ struct DesktopCommentsPane: View {
         let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
 
         isLoading = true
-        defer { isLoading = false }
         do {
             let resp = try await catalog.commentService.listComments(
                 trackID: track.uniqueId,
                 groupType: groupType,
-                count: 20,
+                count: 50,
                 sortType: sortMode.rawValue
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                isLoading = false
+                return
+            }
             let fetched = resp.comments ?? []
             comments = fetched
             Self.prefetchCommentMedia(fetched)
@@ -1065,7 +1069,16 @@ struct DesktopCommentsPane: View {
             } else {
                 promptPlaceholder = "说点什么…"
             }
+            isLoading = false
+
+            // Stream-fetch up to 3 additional pages immediately in background so rich comment threads are ready without waiting
+            var autoPages = 0
+            while hasMore, autoPages < 3, !Task.isCancelled, player.current?.uniqueId == track.uniqueId {
+                autoPages += 1
+                await loadMoreComments()
+            }
         } catch {
+            isLoading = false
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
@@ -1080,15 +1093,16 @@ struct DesktopCommentsPane: View {
             trackID: track.uniqueId,
             groupType: groupType,
             cursor: cursor,
-            count: 20,
+            count: 50,
             sortType: sortMode.rawValue
         ) else { return }
         let existing = Set(comments.map(\.id))
         let fresh = (resp.comments ?? []).filter { !existing.contains($0.id) }
         comments.append(contentsOf: fresh)
         Self.prefetchCommentMedia(fresh)
-        cursor = resp.cursor ?? ""
-        hasMore = resp.hasMore ?? false
+        let nextCur = resp.cursor ?? ""
+        hasMore = (resp.hasMore ?? false) && !fresh.isEmpty && nextCur != cursor
+        cursor = nextCur
     }
 
     private func openReplyThread(for parent: QishuiComment) async {
@@ -1100,7 +1114,6 @@ struct DesktopCommentsPane: View {
         level2Cursor = ""
         level2HasMore = false
         isLoadingLevel2 = true
-        defer { isLoadingLevel2 = false }
 
         do {
             let resp = try await catalog.commentService.listReplies(
@@ -1108,17 +1121,27 @@ struct DesktopCommentsPane: View {
                 trackID: track.uniqueId,
                 groupType: groupType,
                 cursor: "",
-                count: 20
+                count: 50
             )
-            guard activeReplyParent?.id == parent.id else { return }
+            guard activeReplyParent?.id == parent.id else {
+                isLoadingLevel2 = false
+                return
+            }
             if let fetched = resp.replyInfos, !fetched.isEmpty {
                 level2Replies = fetched
                 Self.prefetchCommentMedia(fetched)
             }
             level2Cursor = resp.cursor ?? ""
             level2HasMore = resp.hasMore ?? false
+            isLoadingLevel2 = false
+
+            var autoPages = 0
+            while level2HasMore, autoPages < 3, !Task.isCancelled, activeReplyParent?.id == parent.id {
+                autoPages += 1
+                await loadMoreReplies()
+            }
         } catch {
-            // Keep inline preview replies visible if network fails
+            isLoadingLevel2 = false
         }
     }
 
@@ -1135,14 +1158,15 @@ struct DesktopCommentsPane: View {
             trackID: track.uniqueId,
             groupType: groupType,
             cursor: level2Cursor,
-            count: 20
+            count: 50
         ) else { return }
         let existing = Set(level2Replies.map(\.id))
         let fresh = (resp.replyInfos ?? []).filter { !existing.contains($0.id) }
         level2Replies.append(contentsOf: fresh)
         Self.prefetchCommentMedia(fresh)
-        level2Cursor = resp.cursor ?? ""
-        level2HasMore = resp.hasMore ?? false
+        let nextCur = resp.cursor ?? ""
+        level2HasMore = (resp.hasMore ?? false) && !fresh.isEmpty && nextCur != level2Cursor
+        level2Cursor = nextCur
     }
 
     private func toggleDigg(
