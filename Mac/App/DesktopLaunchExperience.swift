@@ -13,6 +13,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var hasInspectedClipboard = false
+    @State private var hasCheckedUpdatesOnLaunch = false
     @State private var detectedTrackID: String?
     @State private var update: UpdateAlert?
 
@@ -20,6 +21,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
         content
             .task {
                 inspectClipboardIfNeeded()
+                await checkUpdatesSilentlyIfNeeded()
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
@@ -52,6 +54,15 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
             return
         }
         detectedTrackID = trackID
+    }
+
+    private func checkUpdatesSilentlyIfNeeded() async {
+        guard !hasCheckedUpdatesOnLaunch, AppUpdateSettings.checksOnLaunch else { return }
+        hasCheckedUpdatesOnLaunch = true
+        let current = AppVersion.displayName(AppVersion.current)
+        if let result = try? await AppUpdateService.check(currentVersion: current), result.hasUpdate {
+            update = .available(result, version: current)
+        }
     }
 
     private func playDetectedTrack() {

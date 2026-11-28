@@ -6,13 +6,25 @@ struct UpdateAlert: Identifiable, Equatable {
     let title: String
     let message: String
     let releaseURL: URL?
+    let downloadURL: URL?
 
     static func available(_ result: AppUpdateResult, version: String) -> UpdateAlert {
-        UpdateAlert(
+        let baseMessage = localized(
+            "当前版本 %@，最新版本 %@。可前往发布页查看更新详情。",
+            version,
+            AppVersion.displayName(result.latestVersion)
+        )
+        let fullMessage: String
+        if let notes = result.releaseNotes, !notes.isEmpty {
+            fullMessage = "\(baseMessage)\n\n\(notes)"
+        } else {
+            fullMessage = baseMessage
+        }
+        return UpdateAlert(
             title: tr("发现新版本"),
-            message: localized("当前版本 %@，最新版本 %@。可前往发布页查看更新详情。",
-                               version, AppVersion.displayName(result.latestVersion)),
-            releaseURL: result.releaseURL
+            message: fullMessage,
+            releaseURL: result.releaseURL,
+            downloadURL: result.downloadURL
         )
     }
 
@@ -20,15 +32,17 @@ struct UpdateAlert: Identifiable, Equatable {
         UpdateAlert(
             title: tr("已是最新版本"),
             message: localized("当前版本 %@ 已是最新。", version),
-            releaseURL: nil
+            releaseURL: nil,
+            downloadURL: nil
         )
     }
 
     static func failed(_ error: Error) -> UpdateAlert {
         UpdateAlert(
             title: tr("检查更新失败"),
-            message: (error as? AppUpdateError).map(\.message) ?? "\(error)",
-            releaseURL: nil
+            message: (error as? AppUpdateError).map(\.message) ?? error.localizedDescription,
+            releaseURL: nil,
+            downloadURL: nil
         )
     }
 }
@@ -46,6 +60,9 @@ private struct UpdateAlertModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.alert(alert?.title ?? "",
                       isPresented: presented, presenting: alert) { shown in
+            if let direct = shown.downloadURL {
+                Button(tr("下载更新包")) { openURL(direct) }
+            }
             if let url = shown.releaseURL {
                 Button(tr("前往发布页")) { openURL(url) }
                 Button(tr("稍后再说"), role: .cancel) {}

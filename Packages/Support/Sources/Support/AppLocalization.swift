@@ -1655,6 +1655,14 @@ public enum QishuiL10n {
         "点击重置默认字号（26pt）": ("點擊重置預設字級（26pt）", "Reset Lyrics Size (26pt)"),
         "播放页歌词字号": ("播放頁歌詞字級", "Now Playing Lyrics Size"),
         "桌面悬浮歌词字号": ("桌面懸浮歌詞字級", "Desktop Floating Lyrics Size"),
-        "分享了图片": ("分享了圖片", "shared a photo")
+        "分享了图片": ("分享了圖片", "shared a photo"),
+        "返回": ("返回", "Back"),
+        "返回（⌘[）": ("返回（⌘[）", "Back (⌘[)"),
+        "软件更新": ("軟體更新", "Software Update"),
+        "检查更新…": ("檢查更新…", "Check for Updates…"),
+        "通过无证书 Sparkle Appcast 与 GitHub Releases 检测新版本": ("透過無憑證 Sparkle Appcast 與 GitHub Releases 偵測新版本", "Checks for new releases via keyless Sparkle Appcast and GitHub Releases"),
+        "启动时自动检查更新": ("啟動時自動檢查更新", "Automatically check for updates on launch"),
+        "Sparkle Appcast 订阅源": ("Sparkle Appcast 訂閱源", "Sparkle Appcast Feed"),
+        "下载更新包": ("下載更新套件", "Download Update")
     ]
 }

@@ -23,12 +23,18 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSHasLocalizedDisplayName</key>
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Qipao uses your microphone only when you start Song Recognition to identify music playing nearby.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableInstallerLauncherService</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/williamcachamwri/Qipao/main/appcast.xml</string>
 </dict>
 </plist>

@@ -3,13 +3,16 @@ import TelegramDesignSystem
 
 struct DesktopAboutSection: View {
     @Environment(\.openURL) private var openURL
+    @State private var isCheckingUpdates = false
+    @State private var checksOnLaunch = AppUpdateSettings.checksOnLaunch
+    @State private var updateAlert: UpdateAlert?
 
     private var version: String { AppVersion.displayName(AppVersion.current) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
             HStack(alignment: .center, spacing: 18) {
-                DoniLogo(side: 60)
+                QipaoLogo(side: 60)
                     .overlay {
                         RoundedRectangle(cornerRadius: 60 * 0.225, style: .continuous)
                             .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
@@ -30,6 +33,52 @@ struct DesktopAboutSection: View {
                 }
 
                 Spacer(minLength: 0)
+            }
+
+            SettingsSection(title: "软件更新") {
+                SettingsRow(
+                    title: "检查更新…",
+                    subtitle: "通过无证书 Sparkle Appcast 与 GitHub Releases 检测新版本",
+                    action: { triggerUpdateCheck() }
+                ) {
+                    if isCheckingUpdates {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text("v\(version)")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "启动时自动检查更新"
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { checksOnLaunch },
+                        set: { newValue in
+                            checksOnLaunch = newValue
+                            AppUpdateSettings.checksOnLaunch = newValue
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    title: "Sparkle Appcast 订阅源",
+                    subtitle: "appcast.xml",
+                    action: { openURL(AppUpdateService.appcastURL) }
+                ) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
             }
 
             SettingsSection(title: "原生技术架构") {
@@ -68,6 +117,29 @@ struct DesktopAboutSection: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
+            }
+        }
+        .updateAlert($updateAlert)
+        .onReceive(NotificationCenter.default.publisher(for: .qipaoTriggerUpdateCheck)) { _ in
+            triggerUpdateCheck()
+        }
+    }
+
+    private func triggerUpdateCheck() {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        let current = version
+        Task {
+            defer { isCheckingUpdates = false }
+            do {
+                let result = try await AppUpdateService.check(currentVersion: current)
+                if result.hasUpdate {
+                    updateAlert = .available(result, version: current)
+                } else {
+                    updateAlert = .current(version: current)
+                }
+            } catch {
+                updateAlert = .failed(error)
             }
         }
     }
