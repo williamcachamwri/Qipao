@@ -4,10 +4,11 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - 1. Physical 33⅓ RPM Vinyl Turntable & Articulated Tonearm (`黑胶唱机模式`)
+// MARK: - 1. Photorealistic 180g Audiophile 33⅓ RPM Vinyl Turntable & S-Curve Gimbal Tonearm (`黑胶唱机模式`)
 
-/// Physical 33⅓ RPM micro-groove vinyl turntable with world-space specular lighting,
-/// phase-continuous rotation (never snaps to `0°` on pause), and groove-tracking metallic tonearm.
+/// Tactile 180g micro-groove vinyl turntable with machined outer sub-platter, 4-band LP track modulation rings,
+/// deadwax run-out area, world-space dual-fan anisotropic specular reflections, embossed paper label stamper ring,
+/// 3D stainless spindle, and a precision S-curve tubular metallic gimbal tonearm.
 struct DesktopVinylTurntableView: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,163 +23,333 @@ struct DesktopVinylTurntableView: View {
     /// 33⅓ RPM = `0.5555...` rev/s = `200°/s`.
     private static let degreesPerSecond: Double = 200.0
 
+    /// Realistic concentric groove radii (`0.456..0.956`) grouped into 4 LP song bands with subtle dead-space gaps.
+    private static let grooveRadii: [(ratio: CGFloat, opacity: Double, width: CGFloat)] = [
+        // Outer lead-in & Track 1
+        (0.956, 0.13, 0.70), (0.938, 0.055, 0.45), (0.920, 0.075, 0.50), (0.902, 0.048, 0.45), (0.884, 0.085, 0.55),
+        // Band gap 1 -> Track 2
+        (0.854, 0.095, 0.60), (0.836, 0.052, 0.45), (0.818, 0.078, 0.50), (0.800, 0.045, 0.45), (0.782, 0.072, 0.50),
+        // Band gap 2 -> Track 3
+        (0.750, 0.105, 0.60), (0.732, 0.055, 0.45), (0.714, 0.080, 0.50), (0.696, 0.048, 0.45), (0.678, 0.070, 0.50),
+        // Band gap 3 -> Track 4
+        (0.646, 0.090, 0.55), (0.626, 0.052, 0.45), (0.606, 0.076, 0.50), (0.586, 0.046, 0.45), (0.566, 0.068, 0.50),
+        (0.546, 0.050, 0.45), (0.526, 0.082, 0.55),
+        // Run-out deadwax lock groove
+        (0.456, 0.115, 0.65)
+    ]
+
     private var playbackProgress: Double {
         guard player.duration > 1 else { return 0 }
         return min(max(player.clock.elapsed / player.duration, 0), 1)
     }
 
-    /// Tonearm angle around top-right gimbal: `2°` on rest when paused; `19.5° -> 27°` tracking outer-to-inner groove when playing.
+    /// Tonearm rotation around top-right gimbal: parked at `0.5°` on rest when paused; `18.5° -> 26.8°` tracking outer-to-inner groove when playing.
     private var tonearmDegrees: Double {
-        guard isPlaying else { return 2.0 }
-        return 19.5 + (playbackProgress * 7.5)
+        guard isPlaying else { return 0.5 }
+        return 18.5 + (playbackProgress * 8.3)
     }
 
     var body: some View {
-        let discSide = stageSide * 0.90
-        let labelSide = discSide * 0.44
+        let platterSide = stageSide * 0.915
+        let discSide = platterSide * 0.962
+        let deadwaxSide = discSide * 0.445
+        let labelSide = discSide * 0.368
+        let platterCenterOffset = CGSize(
+            width: (stageSide - platterSide) * 0.28,
+            height: (stageSide - platterSide) * 0.54
+        )
 
         ZStack(alignment: .topLeading) {
-            // Plinth soft ambient shadow
-            Circle()
-                .fill(.black.opacity(isPlaying ? 0.46 : 0.28))
-                .frame(width: discSide, height: discSide)
-                .blur(radius: 20)
-                .offset(x: (stageSide - discSide) * 0.36, y: (stageSide - discSide) * 0.56 + 10)
+            // 1. Deep multi-stage physical elevation & contact shadows
+            ZStack {
+                Circle()
+                    .fill(.black.opacity(isPlaying ? 0.52 : 0.38))
+                    .frame(width: platterSide * 0.98, height: platterSide * 0.98)
+                    .blur(radius: 26)
+                    .offset(y: 16)
 
-            // Rotating Vinyl Platter + Center Album Label
+                Circle()
+                    .fill(.black.opacity(0.44))
+                    .frame(width: platterSide * 0.99, height: platterSide * 0.99)
+                    .blur(radius: 7)
+                    .offset(y: 4)
+            }
+            .frame(width: platterSide, height: platterSide)
+            .offset(platterCenterOffset)
+            .allowsHitTesting(false)
+
+            // 2. Machined Audiophile Sub-Platter + Spinning 180g Vinyl Record
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || reduceMotion)) { context in
                 let liveDegrees = currentDegrees(at: context.date)
 
                 ZStack {
-                    // 1. Matte obsidian vinyl base (fixed world-space gradient + machined rim)
+                    // 2A. Smoked gunmetal + diamond-chamfered aluminum outer platter lip
                     Circle()
                         .fill(
-                            RadialGradient(
+                            LinearGradient(
                                 colors: [
-                                    Color(white: 0.13),
-                                    Color(white: 0.065),
-                                    Color(white: 0.095),
-                                    Color(white: 0.045)
+                                    Color(white: 0.26),
+                                    Color(white: 0.09),
+                                    Color(white: 0.19),
+                                    Color(white: 0.06)
                                 ],
-                                center: .center,
-                                startRadius: labelSide * 0.48,
-                                endRadius: discSide * 0.5
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
                         )
-
-                    // 2. World-space dual-lobe studio light reflection across micro-grooves
-                    Circle()
-                        .fill(
-                            AngularGradient(
-                                stops: [
-                                    .init(color: .white.opacity(0.00), location: 0.00),
-                                    .init(color: .white.opacity(0.11), location: 0.11),
-                                    .init(color: .white.opacity(0.01), location: 0.22),
-                                    .init(color: .white.opacity(0.00), location: 0.50),
-                                    .init(color: .white.opacity(0.10), location: 0.61),
-                                    .init(color: .white.opacity(0.01), location: 0.72),
-                                    .init(color: .white.opacity(0.00), location: 1.00)
-                                ],
-                                center: .center,
-                                angle: .degrees(-32)
-                            )
-                        )
-                        .mask {
-                            Circle()
-                                .inset(by: discSide * 0.03)
-                        }
-
-                    // 3. Concentric machined micro-groove hairlines
-                    ForEach([0.54, 0.61, 0.68, 0.75, 0.82, 0.89, 0.95], id: \.self) { ratio in
-                        Circle()
-                            .strokeBorder(
-                                .white.opacity(ratio == 0.75 ? 0.095 : 0.055),
-                                lineWidth: 0.55
-                            )
-                            .frame(width: discSide * ratio, height: discSide * ratio)
-                    }
-
-                    // 4. Subtle rotating vinyl surface grain & center album artwork
-                    ZStack {
-                        Circle()
-                            .strokeBorder(
-                                AngularGradient(
-                                    colors: [
-                                        .white.opacity(0.06),
-                                        .clear,
-                                        .white.opacity(0.04),
-                                        .clear
-                                    ],
-                                    center: .center
-                                ),
-                                lineWidth: discSide * 0.20
-                            )
-                            .frame(width: discSide * 0.84, height: discSide * 0.84)
-
-                        Circle()
-                            .fill(Color(white: 0.08))
-                            .frame(width: labelSide + 10, height: labelSide + 10)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.6)
-                            }
-
-                        Group {
-                            if let track {
-                                DesktopArtworkView(track: track, side: labelSide, cornerRadius: labelSide * 0.5)
-                            } else {
-                                Circle().fill(Color.white.opacity(0.08))
-                            }
-                        }
-                        .frame(width: labelSide, height: labelSide)
-                        .clipShape(.circle)
                         .overlay {
                             Circle()
-                                .strokeBorder(.white.opacity(0.18), lineWidth: 0.65)
+                                .strokeBorder(
+                                    AngularGradient(
+                                        stops: [
+                                            .init(color: .white.opacity(0.38), location: 0.00),
+                                            .init(color: .white.opacity(0.08), location: 0.18),
+                                            .init(color: .white.opacity(0.28), location: 0.38),
+                                            .init(color: .white.opacity(0.05), location: 0.62),
+                                            .init(color: .white.opacity(0.34), location: 0.84),
+                                            .init(color: .white.opacity(0.38), location: 1.00)
+                                        ],
+                                        center: .center
+                                    ),
+                                    lineWidth: 1.4
+                                )
                         }
-                    }
-                    .rotationEffect(.degrees(liveDegrees))
+                        .overlay {
+                            Circle()
+                                .inset(by: (platterSide - discSide) * 0.48)
+                                .strokeBorder(.black.opacity(0.75), lineWidth: 1.5)
+                        }
 
-                    // 5. Fixed machined stainless center spindle
+                    // 2B. 180g Pressed Virgin Black PVC Vinyl Base
                     ZStack {
                         Circle()
                             .fill(
-                                LinearGradient(
-                                    colors: [Color(white: 0.86), Color(white: 0.42)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+                                RadialGradient(
+                                    stops: [
+                                        .init(color: Color(red: 0.035, green: 0.036, blue: 0.040), location: 0.00),
+                                        .init(color: Color(red: 0.045, green: 0.046, blue: 0.052), location: 0.42),
+                                        .init(color: Color(red: 0.082, green: 0.084, blue: 0.092), location: 0.68),
+                                        .init(color: Color(red: 0.052, green: 0.054, blue: 0.060), location: 0.90),
+                                        .init(color: Color(red: 0.024, green: 0.025, blue: 0.030), location: 1.00)
+                                    ],
+                                    center: .center,
+                                    startRadius: labelSide * 0.45,
+                                    endRadius: discSide * 0.50
                                 )
                             )
-                            .frame(width: 11, height: 11)
-                            .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
 
+                        // Rotating groove modulation shimmer + center pressed paper label
+                        ZStack {
+                            Circle()
+                                .strokeBorder(
+                                    AngularGradient(
+                                        stops: [
+                                            .init(color: .white.opacity(0.055), location: 0.00),
+                                            .init(color: .clear, location: 0.16),
+                                            .init(color: .white.opacity(0.035), location: 0.34),
+                                            .init(color: .clear, location: 0.52),
+                                            .init(color: .white.opacity(0.050), location: 0.72),
+                                            .init(color: .clear, location: 0.88),
+                                            .init(color: .white.opacity(0.055), location: 1.00)
+                                        ],
+                                        center: .center
+                                    ),
+                                    lineWidth: discSide * 0.25
+                                )
+                                .frame(width: discSide * 0.72, height: discSide * 0.72)
+
+                            ForEach(Array(Self.grooveRadii.enumerated()), id: \.offset) { _, g in
+                                Circle()
+                                    .strokeBorder(.white.opacity(g.opacity), lineWidth: g.width)
+                                    .frame(width: discSide * g.ratio, height: discSide * g.ratio)
+                            }
+
+                            // Smooth ungrooved inner deadwax run-out collar
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [
+                                            Color(red: 0.030, green: 0.031, blue: 0.035),
+                                            Color(red: 0.048, green: 0.050, blue: 0.056)
+                                        ],
+                                        center: .center,
+                                        startRadius: labelSide * 0.50,
+                                        endRadius: deadwaxSide * 0.50
+                                    )
+                                )
+                                .frame(width: deadwaxSide, height: deadwaxSide)
+                                .overlay {
+                                    Circle()
+                                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
+                                }
+
+                            Circle()
+                                .fill(Color.black.opacity(0.65))
+                                .frame(width: labelSide + 5, height: labelSide + 5)
+
+                            // Pressed Matte Paper Center Label (`labelSide`)
+                            ZStack {
+                                if let track {
+                                    DesktopArtworkView(track: track, side: labelSide, cornerRadius: labelSide * 0.5)
+                                } else {
+                                    Circle().fill(Color(white: 0.14))
+                                }
+
+                                Circle()
+                                    .fill(
+                                        RadialGradient(
+                                            stops: [
+                                                .init(color: .black.opacity(0.18), location: 0.00),
+                                                .init(color: .clear, location: 0.24),
+                                                .init(color: .clear, location: 0.82),
+                                                .init(color: .black.opacity(0.24), location: 1.00)
+                                            ],
+                                            center: .center,
+                                            startRadius: 2,
+                                            endRadius: labelSide * 0.50
+                                        )
+                                    )
+
+                                // Authentic vinyl stamper press ring crease on paper label
+                                Circle()
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [.black.opacity(0.32), .white.opacity(0.22)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 0.85
+                                    )
+                                    .frame(width: labelSide * 0.68, height: labelSide * 0.68)
+                            }
+                            .frame(width: labelSide, height: labelSide)
+                            .clipShape(.circle)
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.6)
+                            }
+                        }
+                        .rotationEffect(.degrees(liveDegrees))
+
+                        // 2C. World-Space Anisotropic Dual-Bowtie Specular Light Lobes
+                        ZStack {
+                            Circle()
+                                .fill(
+                                    AngularGradient(
+                                        stops: [
+                                            .init(color: .white.opacity(0.00), location: 0.00),
+                                            .init(color: .white.opacity(0.03), location: 0.05),
+                                            .init(color: .white.opacity(0.17), location: 0.115),
+                                            .init(color: .white.opacity(0.24), location: 0.145),
+                                            .init(color: .white.opacity(0.15), location: 0.175),
+                                            .init(color: .white.opacity(0.02), location: 0.24),
+                                            .init(color: .white.opacity(0.00), location: 0.50),
+                                            .init(color: .white.opacity(0.03), location: 0.55),
+                                            .init(color: .white.opacity(0.15), location: 0.615),
+                                            .init(color: .white.opacity(0.21), location: 0.645),
+                                            .init(color: .white.opacity(0.13), location: 0.675),
+                                            .init(color: .white.opacity(0.02), location: 0.74),
+                                            .init(color: .white.opacity(0.00), location: 1.00)
+                                        ],
+                                        center: .center,
+                                        angle: .degrees(-36)
+                                    )
+                                )
+
+                            Circle()
+                                .fill(
+                                    AngularGradient(
+                                        stops: [
+                                            .init(color: .clear, location: 0.00),
+                                            .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.065), location: 0.36),
+                                            .init(color: .clear, location: 0.46),
+                                            .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.055), location: 0.86),
+                                            .init(color: .clear, location: 0.96)
+                                        ],
+                                        center: .center,
+                                        angle: .degrees(-36)
+                                    )
+                                )
+                        }
+                        .mask {
+                            ZStack {
+                                Circle()
+                                    .frame(width: discSide * 0.985, height: discSide * 0.985)
+                                Circle()
+                                    .frame(width: labelSide + 3, height: labelSide + 3)
+                                    .blendMode(.destinationOut)
+                            }
+                            .compositingGroup()
+                        }
+                        .allowsHitTesting(false)
+
+                        // 2D. Glossy outer vinyl lead-in bevel catchlight
                         Circle()
-                            .fill(Color(white: 0.12))
-                            .frame(width: 3.6, height: 3.6)
-                    }
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        .white.opacity(0.32),
+                                        .white.opacity(0.04),
+                                        .black.opacity(0.55),
+                                        .white.opacity(0.18)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.2
+                            )
 
-                    // 6. Outer diamond-cut chamfered rim
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [.white.opacity(0.24), .white.opacity(0.06), .white.opacity(0.16)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.0
-                        )
+                        // 2E. Fixed 3D Machined Stainless-Steel Center Spindle Pin
+                        ZStack {
+                            Circle()
+                                .fill(Color.black.opacity(0.82))
+                                .frame(width: 15, height: 15)
+
+                            Circle()
+                                .fill(
+                                    AngularGradient(
+                                        colors: [
+                                            Color(white: 0.92),
+                                            Color(white: 0.42),
+                                            Color(white: 0.78),
+                                            Color(white: 0.28),
+                                            Color(white: 0.92)
+                                        ],
+                                        center: .center
+                                    )
+                                )
+                                .frame(width: 11.5, height: 11.5)
+                                .shadow(color: .black.opacity(0.65), radius: 2, x: 0.5, y: 1.5)
+
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [.white, Color(white: 0.58), Color(white: 0.24)],
+                                        center: UnitPoint(x: 0.35, y: 0.32),
+                                        startRadius: 0.5,
+                                        endRadius: 4.5
+                                    )
+                                )
+                                .frame(width: 6.5, height: 6.5)
+                        }
+                    }
+                    .frame(width: discSide, height: discSide)
                 }
-                .frame(width: discSide, height: discSide)
+                .frame(width: platterSide, height: platterSide)
             }
-            .offset(x: (stageSide - discSide) * 0.36, y: (stageSide - discSide) * 0.50)
+            .offset(platterCenterOffset)
             .contentShape(.circle)
             .onTapGesture {
                 player.toggle()
             }
 
-            // Articulated Precision Metallic Tonearm (Top-Right Gimbal)
-            DesktopTurntableTonearm(stageSide: stageSide, angleDegrees: tonearmDegrees)
-                .allowsHitTesting(false)
+            // 3. Precision S-Curve Tubular Metallic Gimbal Tonearm Assembly
+            DesktopTurntableTonearm(
+                stageSide: stageSide,
+                angleDegrees: tonearmDegrees,
+                isStylusLowered: isPlaying
+            )
+            .allowsHitTesting(false)
         }
         .frame(width: stageSide, height: stageSide)
         .onAppear {
@@ -209,101 +380,252 @@ private struct DesktopTurntableTonearm: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let stageSide: CGFloat
     let angleDegrees: Double
+    let isStylusLowered: Bool
 
     var body: some View {
-        let pivotX = stageSide * 0.885
-        let pivotY = stageSide * 0.135
-        let armLength = stageSide * 0.56
+        let pivotX = stageSide * 0.875
+        let pivotY = stageSide * 0.155
+        let armReach = stageSide * 0.575
 
         ZStack(alignment: .topLeading) {
+            // 1. Multi-Ring Anodized Gimbal Base Tower (Anchored at Top-Right)
             ZStack {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [Color(white: 0.28), Color(white: 0.11)],
-                            center: .topLeading,
+                            colors: [Color(white: 0.24), Color(white: 0.08), Color(white: 0.05)],
+                            center: UnitPoint(x: 0.35, y: 0.30),
                             startRadius: 2,
-                            endRadius: 20
+                            endRadius: 30
                         )
                     )
-                    .frame(width: 34, height: 34)
+                    .frame(width: 54, height: 54)
                     .overlay {
                         Circle()
-                            .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.32), .white.opacity(0.05), .white.opacity(0.18)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.0
+                            )
                     }
-                    .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+                    .shadow(color: .black.opacity(0.55), radius: 10, x: -2, y: 5)
 
                 Circle()
-                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
-                    .frame(width: 20, height: 20)
+                    .strokeBorder(
+                        AngularGradient(
+                            colors: [
+                                Color(white: 0.55),
+                                Color(white: 0.18),
+                                Color(white: 0.48),
+                                Color(white: 0.15),
+                                Color(white: 0.55)
+                            ],
+                            center: .center
+                        ),
+                        lineWidth: 2.2
+                    )
+                    .frame(width: 38, height: 38)
+
+                Circle()
+                    .fill(Color(white: 0.11))
+                    .frame(width: 28, height: 28)
+                    .overlay {
+                        Circle().strokeBorder(.white.opacity(0.18), lineWidth: 0.7)
+                    }
             }
             .position(x: pivotX, y: pivotY)
 
+            // 2. Articulated S-Curve Tubular Metallic Armwand + Counterweight + Headshell
             Canvas { context, _ in
                 let pivot = CGPoint(x: pivotX, y: pivotY)
                 context.translateBy(x: pivot.x, y: pivot.y)
                 context.rotate(by: .degrees(angleDegrees))
 
-                let cwRect = CGRect(x: -6.5, y: -24, width: 13, height: 15)
-                context.fill(
-                    Path(roundedRect: cwRect, cornerRadius: 3.5),
-                    with: .linearGradient(
-                        Gradient(colors: [Color(white: 0.62), Color(white: 0.25)]),
-                        startPoint: CGPoint(x: -6.5, y: -24),
-                        endPoint: CGPoint(x: 6.5, y: -9)
+                func makeArmPath() -> Path {
+                    var p = Path()
+                    p.move(to: CGPoint(x: 0, y: -14))
+                    p.addLine(to: CGPoint(x: 0, y: armReach * 0.16))
+                    p.addCurve(
+                        to: CGPoint(x: -17, y: armReach * 0.92),
+                        control1: CGPoint(x: 15, y: armReach * 0.44),
+                        control2: CGPoint(x: 8, y: armReach * 0.74)
                     )
-                )
+                    return p
+                }
 
-                var shadowPath = Path()
-                shadowPath.move(to: CGPoint(x: 0, y: -8))
-                shadowPath.addLine(to: CGPoint(x: 0, y: armLength * 0.78))
-                shadowPath.addQuadCurve(
-                    to: CGPoint(x: -14, y: armLength),
-                    control: CGPoint(x: -1, y: armLength * 0.90)
-                )
-                context.drawLayer { shadowCtx in
-                    shadowCtx.addFilter(.shadow(color: .black.opacity(0.50), radius: 5, x: -2, y: 5))
-                    shadowCtx.stroke(
-                        shadowPath,
-                        with: .linearGradient(
-                            Gradient(colors: [Color(white: 0.88), Color(white: 0.52), Color(white: 0.78)]),
-                            startPoint: CGPoint(x: -3, y: 0),
-                            endPoint: CGPoint(x: 3, y: armLength)
-                        ),
-                        style: StrokeStyle(lineWidth: 4.2, lineCap: .round, lineJoin: .round)
+                let sCurvePath = makeArmPath()
+
+                // Pass A: Soft physical shadow cast onto the spinning vinyl below
+                let shadowOffsetX: CGFloat = isStylusLowered ? -3.5 : -7.5
+                let shadowOffsetY: CGFloat = isStylusLowered ? 6.0 : 12.0
+                let shadowBlur: CGFloat = isStylusLowered ? 4.5 : 8.5
+                context.drawLayer { shadowLayer in
+                    shadowLayer.translateBy(x: shadowOffsetX, y: shadowOffsetY)
+                    shadowLayer.addFilter(.blur(radius: shadowBlur))
+                    shadowLayer.stroke(
+                        sCurvePath,
+                        with: .color(.black.opacity(isStylusLowered ? 0.52 : 0.38)),
+                        style: StrokeStyle(lineWidth: 6.2, lineCap: .round, lineJoin: .round)
                     )
                 }
 
-                var headshellCtx = context
-                headshellCtx.translateBy(x: -14, y: armLength)
-                headshellCtx.rotate(by: .degrees(22))
-                let headRect = CGRect(x: -5.0, y: -4, width: 10.0, height: 18)
-                headshellCtx.fill(
-                    Path(roundedRect: headRect, cornerRadius: 2.2),
-                    with: .color(Color(white: 0.14))
+                // Pass B: Rear counterweight stub + cylindrical brushed-steel counterweight barrel
+                let stubRect = CGRect(x: -2.4, y: -34, width: 4.8, height: 22)
+                context.fill(
+                    Path(roundedRect: stubRect, cornerRadius: 2),
+                    with: .linearGradient(
+                        Gradient(colors: [Color(white: 0.35), Color(white: 0.78), Color(white: 0.28)]),
+                        startPoint: CGPoint(x: -2.4, y: -24),
+                        endPoint: CGPoint(x: 2.4, y: -24)
+                    )
                 )
-                headshellCtx.stroke(
-                    Path(roundedRect: headRect, cornerRadius: 2.2),
-                    with: .color(.white.opacity(0.28)),
+
+                let cwRect = CGRect(x: -9.5, y: -31, width: 19.0, height: 15.5)
+                context.fill(
+                    Path(roundedRect: cwRect, cornerRadius: 3.2),
+                    with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: Color(white: 0.26), location: 0.00),
+                            .init(color: Color(white: 0.86), location: 0.32),
+                            .init(color: Color(white: 0.52), location: 0.62),
+                            .init(color: Color(white: 0.20), location: 1.00)
+                        ]),
+                        startPoint: CGPoint(x: -9.5, y: -24),
+                        endPoint: CGPoint(x: 9.5, y: -24)
+                    )
+                )
+                let gaugeRect = CGRect(x: -9.5, y: -19.2, width: 19.0, height: 3.4)
+                context.fill(Path(gaugeRect), with: .color(Color(white: 0.11)))
+                context.stroke(
+                    Path(roundedRect: cwRect, cornerRadius: 3.2),
+                    with: .color(.white.opacity(0.24)),
+                    lineWidth: 0.55
+                )
+
+                // Pass C: 3D Cylindrical Titanium-Silver S-Curve Armwand (Base tube + Specular crest)
+                context.stroke(
+                    sCurvePath,
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            Color(white: 0.42),
+                            Color(white: 0.68),
+                            Color(white: 0.46)
+                        ]),
+                        startPoint: CGPoint(x: -6, y: 0),
+                        endPoint: CGPoint(x: 8, y: armReach)
+                    ),
+                    style: StrokeStyle(lineWidth: 5.2, lineCap: .round, lineJoin: .round)
+                )
+                context.stroke(
+                    sCurvePath,
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            .white.opacity(0.92),
+                            .white.opacity(0.72),
+                            .white.opacity(0.86)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: -10),
+                        endPoint: CGPoint(x: -16, y: armReach * 0.92)
+                    ),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                )
+
+                // Pass D: Precision Headshell Collar + Matte-Carbon Angled Headshell + Cartridge + Finger Lift
+                var hs = context
+                hs.translateBy(x: -17, y: armReach * 0.92)
+                hs.rotate(by: .degrees(24))
+
+                let collarRect = CGRect(x: -4.0, y: -4.5, width: 8.0, height: 5.5)
+                hs.fill(
+                    Path(roundedRect: collarRect, cornerRadius: 1.4),
+                    with: .linearGradient(
+                        Gradient(colors: [Color(white: 0.35), Color(white: 0.92), Color(white: 0.38)]),
+                        startPoint: CGPoint(x: -4, y: -2),
+                        endPoint: CGPoint(x: 4, y: -2)
+                    )
+                )
+
+                var shellPath = Path()
+                shellPath.move(to: CGPoint(x: -4.8, y: 0.5))
+                shellPath.addLine(to: CGPoint(x: 4.8, y: 0.5))
+                shellPath.addLine(to: CGPoint(x: 6.0, y: 21.0))
+                shellPath.addLine(to: CGPoint(x: 3.4, y: 24.5))
+                shellPath.addLine(to: CGPoint(x: -3.4, y: 24.5))
+                shellPath.addLine(to: CGPoint(x: -6.0, y: 21.0))
+                shellPath.closeSubpath()
+
+                hs.fill(
+                    shellPath,
+                    with: .linearGradient(
+                        Gradient(colors: [Color(white: 0.22), Color(white: 0.11)]),
+                        startPoint: CGPoint(x: -5, y: 0),
+                        endPoint: CGPoint(x: 5, y: 24)
+                    )
+                )
+                hs.stroke(shellPath, with: .color(.white.opacity(0.28)), lineWidth: 0.65)
+
+                hs.fill(Path(roundedRect: CGRect(x: -1.1, y: 4.5, width: 2.2, height: 8.5), cornerRadius: 1.1),
+                        with: .color(.black.opacity(0.55)))
+                hs.fill(Path(ellipseIn: CGRect(x: -3.7, y: 14.2, width: 2.1, height: 2.1)),
+                        with: .color(Color(white: 0.82)))
+                hs.fill(Path(ellipseIn: CGRect(x: 1.6, y: 14.2, width: 2.1, height: 2.1)),
+                        with: .color(Color(white: 0.82)))
+
+                var fingerLift = Path()
+                fingerLift.move(to: CGPoint(x: 5.2, y: 8.5))
+                fingerLift.addCurve(
+                    to: CGPoint(x: 12.2, y: 4.0),
+                    control1: CGPoint(x: 9.0, y: 8.8),
+                    control2: CGPoint(x: 11.4, y: 7.2)
+                )
+                hs.stroke(
+                    fingerLift,
+                    with: .linearGradient(
+                        Gradient(colors: [Color(white: 0.65), .white]),
+                        startPoint: CGPoint(x: 5, y: 8),
+                        endPoint: CGPoint(x: 12, y: 4)
+                    ),
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                )
+
+                hs.fill(
+                    Path(ellipseIn: CGRect(x: -1.2, y: 24.0, width: 2.4, height: 2.8)),
+                    with: .color(isStylusLowered ? MusicTint.accent.opacity(0.90) : Color(white: 0.72))
+                )
+
+                // Pass E: Top Gimbal Bridge Yoke & Machined Pivot Cap
+                let yokeRect = CGRect(x: -11.0, y: -4.2, width: 22.0, height: 8.4)
+                context.fill(
+                    Path(roundedRect: yokeRect, cornerRadius: 3.0),
+                    with: .linearGradient(
+                        Gradient(colors: [Color(white: 0.30), Color(white: 0.72), Color(white: 0.26)]),
+                        startPoint: CGPoint(x: -11, y: -4),
+                        endPoint: CGPoint(x: 11, y: 4)
+                    )
+                )
+                context.stroke(
+                    Path(roundedRect: yokeRect, cornerRadius: 3.0),
+                    with: .color(.white.opacity(0.32)),
                     lineWidth: 0.6
                 )
-                var lift = Path()
-                lift.move(to: CGPoint(x: 5.0, y: 4))
-                lift.addQuadCurve(to: CGPoint(x: 10.5, y: 1.5), control: CGPoint(x: 8.5, y: 4))
-                headshellCtx.stroke(lift, with: .color(Color(white: 0.78)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
 
-                let capRect = CGRect(x: -5.5, y: -5.5, width: 11, height: 11)
+                let capRect = CGRect(x: -6.0, y: -6.0, width: 12.0, height: 12.0)
                 context.fill(
                     Path(ellipseIn: capRect),
-                    with: .linearGradient(
-                        Gradient(colors: [Color(white: 0.85), Color(white: 0.38)]),
-                        startPoint: CGPoint(x: -5, y: -5),
-                        endPoint: CGPoint(x: 5, y: 5)
+                    with: .radialGradient(
+                        Gradient(colors: [.white, Color(white: 0.62), Color(white: 0.28)]),
+                        center: CGPoint(x: -1.8, y: -1.8),
+                        startRadius: 0.5,
+                        endRadius: 7.0
                     )
                 )
             }
             .frame(width: stageSide, height: stageSide)
-            .animation(reduceMotion ? nil : .spring(duration: 0.56, bounce: 0.10), value: angleDegrees)
+            .animation(reduceMotion ? nil : .spring(duration: 0.62, bounce: 0.08), value: angleDegrees)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: isStylusLowered)
         }
     }
 }

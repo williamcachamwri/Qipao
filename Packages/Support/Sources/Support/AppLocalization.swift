@@ -184,6 +184,10 @@ public enum QishuiL10n {
             let num = String(raw.dropFirst("共 ".count).dropLast(" 首".count))
             return lang == .zhHant ? "共 \(num) 首" : "\(num) songs total"
         }
+        if raw.hasPrefix("已选 "), raw.hasSuffix(" 行歌词") {
+            let num = String(raw.dropFirst("已选 ".count).dropLast(" 行歌词".count))
+            return lang == .zhHant ? "已選 \(num) 行歌詞" : "\(num) \(num == "1" ? "line" : "lines") selected"
+        }
         if raw.hasPrefix("已选 "), raw.hasSuffix(" 首") {
             let num = String(raw.dropFirst("已选 ".count).dropLast(" 首".count))
             return lang == .zhHant ? "已選 \(num) 首" : "\(num) selected"
@@ -671,11 +675,22 @@ public enum QishuiL10n {
         "退出全屏幕": ("離開全螢幕", "Exit Full Screen"),
         "窗口": ("視窗", "Window"),
         "最小化": ("最小化", "Minimize"),
+        "全部最小化": ("全部最小化", "Minimize All"),
         "缩放": ("縮放", "Zoom"),
+        "全部缩放": ("全部縮放", "Zoom All"),
+        "填充窗口": ("填滿視窗", "Fill"),
+        "居中窗口": ("置中視窗", "Center"),
         "前置全部窗口": ("將所有視窗移至最前", "Bring All to Front"),
-        "关闭窗口": ("關閉視窗", "Close Window"),
+        "排列在前面": ("排列於最前", "Arrange in Front"),
+        "关闭窗口": ("關閉視窗", "Close"),
+        "关闭全部窗口": ("關閉全部視窗", "Close All"),
         "帮助": ("輔助說明", "Help"),
         "键盘快捷键…": ("鍵盤快速鍵…", "Keyboard Shortcuts…"),
+        "分享歌词海报": ("分享歌詞海報", "Share Lyrics"),
+        "点击点选最多 5 行歌词生成海报": ("點擊選取最多 5 行歌詞產生海報", "Select up to 5 lines to share as a lyric card"),
+        "画幅比例": ("畫幅比例", "Aspect Ratio"),
+        "附带翻译歌词": ("附帶翻譯歌詞", "Include Translation"),
+        "定位副歌": ("定位副歌", "Chorus"),
         "汽水音乐": ("汽水音樂", "Qishui Music"),
         "汽水音乐 Mac": ("汽水音樂 Mac", "Qishui Music Mac"),
         "汽水音乐迷你播放器": ("汽水音樂迷你播放器", "Qishui Mini Player"),

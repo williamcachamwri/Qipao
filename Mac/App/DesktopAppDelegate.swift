@@ -5,7 +5,8 @@ import Support
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let model = DesktopAppModel()
     private var languageObserver: NSObjectProtocol?
-    private var menuUpdateObserver: NSObjectProtocol?
+    private var menuActiveObserver: NSObjectProtocol?
+    private var menuTrackingObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         localizeMainMenu()
@@ -26,8 +27,20 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        menuUpdateObserver = NotificationCenter.default.addObserver(
+        menuActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.localizeMainMenu()
+            }
+        }
+
+        // Fires right as the user clicks the Menu Bar so lazy AppKit items (`Window`, `Edit`, `View`, `Help`)
+        // are 100% localized & sanitized before the dropdown renders on screen.
+        menuTrackingObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -38,11 +51,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let languageObserver {
-            NotificationCenter.default.removeObserver(languageObserver)
-        }
-        if let menuUpdateObserver {
-            NotificationCenter.default.removeObserver(menuUpdateObserver)
+        for token in [languageObserver, menuActiveObserver, menuTrackingObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(token)
         }
         model.menuBar.teardown()
         model.floatingLyrics.hide()
@@ -50,7 +60,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Dynamically localizes standard AppKit Menu Bar headers (`Qipao`/`气泡音`, `Edit`, `View`, `Window`, `Help`)
-    /// and standard selector-driven submenu items whenever `AppLocalization.shared.language` changes.
+    /// and every submenu item while hiding unlocalized OS-injected clutter (`AutoFill`, `Move & Resize`, Beta Feedback).
     func localizeMainMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
         let appTitle = tr("气泡音")
@@ -58,10 +68,15 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         for (index, topItem) in mainMenu.items.enumerated() {
             guard let submenu = topItem.submenu else { continue }
 
+            // 1. Application Menu (`Qipao` / `气泡音` / `氣泡音`)
             if index == 0 {
                 topItem.title = appTitle
                 submenu.title = appTitle
                 for sub in submenu.items {
+                    if sub.submenu === NSApp.servicesMenu {
+                        sub.isHidden = true
+                        continue
+                    }
                     switch sub.action {
                     case #selector(NSApplication.hide(_:)):
                         sub.title = tr("隐藏气泡音")
@@ -72,65 +87,138 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                     case #selector(NSApplication.terminate(_:)):
                         sub.title = tr("退出气泡音")
                     default:
-                        if sub.submenu === NSApp.servicesMenu {
-                            sub.title = tr("服务")
-                            sub.submenu?.title = tr("服务")
-                        }
+                        break
                     }
                 }
+                Self.sanitizeMenuSeparators(in: submenu)
                 continue
             }
 
             let rawTitle = topItem.title
-            let isEditMenu = ["Edit", "编辑", "編輯"].contains(rawTitle)
+
+            // IMPORTANT: Check `windowsMenu` and `helpMenu` BEFORE `View` because macOS 15/26 Window Tiling
+            // places full-screen tile items inside `NSApp.windowsMenu`!
+            let isWindowMenu = (submenu === NSApp.windowsMenu) || ["Window", "窗口", "視窗"].contains(rawTitle)
+            let isHelpMenu = (submenu === NSApp.helpMenu) || ["Help", "帮助", "輔助說明"].contains(rawTitle)
+            let isEditMenu = !isWindowMenu && !isHelpMenu && (
+                ["Edit", "编辑", "編輯"].contains(rawTitle)
                 || submenu.items.contains(where: { $0.action == #selector(NSText.copy(_:)) })
-            let isViewMenu = ["View", "显示", "顯示"].contains(rawTitle)
+            )
+            let isViewMenu = !isWindowMenu && !isHelpMenu && !isEditMenu && (
+                ["View", "显示", "顯示"].contains(rawTitle)
                 || submenu.items.contains(where: { $0.action == #selector(NSWindow.toggleFullScreen(_:)) })
-            let isWindowMenu = submenu === NSApp.windowsMenu || ["Window", "窗口", "視窗"].contains(rawTitle)
-            let isHelpMenu = submenu === NSApp.helpMenu || ["Help", "帮助", "輔助說明"].contains(rawTitle)
+            )
 
             if isEditMenu {
                 let localized = tr("编辑")
                 topItem.title = localized
                 submenu.title = localized
-                for sub in submenu.items {
-                    switch sub.action {
-                    case Selector(("undo:")): sub.title = tr("撤销")
-                    case Selector(("redo:")): sub.title = tr("重做")
-                    case #selector(NSText.cut(_:)): sub.title = tr("剪切")
-                    case #selector(NSText.copy(_:)): sub.title = tr("拷贝")
-                    case #selector(NSText.paste(_:)): sub.title = tr("粘贴")
-                    case #selector(NSText.delete(_:)): sub.title = tr("删除")
-                    case #selector(NSText.selectAll(_:)): sub.title = tr("全选")
-                    case #selector(NSApplication.orderFrontCharacterPalette(_:)): sub.title = tr("表情与符号")
-                    default: break
+                let allowedSelectors: Set<Selector> = [
+                    Selector(("undo:")),
+                    Selector(("redo:")),
+                    #selector(NSText.cut(_:)),
+                    #selector(NSText.copy(_:)),
+                    #selector(NSText.paste(_:)),
+                    #selector(NSText.delete(_:)),
+                    #selector(NSText.selectAll(_:))
+                ]
+                for sub in submenu.items where !sub.isSeparatorItem {
+                    if let action = sub.action, allowedSelectors.contains(action) {
+                        sub.isHidden = false
+                        switch action {
+                        case Selector(("undo:")): sub.title = tr("撤销")
+                        case Selector(("redo:")): sub.title = tr("重做")
+                        case #selector(NSText.cut(_:)): sub.title = tr("剪切")
+                        case #selector(NSText.copy(_:)): sub.title = tr("拷贝")
+                        case #selector(NSText.paste(_:)): sub.title = tr("粘贴")
+                        case #selector(NSText.delete(_:)): sub.title = tr("删除")
+                        case #selector(NSText.selectAll(_:)): sub.title = tr("全选")
+                        default: break
+                        }
+                    } else {
+                        // Hide OS-injected `AutoFill`, `Writing Tools`, `Start Dictation…`, `Emoji & Symbols`
+                        sub.isHidden = true
                     }
                 }
+                Self.sanitizeMenuSeparators(in: submenu)
             } else if isViewMenu {
-                let localized = tr("显示")
-                topItem.title = localized
-                submenu.title = localized
-                for sub in submenu.items where sub.action == #selector(NSWindow.toggleFullScreen(_:)) {
-                    let inFS = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
-                    sub.title = tr(inFS ? "退出全屏幕" : "进入全屏幕")
-                }
+                // Single unified `Window` menu already holds window sizing; hide redundant 1-item AppKit `View` menu
+                // OR keep it only if it has custom items. Since `Controls` and `Browse` already hold all app views
+                // (`Lyrics`, `Comments`, `Queue`, `Search`, `For You`, `Discover`), hiding the redundant 1-item
+                // system `View` menu eliminates the confusing extra menu while keeping `⌘⌃F` Full Screen inside `Window`!
+                topItem.isHidden = true
             } else if isWindowMenu {
+                topItem.isHidden = false
                 let localized = tr("窗口")
                 topItem.title = localized
                 submenu.title = localized
-                for sub in submenu.items {
+                for sub in submenu.items where !sub.isSeparatorItem {
+                    let t = sub.title
+                    if sub.hasSubmenu {
+                        // Hide OS-language `Move & Resize` / `Full Screen Tile` submenus
+                        sub.isHidden = true
+                        continue
+                    }
                     switch sub.action {
-                    case #selector(NSWindow.performClose(_:)): sub.title = tr("关闭窗口")
-                    case #selector(NSWindow.performMiniaturize(_:)): sub.title = tr("最小化")
-                    case #selector(NSWindow.performZoom(_:)): sub.title = tr("缩放")
-                    case #selector(NSApplication.arrangeInFront(_:)): sub.title = tr("前置全部窗口")
-                    default: break
+                    case #selector(NSWindow.performClose(_:)):
+                        sub.isHidden = false
+                        sub.title = sub.isAlternate ? tr("关闭全部窗口") : tr("关闭窗口")
+                    case #selector(NSWindow.performMiniaturize(_:)):
+                        sub.isHidden = false
+                        sub.title = sub.isAlternate ? tr("全部最小化") : tr("最小化")
+                    case #selector(NSWindow.performZoom(_:)):
+                        sub.isHidden = false
+                        sub.title = sub.isAlternate ? tr("全部缩放") : tr("缩放")
+                    case #selector(NSWindow.toggleFullScreen(_:)):
+                        sub.isHidden = false
+                        let inFS = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
+                        sub.title = tr(inFS ? "退出全屏幕" : "进入全屏幕")
+                    case #selector(NSApplication.arrangeInFront(_:)):
+                        sub.isHidden = false
+                        sub.title = sub.isAlternate ? tr("排列在前面") : tr("前置全部窗口")
+                    default:
+                        if ["Close All", "关闭全部", "關閉全部"].contains(t) {
+                            sub.title = tr("关闭全部窗口")
+                        } else if ["Minimize All", "全部最小化"].contains(t) {
+                            sub.title = tr("全部最小化")
+                        } else if ["Zoom All", "全部缩放", "全部縮放"].contains(t) {
+                            sub.title = tr("全部缩放")
+                        } else if ["Fill", "填充", "填滿"].contains(t) {
+                            sub.title = tr("填充窗口")
+                        } else if ["Center", "居中", "置中"].contains(t) {
+                            sub.title = tr("居中窗口")
+                        } else if ["Arrange in Front", "排列在前面", "排列於最前"].contains(t) {
+                            sub.title = tr("排列在前面")
+                        } else if t.contains("Remove Window") || t.contains("从窗口组") || t.contains("從視窗群組") || t.contains("Tab") || t.contains("标签页") {
+                            sub.isHidden = true
+                        } else if ["Qipao", "气泡音", "氣泡音", "Qishui Music", "汽水音乐", "汽水音樂"].contains(t) {
+                            sub.title = appTitle
+                        }
                     }
                 }
+                // Ensure `Enter Full Screen` (`⌃⌘F`) is available directly inside `Window` if not already present
+                if !submenu.items.contains(where: { !$0.isHidden && $0.action == #selector(NSWindow.toggleFullScreen(_:)) }) {
+                    let inFS = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
+                    let fsItem = NSMenuItem(
+                        title: tr(inFS ? "退出全屏幕" : "进入全屏幕"),
+                        action: #selector(NSWindow.toggleFullScreen(_:)),
+                        keyEquivalent: "f"
+                    )
+                    fsItem.keyEquivalentModifierMask = [.command, .control]
+                    let insertIndex = min(6, submenu.items.count)
+                    submenu.insertItem(fsItem, at: insertIndex)
+                }
+                Self.sanitizeMenuSeparators(in: submenu)
             } else if isHelpMenu {
                 let localized = tr("帮助")
                 topItem.title = localized
                 submenu.title = localized
+                for sub in submenu.items where !sub.isSeparatorItem {
+                    if sub.title.contains("Feedback to Apple") || sub.title.contains("向 Apple 发送") || sub.title.contains("傳送回饋") {
+                        sub.isHidden = true
+                    }
+                }
+                Self.sanitizeMenuSeparators(in: submenu)
             }
         }
 
@@ -138,6 +226,29 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             if ["Qipao", "气泡音", "氣泡音", "Qishui Music", "汽水音乐", "汽水音樂"].contains(window.title) {
                 window.title = appTitle
             }
+        }
+    }
+
+    /// Hides leading, trailing, or consecutive duplicate `NSMenuItem.separator()` items after pruning OS clutter.
+    private static func sanitizeMenuSeparators(in menu: NSMenu) {
+        var sawVisibleContent = false
+        var lastVisibleSeparator: NSMenuItem?
+
+        for item in menu.items {
+            if item.isSeparatorItem {
+                if !sawVisibleContent || lastVisibleSeparator != nil {
+                    item.isHidden = true
+                } else {
+                    item.isHidden = false
+                    lastVisibleSeparator = item
+                }
+            } else if !item.isHidden {
+                sawVisibleContent = true
+                lastVisibleSeparator = nil
+            }
+        }
+        if let trailingSep = lastVisibleSeparator {
+            trailingSep.isHidden = true
         }
     }
 

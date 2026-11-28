@@ -26,6 +26,11 @@ struct DesktopCommands: Commands {
                 NSApp.activate(ignoringOtherApps: true)
                 model.ui.openSettings(tab: .shortcuts)
             }
+            Divider()
+            Button(tr("关于气泡音")) {
+                NSApp.activate(ignoringOtherApps: true)
+                model.ui.openSettings(tab: .about)
+            }
         }
         DesktopSystemCommands()
         DesktopPlaybackCommands(model: model)
