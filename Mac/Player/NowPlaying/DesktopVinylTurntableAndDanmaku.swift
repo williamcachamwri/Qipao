@@ -100,7 +100,6 @@ struct DesktopVinylTurntableView: View {
 
                     // 4. Subtle rotating vinyl surface grain & center album artwork
                     ZStack {
-                        // Subtle rotating highlight notch so motion is perceptible even on solid covers
                         Circle()
                             .strokeBorder(
                                 AngularGradient(
@@ -116,7 +115,6 @@ struct DesktopVinylTurntableView: View {
                             )
                             .frame(width: discSide * 0.84, height: discSide * 0.84)
 
-                        // Pressed center label collar
                         Circle()
                             .fill(Color(white: 0.08))
                             .frame(width: labelSide + 10, height: labelSide + 10)
@@ -125,7 +123,6 @@ struct DesktopVinylTurntableView: View {
                                     .strokeBorder(.white.opacity(0.12), lineWidth: 0.6)
                             }
 
-                        // Circular high-res album artwork label
                         Group {
                             if let track {
                                 DesktopArtworkView(track: track, side: labelSide, cornerRadius: labelSide * 0.5)
@@ -219,7 +216,6 @@ private struct DesktopTurntableTonearm: View {
         let armLength = stageSide * 0.56
 
         ZStack(alignment: .topLeading) {
-            // Machined Gimbal Base (Fixed)
             ZStack {
                 Circle()
                     .fill(
@@ -243,13 +239,11 @@ private struct DesktopTurntableTonearm: View {
             }
             .position(x: pivotX, y: pivotY)
 
-            // Rotating Counterweight + Arm Tube + Cartridge Headshell
             Canvas { context, _ in
                 let pivot = CGPoint(x: pivotX, y: pivotY)
                 context.translateBy(x: pivot.x, y: pivot.y)
                 context.rotate(by: .degrees(angleDegrees))
 
-                // Counterweight cylinder behind pivot
                 let cwRect = CGRect(x: -6.5, y: -24, width: 13, height: 15)
                 context.fill(
                     Path(roundedRect: cwRect, cornerRadius: 3.5),
@@ -260,7 +254,6 @@ private struct DesktopTurntableTonearm: View {
                     )
                 )
 
-                // Soft drop shadow for tonearm tube
                 var shadowPath = Path()
                 shadowPath.move(to: CGPoint(x: 0, y: -8))
                 shadowPath.addLine(to: CGPoint(x: 0, y: armLength * 0.78))
@@ -281,7 +274,6 @@ private struct DesktopTurntableTonearm: View {
                     )
                 }
 
-                // Matte black headshell & stylus tip
                 var headshellCtx = context
                 headshellCtx.translateBy(x: -14, y: armLength)
                 headshellCtx.rotate(by: .degrees(22))
@@ -295,13 +287,11 @@ private struct DesktopTurntableTonearm: View {
                     with: .color(.white.opacity(0.28)),
                     lineWidth: 0.6
                 )
-                // Finger lift lever
                 var lift = Path()
                 lift.move(to: CGPoint(x: 5.0, y: 4))
                 lift.addQuadCurve(to: CGPoint(x: 10.5, y: 1.5), control: CGPoint(x: 8.5, y: 4))
                 headshellCtx.stroke(lift, with: .color(Color(white: 0.78)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
 
-                // Center gimbal cap
                 let capRect = CGRect(x: -5.5, y: -5.5, width: 11, height: 11)
                 context.fill(
                     Path(ellipseIn: capRect),
@@ -318,11 +308,30 @@ private struct DesktopTurntableTonearm: View {
     }
 }
 
-// MARK: - 2. Subtle Atmosphere Hot-Comment Danmaku (`气氛弹幕`)
+// MARK: - 2. Collision-Free Measured 2-Lane Atmosphere Comment Danmaku (`气氛弹幕`)
 
-/// Quiet, 2-lane atmospheric comment ribbon near the top of Now Playing (`气氛弹幕`).
-/// Backed by a concrete `ZStack` + shared `QishuiCatalogController.danmakuCommentsCache` so comments
-/// appear instantaneously on Frame 0 whenever toggled on and pause smoothly on mouse hover.
+private struct PreparedDanmakuEntry: Identifiable {
+    let id: String
+    let comment: QishuiComment
+    let clippedText: String
+    let isImageOnly: Bool
+    let allocatedWidth: CGFloat
+    let offsetInLane: CGFloat
+}
+
+private struct PreparedDanmakuLane {
+    let laneIndex: Int
+    let entries: [PreparedDanmakuEntry]
+    let maxPillWidth: CGFloat
+    let cycleLength: CGFloat
+    let wrapCut: CGFloat
+    let leadStartX: CGFloat
+    let speed: Double
+}
+
+/// Quiet, 2-lane collision-free atmospheric comment ribbon near the top of Now Playing (`气氛弹幕`).
+/// Measures every comment pill's true pixel width (`NSFont`) and schedules cumulative non-overlapping offsets
+/// per lane with an `84pt` minimum gap so two comments NEVER collide or overlap at any timestamp.
 struct DesktopAtmosphereDanmakuOverlay: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: QishuiCatalogController
@@ -335,50 +344,51 @@ struct DesktopAtmosphereDanmakuOverlay: View {
     @State private var pausedElapsed: Double = 0
     @State private var anchorDate: Date = .now
 
-    private static let speedPointsPerSec: Double = 46.0
-    private static let itemSlotSpacing: CGFloat = 385.0
+    private static let maxCommentChars = 36
+    private static let interPillGap: CGFloat = 84
+    private static let measureFont = NSFont.systemFont(ofSize: 12.2, weight: .semibold)
+    private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .semibold)
 
     private var activeComments: [QishuiComment] {
         guard let id = player.current?.uniqueId, !id.isEmpty else { return [] }
-        return Array((catalog.danmakuCommentsCache[id] ?? []).prefix(22))
+        return Array((catalog.danmakuCommentsCache[id] ?? []).prefix(24))
     }
 
     var body: some View {
         let width = max(viewportWidth, 640)
         let items = activeComments
+        let lanes = Self.buildNonOverlappingLanes(from: items, viewportWidth: width)
         let currentTrackID = player.current?.uniqueId ?? ""
 
-        // Concrete `ZStack` (NEVER `Group { EmptyView() }`) so `.task` and `.onAppear` always execute reliably!
+        // Concrete `ZStack` so `.task` and `.onAppear` always execute reliably!
         ZStack(alignment: .topLeading) {
             Color.clear
                 .frame(width: width, height: 64)
                 .allowsHitTesting(false)
 
-            if !items.isEmpty {
+            if !lanes.isEmpty {
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isHovered || reduceMotion)) { context in
                     let t = effectiveTime(at: context.date)
-                    let halfCount = max(2, (items.count + 1) / 2)
-                    let cycleWidth = max(width + 420, CGFloat(halfCount) * Self.itemSlotSpacing)
 
                     ZStack(alignment: .topLeading) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                            let lane = idx % 2
-                            let slot = idx / 2
-                            let lanePhase: CGFloat = lane == 0 ? 0 : 190
-                            // Place first pills immediately inside the visible upper sky (`0.22 * width ..`)
-                            let initialX = width * 0.22 + CGFloat(slot) * Self.itemSlotSpacing + lanePhase
-                            let traveled = CGFloat((t * Self.speedPointsPerSec).truncatingRemainder(dividingBy: Double(cycleWidth)))
-                            let rawX = initialX - traveled
-                            let wrappedX = rawX < -380 ? rawX + cycleWidth : rawX
+                        ForEach(lanes, id: \.laneIndex) { lane in
+                            ForEach(lane.entries) { entry in
+                                let worldX = lane.leadStartX + entry.offsetInLane - CGFloat(t * lane.speed)
+                                let shifted = worldX - lane.wrapCut
+                                let rem = shifted.truncatingRemainder(dividingBy: lane.cycleLength)
+                                let posRem = rem < 0 ? rem + lane.cycleLength : rem
+                                let wrappedX = posRem + lane.wrapCut
 
-                            if wrappedX > -380 && wrappedX < width + 40 {
-                                let leftFade = min(max((wrappedX + 220) / 110.0, 0), 1)
-                                let rightFade = min(max((width - 20 - wrappedX) / 110.0, 0), 1)
-                                let edgeOpacity = Double(min(leftFade, rightFade))
+                                if wrappedX + entry.allocatedWidth > -20 && wrappedX < width + 20 {
+                                    let rightEdge = wrappedX + entry.allocatedWidth
+                                    let leftFade = min(max(rightEdge / 90.0, 0), 1)
+                                    let rightFade = min(max((width - wrappedX) / 90.0, 0), 1)
+                                    let edgeOpacity = Double(min(leftFade, rightFade))
 
-                                danmakuPill(for: item)
-                                    .opacity(edgeOpacity)
-                                    .offset(x: wrappedX, y: CGFloat(lane) * 32)
+                                    danmakuPill(for: entry)
+                                        .opacity(edgeOpacity)
+                                        .offset(x: wrappedX, y: CGFloat(lane.laneIndex) * 33)
+                                }
                             }
                         }
                     }
@@ -416,7 +426,109 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         return pausedElapsed + max(0, date.timeIntervalSince(anchorDate))
     }
 
-    private func danmakuPill(for comment: QishuiComment) -> some View {
+    // MARK: - Exact Pixel Width Measurement & Shortest-Lane Packing
+
+    private static func buildNonOverlappingLanes(
+        from comments: [QishuiComment],
+        viewportWidth: CGFloat
+    ) -> [PreparedDanmakuLane] {
+        guard !comments.isEmpty else { return [] }
+
+        var laneEntries: [[PreparedDanmakuEntry]] = [[], []]
+        var laneCursors: [CGFloat] = [0, 0]
+        var laneMaxWidths: [CGFloat] = [180, 180]
+
+        for item in comments {
+            let (clipped, isImageOnly, measuredWidth) = measureEntry(for: item)
+            let targetLane = laneCursors[0] <= laneCursors[1] ? 0 : 1
+            let entry = PreparedDanmakuEntry(
+                id: item.id,
+                comment: item,
+                clippedText: clipped,
+                isImageOnly: isImageOnly,
+                allocatedWidth: measuredWidth,
+                offsetInLane: laneCursors[targetLane]
+            )
+            laneEntries[targetLane].append(entry)
+            laneCursors[targetLane] += measuredWidth + interPillGap
+            if measuredWidth > laneMaxWidths[targetLane] {
+                laneMaxWidths[targetLane] = measuredWidth
+            }
+        }
+
+        var result: [PreparedDanmakuLane] = []
+        for idx in 0..<2 where !laneEntries[idx].isEmpty {
+            let maxW = laneMaxWidths[idx]
+            let cycleLen = max(laneCursors[idx], viewportWidth + maxW + 140)
+            let cut = -(maxW + 50)
+            let startX = idx == 0 ? viewportWidth * 0.24 : viewportWidth * 0.44
+            let speed = idx == 0 ? 45.0 : 39.0
+            result.append(
+                PreparedDanmakuLane(
+                    laneIndex: idx,
+                    entries: laneEntries[idx],
+                    maxPillWidth: maxW,
+                    cycleLength: cycleLen,
+                    wrapCut: cut,
+                    leadStartX: startX,
+                    speed: speed
+                )
+            )
+        }
+        return result
+    }
+
+    private static func measureEntry(for comment: QishuiComment) -> (clipped: String, isImageOnly: Bool, width: CGFloat) {
+        let rawSingle = comment.content
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let isImageOnly = rawSingle.isEmpty
+        let displayString: String = {
+            if isImageOnly {
+                return "\(comment.authorName) · \(tr("分享了图片"))"
+            }
+            if rawSingle.count <= maxCommentChars {
+                return rawSingle
+            }
+            return String(rawSingle.prefix(maxCommentChars - 1)) + "…"
+        }()
+
+        var contentWidth: CGFloat = 0
+        if isImageOnly {
+            contentWidth = ceil((displayString as NSString).size(withAttributes: [.font: measureFont]).width)
+        } else {
+            let segments = QishuiEmojiCatalog.shared.tokenize(displayString, textExtra: nil)
+            for seg in segments.prefix(12) {
+                switch seg {
+                case let .text(str), let .mention(str, _, _):
+                    contentWidth += ceil((str as NSString).size(withAttributes: [.font: measureFont]).width) + 2
+                case .emoji:
+                    contentWidth += 17
+                }
+            }
+        }
+
+        let likes = comment.countDigged + 1
+        let likeStr: String = {
+            if comment.countDigged <= 0 { return "" }
+            if likes >= 10_000 { return String(format: "%.1fw", Double(likes) / 10_000.0) }
+            if likes >= 1_000 { return String(format: "%.1fk", Double(likes) / 10_000.0) }
+            return "\(likes)"
+        }()
+        let likeTextW = likeStr.isEmpty
+            ? 0
+            : ceil((likeStr as NSString).size(withAttributes: [.font: countFont]).width) + 4
+
+        // Avatar (18) + spacings (13) + heart (12) + likeTextW + horizontal padding (15) + safety cushion (24)
+        let totalWidth = min(max(18 + 13 + contentWidth + 12 + likeTextW + 15 + 24, 110), 620)
+        return (displayString, isImageOnly, ceil(totalWidth))
+    }
+
+    private func danmakuPill(for entry: PreparedDanmakuEntry) -> some View {
+        let comment = entry.comment
         let isLiked = likedIDs.contains(comment.id) || comment.isDigged
 
         return Button {
@@ -433,7 +545,9 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                         .frame(width: 18, height: 18)
                 }
 
-                danmakuRichText(for: comment)
+                danmakuRichText(entry: entry)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
                 HStack(spacing: 2.5) {
                     Image(systemName: isLiked ? "heart.fill" : "heart")
@@ -444,16 +558,18 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                     if totalLikes > 0 {
                         Text(totalLikes >= 10_000
                              ? String(format: "%.1fw", Double(totalLikes) / 10_000.0)
-                             : (totalLikes >= 1_000 ? String(format: "%.1fk", Double(totalLikes) / 1_000.0) : "\(totalLikes)"))
+                             : (totalLikes >= 1_000 ? String(format: "%.1fk", Double(totalLikes) / 10_000.0) : "\(totalLikes)"))
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(.white.opacity(0.66))
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
             .padding(.leading, 5)
             .padding(.trailing, 10)
             .frame(height: 26)
-            .background(.black.opacity(0.46), in: .capsule)
+            .frame(maxWidth: entry.allocatedWidth, alignment: .leading)
+            .background(.black.opacity(0.48), in: .capsule)
             .overlay {
                 Capsule()
                     .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
@@ -466,21 +582,14 @@ struct DesktopAtmosphereDanmakuOverlay: View {
     }
 
     @ViewBuilder
-    private func danmakuRichText(for comment: QishuiComment) -> some View {
-        let rawSingle = comment.content
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if rawSingle.isEmpty {
-            Text("\(comment.authorName) · \(tr("分享了图片"))")
+    private func danmakuRichText(entry: PreparedDanmakuEntry) -> some View {
+        if entry.isImageOnly {
+            Text(entry.clippedText)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
         } else {
-            let clipped = rawSingle.count <= 44 ? rawSingle : (String(rawSingle.prefix(42)) + "…")
-            let segments = QishuiEmojiCatalog.shared.tokenize(clipped, textExtra: nil)
+            let segments = QishuiEmojiCatalog.shared.tokenize(entry.clippedText, textExtra: nil)
             HStack(spacing: 1.5) {
                 ForEach(Array(segments.prefix(12).enumerated()), id: \.offset) { _, seg in
                     switch seg {
