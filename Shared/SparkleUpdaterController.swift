@@ -9,7 +9,7 @@ import Sparkle
 @Observable
 final class SparkleUpdaterController: NSObject, SPUUpdaterDelegate {
     static let repositoryURL = URL(string: "https://github.com/williamcachamwri/Qipao")!
-    static let defaultAppcastURL = URL(string: "https://raw.githubusercontent.com/williamcachamwri/Qipao/main/appcast.xml")!
+    static let defaultAppcastURL = URL(string: "https://github.com/williamcachamwri/Qipao/releases/latest/download/appcast.xml")!
 
     @ObservationIgnored private var controller: SPUStandardUpdaterController!
     @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
@@ -32,6 +32,10 @@ final class SparkleUpdaterController: NSObject, SPUUpdaterDelegate {
         let updater = controller.updater
         // Ensure any stale legacy feed URL override in UserDefaults never shadows Info.plist / delegate feed URL.
         _ = updater.clearFeedURLFromUserDefaults()
+        updater.httpHeaders = [
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache"
+        ]
 
         self.canCheckForUpdates = updater.canCheckForUpdates
         self.automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates

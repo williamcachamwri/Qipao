@@ -67,14 +67,14 @@ if command -v xcodegen >/dev/null 2>&1; then
   (cd "$ROOT_DIR" && xcodegen generate --quiet)
 fi
 
-chmod +x "$ROOT_DIR/Scripts/generate-release-notes.sh" "$ROOT_DIR/Scripts/generate-appcast.sh" 2>/dev/null || true
+chmod +x "$ROOT_DIR/Scripts/generate-release-notes.sh" 2>/dev/null || true
 
 if [[ -x "$ROOT_DIR/Scripts/generate-release-notes.sh" ]]; then
   "$ROOT_DIR/Scripts/generate-release-notes.sh" "$ROOT_DIR/RELEASE_NOTES.md" "v${NEW_VER}"
 fi
 
-if [[ -x "$ROOT_DIR/Scripts/generate-appcast.sh" ]]; then
-  "$ROOT_DIR/Scripts/generate-appcast.sh" "$NEW_VER" "$NEW_BUILD"
-fi
+# IMPORTANT: Never regenerate appcast.xml during version bump!
+# Only CI (after building, code-signing, zipping, and EdDSA-signing the release archive)
+# may update appcast.xml so clients never see an unsigned or 404 update entry.
 
 echo "Bumped 气泡音 (Qipao): ${CURRENT_VER} -> ${NEW_VER} (build ${NEW_BUILD})"

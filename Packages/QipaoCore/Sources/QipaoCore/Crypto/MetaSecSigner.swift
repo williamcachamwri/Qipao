@@ -1,45 +1,31 @@
-import CryptoKit
 import Foundation
 import QipaoNativeBridge
 
-/// Thread-safe wrapper around `libMetaSecML.dylib` generating `X-Helios`, `X-Medusa`, and `X-SS-STUB` headers.
+/// Thin Swift 6 facade over the typed C++17 `QipaoMetaSecBridge` (`MetaSecVTable`, `X-Helios`, `X-Medusa`, and `X-SS-STUB`).
 public final class MetaSecSigner: @unchecked Sendable {
     public static let shared = MetaSecSigner()
 
-    private let lock = NSLock()
-    private var initialized = false
-
     private init() {}
 
-    /// Computes the uppercase hexadecimal MD5 digest of a POST body (`X-SS-STUB`).
+    /// Computes the uppercase 32-character hexadecimal MD5 digest of a POST body (`X-SS-STUB`) directly in C++.
     public static func ssStub(for body: Data) -> String {
-        Insecure.MD5.hash(data: body)
-            .map { String(format: "%02X", $0) }
-            .joined()
+        var hexBuf = [CChar](repeating: 0, count: 33)
+        let ok = body.withUnsafeBytes { rawBuf in
+            qipao_metasec_ss_stub(rawBuf.baseAddress, rawBuf.count, &hexBuf, hexBuf.count)
+        }
+        guard ok else { return "" }
+        return String(cString: hexBuf)
     }
 
-    /// Ensures `libMetaSecML.dylib` is loaded and bound for the given `deviceID`.
+    /// Ensures the C++ MetaSec SDK bridge is initialized and bound to `deviceID`.
     @discardableResult
     public func ensureInitialized(deviceID: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if initialized { return true }
-
-        for candidate in Self.candidateDylibPaths() where FileManager.default.fileExists(atPath: candidate) {
-            let ok = candidate.withCString { pathPtr in
-                deviceID.withCString { didPtr in
-                    qipao_metasec_init(pathPtr, didPtr)
-                }
-            }
-            if ok {
-                initialized = true
-                return true
-            }
+        deviceID.withCString { didPtr in
+            qipao_metasec_init(nil, didPtr)
         }
-        return false
     }
 
-    /// Generates `X-Helios` and `X-Medusa` HTTP anti-abuse signature headers for `url`.
+    /// Generates `X-Helios` and `X-Medusa` HTTP signature headers for `url` via `QipaoMetaSecBridge`.
     public func signHeaders(for url: URL, existingHeaders: [String: String], deviceID: String) -> [String: String] {
         guard ensureInitialized(deviceID: deviceID) else {
             return [:]
@@ -76,30 +62,5 @@ public final class MetaSecSigner: @unchecked Sendable {
             idx += 2
         }
         return signed
-    }
-
-    private static func candidateDylibPaths() -> [String] {
-        var paths: [String] = []
-        if let env = ProcessInfo.processInfo.environment["QIPAO_METASEC_DYLIB_PATH"], !env.isEmpty {
-            paths.append(env)
-        }
-        if let privateFrameworks = Bundle.main.privateFrameworksPath {
-            paths.append((privateFrameworks as NSString).appendingPathComponent("libMetaSecML.dylib"))
-        }
-        let execDir = (Bundle.main.executablePath as NSString?)?.deletingLastPathComponent
-        if let execDir {
-            paths.append((execDir as NSString).appendingPathComponent("../Frameworks/libMetaSecML.dylib"))
-        }
-        // Source-relative lookup when running inside `swift test` in Packages/QipaoCore
-        let sourceURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Crypto
-            .deletingLastPathComponent() // QipaoCore
-            .deletingLastPathComponent() // Sources
-            .deletingLastPathComponent() // QipaoCore package
-            .deletingLastPathComponent() // Packages
-            .deletingLastPathComponent() // Repo root (/Users/wica/Qipao)
-            .appendingPathComponent("Frameworks/libMetaSecML.dylib")
-        paths.append(sourceURL.path)
-        return paths
     }
 }

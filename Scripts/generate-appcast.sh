@@ -22,6 +22,7 @@ fi
 
 ARCHIVE_PATH="${3:-}"
 ED_SIGNATURE="${4:-}"
+ALLOW_UNSIGNED="${QIPAO_ALLOW_UNSIGNED_APPCAST:-0}"
 
 if [[ -n "$ARCHIVE_PATH" && -f "$ARCHIVE_PATH" ]]; then
   BYTE_LENGTH="$(stat -f%z "$ARCHIVE_PATH" 2>/dev/null || stat -c%s "$ARCHIVE_PATH")"
@@ -32,6 +33,11 @@ if [[ -n "$ARCHIVE_PATH" && -f "$ARCHIVE_PATH" ]]; then
 else
   BYTE_LENGTH="0"
   ARCHIVE_NAME="Qipao-${VERSION}-macos-arm64.zip"
+fi
+
+if [[ -z "$ED_SIGNATURE" && "$ALLOW_UNSIGNED" != "1" ]]; then
+  echo "Error: Refusing to generate Sparkle appcast without EdDSA signature (set SPARKLE_EDDSA_PRIVATE_KEY or pass archive + key)." >&2
+  exit 1
 fi
 
 PUB_DATE="$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")"
