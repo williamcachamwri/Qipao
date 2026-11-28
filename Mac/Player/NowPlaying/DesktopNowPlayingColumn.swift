@@ -81,12 +81,13 @@ struct DesktopNowPlayingArtwork: View {
                         player.toggle()
                     }
             } else if player.isVinylTurntableMode {
-                let stageSide = pausedSize / Self.pausedArtworkScale
+                let stageSide = pausedSize * 1.28
                 DesktopVinylTurntableView(
                     track: track,
                     stageSide: stageSide,
                     isPlaying: isPlaying
                 )
+                .frame(width: pausedSize, height: pausedSize)
             } else {
                 Group {
                     if let track {

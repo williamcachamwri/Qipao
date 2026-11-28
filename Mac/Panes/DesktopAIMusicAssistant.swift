@@ -244,6 +244,7 @@ struct DesktopAIMusicAssistantSheet: View {
                     .frame(width: 22, alignment: .trailing)
 
                 DesktopArtworkView(track: track, side: 38, cornerRadius: 6)
+                    .frame(width: 38, height: 38)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {

@@ -215,6 +215,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
 
                             if let track = item.matchedTrack {
                                 DesktopArtworkView(track: track, side: 34, cornerRadius: 5)
+                                    .frame(width: 34, height: 34)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(track.name)

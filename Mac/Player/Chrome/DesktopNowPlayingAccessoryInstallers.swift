@@ -188,7 +188,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 hostingView.rootView = root
                 hostingView.layoutSubtreeIfNeeded()
                 let fitting = hostingView.fittingSize
-                let targetWidth = max(fitting.width + 8, 430)
+                let targetWidth = max(fitting.width + 6, 240)
                 if abs(hostingView.frame.width - targetWidth) > 1 {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 38)
                 }
@@ -197,7 +197,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 created.isInteractive = isPresented
                 created.layoutSubtreeIfNeeded()
                 let fitting = created.fittingSize
-                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 8, 430), height: 38)
+                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 6, 240), height: 38)
                 self.hostingView = created
             }
 
@@ -403,6 +403,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
             // Atmosphere Comment Danmaku Quick Toggle (`气氛弹幕`)
             Button {
                 player.isDanmakuEnabled.toggle()
+                catalog.showToast(player.isDanmakuEnabled ? "已开启气氛弹幕" : "已关闭气氛弹幕")
             } label: {
                 Image(systemName: isDanmakuOn ? "captions.bubble.fill" : "captions.bubble")
                     .font(.system(size: 12, weight: .semibold))
@@ -414,9 +415,10 @@ private struct DesktopNowPlayingLeadingBarView: View {
             .buttonStyle(.plain)
             .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
         }
-        .padding(.leading, 8)
+        .padding(.leading, 2)
         .padding(.top, 5)
         .padding(.bottom, 3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .opacity(isPresented ? 1 : 0)
         .allowsHitTesting(isPresented)
         .animation(.easeOut(duration: 0.20), value: isPresented)
@@ -625,6 +627,7 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
                 .padding(.trailing, 14)
                 .padding(.top, 5)
                 .padding(.bottom, 3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .opacity(isPresented ? 1 : 0)
                 .allowsHitTesting(isPresented)
                 .animation(.easeOut(duration: 0.20), value: isPresented)

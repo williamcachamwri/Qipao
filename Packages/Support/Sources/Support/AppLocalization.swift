@@ -1539,6 +1539,8 @@ public enum QishuiL10n {
         "写一句关于你喜欢的音乐…": ("寫一句關於你喜歡的音樂…", "Write a short bio about the music you love…"),
         "保存资料": ("儲存資料", "Save Profile"),
         "个人资料已更新": ("個人資料已更新", "Profile updated"),
-        "保存个人资料失败，请稍后重试": ("儲存個人資料失敗，請稍後重試", "Failed to update profile, please try again")
+        "保存个人资料失败，请稍后重试": ("儲存個人資料失敗，請稍後重試", "Failed to update profile, please try again"),
+        "已开启气氛弹幕": ("已開啟氣氛彈幕", "Comment Danmaku enabled"),
+        "已关闭气氛弹幕": ("已關閉氣氛彈幕", "Comment Danmaku off")
     ]
 }

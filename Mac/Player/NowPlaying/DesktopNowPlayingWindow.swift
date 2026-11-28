@@ -102,6 +102,7 @@ struct DesktopNowPlayingWindow: View {
             if player.isDanmakuEnabled, isActive {
                 DesktopAtmosphereDanmakuOverlay(viewportWidth: proxy.size.width)
                     .offset(x: 0, y: layout.chromeHeight + 6)
+                    .zIndex(3)
                     .transition(.opacity)
             }
 
