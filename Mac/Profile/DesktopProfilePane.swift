@@ -1,11 +1,11 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-/// Native macOS Profile page (`个人主页`), faithful to Qishui Music (`Me`) and Apple Music HIG.
+/// Native macOS Profile page (`个人主页`), faithful to Qipao (`Me`) and Apple Music HIG.
 /// Open canvas header without boxed hero cards, colored-icon KPI bento grids, or pill clutter.
 struct DesktopProfilePane: View {
     private enum SectionTab: String, CaseIterable, Identifiable {
@@ -22,16 +22,16 @@ struct DesktopProfilePane: View {
 
     /// Official `FollowListSceneType` (`SourceLuna = 2`, `SourceAweme = 1`).
     fileprivate enum RelationScene: Int, CaseIterable, Identifiable, Hashable {
-        case qishui = 2
+        case qipao = 2
         case douyin = 1
 
         var id: Self { self }
-        var title: String { tr(self == .qishui ? "汽水音乐" : "抖音同步") }
+        var title: String { tr(self == .qipao ? "汽水音乐" : "抖音同步") }
     }
 
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,18 +44,18 @@ struct DesktopProfilePane: View {
     @State private var isListenStatHovered = false
     @State private var isRefreshing = false
 
-    @State private var followingScene: RelationScene = .qishui
-    @State private var followerScene: RelationScene = .qishui
+    @State private var followingScene: RelationScene = .qipao
+    @State private var followerScene: RelationScene = .qipao
     @State private var didAutoSelectFollowScene = false
-    @State private var followingItems: [RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followingItems: [RelationScene: [QipaoFollowItem]] = [:]
     @State private var followingCursor: [RelationScene: String] = [:]
     @State private var followingHasMore: [RelationScene: Bool] = [:]
-    @State private var followerItems: [RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followerItems: [RelationScene: [QipaoFollowItem]] = [:]
     @State private var followerCursor: [RelationScene: String] = [:]
     @State private var followerHasMore: [RelationScene: Bool] = [:]
     @State private var isLoadingFollows = false
 
-    private let accountService = QishuiAccountService()
+    private let accountService = QipaoAccountService()
 
     private var totalListenSeconds: Int {
         let serverSeconds = session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds
@@ -78,7 +78,7 @@ struct DesktopProfilePane: View {
         DesktopPanes.recent(model)
     }
 
-    private var createdPlaylists: [QishuiPlaylist] {
+    private var createdPlaylists: [QipaoPlaylist] {
         let myID = session.profile?.id
         if let myID, !myID.isEmpty {
             let owned = catalog.cloudPlaylists.filter { $0.owner?.id == myID || $0.isFavoritePlaylist }
@@ -146,14 +146,14 @@ struct DesktopProfilePane: View {
     // MARK: - Open Canvas Header
 
     private var profileHeader: some View {
-        HStack(alignment: .center, spacing: 22) {
+        HStack(alignment: .top, spacing: 22) {
             DesktopAccountMark(size: 80)
                 .overlay {
                     Circle()
                         .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
                 }
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 8) {
                     Text(session.profile?.displayName ?? tr("汽水音乐用户"))
                         .font(.system(size: 22, weight: .semibold))
@@ -161,8 +161,70 @@ struct DesktopProfilePane: View {
                         .lineLimit(1)
 
                     if session.vipTier != .none {
-                        QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
+                        QipaoProfileVIPBadge(tier: session.vipTier, size: .small)
                     }
+
+                    Spacer(minLength: 16)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            guard !isRefreshing else { return }
+                            isRefreshing = true
+                            Task {
+                                await session.verifySessionAndLoadProfile()
+                                catalog.syncAll(into: library)
+                                await loadFollowTabIfNeeded(force: true)
+                                try? await Task.sleep(for: .milliseconds(450))
+                                isRefreshing = false
+                            }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(isRefreshing ? 360 : 0))
+                                .animation(
+                                    isRefreshing && !reduceMotion
+                                        ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                                        : .default,
+                                    value: isRefreshing
+                                )
+                                .frame(width: 28, height: 28)
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .help(tr("刷新资料"))
+
+                        Button {
+                            model.ui.showsListeningReportSheet = true
+                        } label: {
+                            Label(tr("听歌报告"), systemImage: "chart.bar.xaxis")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            showsEditProfile = true
+                        } label: {
+                            Text(tr("编辑资料"))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            confirmsLogout = true
+                        } label: {
+                            Text(tr("退出登录"))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 statsAndListeningLine
@@ -172,7 +234,8 @@ struct DesktopProfilePane: View {
                     Text(metaText)
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let sig = session.profile?.signature?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -181,60 +244,11 @@ struct DesktopProfilePane: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 1)
                 }
             }
-
-            Spacer(minLength: 16)
-
-            HStack(spacing: 8) {
-                Button {
-                    guard !isRefreshing else { return }
-                    isRefreshing = true
-                    Task {
-                        await session.verifySessionAndLoadProfile()
-                        catalog.syncAll(into: library)
-                        await loadFollowTabIfNeeded(force: true)
-                        try? await Task.sleep(for: .milliseconds(450))
-                        isRefreshing = false
-                    }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                        .animation(
-                            isRefreshing && !reduceMotion
-                                ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                                : .default,
-                            value: isRefreshing
-                        )
-                        .frame(width: 28, height: 28)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain)
-                .help(tr("刷新资料"))
-
-                Button {
-                    model.ui.showsListeningReportSheet = true
-                } label: {
-                    Label(tr("听歌报告"), systemImage: "chart.bar.xaxis")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button(tr("编辑资料")) {
-                    showsEditProfile = true
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button(tr("退出登录")) {
-                    confirmsLogout = true
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -280,29 +294,35 @@ struct DesktopProfilePane: View {
                     Text(tr("累计听歌"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                         .padding(.trailing, 2)
 
-                    Text("\(hm.hours)")
+                    Text(Self.formatGroupedInteger(hm.hours))
                         .font(.system(size: 14, weight: .medium).monospacedDigit())
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
                         .contentTransition(.numericText(value: Double(hm.hours)))
                     Text(tr("小时"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                         .padding(.trailing, 2)
 
                     Text("\(hm.minutes)")
                         .font(.system(size: 14, weight: .medium).monospacedDigit())
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
                         .contentTransition(.numericText(value: Double(hm.minutes)))
                     Text(tr("分钟"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
 
                     if !library.hasCalibratedListenDuration && !serverHasExact {
                         Text(tr("同步App时长"))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(MusicTint.accent)
+                            .lineLimit(1)
                             .padding(.leading, 4)
                     } else if isListenStatHovered {
                         Image(systemName: "slider.horizontal.3")
@@ -311,6 +331,8 @@ struct DesktopProfilePane: View {
                             .padding(.leading, 3)
                     }
                 }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -338,7 +360,15 @@ struct DesktopProfilePane: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text(tr("累计听歌 \(hm.hours) 小时 \(hm.minutes) 分钟")))
+
+            Spacer(minLength: 0)
         }
+    }
+
+    private static func formatGroupedInteger(_ value: Int) -> String {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        return fmt.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     private func clickableStat(count: Int, label: String, action: @escaping () -> Void) -> some View {
@@ -347,10 +377,14 @@ struct DesktopProfilePane: View {
                 Text(Self.formatCompactCount(count))
                     .font(.system(size: 14, weight: .medium).monospacedDigit())
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Text(label)
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -378,10 +412,10 @@ struct DesktopProfilePane: View {
 
         if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
             let locJoined = locs.joined(separator: " ")
-            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(locJoined) : locJoined)
+            parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(locJoined) : locJoined)
         }
         if let school = profile.school, !school.isEmpty {
-            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(school) : school)
+            parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(school) : school)
         }
         if let douyinID = profile.douyinID, !douyinID.isEmpty {
             parts.append(tr("抖音号 \(douyinID)"))
@@ -410,13 +444,16 @@ struct DesktopProfilePane: View {
                                 Text(tab.displayTitle)
                                     .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                    .lineLimit(1)
 
                                 if let countText = badgeCount(for: tab) {
                                     Text(countText)
                                         .font(.system(size: 11.5).monospacedDigit())
                                         .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
                                 }
                             }
+                            .fixedSize(horizontal: true, vertical: false)
 
                             Capsule()
                                 .fill(isSelected ? MusicTint.accent : Color.clear)
@@ -448,10 +485,10 @@ struct DesktopProfilePane: View {
         case .recent:
             return recentTracks.isEmpty ? nil : "\(recentTracks.count)"
         case .following:
-            let c = session.stats?.countFollowing ?? (followingItems[.qishui]?.count ?? 0)
+            let c = session.stats?.countFollowing ?? (followingItems[.qipao]?.count ?? 0)
             return c > 0 ? "\(c)" : nil
         case .followers:
-            let c = session.stats?.countFollower ?? (followerItems[.qishui]?.count ?? 0)
+            let c = session.stats?.countFollower ?? (followerItems[.qipao]?.count ?? 0)
             return c > 0 ? "\(c)" : nil
         }
     }
@@ -471,21 +508,21 @@ struct DesktopProfilePane: View {
         case .following:
             dualSceneFollowSection(
                 scene: $followingScene,
-                qishuiCount: session.stats?.countLunaFollowing,
+                qipaoCount: session.stats?.countLunaFollowing,
                 douyinCount: session.stats.map(\.countDouyinFollowing),
                 items: followingItems[followingScene] ?? [],
                 hasMore: followingHasMore[followingScene] ?? false,
-                emptyTitle: followingScene == .qishui ? "暂无汽水关注" : "暂无抖音关注同步",
+                emptyTitle: followingScene == .qipao ? "暂无汽水关注" : "暂无抖音关注同步",
                 onLoadMore: { Task { await loadMoreFollows(isFollowingTab: true) } }
             )
         case .followers:
             dualSceneFollowSection(
                 scene: $followerScene,
-                qishuiCount: session.stats?.countLunaFollower,
+                qipaoCount: session.stats?.countLunaFollower,
                 douyinCount: session.stats.map(\.countDouyinFollower),
                 items: followerItems[followerScene] ?? [],
                 hasMore: followerHasMore[followerScene] ?? false,
-                emptyTitle: followerScene == .qishui ? "暂无汽水粉丝" : "暂无抖音粉丝同步",
+                emptyTitle: followerScene == .qipao ? "暂无汽水粉丝" : "暂无抖音粉丝同步",
                 onLoadMore: { Task { await loadMoreFollows(isFollowingTab: false) } }
             )
         }
@@ -727,9 +764,9 @@ struct DesktopProfilePane: View {
         }
     }
 
-    private var computedTopArtists: [(artist: QishuiArtist, score: Int, trackCount: Int)] {
-        var bucket: [String: (artist: QishuiArtist, score: Int, trackIDs: Set<String>)] = [:]
-        func ingest(_ list: [QishuiTrack], weight: Int) {
+    private var computedTopArtists: [(artist: QipaoArtist, score: Int, trackCount: Int)] {
+        var bucket: [String: (artist: QipaoArtist, score: Int, trackIDs: Set<String>)] = [:]
+        func ingest(_ list: [QipaoTrack], weight: Int) {
             for track in list {
                 for art in track.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
                     var entry = bucket[art.id] ?? (artist: art, score: 0, trackIDs: [])
@@ -845,9 +882,9 @@ struct DesktopProfilePane: View {
 
     @ViewBuilder private func dualSceneFollowSection(
         scene: Binding<RelationScene>,
-        qishuiCount: Int? = nil,
+        qipaoCount: Int? = nil,
         douyinCount: Int? = nil,
-        items: [QishuiFollowItem],
+        items: [QipaoFollowItem],
         hasMore: Bool,
         emptyTitle: String,
         onLoadMore: @escaping () -> Void
@@ -856,7 +893,7 @@ struct DesktopProfilePane: View {
             HStack {
                 Picker("", selection: scene) {
                     ForEach(RelationScene.allCases) { sc in
-                        let cnt = sc == .qishui ? qishuiCount : douyinCount
+                        let cnt = sc == .qipao ? qipaoCount : douyinCount
                         Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
                             .tag(sc)
                     }
@@ -987,7 +1024,7 @@ struct DesktopProfilePane: View {
         }
     }
 
-    private func toggleItemFollow(_ item: QishuiFollowItem) async {
+    private func toggleItemFollow(_ item: QipaoFollowItem) async {
         if let artist = item.navigableArtist, !artist.id.isEmpty, item.user == nil {
             await catalog.toggleArtistCollected(artist)
             return
@@ -1007,7 +1044,7 @@ struct DesktopProfilePane: View {
         }
     }
 
-    private func mutateFollowItem(id: String, _ update: (inout QishuiFollowItem) -> Void) {
+    private func mutateFollowItem(id: String, _ update: (inout QipaoFollowItem) -> Void) {
         for sc in RelationScene.allCases {
             if var list = followingItems[sc] {
                 for idx in list.indices where list[idx].id == id { update(&list[idx]) }
@@ -1020,15 +1057,15 @@ struct DesktopProfilePane: View {
         }
     }
 
-    private func playCloudPlaylist(_ pl: QishuiPlaylist) async {
+    private func playCloudPlaylist(_ pl: QipaoPlaylist) async {
         guard let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
               let first = detail.tracks.first else { return }
-        library.upsertQishuiTracks(detail.tracks)
+        library.upsertQipaoTracks(detail.tracks)
         player.play(first, in: detail.tracks)
     }
 
     private static func formatCompactCount(_ count: Int) -> String {
-        switch QishuiL10n.currentLanguage() {
+        switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 {
                 return String(format: "%.1fM", Double(count) / 1_000_000.0)
@@ -1100,7 +1137,7 @@ private struct ListenDurationCalibrationPopover: View {
             if let srv = serverSyncedSeconds, srv > 0 {
                 VStack(alignment: .leading, spacing: 5) {
                     if let sub = serverSubtitle, !sub.isEmpty {
-                        Text(lang == .zhHant ? QishuiL10n.toTraditionalChinese(sub) : tr(sub))
+                        Text(lang == .zhHant ? QipaoL10n.toTraditionalChinese(sub) : tr(sub))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(MusicTint.accent)
                     }
@@ -1170,9 +1207,9 @@ private struct ListenDurationCalibrationPopover: View {
 }
 
 private struct ProfileFollowRow: View {
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
 
-    let item: QishuiFollowItem
+    let item: QipaoFollowItem
     var myUserID: String? = nil
     let onNavigate: () -> Void
     var onToggleFollow: (() -> Void)? = nil
@@ -1210,7 +1247,7 @@ private struct ProfileFollowRow: View {
                                 .lineLimit(1)
 
                             if let vip = item.user?.vipTier, vip != .none {
-                                QishuiProfileVIPBadge(tier: vip, size: .compact)
+                                QipaoProfileVIPBadge(tier: vip, size: .compact)
                             }
                         }
 
@@ -1260,7 +1297,7 @@ private struct ProfileFollowRow: View {
 
 private struct FriendWeeklyRankRow: View {
     let index: Int
-    let item: QishuiMyListenStatsResponse.FriendRankingItem
+    let item: QipaoMyListenStatsResponse.FriendRankingItem
     let myUserID: String?
     let onNavigate: () -> Void
     let onToggleLike: () -> Void
@@ -1310,7 +1347,7 @@ private struct FriendWeeklyRankRow: View {
                         }
 
                         if let vip = item.userBrief?.vipTier, vip != .none {
-                            QishuiProfileVIPBadge(tier: vip, size: .compact)
+                            QipaoProfileVIPBadge(tier: vip, size: .compact)
                         }
                     }
 
@@ -1352,7 +1389,7 @@ private struct FriendWeeklyRankRow: View {
     }
 }
 
-// MARK: - Public Qishui User Profile Page (`/user/:id`)
+// MARK: - Public Qipao User Profile Page (`/user/:id`)
 
 struct DesktopUserDetail: View {
     private enum PublicTab: String, CaseIterable, Identifiable {
@@ -1366,35 +1403,35 @@ struct DesktopUserDetail: View {
     }
 
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let initialProfile: QishuiUserProfile
+    let initialProfile: QipaoUserProfile
 
-    @State private var fullProfile: QishuiUserProfile?
-    @State private var stats: QishuiUserStats?
+    @State private var fullProfile: QipaoUserProfile?
+    @State private var stats: QipaoUserStats?
     @State private var isFollowing = false
     @State private var isBlocked = false
     @State private var selectedTab: PublicTab = .playlists
-    @State private var followingScene: DesktopProfilePane.RelationScene = .qishui
-    @State private var followerScene: DesktopProfilePane.RelationScene = .qishui
-    @State private var playlists: [QishuiPlaylist] = []
-    @State private var collections: [QishuiMixedCollectionItem] = []
-    @State private var followingItems: [DesktopProfilePane.RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followingScene: DesktopProfilePane.RelationScene = .qipao
+    @State private var followerScene: DesktopProfilePane.RelationScene = .qipao
+    @State private var playlists: [QipaoPlaylist] = []
+    @State private var collections: [QipaoMixedCollectionItem] = []
+    @State private var followingItems: [DesktopProfilePane.RelationScene: [QipaoFollowItem]] = [:]
     @State private var followingCursor: [DesktopProfilePane.RelationScene: String] = [:]
     @State private var followingHasMore: [DesktopProfilePane.RelationScene: Bool] = [:]
-    @State private var followerItems: [DesktopProfilePane.RelationScene: [QishuiFollowItem]] = [:]
+    @State private var followerItems: [DesktopProfilePane.RelationScene: [QipaoFollowItem]] = [:]
     @State private var followerCursor: [DesktopProfilePane.RelationScene: String] = [:]
     @State private var followerHasMore: [DesktopProfilePane.RelationScene: Bool] = [:]
     @State private var isLoading = true
     @State private var isLoadingFollows = false
 
-    private let accountService = QishuiAccountService()
+    private let accountService = QipaoAccountService()
 
-    private var profile: QishuiUserProfile {
+    private var profile: QipaoUserProfile {
         fullProfile ?? initialProfile
     }
 
@@ -1428,7 +1465,7 @@ struct DesktopUserDetail: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 22) {
+        HStack(alignment: .top, spacing: 22) {
             DesktopArtworkView(url: profile.bestAvatarURL, side: 80, cornerRadius: 40)
                 .frame(width: 80, height: 80)
                 .clipShape(.circle)
@@ -1437,7 +1474,7 @@ struct DesktopUserDetail: View {
                         .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
                 }
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 8) {
                     Text(profile.displayName.isEmpty ? tr("汽水音乐用户") : profile.displayName)
                         .font(.system(size: 22, weight: .semibold))
@@ -1445,8 +1482,80 @@ struct DesktopUserDetail: View {
                         .lineLimit(1)
 
                     if profile.vipTier != .none {
-                        QishuiProfileVIPBadge(tier: profile.vipTier, size: .small)
+                        QipaoProfileVIPBadge(tier: profile.vipTier, size: .small)
                     }
+
+                    Spacer(minLength: 16)
+
+                    HStack(spacing: 8) {
+                        if let artist = profile.artistBrief, !artist.id.isEmpty {
+                            Button {
+                                model.ui.navigate(to: .artist(artist))
+                            } label: {
+                                Label(tr("歌手页"), systemImage: "music.mic")
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
+                        if !isMe && !profile.id.isEmpty {
+                            Button {
+                                toggleFollow()
+                            } label: {
+                                Label(
+                                    tr(isFollowing ? "已关注" : "关注"),
+                                    systemImage: isFollowing ? "checkmark" : "plus"
+                                )
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(isFollowing ? .secondary : MusicTint.accent)
+                        }
+
+                        Button {
+                            let uid = profile.id
+                            let uname = profile.displayName
+                            Task {
+                                await catalog.copyShareLink(
+                                    itemType: "user",
+                                    itemID: uid,
+                                    title: uname
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                        .help(tr("复制用户主页分享链接"))
+
+                        if !isMe && !profile.id.isEmpty {
+                            Menu {
+                                Button(
+                                    tr(isBlocked ? "解除拉黑该用户" : "拉黑该用户"),
+                                    systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
+                                    role: isBlocked ? nil : .destructive
+                                ) {
+                                    let targetBlocked = !isBlocked
+                                    isBlocked = targetBlocked
+                                    if targetBlocked { isFollowing = false }
+                                    let uid = profile.id
+                                    let uname = profile.displayName
+                                    Task {
+                                        await catalog.setAccountBlocked(id: uid, itemType: "user", name: uname, blocked: targetBlocked)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                            }
+                            .menuStyle(.borderedButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                        }
+                    }
+                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
@@ -1459,10 +1568,13 @@ struct DesktopUserDetail: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(stats?.allCommentsLikedDetail?.count ?? 0)")
                             .font(.system(size: 14, weight: .medium).monospacedDigit())
+                            .lineLimit(1)
                         Text(tr("获赞"))
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 let meta = metadataLine
@@ -1470,7 +1582,8 @@ struct DesktopUserDetail: View {
                     Text(meta)
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let sig = profile.signature?.trimmingCharacters(in: .whitespacesAndNewlines), !sig.isEmpty {
@@ -1478,76 +1591,11 @@ struct DesktopUserDetail: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 1)
                 }
             }
-
-            Spacer(minLength: 16)
-
-            HStack(spacing: 8) {
-                if let artist = profile.artistBrief, !artist.id.isEmpty {
-                    Button {
-                        model.ui.navigate(to: .artist(artist))
-                    } label: {
-                        Label(tr("歌手页"), systemImage: "music.mic")
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                if !isMe && !profile.id.isEmpty {
-                    Button {
-                        toggleFollow()
-                    } label: {
-                        Label(
-                            tr(isFollowing ? "已关注" : "关注"),
-                            systemImage: isFollowing ? "checkmark" : "plus"
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(isFollowing ? .secondary : MusicTint.accent)
-                }
-
-                Button {
-                    let uid = profile.id
-                    let uname = profile.displayName
-                    Task {
-                        await catalog.copyShareLink(
-                            itemType: "user",
-                            itemID: uid,
-                            title: uname
-                        )
-                    }
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
-                .help(tr("复制用户主页分享链接"))
-
-                if !isMe && !profile.id.isEmpty {
-                    Menu {
-                        Button(
-                            tr(isBlocked ? "解除拉黑该用户" : "拉黑该用户"),
-                            systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
-                            role: isBlocked ? nil : .destructive
-                        ) {
-                            let targetBlocked = !isBlocked
-                            isBlocked = targetBlocked
-                            if targetBlocked { isFollowing = false }
-                            let uid = profile.id
-                            let uname = profile.displayName
-                            Task {
-                                await catalog.setAccountBlocked(id: uid, itemType: "user", name: uname, blocked: targetBlocked)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuStyle(.borderedButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                }
-            }
-            .controlSize(.regular)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -1571,10 +1619,10 @@ struct DesktopUserDetail: View {
         var parts: [String] = []
         if let locs = profile.displayLocations?.filter({ !$0.isEmpty }), !locs.isEmpty {
             let locJoined = locs.joined(separator: " ")
-            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(locJoined) : locJoined)
+            parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(locJoined) : locJoined)
         }
         if let school = profile.school, !school.isEmpty {
-            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(school) : school)
+            parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(school) : school)
         }
         if let douyin = profile.douyinID, !douyin.isEmpty {
             parts.append(tr("抖音号 \(douyin)"))
@@ -1637,7 +1685,7 @@ struct DesktopUserDetail: View {
                             Task {
                                 if let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                    let first = det.tracks.first {
-                                    library.upsertQishuiTracks(det.tracks)
+                                    library.upsertQipaoTracks(det.tracks)
                                     player.play(first, in: det.tracks)
                                 }
                             }
@@ -1691,7 +1739,7 @@ struct DesktopUserDetail: View {
         case .following:
             publicFollowRows(
                 scene: $followingScene,
-                qishuiCount: stats?.countLunaFollowing,
+                qipaoCount: stats?.countLunaFollowing,
                 douyinCount: stats.map(\.countDouyinFollowing),
                 items: followingItems[followingScene] ?? [],
                 hasMore: followingHasMore[followingScene] ?? false,
@@ -1702,7 +1750,7 @@ struct DesktopUserDetail: View {
         case .followers:
             publicFollowRows(
                 scene: $followerScene,
-                qishuiCount: stats?.countLunaFollower,
+                qipaoCount: stats?.countLunaFollower,
                 douyinCount: stats.map(\.countDouyinFollower),
                 items: followerItems[followerScene] ?? [],
                 hasMore: followerHasMore[followerScene] ?? false,
@@ -1714,9 +1762,9 @@ struct DesktopUserDetail: View {
 
     @ViewBuilder private func publicFollowRows(
         scene: Binding<DesktopProfilePane.RelationScene>,
-        qishuiCount: Int? = nil,
+        qipaoCount: Int? = nil,
         douyinCount: Int? = nil,
-        items: [QishuiFollowItem],
+        items: [QipaoFollowItem],
         hasMore: Bool,
         emptyTitle: String,
         onLoadMore: @escaping () -> Void
@@ -1725,7 +1773,7 @@ struct DesktopUserDetail: View {
             HStack {
                 Picker("", selection: scene) {
                     ForEach(DesktopProfilePane.RelationScene.allCases) { sc in
-                        let cnt = sc == .qishui ? qishuiCount : douyinCount
+                        let cnt = sc == .qipao ? qipaoCount : douyinCount
                         Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
                             .tag(sc)
                     }
@@ -1889,8 +1937,8 @@ struct DesktopUserDetail: View {
 
 private struct DesktopEditProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
 
     @State private var nickname = ""
     @State private var signature = ""

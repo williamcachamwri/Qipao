@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -7,10 +7,10 @@ import UniformTypeIdentifiers
 
 // MARK: - Listening Archive & Acoustic Rhythm Engine
 
-struct QishuiListeningReportSummary {
+struct QipaoListeningReportSummary {
     struct TopArtistEntry: Identifiable {
         var id: String { artist.id.isEmpty ? artist.name : artist.id }
-        let artist: QishuiArtist
+        let artist: QipaoArtist
         let trackCount: Int
         let rankWeight: Int
     }
@@ -26,15 +26,15 @@ struct QishuiListeningReportSummary {
     let personaTitleKey: String
     let personaSubtitleKey: String
     let topArtists: [TopArtistEntry]
-    let topTracks: [QishuiTrack]
+    let topTracks: [QipaoTrack]
     let genreTags: [String]
 
     @MainActor
     static func build(
-        session: QishuiSession,
-        catalog: QishuiCatalogController,
+        session: QipaoSession,
+        catalog: QipaoCatalogController,
         library: Library
-    ) -> QishuiListeningReportSummary {
+    ) -> QipaoListeningReportSummary {
         let cloudEst = max(catalog.likedTracks.count, catalog.musicWallTracks.count) * 210
         let totalSecs = library.effectiveTotalListenSeconds(
             serverSeconds: session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds,
@@ -76,17 +76,19 @@ struct QishuiListeningReportSummary {
 
         let peakHour = hourCounts.enumerated().max(by: { $0.element < $1.element })?.offset ?? 21
 
-        // Circular 3-tap Gaussian smoothing so real discrete play events form an organic continuous wave
+        // Circular 5-tap Gaussian smoothing so discrete play timestamps form a calm, organic wave
         // while preserving exact peak hour prominence.
         var smoothed = Array(repeating: 0.0, count: 24)
         for i in 0..<24 {
-            let prev = hourCounts[(i + 23) % 24]
-            let curr = hourCounts[i]
-            let next = hourCounts[(i + 1) % 24]
-            smoothed[i] = prev * 0.21 + curr * 0.58 + next * 0.21
+            let m2 = hourCounts[(i + 22) % 24]
+            let m1 = hourCounts[(i + 23) % 24]
+            let c0 = hourCounts[i]
+            let p1 = hourCounts[(i + 1) % 24]
+            let p2 = hourCounts[(i + 2) % 24]
+            smoothed[i] = m2 * 0.08 + m1 * 0.22 + c0 * 0.40 + p1 * 0.22 + p2 * 0.08
         }
         let maxSample = max(smoothed.max() ?? 1.0, 0.001)
-        let normalizedCurve = smoothed.map { min(1.0, max(0.06, $0 / maxSample)) }
+        let normalizedCurve = smoothed.map { min(1.0, max(0.05, $0 / maxSample)) }
 
         // Editorial Persona
         let (personaKey, subtitleKey): (String, String) = {
@@ -104,8 +106,8 @@ struct QishuiListeningReportSummary {
 
         // Aggregate Top 5 Artists across Music Wall, Cloud Recent, and Liked Songs.
         // Sort strictly by unique track count first (with rankWeight as tie-breaker) so #1 always has >= #2 >= #3 tracks.
-        var artistBucket: [String: (artist: QishuiArtist, rankWeight: Int, trackIDs: Set<String>)] = [:]
-        func ingest(_ tracks: [QishuiTrack], weight: Int) {
+        var artistBucket: [String: (artist: QipaoArtist, rankWeight: Int, trackIDs: Set<String>)] = [:]
+        func ingest(_ tracks: [QipaoTrack], weight: Int) {
             for (idx, trk) in tracks.enumerated() {
                 let rankBonus = max(1, (tracks.count - idx) / 8)
                 for art in (trk.artists ?? []) {
@@ -138,7 +140,7 @@ struct QishuiListeningReportSummary {
 
         // Top 5 Signature Tracks
         var seenTracks = Set<String>()
-        var topTracks: [QishuiTrack] = []
+        var topTracks: [QipaoTrack] = []
         for candidate in (catalog.musicWallTracks + catalog.likedTracks + catalog.cloudRecentTracks) {
             if !candidate.isVideoMedia, seenTracks.insert(candidate.id).inserted {
                 topTracks.append(candidate)
@@ -153,7 +155,7 @@ struct QishuiListeningReportSummary {
             ? ["Pop", "Indie", "R&B", "Lossless"]
             : Array(rawTags.prefix(4))
 
-        return QishuiListeningReportSummary(
+        return QipaoListeningReportSummary(
             totalHours: hours,
             totalMinutes: mins,
             weeklyMinutes: weekMins,
@@ -177,8 +179,8 @@ struct DesktopListeningReportSheet: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var artwork: CoverArtwork
@@ -193,7 +195,7 @@ struct DesktopListeningReportSheet: View {
 
     var body: some View {
         let lang = AppLocalization.shared.language
-        let summary = QishuiListeningReportSummary.build(
+        let summary = QipaoListeningReportSummary.build(
             session: session,
             catalog: catalog,
             library: library
@@ -242,13 +244,14 @@ struct DesktopListeningReportSheet: View {
 
     // MARK: - Quiet Minimalist Top Bar
 
-    private func editorialTopBar(summary: QishuiListeningReportSummary, language: AppLanguage) -> some View {
+    private func editorialTopBar(summary: QipaoListeningReportSummary, language: AppLanguage) -> some View {
         HStack(spacing: 10) {
             DesktopAccountMark(size: 26)
 
             Text(session.profile?.displayName ?? tr("汽水音乐用户"))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
 
             Text("·")
                 .font(.system(size: 13, weight: .regular))
@@ -257,6 +260,7 @@ struct DesktopListeningReportSheet: View {
             Text(tr("我的音乐基因与听歌报告"))
                 .font(.system(size: 12.5, weight: .regular))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
 
             Spacer(minLength: 16)
 
@@ -268,7 +272,9 @@ struct DesktopListeningReportSheet: View {
                         .font(.system(size: 10.5, weight: .medium))
                     Text(tr("复制报告卡片"))
                         .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(isCopyHovered ? .primary : .secondary)
                 .padding(.horizontal, 11)
                 .frame(height: 27)
@@ -288,7 +294,9 @@ struct DesktopListeningReportSheet: View {
                         .font(.system(size: 10.5, weight: .semibold))
                     Text(tr("保存报告 PNG…"))
                         .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(Color(nsColor: .windowBackgroundColor))
                 .padding(.horizontal, 12)
                 .frame(height: 27)
@@ -319,7 +327,7 @@ struct DesktopListeningReportSheet: View {
 
     // MARK: - Monumental Editorial Hero & Inline Telemetry Ledger
 
-    private func editorialHeroSection(summary: QishuiListeningReportSummary, language: AppLanguage) -> some View {
+    private func editorialHeroSection(summary: QipaoListeningReportSummary, language: AppLanguage) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 28) {
                 // Left: Monumental Tabular Listening Duration
@@ -348,6 +356,8 @@ struct DesktopListeningReportSheet: View {
                             .font(.system(size: 17, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Spacer(minLength: 20)
@@ -371,7 +381,7 @@ struct DesktopListeningReportSheet: View {
 
                     HStack(spacing: 6) {
                         ForEach(summary.genreTags, id: \.self) { rawTag in
-                            let label = language == .zhHant ? QishuiL10n.toTraditionalChinese(rawTag) : tr(rawTag)
+                            let label = language == .zhHant ? QipaoL10n.toTraditionalChinese(rawTag) : tr(rawTag)
                             Text(label)
                                 .font(.system(size: 11, weight: .regular))
                                 .foregroundStyle(.secondary)
@@ -427,16 +437,19 @@ struct DesktopListeningReportSheet: View {
             Text(label)
                 .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(.tertiary)
+                .lineLimit(1)
 
             Text(value)
                 .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.primary)
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     // MARK: - Continuous 24-Hour Catmull-Rom Acoustic Wave
 
-    private func acousticHorizonSection(summary: QishuiListeningReportSummary) -> some View {
+    private func acousticHorizonSection(summary: QipaoListeningReportSummary) -> some View {
         let activeHour = hoveredHour ?? summary.peakHour
         let activeDensity = Int((summary.hourlyCurve[activeHour] * 100).rounded())
 
@@ -455,7 +468,7 @@ struct DesktopListeningReportSheet: View {
 
             GeometryReader { geo in
                 let width = max(geo.size.width, 200)
-                let height: CGFloat = 76
+                let height: CGFloat = 88
 
                 Canvas { context, size in
                     let points = Self.wavePoints(samples: summary.hourlyCurve, in: size)
@@ -531,7 +544,7 @@ struct DesktopListeningReportSheet: View {
                     }
                 }
             }
-            .frame(height: 76)
+            .frame(height: 88)
 
             HStack {
                 ForEach([0, 6, 12, 18, 23], id: \.self) { tick in
@@ -548,7 +561,7 @@ struct DesktopListeningReportSheet: View {
 
     // MARK: - Borderless Two-Column Editorial Index (`挚爱歌手` | `常听单曲`)
 
-    private func editorialIndexColumns(summary: QishuiListeningReportSummary) -> some View {
+    private func editorialIndexColumns(summary: QipaoListeningReportSummary) -> some View {
         let maxCount = max(summary.topArtists.first?.trackCount ?? 1, 1)
 
         return HStack(alignment: .top, spacing: 28) {
@@ -647,7 +660,7 @@ struct DesktopListeningReportSheet: View {
                     let isCurrent = player.current?.uniqueId == track.uniqueId
 
                     Button {
-                        library.upsertQishuiTracks(summary.topTracks)
+                        library.upsertQipaoTracks(summary.topTracks)
                         player.play(track, in: summary.topTracks)
                     } label: {
                         HStack(spacing: 12) {
@@ -721,9 +734,9 @@ struct DesktopListeningReportSheet: View {
 
     fileprivate static func wavePoints(samples: [Double], in size: CGSize) -> [CGPoint] {
         guard samples.count >= 2 else { return [] }
-        let topPad: CGFloat = 8
-        let bottomPad: CGFloat = 6
-        let usableH = max(12, size.height - topPad - bottomPad)
+        let topPad: CGFloat = 14
+        let bottomPad: CGFloat = 8
+        let usableH = max(16, size.height - topPad - bottomPad)
         return samples.enumerated().map { idx, val in
             let x = CGFloat(idx) / CGFloat(samples.count - 1) * size.width
             let y = topPad + usableH * (1.0 - CGFloat(min(max(val, 0), 1)))
@@ -731,28 +744,60 @@ struct DesktopListeningReportSheet: View {
         }
     }
 
+    /// Fritsch–Carlson monotonic cubic Hermite spline: guarantees zero vertical overshoot (never clips at peak)
+    /// and zero spurious ringing ripples across flat hours.
     fileprivate static func smoothWavePath(through points: [CGPoint]) -> Path {
         var path = Path()
-        guard let first = points.first else { return path }
-        path.move(to: first)
-        guard points.count > 2 else {
-            for pt in points.dropFirst() { path.addLine(to: pt) }
+        let n = points.count
+        guard n > 0 else { return path }
+        path.move(to: points[0])
+        if n == 1 { return path }
+        if n == 2 {
+            path.addLine(to: points[1])
             return path
         }
-        for i in 0..<(points.count - 1) {
-            let p0 = points[max(0, i - 1)]
+
+        var dx = Array(repeating: CGFloat(0), count: n - 1)
+        var delta = Array(repeating: CGFloat(0), count: n - 1)
+        for i in 0..<(n - 1) {
+            let h = max(points[i + 1].x - points[i].x, 0.0001)
+            dx[i] = h
+            delta[i] = (points[i + 1].y - points[i].y) / h
+        }
+
+        var m = Array(repeating: CGFloat(0), count: n)
+        m[0] = delta[0]
+        m[n - 1] = delta[n - 2]
+        for i in 1..<(n - 1) {
+            if delta[i - 1] * delta[i] <= 0 {
+                m[i] = 0
+            } else {
+                m[i] = (delta[i - 1] + delta[i]) * 0.5
+            }
+        }
+
+        for i in 0..<(n - 1) {
+            if abs(delta[i]) < 1e-6 {
+                m[i] = 0
+                m[i + 1] = 0
+            } else {
+                let alpha = m[i] / delta[i]
+                let beta = m[i + 1] / delta[i]
+                let hyp = hypot(alpha, beta)
+                if hyp > 3.0 {
+                    let tau = 3.0 / hyp
+                    m[i] = tau * alpha * delta[i]
+                    m[i + 1] = tau * beta * delta[i]
+                }
+            }
+        }
+
+        for i in 0..<(n - 1) {
             let p1 = points[i]
             let p2 = points[i + 1]
-            let p3 = points[min(points.count - 1, i + 2)]
-
-            let cp1 = CGPoint(
-                x: p1.x + (p2.x - p0.x) / 6.0,
-                y: p1.y + (p2.y - p0.y) / 6.0
-            )
-            let cp2 = CGPoint(
-                x: p2.x - (p3.x - p1.x) / 6.0,
-                y: p2.y - (p3.x - p1.y) / 6.0
-            )
+            let h = dx[i]
+            let cp1 = CGPoint(x: p1.x + h / 3.0, y: p1.y + m[i] * h / 3.0)
+            let cp2 = CGPoint(x: p2.x - h / 3.0, y: p2.y - m[i + 1] * h / 3.0)
             path.addCurve(to: p2, control1: cp1, control2: cp2)
         }
         return path
@@ -760,9 +805,9 @@ struct DesktopListeningReportSheet: View {
 
     // MARK: - @3x Monochrome Swiss Darkroom Export Card
 
-    private func renderShareCard(summary: QishuiListeningReportSummary, language: AppLanguage) -> (NSImage, Data)? {
+    private func renderShareCard(summary: QipaoListeningReportSummary, language: AppLanguage) -> (NSImage, Data)? {
         let card = SonicAuraExportCard(
-            nickname: session.profile?.displayName ?? QishuiL10n.s("汽水音乐用户", language: language),
+            nickname: session.profile?.displayName ?? QipaoL10n.s("汽水音乐用户", language: language),
             avatarImage: avatarImage,
             summary: summary,
             language: language
@@ -778,7 +823,7 @@ struct DesktopListeningReportSheet: View {
         return (nsImg, png)
     }
 
-    private func copyReportCard(summary: QishuiListeningReportSummary, language: AppLanguage) {
+    private func copyReportCard(summary: QipaoListeningReportSummary, language: AppLanguage) {
         guard let (img, png) = renderShareCard(summary: summary, language: language) else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -787,11 +832,11 @@ struct DesktopListeningReportSheet: View {
         catalog.showToast("已复制 @3x 高清听歌报告卡片到剪贴板")
     }
 
-    private func saveReportCard(summary: QishuiListeningReportSummary, language: AppLanguage) {
+    private func saveReportCard(summary: QipaoListeningReportSummary, language: AppLanguage) {
         guard let (_, png) = renderShareCard(summary: summary, language: language) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "气泡音 - \(QishuiL10n.s("听歌报告", language: language)).png"
+        panel.nameFieldStringValue = "气泡音 - \(QipaoL10n.s("听歌报告", language: language)).png"
         if panel.runModal() == .OK, let url = panel.url {
             try? png.write(to: url, options: .atomic)
             catalog.showToast("已保存高清听歌报告图片")
@@ -802,7 +847,7 @@ struct DesktopListeningReportSheet: View {
 private struct SonicAuraExportCard: View {
     let nickname: String
     let avatarImage: NSImage?
-    let summary: QishuiListeningReportSummary
+    let summary: QipaoListeningReportSummary
     let language: AppLanguage
 
     var body: some View {
@@ -828,7 +873,7 @@ private struct SonicAuraExportCard: View {
                         Text(nickname)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(.white)
-                        Text(QishuiL10n.s("听歌报告", language: language))
+                        Text(QipaoL10n.s("听歌报告", language: language))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.white.opacity(0.50))
                     }
@@ -845,7 +890,7 @@ private struct SonicAuraExportCard: View {
 
                 // Monumental Hours + Persona
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(QishuiL10n.s("累计聆听", language: language))
+                    Text(QipaoL10n.s("累计聆听", language: language))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.48))
 
@@ -866,12 +911,12 @@ private struct SonicAuraExportCard: View {
                             .foregroundStyle(.white.opacity(0.55))
                     }
 
-                    Text(QishuiL10n.s(summary.personaTitleKey, language: language))
+                    Text(QipaoL10n.s(summary.personaTitleKey, language: language))
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.94))
                         .padding(.top, 4)
 
-                    Text("\(QishuiL10n.s("\(summary.heartedCount) 首", language: language)) · \(QishuiL10n.s("\(summary.exploredCount) 首", language: language)) · \(String(format: "%02d:00", summary.peakHour))")
+                    Text("\(QipaoL10n.s("\(summary.heartedCount) 首", language: language)) · \(QipaoL10n.s("\(summary.exploredCount) 首", language: language)) · \(String(format: "%02d:00", summary.peakHour))")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.50))
                 }
@@ -905,7 +950,7 @@ private struct SonicAuraExportCard: View {
 
                 // Top 3 Artists & Top 3 Tracks
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(QishuiL10n.s("挚爱歌手 Top 5", language: language))
+                    Text(QipaoL10n.s("挚爱歌手 Top 5", language: language))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.46))
 
@@ -916,7 +961,7 @@ private struct SonicAuraExportCard: View {
                                 .foregroundStyle(.white.opacity(0.92))
                                 .lineLimit(1)
                             Spacer()
-                            Text(QishuiL10n.s("\(item.trackCount) 首", language: language))
+                            Text(QipaoL10n.s("\(item.trackCount) 首", language: language))
                                 .font(.system(size: 11).monospacedDigit())
                                 .foregroundStyle(.white.opacity(0.48))
                         }
@@ -925,7 +970,7 @@ private struct SonicAuraExportCard: View {
                 .padding(.top, 16)
 
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(QishuiL10n.s("常听单曲 Top 5", language: language))
+                    Text(QipaoL10n.s("常听单曲 Top 5", language: language))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.46))
 
