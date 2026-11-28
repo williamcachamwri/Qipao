@@ -22,10 +22,10 @@ enum AppVersion {
     /// Encode `major.minor.patch` into `90XXYYZZ` (`0.1.0` → `9000100`).
     static func encodedBuildNumber(for version: String) -> String {
         let p = parts(version)
-        let major = min(max(p.count > 0 ? p[0] : 0, 0), 99)
+        let major = min(max(p.count > 0 ? p[0] : 0, 0), 9)
         let minor = min(max(p.count > 1 ? p[1] : 0, 0), 99)
         let patch = min(max(p.count > 2 ? p[2] : 0, 0), 99)
-        return String(format: "%02d%02d%02d%02d", prefix, major, minor, patch)
+        return String(format: "%02d%d%02d%02d", prefix, major, minor, patch)
     }
 
     /// Which of two versions is newer, ignoring a leading `v`, spacing, and parts the shorter one lacks

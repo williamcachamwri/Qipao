@@ -58,7 +58,7 @@ case "$TARGET" in
     ;;
 esac
 
-NEW_BUILD="$(printf "90%02d%02d%02d" "$MAJOR" "$MINOR" "$PATCH")"
+NEW_BUILD="$(printf "90%d%02d%02d" "$MAJOR" "$MINOR" "$PATCH")"
 
 perl -pi -e "s/MARKETING_VERSION:\s*\"[0-9.]+\"/MARKETING_VERSION: \"${NEW_VER}\"/g" "$PROJECT_YML"
 perl -pi -e "s/CURRENT_PROJECT_VERSION:\s*\"[0-9]+\"/CURRENT_PROJECT_VERSION: \"${NEW_BUILD}\"/g" "$PROJECT_YML"

@@ -12,7 +12,7 @@ if [[ $# -ge 2 ]]; then
   BUILD_NUM="$2"
 else
   IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
-  BUILD_NUM="$(printf "90%02d%02d%02d" "${MAJ:-0}" "${MIN:-1}" "${PAT:-0}")"
+  BUILD_NUM="$(printf "90%d%02d%02d" "${MAJ:-0}" "${MIN:-1}" "${PAT:-0}")"
 fi
 
 ARCHIVE_PATH="${3:-}"

@@ -1,35 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>气泡音 (Qipao) Changelog</title>
+    <title>气泡音 (Qipao) 更新订阅</title>
     <link>https://github.com/williamcachamwri/Qipao</link>
-    <description>Keyless Sparkle 2.0 Release Feed for 气泡音 (Qipao) on macOS</description>
+    <description>气泡音 (Qipao) macOS 无证书 Sparkle 2.0 更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 v0.1.0</title>
-      <pubDate>Sat, 28 Nov 2026 13:22:27 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.0</link>
-      <sparkle:version>9000100</sparkle:version>
-      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <title>气泡音 v0.1.1</title>
+      <pubDate>Sat, 28 Nov 2026 13:59:43 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.1</link>
+      <sparkle:version>9000101</sparkle:version>
+      <sparkle:shortVersionString>0.1.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.0</sparkle:releaseNotesLink>
+      <sparkle:releaseNotesLink>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.1</sparkle:releaseNotesLink>
       <description><![CDATA[
-        <h3>气泡音 (Qipao) v0.1.0</h3>
-        <p>Native macOS 15+ Swift 6 &amp; Liquid Glass desktop client for Qishui Music (汽水音乐).</p>
+        <h3>气泡音 v0.1.1 更新记录</h3>
         <ul>
-          <li>Lossless FLAC &amp; Hi-Res ISO-BMFF CENC real-time streaming engine</li>
-          <li>10-band per-device parametric EQ &amp; real-time Vocal Sing DSP (K歌伴奏)</li>
-          <li>ShazamKit system-audio &amp; microphone Song Recognizer + AI Mix Assistant</li>
-          <li>Word-synced KRC lyrics, Desktop Floating Lyrics, Menu Bar Lyrics &amp; collision-free Danmaku</li>
-          <li>Spotify / Apple Music / NetEase / QQ Music playlist importer &amp; Monochrome Sonic Report</li>
+          <li>chore(release): bump version to 0.1.1</li>
+          <li>refactor(qipao,ci): rename all legacy packages and identifiers to Qipao, fix Xcode 16 CI tests, and localize CONTRIBUTING</li>
+          <li>fix(profile,report): prevent profile header text wrapping and fix Sonic Report monotonic wave spline</li>
+          <li>docs(repo,ci): add trilingual READMEs, CONTRIBUTING guide, and GitHub Actions CI/release workflows</li>
+          <li>feat(updater,release): set initial version 0.1.0, add bump script, and configure keyless Sparkle appcast</li>
+          <li>refactor(report,brand): redesign monochrome editorial listening report and rename logo asset to qipao</li>
+          <li>fix(navigation): align detail back button with leading margin and filter unknown artist nationality</li>
+          <li>feat(dsp,shazam,report): add Vocal Sing DSP, 10-band per-device EQ, ShazamKit recognizer, and canonical 气泡音.app bundle</li>
         </ul>
-        <p>Contributor: <a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
+        <p>贡献者：<a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.0/气泡音-0.1.0-macos-arm64.zip"
-        sparkle:version="9000100"
-        sparkle:shortVersionString="0.1.0"
-        length="20088092"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.1/Qipao-0.1.1-macos-arm64.zip"
+        sparkle:version="9000101"
+        sparkle:shortVersionString="0.1.1"
+        length="13489413"
         type="application/octet-stream" />
     </item>
   </channel>

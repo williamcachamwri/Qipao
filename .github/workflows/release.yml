@@ -44,7 +44,7 @@ jobs:
           RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VERSION="${RAW_TAG#v}"
           IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
-          BUILD_NUM="$(printf "90%02d%02d%02d" "${MAJ:-0}" "${MIN:-1}" "${PAT:-0}")"
+          BUILD_NUM="$(printf "90%d%02d%02d" "${MAJ:-0}" "${MIN:-1}" "${PAT:-0}")"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
