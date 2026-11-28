@@ -6,24 +6,24 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.1.6</title>
-      <pubDate>Sat, 28 Nov 2026 17:06:04 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.6</link>
-      <sparkle:version>9000106</sparkle:version>
-      <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
+      <title>气泡音 0.1.7</title>
+      <pubDate>Sat, 28 Nov 2026 18:26:58 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.7</link>
+      <sparkle:version>9000107</sparkle:version>
+      <sparkle:shortVersionString>0.1.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.1.6</h2>
+<h2>版本 0.1.7</h2>
 <ul>
-  <li><strong>自动更新：</strong>修复版本升级期间未签名 Appcast 竞态并重构 C++17 MetaSec 强类型桥接与精简 arm64 运行时</li>
+  <li><strong>dock：</strong>新增 macOS 程序坞原生槽位内嵌迷你播放器与三档渐进布局</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.6/Qipao-0.1.6-macos-arm64.zip"
-        sparkle:version="9000106"
-        sparkle:shortVersionString="0.1.6"
-        sparkle:edSignature="alSLptX8RVuFyqpobawKnS3Vm7mbyY9/LKCdtpng+Q+t+/CBdjGJhpYJ+d40+4Y2jAgGCHLbigNpaNooP393DQ=="
-        length="10049119"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.7/Qipao-0.1.7-macos-arm64.zip"
+        sparkle:version="9000107"
+        sparkle:shortVersionString="0.1.7"
+        sparkle:edSignature="bbU32Iev14wm/K8jvtiYbIUB0yf3EH5IVbMKEiMbjanXbO4dmRvRQxwdLefneOJ2A2nfbCKTxZt8en5/nKBgBw=="
+        length="10183127"
         type="application/octet-stream" />
     </item>
   </channel>
