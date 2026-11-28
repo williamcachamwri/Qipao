@@ -55,7 +55,7 @@ jobs:
 
       - name: Build Ad-Hoc Release Bundle (气泡音.app)
         run: |
-          chmod +x Scripts/bump-version.sh Scripts/generate-appcast.sh Scripts/generate-release-notes.sh
+          chmod +x Scripts/bump-version.sh Scripts/generate-appcast.sh Scripts/generate-release-notes.sh Scripts/build-dmg.sh
           ./Scripts/bump-version.sh "${{ steps.meta.outputs.version }}"
           MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
           if [[ "${MACOS_MAJOR:-15}" -lt 26 ]]; then
@@ -97,13 +97,7 @@ jobs:
           DMG_PATH="dist/Qipao-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
 
           ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
-
-          STAGE_DIR="build/dmg-stage"
-          rm -rf "$STAGE_DIR"
-          mkdir -p "$STAGE_DIR"
-          cp -R "$APP_DIR" "$STAGE_DIR/气泡音.app"
-          ln -s /Applications "$STAGE_DIR/Applications"
-          hdiutil create -volname "气泡音" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_PATH"
+          ./Scripts/build-dmg.sh "$APP_DIR" "$DMG_PATH"
 
           ./Scripts/generate-appcast.sh \
             "${{ steps.meta.outputs.version }}" \
