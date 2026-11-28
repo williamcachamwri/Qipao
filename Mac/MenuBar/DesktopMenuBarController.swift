@@ -789,7 +789,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             .fill(Color.primary.opacity(0.14))
                             .frame(height: 4)
 
-                        if let chorus = player.activeChorus, player.duration > 0 {
+                        if let chorus = player.effectiveChorus, player.duration > 0 {
                             let sFrac = CGFloat(min(max(chorus.start / dur, 0), 1))
                             let lFrac = CGFloat(min(max(chorus.duration / dur, 0.02), 1 - Double(sFrac)))
                             Capsule()

@@ -680,7 +680,7 @@ struct DesktopLyricPosterStudioSheet: View {
 
     private func applyRawLines(_ raw: [LyricLine]) {
         let parsed: [LyricPosterExcerptLine] = raw.enumerated().compactMap { idx, line in
-            let text = line.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
             let trans = line.translation?.trimmingCharacters(in: .whitespacesAndNewlines)
             return LyricPosterExcerptLine(

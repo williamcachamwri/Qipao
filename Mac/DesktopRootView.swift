@@ -48,9 +48,9 @@ struct DesktopRootView: View {
                 DesktopLyricPosterStudioSheet(track: target.track)
                     .environment(model)
                     .environmentObject(player)
-                    .environmentObject(lyrics)
+                    .environmentObject(model.lyrics)
                     .environmentObject(catalog)
-                    .environmentObject(artwork)
+                    .environmentObject(model.artwork)
             }
             .sheet(isPresented: $ui.showsOpenLinkSheet) {
                 DesktopOpenShareLinkSheet()

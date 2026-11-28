@@ -108,7 +108,7 @@ private struct DesktopPlaybackCommands: Commands {
                 model.player.seekToChorus()
             }
             .keyboardShortcut("g", modifiers: [.command, .option])
-            .disabled(model.player.activeChorus == nil)
+            .disabled(model.player.effectiveChorus == nil)
 
             Button(tr("喜欢 / 取消喜欢当前歌曲")) {
                 if let current = model.player.current {
