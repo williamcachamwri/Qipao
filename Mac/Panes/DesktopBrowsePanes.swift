@@ -878,10 +878,18 @@ struct DesktopArtistDetail: View {
     private func artistAuthorLine(for info: QishuiArtist) -> String {
         let lang = AppLocalization.shared.language
         var parts: [String] = []
-        if let nat = info.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines), !nat.isEmpty {
+        if let nat = info.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !nat.isEmpty,
+           nat.caseInsensitiveCompare("unknown") != .orderedSame,
+           nat.caseInsensitiveCompare("n/a") != .orderedSame,
+           nat != "未知",
+           nat != "-" {
             parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(nat) : tr(nat))
         }
-        if let occ = info.artistProfile?.occupations?.filter({ !$0.isEmpty }), !occ.isEmpty {
+        if let occ = info.artistProfile?.occupations?.filter({
+            let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !t.isEmpty && t.caseInsensitiveCompare("unknown") != .orderedSame && t != "未知"
+        }), !occ.isEmpty {
             let joined = occ.map { tr($0) }.joined(separator: " / ")
             parts.append(joined)
         }
@@ -1131,7 +1139,8 @@ struct DesktopArtistDetail: View {
                 }
             }
             .padding(.horizontal, 42)
-            .padding(.vertical, 34)
+            .padding(.top, 16)
+            .padding(.bottom, 34)
         }
         .navigationTitle(Text(info.name))
         .task(id: artist.id) {
@@ -1390,7 +1399,8 @@ private struct DesktopCollectionHeroPage: View {
                 }
             }
             .padding(.horizontal, 42)
-            .padding(.vertical, 32)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
         }
         .navigationTitle(Text(title))
     }

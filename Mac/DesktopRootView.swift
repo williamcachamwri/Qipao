@@ -74,6 +74,7 @@ struct DesktopRootView: View {
             }
             .sheet(isPresented: $ui.showsListeningReportSheet) {
                 DesktopListeningReportSheet()
+                    .environment(model)
                     .environmentObject(session)
                     .environmentObject(catalog)
                     .environmentObject(library)
@@ -560,27 +561,91 @@ struct DesktopSectionContentView: View {
 }
 
 struct DesktopRouteView: View {
+    @Environment(DesktopAppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var isBackHovered = false
     let route: DesktopRoute
 
-    var body: some View {
-        Group {
-            switch route {
-            case let .cloudPlaylist(playlist):
-                DesktopCloudPlaylistDetail(playlist: playlist)
-            case let .localPlaylist(id):
-                DesktopPlaylistDetail(id: id)
-            case let .album(album):
-                DesktopAlbumDetail(album: album)
-            case let .artist(artist):
-                DesktopArtistDetail(artist: artist)
-            case let .user(profile):
-                DesktopUserDetail(initialProfile: profile)
-            case let .chart(_, title, subtitle, tracks):
-                DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
+    private var routeHorizontalInset: CGFloat {
+        switch route {
+        case .cloudPlaylist, .localPlaylist, .album, .artist:
+            return 42
+        case .user:
+            return 36
+        case .chart:
+            return 34
+        }
+    }
+
+    private func popRoute() {
+        if model.ui.isProfilePresented {
+            if !model.ui.profilePath.isEmpty {
+                model.ui.profilePath.removeLast()
+                return
             }
+        } else if !model.ui.path.isEmpty {
+            model.ui.path.removeLast()
+            return
+        }
+        dismiss()
+    }
+
+    var body: some View {
+        let _ = AppLocalization.shared.language
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button(action: popRoute) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(tr("返回"))
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(isBackHovered ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 11)
+                    .frame(height: 28)
+                    .background(
+                        Color.primary.opacity(isBackHovered ? 0.085 : 0.045),
+                        in: .capsule
+                    )
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                    }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("[", modifiers: .command)
+                .onHover { isBackHovered = $0 }
+                .help(tr("返回（⌘[）"))
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, routeHorizontalInset)
+            .padding(.top, 16)
+            .padding(.bottom, 2)
+
+            Group {
+                switch route {
+                case let .cloudPlaylist(playlist):
+                    DesktopCloudPlaylistDetail(playlist: playlist)
+                case let .localPlaylist(id):
+                    DesktopPlaylistDetail(id: id)
+                case let .album(album):
+                    DesktopAlbumDetail(album: album)
+                case let .artist(artist):
+                    DesktopArtistDetail(artist: artist)
+                case let .user(profile):
+                    DesktopUserDetail(initialProfile: profile)
+                case let .chart(_, title, subtitle, tracks):
+                    DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .navigationBarBackButtonHidden(true)
     }
 }
 
