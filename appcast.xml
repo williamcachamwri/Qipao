@@ -6,32 +6,32 @@
     <description>气泡音 (Qipao) macOS 无证书 Sparkle 2.0 更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 v0.1.1</title>
-      <pubDate>Sat, 28 Nov 2026 14:13:46 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.1</link>
-      <sparkle:version>9000101</sparkle:version>
-      <sparkle:shortVersionString>0.1.1</sparkle:shortVersionString>
+      <title>气泡音 v0.1.2</title>
+      <pubDate>Sat, 28 Nov 2026 14:50:57 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.2</link>
+      <sparkle:version>9000102</sparkle:version>
+      <sparkle:shortVersionString>0.1.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.1</sparkle:releaseNotesLink>
+      <sparkle:releaseNotesLink>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.2</sparkle:releaseNotesLink>
       <description><![CDATA[
-        <h3>气泡音 v0.1.1 更新记录</h3>
+        <h3>气泡音 v0.1.2 更新记录</h3>
         <ul>
+          <li>feat(dmg): 新增极简浅色模式 Retina DMG 安装器背景与零滚动条布局</li>
+          <li>feat(login): 重构极简现代扫码登录界面并在圆角二维码中心内嵌 Qipao 徽标</li>
+          <li>docs(release): refresh v0.1.1 changelog and keyless Sparkle appcast</li>
           <li>ci(macos): generate AppIcon.appiconset on macOS 15 runners where actool lacks IconComposer CoreMedia symbols</li>
           <li>docs(release): update v0.1.1 release notes and keyless Sparkle appcast</li>
           <li>fix(ci): simplify multi-key optional decoding for Swift 6.0 type-checker</li>
           <li>chore(release): bump version to 0.1.1</li>
           <li>refactor(qipao,ci): rename all legacy packages and identifiers to Qipao, fix Xcode 16 CI tests, and localize CONTRIBUTING</li>
-          <li>fix(profile,report): prevent profile header text wrapping and fix Sonic Report monotonic wave spline</li>
-          <li>docs(repo,ci): add trilingual READMEs, CONTRIBUTING guide, and GitHub Actions CI/release workflows</li>
-          <li>feat(updater,release): set initial version 0.1.0, add bump script, and configure keyless Sparkle appcast</li>
         </ul>
         <p>贡献者：<a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.1/Qipao-0.1.1-macos-arm64.zip"
-        sparkle:version="9000101"
-        sparkle:shortVersionString="0.1.1"
-        length="13489512"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.2/Qipao-0.1.2-macos-arm64.zip"
+        sparkle:version="9000102"
+        sparkle:shortVersionString="0.1.2"
+        length="13503969"
         type="application/octet-stream" />
     </item>
   </channel>
