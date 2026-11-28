@@ -5,7 +5,7 @@ import TelegramDesignSystem
 struct DesktopNowPlayingWindow: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,7 +47,7 @@ struct DesktopNowPlayingWindow: View {
         .task(id: player.current?.uniqueId) {
             guard let track = player.current else { return }
             await CoverArtwork.shared.load(track: track, side: MusicArtworkMetrics.heroSide)
-            await catalog.prefetchCommentCount(for: track.uniqueId, mediaType: track.qishuiMediaType)
+            await catalog.prefetchCommentCount(for: track.uniqueId, mediaType: track.qipaoMediaType)
             await prefetchMoreStreamIfNeeded(currentID: track.uniqueId)
         }
         .onAppear {
@@ -150,18 +150,26 @@ struct DesktopNowPlayingWindow: View {
     }
 
     @ViewBuilder private var switcherSurface: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             Capsule()
                 .fill(.clear)
                 .glassEffect(.clear.interactive(), in: .capsule)
         } else {
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    Capsule().stroke(.white.opacity(0.32), lineWidth: 0.75)
-                        .allowsHitTesting(false)
-                }
+            fallbackSwitcherSurface
         }
+        #else
+        fallbackSwitcherSurface
+        #endif
+    }
+
+    private var fallbackSwitcherSurface: some View {
+        Capsule()
+            .fill(.ultraThinMaterial)
+            .overlay {
+                Capsule().stroke(.white.opacity(0.32), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
     }
 
     private func switchButton(_ destination: DesktopInspector, systemImage: String) -> some View {

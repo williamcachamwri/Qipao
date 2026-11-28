@@ -128,7 +128,7 @@ public enum LRClib {
     /// "not in here" — which is worth caching, while a refusal to connect is not.
     private static func send(_ url: URL, session: URLSession) async -> [Entry]? {
         var request = URLRequest(url: url, timeoutInterval: 12)
-        request.setValue("Doni/1.0 (personal music player)",
+        request.setValue("Qipao/1.0 (personal music player)",
                          forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else { return nil }

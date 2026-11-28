@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 
@@ -92,7 +92,7 @@ private struct DesktopPlaybackCommands: Commands {
             .keyboardShortcut("r", modifiers: [.command, .option])
 
             Menu(tr("汽水音效")) {
-                ForEach(QishuiAudioEffect.allCases) { preset in
+                ForEach(QipaoAudioEffect.allCases) { preset in
                     Button(preset.displayTitle) {
                         model.player.audioEffect = preset
                     }
@@ -100,7 +100,7 @@ private struct DesktopPlaybackCommands: Commands {
             }
 
             Menu(tr("音质选择")) {
-                ForEach(QishuiAudioQuality.allCases) { quality in
+                ForEach(QipaoAudioQuality.allCases) { quality in
                     Button(quality.displayTitle) {
                         model.player.preferredQuality = quality
                     }
@@ -108,7 +108,7 @@ private struct DesktopPlaybackCommands: Commands {
             }
 
             Menu(tr("倍速播放")) {
-                ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                ForEach(QipaoPlaybackSpeed.allCases) { speed in
                     Button(speed.menuTitle) {
                         model.player.playbackRate = speed.rawValue
                     }

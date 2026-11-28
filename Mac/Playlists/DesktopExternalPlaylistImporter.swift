@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -11,15 +11,15 @@ struct DesktopExternalPlaylistImporterSheet: View {
         let id = UUID()
         let sourceTitle: String
         let sourceArtist: String
-        let matchedTrack: QishuiTrack?
+        let matchedTrack: QipaoTrack?
         var isSelected: Bool
     }
 
-    var onImported: ((QishuiPlaylist) -> Void)? = nil
+    var onImported: ((QipaoPlaylist) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 
@@ -32,7 +32,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
     @State private var errorBanner: String?
     @State private var isCreatingPlaylist = false
 
-    private var selectedTracks: [QishuiTrack] {
+    private var selectedTracks: [QipaoTrack] {
         items.compactMap { $0.isSelected ? $0.matchedTrack : nil }
     }
 
@@ -294,7 +294,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         progressTotal = 0
 
         Task {
-            let extracted = await QishuiExternalPlaylistParser.extract(from: input)
+            let extracted = await QipaoExternalPlaylistParser.extract(from: input)
             guard !extracted.seeds.isEmpty else {
                 isParsingAndMatching = false
                 errorBanner = "未能识别到有效曲目，请粘贴公开歌单链接或按每行「歌名 - 歌手」格式输入。"
@@ -306,13 +306,13 @@ struct DesktopExternalPlaylistImporterSheet: View {
             progressTotal = cappedSeeds.count
             let searchService = catalog.searchService
 
-            var matchedByIndex = Array<QishuiTrack?>(repeating: nil, count: cappedSeeds.count)
+            var matchedByIndex = Array<QipaoTrack?>(repeating: nil, count: cappedSeeds.count)
             let batchSize = 6
             var start = 0
             while start < cappedSeeds.count {
                 let end = min(start + batchSize, cappedSeeds.count)
                 let slice = start..<end
-                await withTaskGroup(of: (Int, QishuiTrack?).self) { group in
+                await withTaskGroup(of: (Int, QipaoTrack?).self) { group in
                     for idx in slice {
                         let seed = cappedSeeds[idx]
                         group.addTask {
@@ -355,7 +355,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
             : playlistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
 
         Task {
-            library.upsertQishuiTracks(chosen)
+            library.upsertQipaoTracks(chosen)
             let ids = chosen.map(\.id)
             if let created = try? await catalog.playlistService.createPlaylist(name: targetName, initialTrackIDs: ids) {
                 if (created.countTracks ?? 0) < ids.count {
@@ -378,13 +378,13 @@ struct DesktopExternalPlaylistImporterSheet: View {
         }
     }
 
-    nonisolated private static func pickBestMatch(seed: QishuiParsedSeedTrack, candidates: [QishuiTrack]) -> QishuiTrack? {
+    nonisolated private static func pickBestMatch(seed: QipaoParsedSeedTrack, candidates: [QipaoTrack]) -> QipaoTrack? {
         guard !candidates.isEmpty else { return nil }
         let normTitle = normalize(seed.title)
         let normArtist = normalize(seed.artist)
 
         var bestScore = -1
-        var bestTrack: QishuiTrack?
+        var bestTrack: QipaoTrack?
         for cand in candidates.prefix(8) where !cand.isVideoMedia {
             let cTitle = normalize(cand.name)
             let cArtist = normalize(cand.artistDisplayName)

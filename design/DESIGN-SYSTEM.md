@@ -1,14 +1,14 @@
-# Design System — QishuiMac (Doni Liquid Glass for macOS)
+# Design System — Qipao (Qipao Liquid Glass for macOS)
 
 ## 1. Accent & Semantic Palette (`Packages/TelegramDesignSystem`)
 
 | Token | Hex / Value | Role |
 | --- | --- | --- |
 | `MusicTint.accent` | `#FF453A` | Global macOS chrome accent, active track title, heart icon, play disc, selected inspector |
-| `QishuiBrandTokens.sodaMint` | `#00E5A3` | QR scan confirmation badge, Lossless FLAC / Hi-Res audio quality indicator |
-| `QishuiBrandTokens.vipGold` | `#F5C469` | SVIP / VIP account pill and Spatial Audio indicator |
-| `QishuiBrandTokens.loginCanvas` | `#0B0C10` | Deep obsidian canvas behind the architectural QR login card |
-| `QishuiBrandTokens.loginCard` | `#15171E` | Elevated translucent card surface under `.glassEffect(.regular)` |
+| `QipaoBrandTokens.sodaMint` | `#00E5A3` | QR scan confirmation badge, Lossless FLAC / Hi-Res audio quality indicator |
+| `QipaoBrandTokens.vipGold` | `#F5C469` | SVIP / VIP account pill and Spatial Audio indicator |
+| `QipaoBrandTokens.loginCanvas` | `#0B0C10` | Deep obsidian canvas behind the architectural QR login card |
+| `QipaoBrandTokens.loginCard` | `#15171E` | Elevated translucent card surface under `.glassEffect(.regular)` |
 
 ## 2. Liquid Glass Surfaces (`macOS 26.0+` with `macOS 15.0` Material Fallback)
 

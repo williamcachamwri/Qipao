@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
-import DoniLyrics
-import QishuiCore
+import QipaoLyrics
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -12,7 +12,7 @@ struct DesktopStorageSection: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var artwork: CoverArtwork
 
-    @State private var usage: DoniStorage?
+    @State private var usage: QipaoStorage?
     @State private var cleaning: StorageCleanup?
     @State private var message: String?
 
@@ -184,7 +184,7 @@ struct DesktopStorageSection: View {
 
 struct DesktopShortcutsSection: View {
     @Environment(DesktopAppModel.self) private var model
-    @State private var recordingAction: QishuiHotKeyAction?
+    @State private var recordingAction: QipaoHotKeyAction?
     @State private var keyMonitor: Any?
 
     var body: some View {
@@ -207,7 +207,7 @@ struct DesktopShortcutsSection: View {
                 title: "系统级全局快捷键",
                 footer: "全局快捷键在后台工作或全屏使用其他应用时均可触发，无需切回主窗口。"
             ) {
-                ForEach(Array(QishuiHotKeyAction.allCases.enumerated()), id: \.element.id) { idx, action in
+                ForEach(Array(QipaoHotKeyAction.allCases.enumerated()), id: \.element.id) { idx, action in
                     if idx > 0 { SettingsDivider() }
                     let binding = mbPrefs.binding(for: action)
                     let isRecording = recordingAction == action
@@ -282,7 +282,7 @@ struct DesktopShortcutsSection: View {
         }
     }
 
-    private func startRecording(for action: QishuiHotKeyAction) {
+    private func startRecording(for action: QipaoHotKeyAction) {
         stopRecording()
         recordingAction = action
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -291,13 +291,13 @@ struct DesktopShortcutsSection: View {
                 return nil
             }
             let cleanFlags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            let carbonMods = QishuiHotKeyBinding.carbonModifiers(from: cleanFlags)
+            let carbonMods = QipaoHotKeyBinding.carbonModifiers(from: cleanFlags)
             guard (carbonMods & UInt32(controlKey | optionKey | cmdKey)) != 0 else {
                 NSSound.beep()
                 return nil
             }
             let existing = model.menuBarPrefs.binding(for: action)
-            let updated = QishuiHotKeyBinding(
+            let updated = QipaoHotKeyBinding(
                 keyCode: Int(event.keyCode),
                 carbonModifiers: carbonMods,
                 isEnabled: existing.isEnabled
@@ -320,18 +320,18 @@ struct DesktopShortcutsSection: View {
 // MARK: - Cloud Privacy Visibility & Blacklist Section (`隐私`)
 
 struct DesktopPrivacyAndBlacklistSection: View {
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
 
-    @State private var privacy = QishuiPrivacySetting()
+    @State private var privacy = QipaoPrivacySetting()
     @State private var isLoadingPrivacy = true
     @State private var isSavingPrivacy = false
 
-    @State private var blockedItems: [QishuiBlockItem] = []
+    @State private var blockedItems: [QipaoBlockItem] = []
     @State private var blockCursor = ""
     @State private var blockHasMore = false
     @State private var isLoadingBlocks = true
 
-    private let accountService = QishuiAccountService()
+    private let accountService = QipaoAccountService()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
@@ -518,7 +518,7 @@ struct DesktopPrivacyAndBlacklistSection: View {
         }
     }
 
-    private func unblock(_ item: QishuiBlockItem) async {
+    private func unblock(_ item: QipaoBlockItem) async {
         let targetID = item.targetID
         guard !targetID.isEmpty else { return }
         blockedItems.removeAll { $0.id == item.id }

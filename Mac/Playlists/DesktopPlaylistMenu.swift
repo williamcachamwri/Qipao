@@ -1,13 +1,13 @@
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
 struct DesktopPlaylistMenuItems: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     let track: any Playable
 
     var body: some View {
@@ -51,7 +51,7 @@ struct DesktopNewPlaylistSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     let track: any Playable
     @State private var name = ""
 

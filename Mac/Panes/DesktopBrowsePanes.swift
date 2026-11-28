@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -37,7 +37,7 @@ struct DesktopShelf<Content: View>: View {
 
 /// Widescreen `16:9` MV / Music Video card with clean monospaced duration badge and zero decorative clutter.
 struct DesktopVideoCard: View {
-    let track: QishuiTrack
+    let track: QipaoTrack
     let onPlay: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -133,7 +133,7 @@ struct DesktopVideoCard: View {
 struct DesktopHomePane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
     @State private var isRefreshingRadio = false
 
@@ -288,10 +288,10 @@ struct DesktopHomePane: View {
 
     private var recent: [any Playable] { DesktopPanes.recent(model) }
 
-    private func playCloudPlaylist(_ pl: QishuiPlaylist) async {
+    private func playCloudPlaylist(_ pl: QipaoPlaylist) async {
         guard let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
               let first = detail.tracks.first else { return }
-        library.upsertQishuiTracks(detail.tracks)
+        library.upsertQipaoTracks(detail.tracks)
         player.play(first, in: detail.tracks)
     }
 }
@@ -300,12 +300,12 @@ struct DesktopHomePane: View {
 
 struct DesktopDiscoverPane: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var displayedSquarePlaylists: [QishuiPlaylist] {
+    private var displayedSquarePlaylists: [QipaoPlaylist] {
         if !catalog.squarePlaylists.isEmpty {
             return catalog.squarePlaylists
         }
@@ -337,7 +337,7 @@ struct DesktopDiscoverPane: View {
                                 )
                             } playAction: {
                                 if let first = chart.tracks.first {
-                                    library.upsertQishuiTracks(chart.tracks)
+                                    library.upsertQipaoTracks(chart.tracks)
                                     player.play(first, in: chart.tracks)
                                 }
                             }
@@ -345,7 +345,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qishui `听视频` / `MV` Widescreen Feed (`POST /luna/feed/listen-video-tab`)
+                // Official Qipao `听视频` / `MV` Widescreen Feed (`POST /luna/feed/listen-video-tab`)
                 if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .center, spacing: 8) {
@@ -383,7 +383,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qishui `歌单广场` (`FeedPlaylistSquare` 14 Genre/Mood Categories)
+                // Official Qipao `歌单广场` (`FeedPlaylistSquare` 14 Genre/Mood Categories)
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 8) {
                         Text(tr("歌单广场"))
@@ -415,7 +415,7 @@ struct DesktopDiscoverPane: View {
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
-                                            library.upsertQishuiTracks(detail.tracks)
+                                            library.upsertQipaoTracks(detail.tracks)
                                             player.play(first, in: detail.tracks)
                                         }
                                     }
@@ -479,13 +479,13 @@ struct DesktopDiscoverPane: View {
 struct DesktopPlaylistsPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
     @State private var showsCreation = false
     @State private var showsExternalImport = false
     @State private var name = ""
 
-    private var collectedPlaylists: [QishuiPlaylist] {
+    private var collectedPlaylists: [QipaoPlaylist] {
         catalog.mixedCollections.compactMap(\.playlist)
     }
 
@@ -536,7 +536,7 @@ struct DesktopPlaylistsPane: View {
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
-                                            library.upsertQishuiTracks(detail.tracks)
+                                            library.upsertQipaoTracks(detail.tracks)
                                             player.play(first, in: detail.tracks)
                                         }
                                     }
@@ -558,7 +558,7 @@ struct DesktopPlaylistsPane: View {
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
-                                            library.upsertQishuiTracks(detail.tracks)
+                                            library.upsertQipaoTracks(detail.tracks)
                                             player.play(first, in: detail.tracks)
                                         }
                                     }
@@ -622,15 +622,15 @@ struct DesktopPlaylistsPane: View {
 struct DesktopCloudPlaylistDetail: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 
-    let playlist: QishuiPlaylist
+    let playlist: QipaoPlaylist
 
-    @State private var tracks: [QishuiTrack] = []
-    @State private var fullPlaylist: QishuiPlaylist?
+    @State private var tracks: [QipaoTrack] = []
+    @State private var fullPlaylist: QipaoPlaylist?
     @State private var isLoading = true
     @State private var showsEditSheet = false
     @State private var confirmsDelete = false
@@ -638,7 +638,7 @@ struct DesktopCloudPlaylistDetail: View {
     @State private var editDesc = ""
     @State private var editIsPrivate = false
 
-    private var info: QishuiPlaylist {
+    private var info: QipaoPlaylist {
         fullPlaylist ?? playlist
     }
 
@@ -707,7 +707,7 @@ struct DesktopCloudPlaylistDetail: View {
             if let resp = try? await catalog.playlistService.getPlaylistDetail(playlistID: playlist.id, count: 150) {
                 fullPlaylist = resp.playlist ?? playlist
                 tracks = resp.tracks
-                library.upsertQishuiTracks(resp.tracks)
+                library.upsertQipaoTracks(resp.tracks)
             }
         }
         .sheet(isPresented: $showsEditSheet) {
@@ -727,7 +727,7 @@ struct DesktopCloudPlaylistDetail: View {
                 copy.desc = updatedDesc
                 copy.isPrivate = updatedPrivate
                 if let pickedPreviewURL {
-                    copy.urlCover = QishuiURLInfo(urls: [pickedPreviewURL.absoluteString])
+                    copy.urlCover = QipaoURLInfo(urls: [pickedPreviewURL.absoluteString])
                 }
                 fullPlaylist = copy
                 Task {
@@ -760,13 +760,13 @@ struct DesktopCloudPlaylistDetail: View {
 
 struct DesktopAlbumDetail: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
 
-    let album: QishuiAlbum
+    let album: QipaoAlbum
 
-    @State private var tracks: [QishuiTrack] = []
-    @State private var fullAlbum: QishuiAlbum?
+    @State private var tracks: [QipaoTrack] = []
+    @State private var fullAlbum: QipaoAlbum?
     @State private var isLoading = true
 
     var body: some View {
@@ -808,7 +808,7 @@ struct DesktopAlbumDetail: View {
             if let resp = try? await catalog.catalogService.getAlbumDetail(albumID: album.id) {
                 fullAlbum = resp.album ?? album
                 tracks = resp.allPlayableTracks
-                library.upsertQishuiTracks(tracks)
+                library.upsertQipaoTracks(tracks)
             }
         }
     }
@@ -824,15 +824,15 @@ struct DesktopArtistDetail: View {
     }
 
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
 
-    let artist: QishuiArtist
+    let artist: QipaoArtist
 
-    @State private var tracks: [QishuiTrack] = []
-    @State private var hotMVs: [QishuiTrack] = []
-    @State private var albums: [QishuiAlbum] = []
-    @State private var fullArtist: QishuiArtist?
+    @State private var tracks: [QipaoTrack] = []
+    @State private var hotMVs: [QipaoTrack] = []
+    @State private var albums: [QipaoAlbum] = []
+    @State private var fullArtist: QipaoArtist?
     @State private var sortMode: TrackSortMode = .hot
     @State private var isLoading = true
     @State private var isSortingTracks = false
@@ -845,7 +845,7 @@ struct DesktopArtistDetail: View {
     @State private var filterQuery = ""
     @State private var isBioExpanded = false
 
-    private var filteredTracks: [QishuiTrack] {
+    private var filteredTracks: [QipaoTrack] {
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return tracks }
         return tracks.filter {
@@ -854,13 +854,13 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    private func artistFootprint(for info: QishuiArtist) -> (
+    private func artistFootprint(for info: QipaoArtist) -> (
         likedCount: Int,
         bestWallRank: Int?,
         heardSongs: Int,
         listenMinutes: Int?
     ) {
-        let matchTrack: (QishuiTrack) -> Bool = { t in
+        let matchTrack: (QipaoTrack) -> Bool = { t in
             (t.artists ?? []).contains { $0.id == info.id || (!info.name.isEmpty && $0.name == info.name) }
         }
         let likedCount = catalog.likedTracks.filter(matchTrack).count
@@ -875,7 +875,7 @@ struct DesktopArtistDetail: View {
         return (likedCount, wallRank, uniqueIDs.count, serverMins ?? estimatedMins)
     }
 
-    private func artistAuthorLine(for info: QishuiArtist) -> String {
+    private func artistAuthorLine(for info: QipaoArtist) -> String {
         let lang = AppLocalization.shared.language
         var parts: [String] = []
         if let nat = info.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -884,7 +884,7 @@ struct DesktopArtistDetail: View {
            nat.caseInsensitiveCompare("n/a") != .orderedSame,
            nat != "未知",
            nat != "-" {
-            parts.append(lang == .zhHant ? QishuiL10n.toTraditionalChinese(nat) : tr(nat))
+            parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(nat) : tr(nat))
         }
         if let occ = info.artistProfile?.occupations?.filter({
             let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -994,7 +994,7 @@ struct DesktopArtistDetail: View {
 
                         if let bio = info.resolvedIntro, !bio.isEmpty {
                             let lang = AppLocalization.shared.language
-                            let localizedBio = lang == .zhHant ? QishuiL10n.toTraditionalChinese(bio) : bio
+                            let localizedBio = lang == .zhHant ? QipaoL10n.toTraditionalChinese(bio) : bio
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(localizedBio)
                                     .font(.system(size: 12.5))
@@ -1161,7 +1161,7 @@ struct DesktopArtistDetail: View {
             albums = alb?.albums ?? det?.albums ?? []
             albumsCursor = alb?.cursor ?? ""
             albumsHasMore = (alb?.hasMore ?? false) && !albumsCursor.isEmpty
-            library.upsertQishuiTracks(tracks)
+            library.upsertQipaoTracks(tracks)
         }
         .onChange(of: sortMode) { _, newSort in
             Task { await reloadTracks(sort: newSort) }
@@ -1181,7 +1181,7 @@ struct DesktopArtistDetail: View {
             let merged = Self.mergeUnique(combined)
             if !merged.isEmpty {
                 tracks = merged
-                library.upsertQishuiTracks(merged)
+                library.upsertQipaoTracks(merged)
             }
             tracksCursor = trk.cursor ?? ""
             tracksHasMore = (trk.hasMore ?? false) && !tracksCursor.isEmpty
@@ -1201,7 +1201,7 @@ struct DesktopArtistDetail: View {
         let more = trk.tracks ?? []
         if !more.isEmpty {
             tracks = Self.mergeUnique(tracks + more)
-            library.upsertQishuiTracks(more)
+            library.upsertQipaoTracks(more)
         }
         tracksCursor = trk.cursor ?? ""
         tracksHasMore = (trk.hasMore ?? false) && !tracksCursor.isEmpty
@@ -1234,7 +1234,7 @@ struct DesktopArtistDetail: View {
     }
 
     private static func compactArtistCount(_ count: Int) -> String {
-        switch QishuiL10n.currentLanguage() {
+        switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000.0) }
             if count >= 1_000 { return String(format: "%.1fK", Double(count) / 1_000.0) }
@@ -1248,8 +1248,8 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    private static func mergeUnique(_ input: [QishuiTrack]) -> [QishuiTrack] {
-        var merged: [QishuiTrack] = []
+    private static func mergeUnique(_ input: [QipaoTrack]) -> [QipaoTrack] {
+        var merged: [QipaoTrack] = []
         var seen = Set<String>()
         for item in input where seen.insert(item.id).inserted {
             merged.append(item)

@@ -5,7 +5,7 @@ import Testing
 /// A tree the test builds and throws away: two files at the top and one in a folder under them.
 private func makeTree() throws -> (URL, [Int64]) {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appendingPathComponent("doni-disk-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("qipao-disk-\(UUID().uuidString)", isDirectory: true)
     let nested = directory.appendingPathComponent("deep", isDirectory: true)
     try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
 
@@ -41,7 +41,7 @@ struct DiskUsageTests {
     @Test("a path that is not there is nothing, and clearing it is nothing")
     func missingPathsAreQuiet() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("doni-disk-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("qipao-disk-\(UUID().uuidString)", isDirectory: true)
         #expect(DiskUsage.bytes(at: directory) == 0)
         #expect(DiskUsage.clear(directory) == 0)
     }

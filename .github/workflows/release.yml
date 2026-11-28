@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. v0.1.1)"
         required: true
-        default: "v0.1.0"
+        default: "v0.1.1"
 
 permissions:
   contents: write
@@ -18,15 +18,22 @@ jobs:
   release:
     name: Build, Update Keyless Appcast & Publish Release
     runs-on: macos-15
+    env:
+      CI: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Select Xcode & Install XcodeGen
+      - name: Select Newest Xcode & Install XcodeGen
         run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          BEST_XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1 || true)"
+          if [[ -z "$BEST_XCODE" ]]; then
+            BEST_XCODE="/Applications/Xcode.app"
+          fi
+          sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          xcodebuild -version
           if ! command -v xcodegen >/dev/null 2>&1; then
             brew install xcodegen
           fi
@@ -47,22 +54,31 @@ jobs:
 
       - name: Build Ad-Hoc Release Bundle (气泡音.app)
         run: |
+          chmod +x Scripts/bump-version.sh Scripts/generate-appcast.sh Scripts/generate-release-notes.sh
           ./Scripts/bump-version.sh "${{ steps.meta.outputs.version }}"
+          XCODE_MAJOR="$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)"
+          if [[ "${XCODE_MAJOR:-16}" -lt 26 ]]; then
+            perl -0777 -pi -e 's/\n\s*- path: Icon\/AppIcon\.icon\n\s*buildPhase: resources\n\s*type: file//g' project.yml
+            xcodegen generate --quiet
+          fi
           xcodebuild \
-            -project QishuiMac.xcodeproj \
-            -scheme QishuiMac \
+            -project Qipao.xcodeproj \
+            -scheme Qipao \
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             build
 
           APP_DIR="build/DerivedData/Build/Products/Release/气泡音.app"
-          codesign --force --deep --sign - "$APP_DIR"
+          codesign --force --sign - "$APP_DIR/Contents/Frameworks/libMetaSecML.dylib"
+          codesign --force --sign - "$APP_DIR"
 
           mkdir -p dist
-          ZIP_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.zip"
-          DMG_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
+          ZIP_PATH="dist/Qipao-${{ steps.meta.outputs.version }}-macos-arm64.zip"
+          DMG_PATH="dist/Qipao-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
 
           ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
 
@@ -78,36 +94,22 @@ jobs:
             "${{ steps.meta.outputs.build }}" \
             "$ZIP_PATH"
 
-      - name: Prepare Release Notes with Contributors
-        run: |
-          if [[ -f RELEASE_NOTES.md ]]; then
-            cp RELEASE_NOTES.md dist/release-notes.md
-          else
-            echo "## 气泡音 ${{ steps.meta.outputs.tag }}" > dist/release-notes.md
-          fi
+          ./Scripts/generate-release-notes.sh dist/release-notes.md "${{ steps.meta.outputs.tag }}"
 
-          AUTHORS="$(git log --format='%an' | sort -u | tr '\n' ', ' | sed 's/, $//')"
-          if ! grep -q "@williamcachamwri" dist/release-notes.md; then
-            {
-              echo ""
-              echo "### Contributors"
-              echo "- [@williamcachamwri](https://github.com/williamcachamwri) (${AUTHORS})"
-            } >> dist/release-notes.md
-          fi
-
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release with Chinese Display Labels
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          ZIP_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.zip"
-          DMG_PATH="dist/气泡音-${{ steps.meta.outputs.version }}-macos-arm64.dmg"
+          VER="${{ steps.meta.outputs.version }}"
+          ZIP_ASSET="dist/Qipao-${VER}-macos-arm64.zip#气泡音-${VER}-macos-arm64.zip"
+          DMG_ASSET="dist/Qipao-${VER}-macos-arm64.dmg#气泡音-${VER}-macos-arm64.dmg"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_PATH" "$DMG_PATH" appcast.xml --clobber
+            gh release upload "$TAG" "$ZIP_ASSET" "$DMG_ASSET" appcast.xml --clobber
             gh release edit "$TAG" --title "气泡音 ${TAG}" --notes-file dist/release-notes.md
           else
-            gh release create "$TAG" "$ZIP_PATH" "$DMG_PATH" appcast.xml \
+            gh release create "$TAG" "$ZIP_ASSET" "$DMG_ASSET" appcast.xml \
               --title "气泡音 ${TAG}" \
               --notes-file dist/release-notes.md
           fi

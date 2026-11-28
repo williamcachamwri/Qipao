@@ -25,7 +25,7 @@ public enum TelegramLibraryMetrics {
     /// `titleHeight = L` is `4L − 8` — and `4 × 16 − 8 = 56` is the pitch the photo measures.
     public static let rowHeight: CGFloat = 4.0 * lineHeight - 8.0
 
-    /// `min(60, floor(base × 60/17))` (`ChatListItem.swift:2559`) — the avatar column, which Doni
+    /// `min(60, floor(base × 60/17))` (`ChatListItem.swift:2559`) — the avatar column, which Qipao
     /// spends on a cover. The 54 nearby is the inline-navigation scale (`:4212`), not the row's own.
     public static let artSide: CGFloat = min(60, scaled(60))
     /// `floor((itemHeight − diameter) / 2)` — how the avatar is centred in the cell (`:4208`).
@@ -33,7 +33,7 @@ public enum TelegramLibraryMetrics {
     /// Telegram's own darkening, 0.3, is the scrim `playerAlbumArt` draws under its controls
     /// (`ChatMessageInteractiveFileNode.swift:1815`); nothing sits on this tile, so a quarter of it.
     public static let artScrim: Double = 0.3 / 4.0
-    /// Doni's own, a third of the tile: the ratio 18 held in the 54 pt column it replaced.
+    /// Qipao's own, a third of the tile: the ratio 18 held in the 54 pt column it replaced.
     public static let artGlyph: CGFloat = floor(artSide / 3.0)
 
     /// `avatarLeftEdgeInset` (`:2560`) — the icon column's left edge.
@@ -71,7 +71,7 @@ public enum TelegramLibraryMetrics {
     /// whose digits measure 19–20 px of ink.
     public static let stateGlyph: CGFloat = scaled(12)
 
-    /// Doni's own — the chat list has no heart to quote from. Two points under the timestamp, which
+    /// Qipao's own — the chat list has no heart to quote from. Two points under the timestamp, which
     /// shares that line with `regular(14)` (`:2292`); a taller mark reads as the column's subject.
     public static let favoriteMark: CGFloat = 12
 
@@ -109,7 +109,7 @@ public enum TelegramLibraryTypography {
     /// `traits: [.monospacedNumbers]`) and a file's size (`ChatMessageInteractiveFileNode.swift:579`).
     public static let duration = date.monospacedDigit()
     /// `Font.with(size: 17, weight: .semibold, traits: [.monospacedNumbers])` — the bar title
-    /// (`ChatTitleView.swift:26`), `regular(13)` under it (`:27`). Doni's bars follow the photo's large
+    /// (`ChatTitleView.swift:26`), `regular(13)` under it (`:27`). Qipao's bars follow the photo's large
     /// centred title instead: see `TelegramBarMetrics`.
     public static let barTitle = Font.system(size: 17, weight: .semibold)
     public static let barSubtitle = Font.system(size: 13, weight: .regular)

@@ -1,6 +1,6 @@
 # 气泡音 (Qipao) v0.1.0 — Initial Public Release
 
-> **气泡音 (`气泡音.app` / Qipao)** is a native **macOS 15+ Swift 6** desktop music client crafted with **Liquid Glass**, AppKit, and SwiftUI—streaming lossless Qishui Music (`汽水音乐`) with zero Electron or web-wrapper overhead.
+> **气泡音 (`气泡音.app` / Qipao)** is a native **macOS 15+ Swift 6** desktop music client crafted with **Liquid Glass**, AppKit, and SwiftUI—streaming lossless Qipao (`汽水音乐`) with zero Electron or web-wrapper overhead.
 
 ---
 
@@ -12,13 +12,13 @@
 - **Seamless Playback Controls**: Dual-engine equal-power Crossfade (`2s–8s`), real-time Sound Check loudness normalization, `0.75×–2.0×` pitch-preserving speed, 30s track preview audition, and CoreAudio output device switching.
 
 ### Discovery, ShazamKit Recognition & AI Curation
-- **Full Qishui Discovery**: Personalized **For You (`推荐`)**, endless **Stream (`漫游`)**, **47 Mood & Scene Radios (`听歌模式`)**, **Chorus Cruise (`副歌巡航`)**, **Playlist Square**, and **Weekly Charts**.
+- **Full Qipao Discovery**: Personalized **For You (`推荐`)**, endless **Stream (`漫游`)**, **47 Mood & Scene Radios (`听歌模式`)**, **Chorus Cruise (`副歌巡航`)**, **Playlist Square**, and **Weekly Charts**.
 - **Built-in Song Recognizer (`听歌识曲`)**: Identifies tracks playing in system audio (`ScreenCaptureKit`) or nearby (`Microphone` + `ShazamKit`) and matches lossless streams within seconds.
 - **AI Music Mix Assistant (`AI 找歌`)**: Curates playable mixes from natural-language mood, genre, era, or BPM prompts.
 
 ### Immersive Stage, Karaoke Lyrics & Social
 - **Now Playing Stage**: Liquid Glass chrome, **180g 33⅓ RPM micro-groove vinyl turntable** with articulated S-curve gimbal tonearm, and collision-free **Atmosphere Hot-Comment Danmaku (`气氛弹幕`)**.
-- **Multi-Source Word-Synced Lyrics**: Official Qishui `KRC` word-by-word karaoke + bilingual translations with fallback to `AMLL TTML`, NetEase `YRC`, QQ Music `QRC`, and `LRCLIB`, alongside **Desktop Floating Lyrics** and **Menu Bar Live Lyrics**.
+- **Multi-Source Word-Synced Lyrics**: Official Qipao `KRC` word-by-word karaoke + bilingual translations with fallback to `AMLL TTML`, NetEase `YRC`, QQ Music `QRC`, and `LRCLIB`, alongside **Desktop Floating Lyrics** and **Menu Bar Live Lyrics**.
 - **Story Lyric Poster Studio (`歌词海报工坊`)**: Exports `@3x` Apple Music Story-inspired blurred pigment cards and Swiss editorial posters (`1:1`, `4:5`, `9:16`).
 - **Playlists, Social & Monochrome Sonic Archive**: Inline full comment threads with multi-photo lightbox, **Listen Together (`一起听`)** synchronized rooms, **Spotify / Apple Music / NetEase / QQ Music** external playlist importer, synced `>1,500h` mobile listening duration, and an editorial 24-hour acoustic wave **Listening Report (`听歌报告`)**.
 - **Live 3-Language UI & Keyless Sparkle Appcast**: Instant switching across **Simplified Chinese**, **Traditional Chinese**, and **English**, plus certificate-free updates via `appcast.xml`.

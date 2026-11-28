@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -47,7 +47,7 @@ struct DesktopAudioStudioView: View {
                 if player.isVocalSingActive || player.customEQProfile.isEnabled || player.audioEffect != .off {
                     Text(tr("实时生效中"))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(QishuiBrandTokens.sodaMint)
+                        .foregroundStyle(QipaoBrandTokens.sodaMint)
                 }
             }
 
@@ -73,7 +73,7 @@ struct DesktopAudioStudioView: View {
                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                 spacing: 8
             ) {
-                ForEach(QishuiAudioEffect.allCases) { preset in
+                ForEach(QipaoAudioEffect.allCases) { preset in
                     let isSelected = !player.customEQProfile.isEnabled && player.audioEffect == preset
                     Button {
                         if player.customEQProfile.isEnabled {
@@ -219,7 +219,7 @@ struct DesktopTenBandEqualizerSection: View {
                 Spacer()
 
                 Menu {
-                    ForEach(QishuiCustomEQPreset.allCases) { preset in
+                    ForEach(QipaoCustomEQPreset.allCases) { preset in
                         Button(preset.displayTitle) {
                             var copy = player.customEQProfile
                             copy.applyPreset(preset)
@@ -228,7 +228,7 @@ struct DesktopTenBandEqualizerSection: View {
                     }
                     Divider()
                     Button(tr("重置均衡器")) {
-                        player.customEQProfile = QishuiCustomEQProfile(isEnabled: player.customEQProfile.isEnabled)
+                        player.customEQProfile = QipaoCustomEQProfile(isEnabled: player.customEQProfile.isEnabled)
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -277,7 +277,7 @@ struct DesktopTenBandEqualizerSection: View {
                 HStack(alignment: .top, spacing: 4) {
                     ForEach(0..<10, id: \.self) { idx in
                         VerticalEQBandFader(
-                            label: QishuiCustomEQProfile.bandLabels[idx],
+                            label: QipaoCustomEQProfile.bandLabels[idx],
                             gainDB: Binding(
                                 get: { player.customEQProfile.bandGainsDB[idx] },
                                 set: { newVal in

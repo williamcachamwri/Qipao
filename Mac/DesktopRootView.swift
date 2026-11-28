@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 
 struct DesktopRootView: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -652,7 +652,7 @@ struct DesktopRouteView: View {
 private struct DesktopOpenShareLinkSheet: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
 
@@ -675,7 +675,7 @@ private struct DesktopOpenShareLinkSheet: View {
                 .onAppear {
                     if inputText.isEmpty,
                        let clip = NSPasteboard.general.string(forType: .string),
-                       (clip.contains("douyin.com") || clip.contains("qishui") || clip.contains("luna://")) {
+                       (clip.contains("douyin.com") || clip.contains("qishui.com") || clip.contains("luna://")) {
                         inputText = clip
                     }
                 }

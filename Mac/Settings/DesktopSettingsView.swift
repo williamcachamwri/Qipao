@@ -1,6 +1,6 @@
 import AppKit
-import DoniLyrics
-import QishuiCore
+import QipaoLyrics
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -201,7 +201,7 @@ struct DesktopSettingsView: View {
                     subtitle: "原生 CENC 实时解密 AAC / 无损 FLAC / 录音室音质"
                 ) {
                     Picker("", selection: $player.preferredQuality) {
-                        ForEach(QishuiAudioQuality.allCases) { q in
+                        ForEach(QipaoAudioQuality.allCases) { q in
                             Text(q.displayTitle).tag(q)
                         }
                     }

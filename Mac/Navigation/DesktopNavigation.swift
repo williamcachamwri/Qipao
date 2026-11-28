@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import QishuiCore
+import QipaoCore
 
 enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     case search
@@ -49,12 +49,12 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum DesktopRoute: Hashable {
-    case cloudPlaylist(QishuiPlaylist)
+    case cloudPlaylist(QipaoPlaylist)
     case localPlaylist(Int64)
-    case album(QishuiAlbum)
-    case artist(QishuiArtist)
-    case user(QishuiUserProfile)
-    case chart(id: String, title: String, subtitle: String?, tracks: [QishuiTrack])
+    case album(QipaoAlbum)
+    case artist(QipaoArtist)
+    case user(QipaoUserProfile)
+    case chart(id: String, title: String, subtitle: String?, tracks: [QipaoTrack])
 }
 
 struct DesktopPlaylistTarget: Identifiable, Equatable {

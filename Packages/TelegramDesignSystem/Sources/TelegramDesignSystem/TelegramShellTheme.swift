@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The shell's numbers that are not the music screens'. On iOS 26 the system's `TabView` accessory,
-/// navigation bar and scroll insets do the floating-bar chrome, so only what Doni still measures
+/// navigation bar and scroll insets do the floating-bar chrome, so only what Qipao still measures
 /// itself is left here.
 public enum TelegramShellMetrics {
     /// `buttonSize = CGSize(width: 64.0, height: 64.0)` for the transport row

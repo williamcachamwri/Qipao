@@ -1,4 +1,4 @@
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -325,8 +325,8 @@ enum DesktopPanes {
 // MARK: - Shared Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
 
 struct DesktopBatchPickbar: View {
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 

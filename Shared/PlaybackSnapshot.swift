@@ -3,7 +3,7 @@ import Foundation
 /// What the player writes down about itself, in the reference's shape
 /// (`PlaybackPersistence.swift:3-42`).
 ///
-/// MeloX keeps the whole `[Song]` array; Doni keeps the queue's `unique_id`s and reads the rows back
+/// MeloX keeps the whole `[Song]` array; Qipao keeps the queue's `unique_id`s and reads the rows back
 /// out of SQLite, because `file_id` is TDLib's number inside its own database (`td_api.tl:326`) and
 /// only a re-read row carries the one that is true now. A snapshot therefore cannot play a song the
 /// walk has since deleted.

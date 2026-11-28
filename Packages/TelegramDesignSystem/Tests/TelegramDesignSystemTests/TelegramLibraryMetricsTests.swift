@@ -58,7 +58,7 @@ struct TelegramShellMetricsTests {
     @Test("the player's transport buttons are the kit's own 64 pt boxes")
     func transport() {
         // Everything else the shell used to measure — a floating bar, a header, the clearance a
-        // list kept above the tab bar — is the system's now, so only the transport box is Doni's
+        // list kept above the tab bar — is the system's now, so only the transport box is Qipao's
         // number to hold.
         #expect(TelegramShellMetrics.transportButton == 64)
     }

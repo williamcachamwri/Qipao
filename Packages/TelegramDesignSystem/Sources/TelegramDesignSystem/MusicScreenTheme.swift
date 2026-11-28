@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The music screens' own numbers, transcribed from MeloX; every value cites the file and line that
-/// states it, and "Doni's own" marks a number the reference never states. Telegram chrome keeps its
-/// own numbers in `TelegramLibraryMetrics`. Doni's floor is iOS 26, so `.tabViewBottomAccessory`,
+/// states it, and "Qipao's own" marks a number the reference never states. Telegram chrome keeps its
+/// own numbers in `TelegramLibraryMetrics`. Qipao's floor is iOS 26, so `.tabViewBottomAccessory`,
 /// `GlassEffectContainer` and `MeshGradient` port as they are.
 
-/// MeloX's global accent, `.tint(.red)` (`MeloXApp.swift:95`). Doni forces the dark scheme, so
+/// MeloX's global accent, `.tint(.red)` (`MeloXApp.swift:95`). Qipao forces the dark scheme, so
 /// the system red that resolves there is `#ff453a`.
 public enum MusicTint {
     /// The raw `0xRRGGBB`, checkable without resolving a colour in an environment.
@@ -193,7 +193,7 @@ public enum MusicMiniPlayerMetrics {
     public static let verticalPaddingInline: CGFloat = 3
     /// `.font(.title3.weight(.semibold))` on both bar glyphs (`:53`, `:84`).
     public static let glyph = Font.title3.weight(.semibold)
-    /// Doni's own: artwork plus both vertical pads — MeloX leaves the row's height to its accessory container.
+    /// Qipao's own: artwork plus both vertical pads — MeloX leaves the row's height to its accessory container.
     public static var height: CGFloat { art + 2 * verticalPadding }
     /// `DragGesture(minimumDistance: 28)` for the horizontal next/previous flick (`:115`).
     public static let swipeDistance: CGFloat = 28
@@ -225,7 +225,7 @@ public enum MusicPlaylistMetrics {
     public static let heroBottom: CGFloat = 22
     public static let heroSidePadding: CGFloat = 24
 
-    /// The reference ends its list 32 below the content (`PlaylistDetailContent.swift:88`); a pushed Doni
+    /// The reference ends its list 32 below the content (`PlaylistDetailContent.swift:88`); a pushed Qipao
     /// screen gets no floating-bar inset, so add the 88 the reference reserves under its settings list for
     /// that same bar (`SettingsView.swift:27-32`, `MusicSettingsMetrics.contentBottom`).
     public static let detailBottom: CGFloat = 32 + 88
@@ -514,7 +514,7 @@ public enum MusicNowPlayingMetrics {
     /// The wash a new song's artwork brings in: `timingCurve(0, 0, 0.3, 1, duration: 0.8)` with
     /// `.transition(.opacity)` keyed by `.id(artworkURL)` — a cross-fade needs an insertion, not changed
     /// pixels (`NowPlayingAppleMusicBackground.swift:128-153`). The 0.55 background-*style* cross-fade
-    /// (`NowPlayingBackground.swift:58-63`) is a switch Doni does not offer.
+    /// (`NowPlayingBackground.swift:58-63`) is a switch Qipao does not offer.
     public static let washCrossFade = Animation.timingCurve(0, 0, 0.3, 1, duration: 0.8)
 
     /// 8 above the cover, 22 below it, the title block pushed off the bottom by the 279 pt core
@@ -561,7 +561,7 @@ public enum MusicNowPlayingMetrics {
 public enum MusicMotion {
     /// `Spring(mass: 1, stiffness: 350, damping: 40)` settles at 0.5845 s; it is overdamped (40 against a
     /// critical 2√350 ≈ 37.4), so it never crosses its target. `NowPlayingMotionSpec.swift:202-211` asks
-    /// the OS for this through an `allowOverDamping:` initialiser iOS 17 does not have, so Doni carries
+    /// the OS for this through an `allowOverDamping:` initialiser iOS 17 does not have, so Qipao carries
     /// the number instead of the call.
     public static let pageSpringSettling: TimeInterval = 0.5845
 

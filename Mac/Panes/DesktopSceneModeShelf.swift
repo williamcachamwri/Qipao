@@ -1,20 +1,20 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Authentic Qishui Music `SceneMode` (`听歌模式`) + `DiscoverMix` (`探索更多新模式`) shelves,
-/// using official Qishui transparent Retina PNG icons (`FamiliarModePng`, `FreshModePng`, and `url_info` `-resize` PNGs).
+/// Authentic Qipao `SceneMode` (`听歌模式`) + `DiscoverMix` (`探索更多新模式`) shelves,
+/// using official Qipao transparent Retina PNG icons (`FamiliarModePng`, `FreshModePng`, and `url_info` `-resize` PNGs).
 struct DesktopSceneModeSection: View {
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isExpandedAllModes = false
 
-    private var displayedModes: [QishuiSceneModeItem] {
+    private var displayedModes: [QipaoSceneModeItem] {
         if isExpandedAllModes {
             return catalog.sceneModes
         }
@@ -24,7 +24,7 @@ struct DesktopSceneModeSection: View {
     var body: some View {
         let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 26) {
-            // 1. Official Qishui Scene & Mood Modes (`常用模式` / `场景音乐`)
+            // 1. Official Qipao Scene & Mood Modes (`常用模式` / `场景音乐`)
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(tr("听歌模式"))
@@ -62,7 +62,7 @@ struct DesktopSceneModeSection: View {
                 ) {
                     ForEach(displayedModes) { mode in
                         let isActive = catalog.activeSceneModeID == mode.id
-                        QishuiFeedModePill(
+                        QipaoFeedModePill(
                             mode: mode,
                             isActive: isActive,
                             isPlaying: isActive && player.isPlaying
@@ -76,7 +76,7 @@ struct DesktopSceneModeSection: View {
                 .clipped()
             }
 
-            // 2. Official Qishui Discover Mix Radios (`探索更多新模式`)
+            // 2. Official Qipao Discover Mix Radios (`探索更多新模式`)
             if !catalog.discoverRadios.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
@@ -98,7 +98,7 @@ struct DesktopSceneModeSection: View {
                     ) {
                         ForEach(catalog.discoverRadios.prefix(12)) { radio in
                             let isActive = catalog.activeRadioID == radio.id
-                            QishuiDiscoverRadioCard(
+                            QipaoDiscoverRadioCard(
                                 radio: radio,
                                 isActive: isActive,
                                 isPlaying: isActive && player.isPlaying
@@ -177,13 +177,13 @@ private struct DesktopAdaptiveGridLayout: Layout {
     }
 }
 
-/// Faithful native translation of Qishui's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24x24` official PNG icon,
+/// Faithful native translation of Qipao's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24x24` official PNG icon,
 /// inverted contrast state on active/hover, and live animated 3-bar equalizer).
-struct QishuiFeedModePill: View {
+struct QipaoFeedModePill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    let mode: QishuiSceneModeItem
+    let mode: QipaoSceneModeItem
     let isActive: Bool
     let isPlaying: Bool
     let action: () -> Void
@@ -253,7 +253,7 @@ struct QishuiFeedModePill: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(foregroundColor)
         } else if isActive {
-            QishuiSoundWaveBars(isPlaying: isPlaying, color: foregroundColor)
+            QipaoSoundWaveBars(isPlaying: isPlaying, color: foregroundColor)
         } else if let iconImage = resolvedNativeIcon {
             Image(nsImage: iconImage)
                 .resizable()
@@ -270,7 +270,7 @@ struct QishuiFeedModePill: View {
 
     private var resolvedNativeIcon: NSImage? {
         if let b64 = mode.embeddedIconBase64,
-           let cached = QishuiEmbeddedModeIconCache.image(forKey: mode.id, base64: b64) {
+           let cached = QipaoEmbeddedModeIconCache.image(forKey: mode.id, base64: b64) {
             return cached
         }
         if let remoteIconImage {
@@ -295,7 +295,7 @@ private extension View {
 }
 
 @MainActor
-private enum QishuiEmbeddedModeIconCache {
+private enum QipaoEmbeddedModeIconCache {
     private static var cache: [String: NSImage] = [:]
 
     static func image(forKey key: String, base64: String) -> NSImage? {
@@ -309,11 +309,11 @@ private enum QishuiEmbeddedModeIconCache {
     }
 }
 
-/// Faithful native translation of Qishui's `DiscoverMixItem` (`3:2` card with server `dominantHexRGB` backdrop & masked cover).
-struct QishuiDiscoverRadioCard: View {
+/// Faithful native translation of Qipao's `DiscoverMixItem` (`3:2` card with server `dominantHexRGB` backdrop & masked cover).
+struct QipaoDiscoverRadioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let radio: QishuiDiscoverRadio
+    let radio: QipaoDiscoverRadio
     let isActive: Bool
     let isPlaying: Bool
     let action: () -> Void
@@ -357,7 +357,7 @@ struct QishuiDiscoverRadioCard: View {
                     )
 
                     if isActive {
-                        QishuiSoundWaveBars(isPlaying: isPlaying, color: .white)
+                        QipaoSoundWaveBars(isPlaying: isPlaying, color: .white)
                             .padding(12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
@@ -405,8 +405,8 @@ struct QishuiDiscoverRadioCard: View {
     }
 }
 
-/// Crisp 3-bar equalizer matching Qishui's `SoundWave` indicator.
-struct QishuiSoundWaveBars: View {
+/// Crisp 3-bar equalizer matching Qipao's `SoundWave` indicator.
+struct QipaoSoundWaveBars: View {
     let isPlaying: Bool
     let color: Color
 
@@ -427,8 +427,8 @@ struct QishuiSoundWaveBars: View {
     }
 }
 
-/// Unified 3-Tab Qishui Audio Studio (`预设音效` | `10段均衡` | `K歌伴奏`) popover.
-struct QishuiAudioEffectPopover: View {
+/// Unified 3-Tab Qipao Audio Studio (`预设音效` | `10段均衡` | `K歌伴奏`) popover.
+struct QipaoAudioEffectPopover: View {
     @EnvironmentObject private var player: Player
 
     var body: some View {
@@ -437,8 +437,8 @@ struct QishuiAudioEffectPopover: View {
     }
 }
 
-/// Official Qishui `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & control popover.
-struct QishuiSoundQualityPopover: View {
+/// Official Qipao `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & control popover.
+struct QipaoSoundQualityPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
@@ -468,7 +468,7 @@ struct QishuiSoundQualityPopover: View {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.badge.magnifyingglass")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(QishuiBrandTokens.sodaMint)
+                        .foregroundStyle(QipaoBrandTokens.sodaMint)
 
                     Text(player.activeQuality?.displayTitle ?? tr("本地原盘音频"))
                         .font(.system(size: 13, weight: .bold))
@@ -497,7 +497,7 @@ struct QishuiSoundQualityPopover: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
 
-                ForEach(QishuiAudioQuality.allCases) { tier in
+                ForEach(QipaoAudioQuality.allCases) { tier in
                     let isSelected = player.preferredQuality == tier
                     Button {
                         player.preferredQuality = tier
@@ -508,7 +508,7 @@ struct QishuiSoundQualityPopover: View {
                                 .foregroundStyle(.primary)
 
                             if tier.requiredVIPTier != .none {
-                                QishuiCommentVIPBadge(tier: tier.requiredVIPTier)
+                                QipaoCommentVIPBadge(tier: tier.requiredVIPTier)
                                     .scaleEffect(0.86)
                             }
 
@@ -551,7 +551,7 @@ struct QishuiSoundQualityPopover: View {
                 }
 
                 HStack(spacing: 5) {
-                    ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                    ForEach(QipaoPlaybackSpeed.allCases) { speed in
                         let selected = abs(player.playbackRate - speed.rawValue) < 0.02
                         Button {
                             player.playbackRate = speed.rawValue

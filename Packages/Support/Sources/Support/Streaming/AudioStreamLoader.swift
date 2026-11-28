@@ -64,7 +64,7 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
     private let contentType: String?
 
     private let source: any AudioByteProviding
-    private let queue = DispatchQueue(label: "local.doni.audio.stream-loader", attributes: .concurrent)
+    private let queue = DispatchQueue(label: "local.qipao.audio.stream-loader", attributes: .concurrent)
 
     /// One loading request the player is waiting on.
     ///
@@ -110,7 +110,7 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
     public static func url(for key: String, fileType: String) -> URL {
         let name = fileType.isEmpty ? "audio" : "audio.\(fileType)"
         var components = URLComponents()
-        components.scheme = "doni-audio"
+        components.scheme = "qipao-audio"
         components.host = "song"
         components.path = "/\(name)"
         components.queryItems = [.init(name: "key", value: key)]

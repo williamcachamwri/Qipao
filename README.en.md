@@ -4,7 +4,7 @@
 
 # 气泡音 · Qipao
 
-**Native macOS Swift 6 & Liquid Glass Music Client for Qishui Music (汽水音乐)**
+**Native macOS Swift 6 & Liquid Glass Music Client for Qipao (汽水音乐)**
 
 [![Release](https://img.shields.io/github/v/release/williamcachamwri/Qipao?label=release&color=111111)](https://github.com/williamcachamwri/Qipao/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%2015.0%2B-111111)](https://github.com/williamcachamwri/Qipao)
@@ -43,7 +43,7 @@
 - **Lossless & Local Playback**: Streams **Hi-Res Studio**, **Lossless FLAC**, **320k**, and **256k AAC**, caches tracks offline, and imports local audio via drag-and-drop (`MP3`, `FLAC`, `M4A`, `ALAC`, `WAV`, `AIFF`, `OGG`).
 - **10-Band Per-Device Parametric EQ**: 10 ISO octave bands (`31 Hz – 16 kHz`, `±12 dB`), Preamp, Bass Boost, Stereo Spatial Width, 7 target curves (including Harman), and **automatic per-CoreAudio-device memory**.
 - **Real-Time Karaoke Sing Mode (`K歌伴奏`)**: 2nd-order Butterworth low/high-pass sub-bass & air preservation (`150 Hz` / `7.5 kHz`) with adjustable mid-channel vocal attenuation (`0%` instrumental to `100%` guide vocal).
-- **Gapless Transitions & Output Routing**: Dual-engine equal-power Crossfade (`Off / 2s / 4s / 6s / 8s`), real-time Sound Check loudness normalization, pitch-preserving playback speed (`0.75× – 2.0×`), 30-second track audition, official Qishui Spatial Audio & Sound Effects, and CoreAudio output device selection.
+- **Gapless Transitions & Output Routing**: Dual-engine equal-power Crossfade (`Off / 2s / 4s / 6s / 8s`), real-time Sound Check loudness normalization, pitch-preserving playback speed (`0.75× – 2.0×`), 30-second track audition, official Qipao Spatial Audio & Sound Effects, and CoreAudio output device selection.
 
 ### Discovery, Recognition & AI Curation
 - **47 Scene & Mood Radios (`听歌模式`)**: Instant switching across Familiar, Fresh, Late-Night EMO, DJ, Workout, Chill, Jazz Bar, Focus, and 40+ personalized feeds.
@@ -53,7 +53,7 @@
 - **Discover & Cinema MV**: Curated Playlist Square, Weekly Leaderboards, Artist Milestones & Radio, and centered true-aspect `16:9` MV / video playback.
 
 ### Lyrics, Turntable & Visual Craft
-- **Multi-Source Word-Synced Karaoke Lyrics**: Official Qishui `KRC` word-level timing + bilingual translations, automatically falling back to `AMLL TTML`, NetEase `YRC`, QQ Music `QRC`, and `LRCLIB`, with `±5.0s` offset and `16–44pt` font sizing in Settings.
+- **Multi-Source Word-Synced Karaoke Lyrics**: Official Qipao `KRC` word-level timing + bilingual translations, automatically falling back to `AMLL TTML`, NetEase `YRC`, QQ Music `QRC`, and `LRCLIB`, with `±5.0s` offset and `16–44pt` font sizing in Settings.
 - **Desktop Floating Lyrics & Menu Bar Player**: Always-on-top translucent karaoke overlay across full-screen Spaces (with click-through lock) plus live lyrics and mini player controls in the macOS status bar.
 - **180g Audiophile Vinyl Turntable**: 33⅓ RPM micro-groove platter with specular vinyl sheen and an articulated S-curve metallic gimbal tonearm.
 - **Collision-Free Atmosphere Danmaku (`气氛弹幕`)**: Pixel-accurate multi-lane scheduler floating top song comments across Now Playing with hover-to-pause and 1-click like.
@@ -61,9 +61,9 @@
 
 ### Social, Playlist Migration & Account Sync
 - **External Playlist Importer**: 1-click import from **Spotify**, **Apple Music**, **NetEase Cloud Music**, **QQ Music**, or plain `Song - Artist` text lists directly into cloud playlists.
-- **Full Inline Comments & Lightbox**: Unpaginated comment streaming, Hot/Newest sorting, full Douyin + Qishui emoji catalog, `scene=1` photo replies, and native zoom/rotate gallery lightbox.
-- **Listen Together (`一起听`) & Share Links**: Timestamp-aligned real-time listening rooms and automatic clipboard detection for Qishui/Douyin share links.
-- **Cloud Profile & Sonic Archive (`听歌报告`)**: QR login via Qishui Music or Douyin, `>1,500h` mobile listening-time sync, Douyin favorites/following/followers sync, privacy & blocklist management, and a monochrome editorial 24-hour acoustic wave report with `@3x` PNG export.
+- **Full Inline Comments & Lightbox**: Unpaginated comment streaming, Hot/Newest sorting, full Douyin + Qipao emoji catalog, `scene=1` photo replies, and native zoom/rotate gallery lightbox.
+- **Listen Together (`一起听`) & Share Links**: Timestamp-aligned real-time listening rooms and automatic clipboard detection for Qipao/Douyin share links.
+- **Cloud Profile & Sonic Archive (`听歌报告`)**: QR login via Qipao or Douyin, `>1,500h` mobile listening-time sync, Douyin favorites/following/followers sync, privacy & blocklist management, and a monochrome editorial 24-hour acoustic wave report with `@3x` PNG export.
 - **Live 3-Language UI & Keyless Sparkle Appcast**: Instant runtime switching across **Simplified Chinese (`简体中文`)**, **Traditional Chinese (`繁體中文`)**, and **English** (while keeping the canonical `气泡音.app` bundle name), plus certificate-free Sparkle `appcast.xml` update checks.
 
 ---
@@ -85,7 +85,7 @@
 | Search / For You / Discover | `⌘F` / `⌘1` / `⌘2` |
 | Liked Songs / Playlists / Profile | `⌘3` / `⌘4` / `⌘0` |
 | Import Local Audio Files | `⌘I` |
-| Open Qishui / Douyin Share Link | `⌘U` |
+| Open Qipao / Douyin Share Link | `⌘U` |
 | Recognize Music (`听歌识曲`) | `⌘⇧R` |
 | Navigate Back / Close Overlay | `⌘[` / `Esc` |
 | Settings | `⌘,` |
@@ -106,7 +106,7 @@
 ## Installation
 
 ### Download Release
-1. Download the latest **`气泡音-0.1.0-macos-arm64.zip`** or **`.dmg`** from [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases).
+1. Download the latest **`气泡音`** installer (`.dmg` or `.zip`) from [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases).
 2. Drag **`气泡音.app`** into `/Applications`.
 3. Because builds are ad-hoc signed without an Apple Developer ID certificate, clear Gatekeeper quarantine once before first launch:
 
@@ -140,7 +140,7 @@ make install
 make bump VERSION=0.1.1
 
 # Regenerate keyless Sparkle appcast.xml for a packaged archive
-./Scripts/generate-appcast.sh 0.1.1 9000101 dist/气泡音-0.1.1-macos-arm64.zip
+./Scripts/generate-appcast.sh 0.1.1 9000101 dist/Qipao-0.1.1-macos-arm64.zip
 ```
 
 ---
@@ -152,9 +152,9 @@ Qipao/
 ├── Mac/                        # AppKit + SwiftUI Liquid Glass desktop shell, Now Playing, DSP UI, Settings
 ├── Shared/                     # AppVersion (90XXYYZZ), keyless Sparkle Appcast updater & shared brand views
 ├── Packages/
-│   ├── QishuiCore/             # Qishui API client, QR Passport, CENC AES-128-CTR decryptor, 10-band EQ & Sing DSP
-│   ├── DoniLyrics/             # Multi-provider KRC / TTML / YRC / QRC / LRCLIB parser & timeline resolver
-│   ├── DoniLyricsDesktop/      # NSPanel click-through Desktop Floating Karaoke Lyrics
+│   ├── QipaoCore/             # Qipao API client, QR Passport, CENC AES-128-CTR decryptor, 10-band EQ & Sing DSP
+│   ├── QipaoLyrics/             # Multi-provider KRC / TTML / YRC / QRC / LRCLIB parser & timeline resolver
+│   ├── QipaoLyricsDesktop/      # NSPanel click-through Desktop Floating Karaoke Lyrics
 │   ├── TelegramDesignSystem/   # Design tokens, spring motion curves & glass surface modifiers
 │   └── Support/                # Live 3-language localization engine (zh-Hans / zh-Hant / en)
 ├── Frameworks/                 # Native arm64 libMetaSecML.dylib bridge for X-Helios / X-Medusa signing
@@ -170,7 +170,7 @@ Contributions, bug reports, and pull requests are welcome! Please read [**CONTRI
 
 ## Contributors
 
-- **[@williamcachamwri](https://github.com/williamcachamwri)** (Le Vinh Khang) — Creator & Lead Maintainer
+- [@williamcachamwri](https://github.com/williamcachamwri)
 
 ## License
 

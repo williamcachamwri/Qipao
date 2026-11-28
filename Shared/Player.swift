@@ -2,10 +2,10 @@ import AppKit
 import AVFoundation
 import Combine
 import CoreAudio
-import DoniLyrics
+import QipaoLyrics
 import MediaPlayer
 import Observation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -23,7 +23,7 @@ struct PlaybackProblem: Equatable, Sendable {
     let symbol: String
 }
 
-enum QishuiPlaybackSpeed: Float, CaseIterable, Identifiable, Sendable {
+enum QipaoPlaybackSpeed: Float, CaseIterable, Identifiable, Sendable {
     case x0_75 = 0.75
     case x1_0 = 1.0
     case x1_25 = 1.25
@@ -53,7 +53,7 @@ enum QishuiPlaybackSpeed: Float, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum QishuiSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
+enum QipaoSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
     case off
     case afterCurrentTrack
     case minutes15
@@ -88,7 +88,7 @@ enum QishuiSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Native macOS audio player driving Qishui CENC-decrypted AAC / Lossless FLAC streams via `AVAudioPlayer`,
+/// Native macOS audio player driving Qipao CENC-decrypted AAC / Lossless FLAC streams via `AVAudioPlayer`,
 /// publishing macOS Now Playing Center metadata, media keys, CoreAudio output device monitoring, and queue persistence.
 @MainActor
 final class Player: ObservableObject {
@@ -117,8 +117,8 @@ final class Player: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published private(set) var playbackProblem: PlaybackProblem?
 
-    /// Active & user-preferred Qishui audio quality tier (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
-    @Published var preferredQuality: QishuiAudioQuality {
+    /// Active & user-preferred Qipao audio quality tier (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
+    @Published var preferredQuality: QipaoAudioQuality {
         didSet {
             UserDefaults.standard.set(preferredQuality.rawValue, forKey: Self.qualityDefaultsKey)
             if current != nil {
@@ -126,11 +126,11 @@ final class Player: ObservableObject {
             }
         }
     }
-    @Published private(set) var activeQuality: QishuiAudioQuality?
+    @Published private(set) var activeQuality: QipaoAudioQuality?
     @Published private(set) var activeBitrateKbps: Int = 0
     @Published private(set) var activeCodecName: String = ""
     @Published private(set) var activeStreamBytes: Int64 = 0
-    @Published private(set) var availableQualities: [QishuiAudioQuality] = QishuiAudioQuality.allCases
+    @Published private(set) var availableQualities: [QipaoAudioQuality] = QipaoAudioQuality.allCases
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published private(set) var activeVideoAspectRatio: CGFloat?
     @Published var prefersVideoDisplay = true
@@ -154,7 +154,7 @@ final class Player: ObservableObject {
     }
 
     var playbackSpeedLabel: String {
-        QishuiPlaybackSpeed(rawValue: playbackRate)?.label ?? String(format: "%.2gx", playbackRate)
+        QipaoPlaybackSpeed(rawValue: playbackRate)?.label ?? String(format: "%.2gx", playbackRate)
     }
 
     @Published private(set) var activeOutputDeviceID: AudioDeviceID? = OutputDeviceMonitor.current()
@@ -200,7 +200,7 @@ final class Player: ObservableObject {
     }
 
     /// Real-time `AVAudioEngine` DSP preset (`汽水音效`).
-    @Published var audioEffect: QishuiAudioEffect {
+    @Published var audioEffect: QipaoAudioEffect {
         didSet {
             UserDefaults.standard.set(audioEffect.rawValue, forKey: Self.audioEffectDefaultsKey)
             engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
@@ -228,7 +228,7 @@ final class Player: ObservableObject {
     }
 
     /// 10-band custom parametric EQ profile (`31Hz .. 16kHz` + Preamp + Bass Boost + Spatial Width).
-    @Published var customEQProfile: QishuiCustomEQProfile {
+    @Published var customEQProfile: QipaoCustomEQProfile {
         didSet {
             engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
             persistCustomEQForCurrentDevice()
@@ -332,7 +332,7 @@ final class Player: ObservableObject {
     }
 
     /// Sleep Timer (`睡眠定时`) state & live countdown.
-    @Published private(set) var sleepTimerOption: QishuiSleepTimerOption = .off
+    @Published private(set) var sleepTimerOption: QipaoSleepTimerOption = .off
     @Published private(set) var sleepTimerRemainingSeconds: Int?
 
     var sleepTimerStatusLabel: String? {
@@ -360,18 +360,18 @@ final class Player: ObservableObject {
         }
     }
 
-    private static let qualityDefaultsKey = "qishui.preferredQuality"
-    private static let audioEffectDefaultsKey = "qishui.audioEffect"
-    private static let autoplayDefaultsKey = "qishui.autoplay.enabled"
-    private static let vinylTurntableDefaultsKey = "qishui.vinylTurntable.enabled"
-    private static let danmakuDefaultsKey = "qishui.danmaku.enabled"
-    private static let crossfadeDefaultsKey = "qishui.crossfade.seconds"
-    private static let loudnessNormDefaultsKey = "qishui.loudnessNorm.enabled"
-    private static let globalEQDefaultsKey = "qishui.eq.globalProfile"
-    private static let perDeviceEQDefaultsKey = "qishui.eq.perDeviceProfiles"
-    private static let rememberEQPerDeviceKey = "qishui.eq.rememberPerDevice"
+    private static let qualityDefaultsKey = "qipao.preferredQuality"
+    private static let audioEffectDefaultsKey = "qipao.audioEffect"
+    private static let autoplayDefaultsKey = "qipao.autoplay.enabled"
+    private static let vinylTurntableDefaultsKey = "qipao.vinylTurntable.enabled"
+    private static let danmakuDefaultsKey = "qipao.danmaku.enabled"
+    private static let crossfadeDefaultsKey = "qipao.crossfade.seconds"
+    private static let loudnessNormDefaultsKey = "qipao.loudnessNorm.enabled"
+    private static let globalEQDefaultsKey = "qipao.eq.globalProfile"
+    private static let perDeviceEQDefaultsKey = "qipao.eq.perDeviceProfiles"
+    private static let rememberEQPerDeviceKey = "qipao.eq.rememberPerDevice"
 
-    private var perDeviceEQProfiles: [String: QishuiCustomEQProfile] = [:]
+    private var perDeviceEQProfiles: [String: QipaoCustomEQProfile] = [:]
     private var isSwitchingDeviceEQ = false
 
     private var source: [any Playable] = []
@@ -421,13 +421,13 @@ final class Player: ObservableObject {
     init(library: Library = .shared) {
         self.library = library
         if let rawQ = UserDefaults.standard.string(forKey: Self.qualityDefaultsKey),
-           let parsedQ = QishuiAudioQuality(rawValue: rawQ) {
+           let parsedQ = QipaoAudioQuality(rawValue: rawQ) {
             self.preferredQuality = parsedQ
         } else {
             self.preferredQuality = .highest
         }
         if let rawE = UserDefaults.standard.string(forKey: Self.audioEffectDefaultsKey),
-           let parsedE = QishuiAudioEffect(rawValue: rawE) {
+           let parsedE = QipaoAudioEffect(rawValue: rawE) {
             self.audioEffect = parsedE
         } else {
             self.audioEffect = .off
@@ -440,9 +440,9 @@ final class Player: ObservableObject {
         let rememberPerDev = UserDefaults.standard.object(forKey: Self.rememberEQPerDeviceKey) as? Bool ?? true
         self.rememberEQPerDevice = rememberPerDev
 
-        let loadedPerDev: [String: QishuiCustomEQProfile] = {
+        let loadedPerDev: [String: QipaoCustomEQProfile] = {
             guard let data = UserDefaults.standard.data(forKey: Self.perDeviceEQDefaultsKey),
-                  let dict = try? JSONDecoder().decode([String: QishuiCustomEQProfile].self, from: data) else {
+                  let dict = try? JSONDecoder().decode([String: QipaoCustomEQProfile].self, from: data) else {
                 return [:]
             }
             return dict
@@ -453,7 +453,7 @@ final class Player: ObservableObject {
         if rememberPerDev, let devProfile = loadedPerDev[currentDevKey] {
             self.customEQProfile = devProfile
         } else if let data = UserDefaults.standard.data(forKey: Self.globalEQDefaultsKey),
-                  let globalProf = try? JSONDecoder().decode(QishuiCustomEQProfile.self, from: data) {
+                  let globalProf = try? JSONDecoder().decode(QipaoCustomEQProfile.self, from: data) {
             self.customEQProfile = globalProf
         } else {
             self.customEQProfile = .flat
@@ -688,7 +688,7 @@ final class Player: ObservableObject {
         prefetchNextTrackIfNeeded()
     }
 
-    func setSleepTimer(_ option: QishuiSleepTimerOption) {
+    func setSleepTimer(_ option: QipaoSleepTimerOption) {
         sleepTimerTicker?.invalidate()
         sleepTimerTicker = nil
         sleepTimerOption = option
@@ -769,9 +769,9 @@ final class Player: ObservableObject {
     func download(_ track: any Playable) async {
         guard !track.uniqueId.hasPrefix("local:") else { return }
         do {
-            let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
+            let resolved = try await QipaoAudioResolverService.shared.resolvePlayback(
                 trackID: track.uniqueId,
-                mediaType: track.qishuiMediaType,
+                mediaType: track.qipaoMediaType,
                 preferredQuality: preferredQuality,
                 persistToDownloads: true
             )
@@ -891,7 +891,7 @@ final class Player: ObservableObject {
         loading = Task { [weak self] in
             guard let self else { return }
             let targetID = track.uniqueId
-            let targetMediaType = track.qishuiMediaType
+            let targetMediaType = track.qipaoMediaType
 
             // 1. Check offline local file first when quality matches or file is local import
             if let localPath = track.localPath,
@@ -907,9 +907,9 @@ final class Player: ObservableObject {
                 return
             }
 
-            // 2. Resolve & decrypt Qishui CENC audio/video stream (`track_v2` or `video_v2`)
+            // 2. Resolve & decrypt Qipao CENC audio/video stream (`track_v2` or `video_v2`)
             do {
-                let resolved = try await QishuiAudioResolverService.shared.resolvePlayback(
+                let resolved = try await QipaoAudioResolverService.shared.resolvePlayback(
                     trackID: targetID,
                     mediaType: targetMediaType,
                     preferredQuality: self.preferredQuality,
@@ -926,7 +926,7 @@ final class Player: ObservableObject {
                 if !resolved.availableQualities.isEmpty {
                     self.availableQualities = resolved.availableQualities
                 }
-                Lyrics.shared.acceptQishuiLyrics(
+                Lyrics.shared.acceptQipaoLyrics(
                     trackID: targetID,
                     lines: resolved.lyricLines,
                     isPureMusic: resolved.isPureMusic
@@ -945,7 +945,7 @@ final class Player: ObservableObject {
                             resolvedInitialPosition = updatedChorus.start
                         }
                     }
-                    self.library.upsertQishuiTracks([updatedTrack])
+                    self.library.upsertQipaoTracks([updatedTrack])
                     if (self.current?.coverUniqueId?.isEmpty ?? true),
                        let newCover = updatedTrack.coverUniqueId,
                        !newCover.isEmpty {
@@ -977,7 +977,7 @@ final class Player: ObservableObject {
 
                 // Cloud recently played report (fire-and-forget)
                 Task.detached(priority: .utility) {
-                    try? await QishuiAccountService().appendRecentlyPlayed(
+                    try? await QipaoAccountService().appendRecentlyPlayed(
                         trackID: targetID,
                         mediaType: targetMediaType
                     )
@@ -1007,7 +1007,7 @@ final class Player: ObservableObject {
     }
 
     private func mountStreamingVideoEngine(
-        resolved: ResolvedQishuiPlayback,
+        resolved: ResolvedQipaoPlayback,
         for track: any Playable,
         autoPlay: Bool,
         initialPosition: TimeInterval
@@ -1067,9 +1067,9 @@ final class Player: ObservableObject {
         }
 
         // Automatic fallback: if Range streaming was rejected by all CDN mirrors, download locally and play
-        if let downloaded = try? await QishuiAudioResolverService.shared.resolvePlayback(
+        if let downloaded = try? await QipaoAudioResolverService.shared.resolvePlayback(
             trackID: track.uniqueId,
-            mediaType: track.qishuiMediaType,
+            mediaType: track.qipaoMediaType,
             preferredQuality: preferredQuality,
             persistToDownloads: true
         ), !Task.isCancelled, current?.uniqueId == track.uniqueId {
@@ -1360,9 +1360,9 @@ final class Player: ObservableObject {
         prefetchingID = upcoming.uniqueId
         prefetchTask?.cancel()
         let quality = preferredQuality
-        let mediaType = upcoming.qishuiMediaType
+        let mediaType = upcoming.qipaoMediaType
         prefetchTask = Task {
-            _ = try? await QishuiAudioResolverService.shared.resolvePlayback(
+            _ = try? await QipaoAudioResolverService.shared.resolvePlayback(
                 trackID: upcoming.uniqueId,
                 mediaType: mediaType,
                 preferredQuality: quality,

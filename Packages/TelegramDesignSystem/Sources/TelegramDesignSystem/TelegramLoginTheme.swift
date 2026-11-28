@@ -64,7 +64,7 @@ public struct TelegramListPalette: Sendable {
         constructive: Color(rgb: 0x00c900)
     )
 
-    /// The same block in the appearance Doni ships in: the sequence is the music app's front door, so it
+    /// The same block in the appearance Qipao ships in: the sequence is the music app's front door, so it
     /// wears the shell's black (`chatListBackground`, `TelegramPalette.dark`) and accent
     /// (`MusicTint.accent`, MeloX's `.tint(.red)` in dark) with white type; every other value is the dark
     /// sibling already in `TelegramPalette.dark`. `disabledCheckFill` derives as the day one does:
@@ -108,9 +108,9 @@ public enum TelegramLoginMetrics {
     public static let horizontalInset: CGFloat = 24
     public static let topInset: CGFloat = 18
     /// Where the reference stands its 100×100 `IntroPhone` sticker (`AuthorizationSequencePhoneEntryControllerNode.swift:627`,
-    /// `Docs/design-tokens.md:204`); Doni ships no Lottie, so the app's own mark wears that slot.
+    /// `Docs/design-tokens.md:204`); Qipao ships no Lottie, so the app's own mark wears that slot.
     public static let crestSide: CGFloat = 100
-    /// Doni's own: the reference swaps 30 pt light type for 28 pt bold when the keyboard comes up;
+    /// Qipao's own: the reference swaps 30 pt light type for 28 pt bold when the keyboard comes up;
     /// the mark tucks instead, so the field block never has to move.
     public static let crestTuckedSide: CGFloat = 64
     /// The sequence's own 32 pt rhythm (`subtitleToField` is 30, the password gap 32).
@@ -157,7 +157,7 @@ public enum TelegramLoginMetrics {
     /// The screens run under a transparent navigation bar (`separatorColor` and `opaqueBackgroundColor`
     /// are both `.clear`, `AuthorizationSequenceController.swift:84`), and the compact code layout pushes
     /// content below it — `insets.top = navigationBarHeight`
-    /// (`AuthorizationSequenceCodeEntryControllerNode.swift:655`) — which Doni does on every screen
+    /// (`AuthorizationSequenceCodeEntryControllerNode.swift:655`) — which Qipao does on every screen
     /// offering the back chevron: the 100 pt `IntroMessage` sticker that keeps the reference's wide
     /// layout clear is an asset this app does not carry.
     public static let navigationBarHeight: CGFloat = 44
@@ -202,7 +202,7 @@ public enum TelegramLoginMotion {
     /// (`Docs/design-tokens.md:261`).
     public static let crestFrom: CGFloat = 0.3
 
-    /// Doni's own: the sequence does not end with a root swap — the last screen lifts off the shell
+    /// Qipao's own: the sequence does not end with a root swap — the last screen lifts off the shell
     /// already under it. The curve is the reference's `presentation` spring (`CAAnimationUtils.swift:119-204`).
     public static let leaveScale: CGFloat = 1.18
 

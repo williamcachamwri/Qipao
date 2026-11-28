@@ -2,7 +2,7 @@ import CoreFoundation
 import Foundation
 import Observation
 
-/// Supported interface languages in QishuiMac (`简体中文`, `繁體中文`, `English`).
+/// Supported interface languages in Qipao (`简体中文`, `繁體中文`, `English`).
 public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
     case zhHans = "zh-Hans"
     case zhHant = "zh-Hant"
@@ -32,7 +32,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 public extension Notification.Name {
-    static let qishuiLanguageDidChange = Notification.Name("local.qishuimac.languageDidChange")
+    static let qipaoLanguageDidChange = Notification.Name("local.qipao.languageDidChange")
 }
 
 /// Live-reactive `@Observable` localization controller.
@@ -42,15 +42,15 @@ public extension Notification.Name {
 public final class AppLocalization {
     public static let shared = AppLocalization()
 
-    private static let storageKey = "qishui.app.language"
+    private static let storageKey = "qipao.app.language"
 
     public var language: AppLanguage {
         didSet {
             guard oldValue != language else { return }
             UserDefaults.standard.set(language.rawValue, forKey: Self.storageKey)
             UserDefaults.standard.set([language.rawValue], forKey: "AppleLanguages")
-            QishuiL10n.setSnapshotLanguage(language)
-            NotificationCenter.default.post(name: .qishuiLanguageDidChange, object: language)
+            QipaoL10n.setSnapshotLanguage(language)
+            NotificationCenter.default.post(name: .qipaoLanguageDidChange, object: language)
         }
     }
 
@@ -64,15 +64,15 @@ public final class AppLocalization {
         }
         self.language = initial
         UserDefaults.standard.set([initial.rawValue], forKey: "AppleLanguages")
-        QishuiL10n.setSnapshotLanguage(initial)
+        QipaoL10n.setSnapshotLanguage(initial)
     }
 }
 
 /// Thread-safe, zero-idle-overhead 3-language (`zh-Hans`, `zh-Hant`, `en`) translator.
-public enum QishuiL10n {
+public enum QipaoL10n {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var snapshotLanguage: AppLanguage = {
-        if let saved = UserDefaults.standard.string(forKey: "qishui.app.language"),
+        if let saved = UserDefaults.standard.string(forKey: "qipao.app.language"),
            let parsed = AppLanguage(rawValue: saved) {
             return parsed
         }
@@ -134,7 +134,7 @@ public enum QishuiL10n {
         return String(format: translatedFormat, arguments: arguments)
     }
 
-    /// Converts Simplified Chinese text (such as dynamic Qishui server categories, radio titles, or IP regions)
+    /// Converts Simplified Chinese text (such as dynamic Qipao server categories, radio titles, or IP regions)
     /// into idiomatic Traditional Chinese (`zh-Hant`) using CoreFoundation ICU `"Hans-Hant"` + regional vocabulary overrides.
     public static func toTraditionalChinese(_ text: String) -> String {
         guard !text.isEmpty else { return text }
@@ -229,7 +229,7 @@ public enum QishuiL10n {
         }
         if raw.hasPrefix("抖音与汽水全量表情（"), raw.hasSuffix("）") {
             let num = String(raw.dropFirst("抖音与汽水全量表情（".count).dropLast())
-            return lang == .zhHant ? "抖音與汽水全量表情（\(num)）" : "Douyin & Qishui Emojis (\(num))"
+            return lang == .zhHant ? "抖音與汽水全量表情（\(num)）" : "Douyin & Qipao Emojis (\(num))"
         }
         if raw.hasPrefix("睡眠定时（"), raw.hasSuffix("）") {
             let badge = String(raw.dropFirst("睡眠定时（".count).dropLast())
@@ -300,7 +300,7 @@ public enum QishuiL10n {
             let song = String(raw[mid.upperBound...])
             return lang == .zhHant
                 ? "邀請你加入汽水音樂「一起聽」房間 #\(code)，正在同步收聽 \(song)"
-                : "Join my Qishui Listen Together room #\(code) — listening to \(song)"
+                : "Join my Qipao Listen Together room #\(code) — listening to \(song)"
         }
         if raw.hasPrefix("共 "), raw.hasSuffix(" 首精选单曲 · 点击任意歌曲立即连播") {
             let num = String(raw.dropFirst("共 ".count).dropLast(" 首精选单曲 · 点击任意歌曲立即连播".count))
@@ -324,7 +324,7 @@ public enum QishuiL10n {
             let frac = String(raw.dropFirst("正在匹配汽水音乐曲库（".count).dropLast("）…".count))
             return lang == .zhHant
                 ? "正在比對汽水音樂曲庫（\(frac)）…"
-                : "Matching Qishui catalog (\(frac))…"
+                : "Matching Qipao catalog (\(frac))…"
         }
         if raw.hasPrefix("成功匹配 "), raw.hasSuffix(" 首") {
             let frac = String(raw.dropFirst("成功匹配 ".count).dropLast(" 首".count))
@@ -371,7 +371,7 @@ public enum QishuiL10n {
             if !pct.isEmpty {
                 return lang == .zhHant
                     ? "聽歌總時長 · 超過汽水星球 \(pct)% 的用戶"
-                    : "Total listening time · Ahead of \(pct)% of Qishui users"
+                    : "Total listening time · Ahead of \(pct)% of Qipao users"
             }
         }
         if raw.hasPrefix("已同步累计听歌时长："), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
@@ -383,7 +383,7 @@ public enum QishuiL10n {
         }
         if raw.hasPrefix("村龄 "), raw.hasSuffix(" 天") {
             let d = String(raw.dropFirst("村龄 ".count).dropLast(" 天".count))
-            return lang == .zhHant ? "樂齡 \(d) 天" : "\(d) days on Qishui"
+            return lang == .zhHant ? "樂齡 \(d) 天" : "\(d) days on Qipao"
         }
         if raw.hasPrefix("抖音号：") {
             let id = String(raw.dropFirst("抖音号：".count))
@@ -481,7 +481,7 @@ public enum QishuiL10n {
         }
         if raw.hasPrefix("汽水单曲 #") {
             let suffix = String(raw.dropFirst("汽水单曲 #".count))
-            return lang == .zhHant ? "汽水單曲 #\(suffix)" : "Qishui Track #\(suffix)"
+            return lang == .zhHant ? "汽水單曲 #\(suffix)" : "Qipao Track #\(suffix)"
         }
 
         // 5. Toasts & Confirmations
@@ -750,13 +750,13 @@ public enum QishuiL10n {
         "无论清晨通勤还是午后小憩，音乐始终在线": ("無論清晨通勤還是午後小憩，音樂始終在線", "From morning focus to evening wind-down, your soundtrack never stops."),
         "已复制 @3x 高清听歌报告卡片到剪贴板": ("已複製 @3x 高畫質聽歌報告卡片到剪貼簿", "Copied @3x Listening Report card to clipboard"),
         "已保存高清听歌报告图片": ("已儲存高畫質聽歌報告圖片", "Saved Listening Report PNG"),
-        "汽水音乐": ("汽水音樂", "Qishui Music"),
-        "汽水音乐 Mac": ("汽水音樂 Mac", "Qishui Music Mac"),
-        "汽水音乐迷你播放器": ("汽水音樂迷你播放器", "Qishui Mini Player"),
-        "汽水音乐用户": ("汽水音樂用戶", "Qishui User"),
-        "汽水用户": ("汽水用戶", "Qishui User"),
-        "汽水音乐人": ("汽水音樂人", "Qishui Artist"),
-        "汽水听众": ("汽水聽眾", "Qishui Listener"),
+        "汽水音乐": ("汽水音樂", "Qipao"),
+        "汽水音乐 Mac": ("汽水音樂 Mac", "Qipao"),
+        "汽水音乐迷你播放器": ("汽水音樂迷你播放器", "Qipao Mini Player"),
+        "汽水音乐用户": ("汽水音樂用戶", "Qipao User"),
+        "汽水用户": ("汽水用戶", "Qipao User"),
+        "汽水音乐人": ("汽水音樂人", "Qipao Artist"),
+        "汽水听众": ("汽水聽眾", "Qipao Listener"),
         "我": ("我", "Me"),
         "未登录": ("未登入", "Signed Out"),
         "未知歌手": ("未知歌手", "Unknown Artist"),
@@ -799,7 +799,7 @@ public enum QishuiL10n {
         "继续收听": ("繼續收聽", "Jump Back In"),
         "接着播放最近听过的歌曲": ("接著播放最近聽過的歌曲", "Continue listening to your recent tracks"),
         "红心珍藏": ("紅心珍藏", "Favorites"),
-        "同步你在汽水音乐收藏的全部红心单曲": ("同步你在汽水音樂收藏的全部紅心單曲", "All your hearted tracks synced from Qishui Music"),
+        "同步你在汽水音乐收藏的全部红心单曲": ("同步你在汽水音樂收藏的全部紅心單曲", "All your hearted tracks synced from Qipao"),
         "热歌榜单": ("熱歌榜單", "Top Charts"),
         "全站热歌榜、新歌榜与精选歌单": ("全站熱歌榜、新歌榜與精選歌單", "Trending hits, new releases, and curated playlists"),
         "私人收藏": ("私人收藏", "Collections"),
@@ -899,11 +899,11 @@ public enum QishuiL10n {
         "知道了": ("知道了", "OK"),
         "累计听歌": ("累計聽歌", "Total Listening"),
         "同步App时长": ("同步App時長", "Sync App Time"),
-        "点击校准或同步汽水音乐手机 App 累计/年度听歌时长": ("點擊校準或同步汽水音樂手機 App 累計/年度聽歌時長", "Calibrate or sync your total/annual listening hours from the Qishui mobile app"),
+        "点击校准或同步汽水音乐手机 App 累计/年度听歌时长": ("點擊校準或同步汽水音樂手機 App 累計/年度聽歌時長", "Calibrate or sync your total/annual listening hours from the Qipao mobile app"),
         "同步汽水音乐累计听歌时长": ("同步汽水音樂累計聽歌時長", "Sync Total Listening Time"),
         "由于汽水音乐 PC 接口在海外网络未下发手机端的年度/历史总听歌时长，你可填入手机 App「我的」页面显示的时长，此后 Mac 端每一分钟播放都会在此基础上实时累加。": (
             "由於汽水音樂 PC 介面未下發手機端的年度/歷史總聽歌時長，你可填入手機 App「我的」頁面顯示的時長，此後 Mac 端每一分鐘播放都會在此基礎上即時累加。",
-            "Qishui's PC API only returns recent history duration. Enter the total hours shown on your mobile app's Me tab — every minute played on Mac will automatically add to it."
+            "Qipao's PC API only returns recent history duration. Enter the total hours shown on your mobile app's Me tab — every minute played on Mac will automatically add to it."
         ),
         "小时": ("小時", "hr"),
         "分钟": ("分鐘", "min"),
@@ -914,7 +914,7 @@ public enum QishuiL10n {
         "女": ("女", "Female"),
         "刷新资料": ("重新整理資料", "Refresh Profile"),
         "退出登录": ("登出", "Sign Out"),
-        "确定要退出汽水音乐登录吗？": ("確定要登出汽水音樂嗎？", "Sign out of Qishui Music?"),
+        "确定要退出汽水音乐登录吗？": ("確定要登出汽水音樂嗎？", "Sign out of Qipao?"),
         "当前账号的登录凭证、试听缓存与封面缓存将被清理。": ("目前帳號的登入憑證、試聽快取與封面快取將被清理。", "Your session credentials, stream cache, and cached covers will be cleared."),
         "当前账号的登录凭证、音频缓存与封面缓存将被清理。": ("目前帳號的登入憑證、音訊快取與封面快取將被清理。", "Your session credentials, audio cache, and cached covers will be cleared."),
         "听歌排行": ("聽歌排行", "Top Played"),
@@ -924,7 +924,7 @@ public enum QishuiL10n {
         "收藏": ("收藏", "Saved"),
         "关注的歌手": ("關注的歌手", "Followed Artists"),
         "暂无收藏的歌单与专辑": ("暫無收藏的歌單與專輯", "No Saved Playlists or Albums"),
-        "你在汽水音乐收藏的歌单与专辑将自动同步到这里。": ("你在汽水音樂收藏的歌單與專輯將自動同步到這裡。", "Playlists and albums you save on Qishui Music will appear here."),
+        "你在汽水音乐收藏的歌单与专辑将自动同步到这里。": ("你在汽水音樂收藏的歌單與專輯將自動同步到這裡。", "Playlists and albums you save on Qipao will appear here."),
         "暂无公开收藏": ("暫無公開收藏", "No Public Collections"),
         "暂无公开歌单": ("暫無公開歌單", "No Public Playlists"),
         "暂无公开关注": ("暫無公開關注", "No Public Following"),
@@ -943,7 +943,7 @@ public enum QishuiL10n {
         "编辑歌单资料": ("編輯歌單資料", "Edit Playlist"),
         "更换歌单封面…": ("更換歌單封面…", "Change Cover…"),
         "选择歌单封面图片": ("選擇歌單封面圖片", "Choose Playlist Cover"),
-        "支持 JPG / PNG / HEIC，保存后自动上传同步至汽水音乐云端。": ("支援 JPG / PNG / HEIC，儲存後自動上傳同步至汽水音樂雲端。", "Supports JPG, PNG, and HEIC. Syncs automatically to Qishui Cloud."),
+        "支持 JPG / PNG / HEIC，保存后自动上传同步至汽水音乐云端。": ("支援 JPG / PNG / HEIC，儲存後自動上傳同步至汽水音樂雲端。", "Supports JPG, PNG, and HEIC. Syncs automatically to Qipao Cloud."),
         "设为隐私歌单": ("設為隱私歌單", "Private Playlist"),
         "开启后仅自己可见，不会显示在公开个人主页": ("開啟後僅自己可見，不會顯示在公開個人主頁", "Only visible to you and hidden from your public profile"),
         "隐私歌单": ("隱私歌單", "Private"),
@@ -953,10 +953,10 @@ public enum QishuiL10n {
         "回关": ("回關", "Follow Back"),
         "汽": ("汽", "Q"),
         "抖音同步": ("抖音同步", "Douyin"),
-        "暂无汽水关注": ("暫無汽水關注", "Not following anyone on Qishui yet"),
+        "暂无汽水关注": ("暫無汽水關注", "Not following anyone on Qipao yet"),
         "暂无抖音关注同步": ("暫無抖音關注同步", "No synced Douyin following"),
         "暂无关注": ("暫無關注", "No Following"),
-        "暂无汽水粉丝": ("暫無汽水粉絲", "No Qishui followers yet"),
+        "暂无汽水粉丝": ("暫無汽水粉絲", "No Qipao followers yet"),
         "暂无抖音粉丝同步": ("暫無抖音粉絲同步", "No synced Douyin followers"),
         "暂无粉丝": ("暫無粉絲", "No Followers"),
         "已拉黑用户": ("已封鎖用戶", "Blocked User"),
@@ -1096,7 +1096,7 @@ public enum QishuiL10n {
         "播放选中": ("播放所選", "Play Selected"),
         "添加到歌单": ("加入到歌單", "Add to Playlist"),
         "添加到「%@」": ("加入到「%@」", "Add to \"%@\""),
-        "《%@》将同步加入该汽水云端歌单。": ("《%@》將同步加入該汽水雲端歌單。", "\"%@\" will be synced to this Qishui cloud playlist."),
+        "《%@》将同步加入该汽水云端歌单。": ("《%@》將同步加入該汽水雲端歌單。", "\"%@\" will be synced to this Qipao cloud playlist."),
         "收藏到汽水云端歌单": ("收藏到汽水雲端歌單", "Add to Cloud Playlist"),
         "批量下载": ("批次下載", "Download"),
         "下载到本地": ("下載到本機", "Download Offline"),
@@ -1106,14 +1106,14 @@ public enum QishuiL10n {
         "从歌单移除": ("從歌單移除", "Remove from Playlist"),
         "从历史播放移除": ("從歷史播放移除", "Remove from History"),
         "清空历史": ("清空紀錄", "Clear History"),
-        "确定要清空全部历史播放记录吗？（将同步清理汽水音乐云端历史）": ("確定要清空全部歷史播放紀錄嗎？（將同步清理汽水音樂雲端紀錄）", "Clear all listening history on Mac and Qishui Cloud?"),
+        "确定要清空全部历史播放记录吗？（将同步清理汽水音乐云端历史）": ("確定要清空全部歷史播放紀錄嗎？（將同步清理汽水音樂雲端紀錄）", "Clear all listening history on Mac and Qipao Cloud?"),
         "确定要执行此操作吗？": ("確定要執行此操作嗎？", "Are you sure?"),
         "移除此条记录": ("移除此筆紀錄", "Remove Item"),
         "导入": ("匯入", "Import"),
         "导入本地音乐": ("匯入本機音樂", "Import Local Music"),
         "导入本地音乐…": ("匯入本機音樂…", "Import Local Audio…"),
         "可将本地 FLAC / MP3 / M4A 音频文件直接拖入此处，或点击右上角导入。": ("可將本機 FLAC / MP3 / M4A 音訊檔案直接拖入此處，或點擊右上角匯入。", "Drag FLAC, MP3, or M4A audio files here, or click Import in the toolbar."),
-        "包含汽水无损离线缓存与本机导入的音频文件（支持直接拖入音频文件）": ("包含汽水無損離線快取與本機匯入的音訊檔案（支援直接拖入音訊檔案）", "Offline Qishui downloads and imported local audio files (drag & drop supported)"),
+        "包含汽水无损离线缓存与本机导入的音频文件（支持直接拖入音频文件）": ("包含汽水無損離線快取與本機匯入的音訊檔案（支援直接拖入音訊檔案）", "Offline Qipao downloads and imported local audio files (drag & drop supported)"),
         "选择要导入汽水音乐的本地音频文件（支持 FLAC / MP3 / M4A / WAV / AAC）": ("選擇要匯入汽水音樂的本機音訊檔案（支援 FLAC / MP3 / M4A / WAV / AAC）", "Choose local audio files to import (FLAC / MP3 / M4A / WAV / AAC)"),
         "暂无喜欢的音乐": ("暫無喜歡的音樂", "No Liked Songs Yet"),
         "暂无已下载或本地导入歌曲": ("暫無已下載或本機匯入歌曲", "No Offline or Local Songs Yet"),
@@ -1138,19 +1138,19 @@ public enum QishuiL10n {
         "收藏专辑": ("收藏專輯", "Save Album"),
         "分享": ("分享", "Share"),
         "复制分享口令": ("複製分享口令", "Copy Share Link"),
-        "打开汽水分享口令 / 链接…": ("打開汽水分享口令 / 連結…", "Open Qishui Share Link…"),
-        "打开汽水分享口令或链接": ("打開汽水分享口令或連結", "Open Qishui Share Link"),
+        "打开汽水分享口令 / 链接…": ("打開汽水分享口令 / 連結…", "Open Qipao Share Link…"),
+        "打开汽水分享口令或链接": ("打開汽水分享口令或連結", "Open Qipao Share Link"),
         "粘贴来自汽水音乐或抖音的歌曲、歌单、专辑、歌手分享口令或短链（如 qishui.douyin.com/s/…），即可立即跳转或播放。": (
             "貼上來自汽水音樂或抖音的歌曲、歌單、專輯、歌手分享口令或短網址（如 qishui.douyin.com/s/…），即可立即跳轉或播放。",
-            "Paste any song, playlist, album, or artist link from Qishui Music or Douyin (e.g. qishui.douyin.com/s/…) to open or play instantly."
+            "Paste any song, playlist, album, or artist link from Qipao or Douyin (e.g. qishui.douyin.com/s/…) to open or play instantly."
         ),
         "粘贴分享口令或 https:// 链接…": ("貼上分享口令或 https:// 連結…", "Paste share text or https:// link…"),
         "正在解析…": ("正在解析…", "Opening…"),
         "立即打开": ("立即打開", "Open"),
         "立即播放": ("立即播放", "Play Now"),
         "忽略": ("忽略", "Ignore"),
-        "检测到剪贴板中的汽水音乐分享链接": ("偵測到剪貼簿中的汽水音樂分享連結", "Qishui Share Link Detected"),
-        "剪贴板中包含汽水音乐歌曲 ID（%@），是否立即播放？": ("剪貼簿中包含汽水音樂歌曲 ID（%@），是否立即播放？", "Found Qishui track ID (%@) on your clipboard. Play it now?"),
+        "检测到剪贴板中的汽水音乐分享链接": ("偵測到剪貼簿中的汽水音樂分享連結", "Qipao Share Link Detected"),
+        "剪贴板中包含汽水音乐歌曲 ID（%@），是否立即播放？": ("剪貼簿中包含汽水音樂歌曲 ID（%@），是否立即播放？", "Found Qipao track ID (%@) on your clipboard. Play it now?"),
         "播放《%@》": ("播放《%@》", "Play \"%@\""),
         "查看高清封面": ("查看高畫質封面", "View HD Cover"),
         "歌曲封面": ("歌曲封面", "Track Cover"),
@@ -1237,7 +1237,7 @@ public enum QishuiL10n {
         "保存": ("儲存", "Save"),
         "保存图片": ("儲存圖片", "Save Image"),
         "保存图片…": ("儲存圖片…", "Save Image…"),
-        "汽水音乐图片": ("汽水音樂圖片", "Qishui-Image"),
+        "汽水音乐图片": ("汽水音樂圖片", "Qipao-Image"),
         "保存原图到本地": ("儲存原圖到本機", "Save Original Image"),
         "正在加载原图…": ("正在載入原圖…", "Loading full image…"),
         "关闭预览": ("關閉預覽", "Close Preview"),
@@ -1300,14 +1300,14 @@ public enum QishuiL10n {
         "公开我的关注与粉丝列表": ("公開我的關注與粉絲列表", "Public Following & Followers"),
         "关闭后，其他用户访问你的主页将无法查看你的关注与粉丝": ("關閉後，其他用戶造訪你的主頁將無法查看你的關注與粉絲", "When off, others cannot browse your following or followers lists"),
         "抖音音乐与视频同步": ("抖音音樂與影片同步", "Douyin Music & Video Sync"),
-        "同步你在抖音收藏与点赞的音乐视频到汽水音乐": ("同步你在抖音收藏與按讚的音樂影片到汽水音樂", "Sync favorited and liked music videos from Douyin to Qishui"),
+        "同步你在抖音收藏与点赞的音乐视频到汽水音乐": ("同步你在抖音收藏與按讚的音樂影片到汽水音樂", "Sync favorited and liked music videos from Douyin to Qipao"),
         "当前黑名单为空。可在歌曲评论右键菜单或用户主页拉黑打扰账号。": ("目前黑名單為空。可在歌曲評論右鍵選單或用戶主頁封鎖打擾帳號。", "No blocked accounts. Right-click a comment or profile to block unwanted users."),
         "存储与离线管理": ("儲存與離線管理", "Storage & Offline"),
         "存储空间": ("儲存空間", "Storage"),
         "离线状态下可直接无损播放": ("離線狀態下可直接無損播放", "Play lossless files directly without internet"),
         "缓存与存储空间": ("快取與儲存空間", "Cache & Disk Usage"),
         "管理试听缓存、封面缓存与离线下载文件": ("管理試聽快取、封面快取與離線下載檔案", "Manage streaming cache, artwork cache & offline downloads"),
-        "总占用空间": ("總佔用空間", "Total Used by Qishui"),
+        "总占用空间": ("總佔用空間", "Total Used by Qipao"),
         "在线试听缓存": ("線上試聽快取", "Streaming Audio Cache"),
         "已解密的临时 AAC / FLAC 音频流缓存": ("已解密的臨時 AAC / FLAC 音訊串流快取", "Temporary decrypted AAC / FLAC playback cache"),
         "清除试听缓存": ("清除試聽快取", "Clear Stream Cache"),
@@ -1328,24 +1328,24 @@ public enum QishuiL10n {
         "红心歌曲、播放历史与本地歌单数据库": ("紅心歌曲、播放紀錄與本機歌單資料庫", "SQLite index for favorites, history & local playlists"),
         "歌词设置": ("歌詞設定", "Lyrics Settings"),
         "歌词源与时间轴微调": ("歌詞源與時間軸微調", "Lyric Sources & Timing Offset"),
-        "汽水逐字 KRC · AMLL · 网易云音乐 · QQ 音乐 · LRCLIB": ("汽水逐字 KRC · AMLL · 網易雲音樂 · QQ 音樂 · LRCLIB", "Qishui Word-Synced KRC · AMLL · NetEase · QQ Music · LRCLIB"),
-        "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐": ("汽水逐字 KRC · LRCLIB · AMLL · 網易雲 · QQ 音樂", "Qishui KRC · LRCLIB · AMLL · NetEase · QQ Music"),
+        "汽水逐字 KRC · AMLL · 网易云音乐 · QQ 音乐 · LRCLIB": ("汽水逐字 KRC · AMLL · 網易雲音樂 · QQ 音樂 · LRCLIB", "Qipao Word-Synced KRC · AMLL · NetEase · QQ Music · LRCLIB"),
+        "汽水逐字 KRC · LRCLIB · AMLL · 网易云 · QQ 音乐": ("汽水逐字 KRC · LRCLIB · AMLL · 網易雲 · QQ 音樂", "Qipao KRC · LRCLIB · AMLL · NetEase · QQ Music"),
         "歌词数据源": ("歌詞資料來源", "Lyric Source"),
         "允许在线获取歌词": ("允許線上取得歌詞", "Fetch Online Lyrics"),
-        "自动（优先汽水音乐逐字 KRC）": ("自動（優先汽水音樂逐字 KRC）", "Automatic (Prefer Qishui KRC)"),
+        "自动（优先汽水音乐逐字 KRC）": ("自動（優先汽水音樂逐字 KRC）", "Automatic (Prefer Qipao KRC)"),
         "网易云音乐（YRC）": ("網易雲音樂（YRC）", "NetEase Cloud Music (YRC)"),
         "QQ 音乐（QRC）": ("QQ 音樂（QRC）", "QQ Music (QRC)"),
         "「自动」模式优先使用汽水音乐官方逐字 KRC 歌词与双语翻译（`track_v2`），缺失时自动匹配 AMLL TTML、网易云 YRC、QQ 音乐 QRC 与 LRCLIB。": (
             "「自動」模式優先使用汽水音樂官方逐字 KRC 歌詞與雙語翻譯（`track_v2`），缺失時自動比對 AMLL TTML、網易雲 YRC、QQ 音樂 QRC 與 LRCLIB。",
-            "Automatic mode prioritizes official Qishui word-by-word KRC lyrics and bilingual translations, falling back to AMLL TTML, NetEase YRC, QQ Music QRC, and LRCLIB."
+            "Automatic mode prioritizes official Qipao word-by-word KRC lyrics and bilingual translations, falling back to AMLL TTML, NetEase YRC, QQ Music QRC, and LRCLIB."
         ),
         "显示与时间偏移": ("顯示與時間偏移", "Display & Timing Offset"),
         "无时间轴时显示纯文本歌词": ("無時間軸時顯示純文字歌詞", "Show Plain Unsynced Lyrics"),
         "歌词时间轴偏移": ("歌詞時間軸偏移", "Lyric Timing Offset"),
         "%+.1f 秒": ("%+.1f 秒", "%+.1f s"),
         "关于": ("關於", "About"),
-        "关于汽水音乐": ("關於汽水音樂", "About Qishui Music"),
-        "关于汽水音乐 macOS 版": ("關於汽水音樂 macOS 版", "About Qishui Music for macOS"),
+        "关于汽水音乐": ("關於汽水音樂", "About Qipao"),
+        "关于汽水音乐 macOS 版": ("關於汽水音樂 macOS 版", "About Qipao for macOS"),
         "版本信息、原生架构说明与开源许可协议": ("版本資訊、原生架構說明與開源授權條款", "Version details, native architecture & open-source licenses"),
         "软件版本": ("軟體版本", "Version"),
         "构建编号": ("建置編號", "Build"),
@@ -1357,8 +1357,8 @@ public enum QishuiL10n {
         "已关闭": ("已關閉", "Off"),
         "macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统": ("macOS 原生 Swift 6 用戶端 · Liquid Glass 設計系統", "Native macOS Swift 6 Client · Liquid Glass Design"),
         "气泡音 macOS 原生客户端（Liquid Glass 设计系统）": ("氣泡音 macOS 原生用戶端（Liquid Glass 設計系統）", "Qipao Native macOS Client (Liquid Glass)"),
-        "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）": ("汽水音樂 macOS 原生用戶端（Liquid Glass 設計系統）", "Qishui Music Native macOS Client (Liquid Glass)"),
-        "QishuiCore Swift 6 + CENC 音频引擎": ("QishuiCore Swift 6 + CENC 音訊引擎", "QishuiCore Swift 6 + CENC Audio Engine"),
+        "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）": ("汽水音樂 macOS 原生用戶端（Liquid Glass 設計系統）", "Qipao Native macOS Client (Liquid Glass)"),
+        "QipaoCore Swift 6 + CENC 音频引擎": ("QipaoCore Swift 6 + CENC 音訊引擎", "QipaoCore Swift 6 + CENC Audio Engine"),
         "SQLite3 本地资料库": ("SQLite3 本機資料庫", "SQLite3 Local Library"),
         "开源组件与许可": ("開源組件與授權", "Open-Source Acknowledgements"),
         "基于 Swift 6 与 AppKit / SwiftUI 原生打造，融合 Liquid Glass 流体视觉体系、C++ `libMetaSecML.dylib`（`X-Helios` / `X-Medusa`）安全签名桥接、`Spade` 密钥解码以及基于 `CommonCrypto` 的内存级 ISO-BMFF `cenc` AES-128-CTR 实时解密引擎，无需外部进程即可流畅播放 256 kbps AAC、无损 FLAC 与录音室母带音源。": (
@@ -1377,7 +1377,7 @@ public enum QishuiL10n {
 
         // QR Login & Session Errors
         "正在获取登录二维码…": ("正在取得登入 QR Code…", "Generating login QR code…"),
-        "使用汽水音乐或抖音扫码登录": ("使用汽水音樂或抖音掃碼登入", "Scan with Qishui Music or Douyin to sign in"),
+        "使用汽水音乐或抖音扫码登录": ("使用汽水音樂或抖音掃碼登入", "Scan with Qipao or Douyin to sign in"),
         "已扫码，请在手机上确认登录": ("已掃碼，請在手機上確認登入", "Scanned — confirm sign-in on your phone"),
         "请在手机上点击确认登录": ("請在手機上點擊確認登入", "Tap Confirm on your phone"),
         "扫码成功": ("掃碼成功", "QR Code Scanned"),
@@ -1386,7 +1386,7 @@ public enum QishuiL10n {
         "打开浏览器验证": ("打開瀏覽器驗證", "Verify in Browser"),
         "正在登录…": ("正在登入…", "Signing in…"),
         "正在同步个人音乐资料库…": ("正在同步個人音樂資料庫…", "Syncing your music library…"),
-        "正在同步汽水音乐资料库…": ("正在同步汽水音樂資料庫…", "Syncing Qishui Music library…"),
+        "正在同步汽水音乐资料库…": ("正在同步汽水音樂資料庫…", "Syncing Qipao library…"),
         "二维码已过期，点击重新获取": ("QR Code 已過期，點擊重新取得", "QR code expired — click to refresh"),
         "二维码加载失败，请重试": ("QR Code 載入失敗，請重試", "Failed to load QR code — please retry"),
         "刷新二维码": ("重新整理 QR Code", "Refresh QR Code"),
@@ -1400,7 +1400,7 @@ public enum QishuiL10n {
         "需要完成安全验证，请稍后重试": ("需要完成安全驗證，請稍後重試", "Security verification required, please try again"),
         "服务器返回数据为空": ("伺服器回傳資料為空", "Empty response from server"),
         "当前歌曲暂无可播放音源": ("目前歌曲暫無可播放音源", "No playable audio stream available for this track"),
-        "无法加载汽水音乐数据，请检查网络连接": ("無法載入汽水音樂資料，請檢查網路連線", "Unable to load Qishui Music data. Check your internet connection."),
+        "无法加载汽水音乐数据，请检查网络连接": ("無法載入汽水音樂資料，請檢查網路連線", "Unable to load Qipao data. Check your internet connection."),
         "验证请求无法解析": ("驗證請求無法解析", "Malformed verification request"),
         "验证请求目标不受支持": ("驗證請求目標不受支援", "Unsupported verification target"),
         "验证请求超时": ("驗證請求逾時", "Verification request timed out"),
@@ -1425,7 +1425,7 @@ public enum QishuiL10n {
         "已清空历史播放记录": ("已清空歷史播放紀錄", "Listening history cleared"),
         "本地音频文件不支持生成云端分享链接": ("本機音訊檔案不支援產生雲端分享連結", "Local files cannot generate cloud share links"),
         "已复制汽水音乐分享口令到剪贴板": ("已複製汽水音樂分享口令到剪貼簿", "Share link copied to clipboard"),
-        "未能识别有效的汽水音乐分享链接": ("未能識別有效的汽水音樂分享連結", "Unrecognized Qishui share link"),
+        "未能识别有效的汽水音乐分享链接": ("未能識別有效的汽水音樂分享連結", "Unrecognized Qipao share link"),
         "正在解析分享歌曲…": ("正在解析分享歌曲…", "Resolving shared song…"),
         "无法解析该分享口令或链接": ("無法解析該分享口令或連結", "Could not resolve share link"),
         "已收藏歌单": ("已收藏歌單", "Playlist saved"),
@@ -1459,7 +1459,7 @@ public enum QishuiL10n {
         "迷你播放器": ("迷你播放器", "Mini Player"),
         "播放进度": ("播放進度", "Playback Progress"),
 
-        // DoniLyrics Engine Keys (`Packages/DoniLyrics/Sources/DoniLyrics/Seam/L10n.swift`)
+        // QipaoLyrics Engine Keys (`Packages/QipaoLyrics/Sources/QipaoLyrics/Seam/L10n.swift`)
         "自定义": ("自訂", "Custom"),
         "关闭": ("關閉", "Off"),
         "替换": ("替換", "Replace"),
@@ -1503,7 +1503,7 @@ public enum QishuiL10n {
         "使用自定义排版、焦点与弹簧参数。": ("使用自訂排版、焦點與彈簧參數。", "Use custom typography, focus, and spring parameters."),
 
         // Chorus Mode, 30s Hook Audition, MV Feed, Weekly Leaderboard, Artist Milestones, Listen Together & Lyric Poster Studio
-        "汽水好友": ("汽水好友", "Qishui Friend"),
+        "汽水好友": ("汽水好友", "Qipao Friend"),
         "副歌巡航中": ("副歌巡航中", "Chorus On"),
         "立即跳至副歌": ("立即跳至副歌", "Jump to Chorus"),
         "跳至当前歌曲副歌": ("跳至目前歌曲副歌", "Jump to Current Chorus"),
@@ -1603,7 +1603,7 @@ public enum QishuiL10n {
         "关": ("關", "Off"),
         "AI 找歌": ("AI 找歌", "AI Mix"),
         "AI 找歌助手": ("AI 找歌助手", "AI Music Assistant"),
-        "汽水 AI 找歌助手": ("汽水 AI 找歌助手", "Qishui AI Music Assistant"),
+        "汽水 AI 找歌助手": ("汽水 AI 找歌助手", "Qipao AI Music Assistant"),
         "描述此刻的心情、场景、流派或年代，即时为你编排专属歌单": ("描述此刻的心情、場景、流派或年代，即時為你編排專屬歌單", "Describe a mood, scene, genre, or era to curate an instant playable mix"),
         "例如：适合雨夜读书的柔和钢琴与独立民谣 / Chill late-night R&B…": ("例如：適合雨夜讀書的柔和鋼琴與獨立民謠 / Chill late-night R&B…", "e.g., Rainy night indie folk & soft piano / Chill late-night R&B…"),
         "生成中…": ("產生中…", "Curating…"),
@@ -1614,7 +1614,7 @@ public enum QishuiL10n {
         "周末清晨阳光咖啡馆慵懒爵士与 R&B": ("週末清晨陽光咖啡館慵懶爵士與 R&B", "Sunny weekend cafe jazz & Neo-Soul R&B"),
         "千禧年代华语青春怀旧金曲": ("千禧年代華語青春懷舊金曲", "2000s Mandopop nostalgic classics"),
         "适合长途自驾的公路摇滚与欧美独立流行": ("適合長途自駕的公路搖滾與歐美獨立流行", "Highway road-trip rock & indie pop"),
-        "正在理解听歌意图并从汽水曲库甄选单曲…": ("正在理解聽歌意圖並從汽水曲庫甄選單曲…", "Understanding your prompt and curating from Qishui catalog…"),
+        "正在理解听歌意图并从汽水曲库甄选单曲…": ("正在理解聽歌意圖並從汽水曲庫甄選單曲…", "Understanding your prompt and curating from Qipao catalog…"),
         "输入任意场景或点选上方灵感词，立即生成可播放的专属歌单": ("輸入任意場景或點選上方靈感詞，立即產生可播放的專屬歌單", "Type a mood or pick a prompt above to build a playable mix"),
         "已保存至歌单": ("已儲存至歌單", "Saved to Playlists"),
         "保存中…": ("儲存中…", "Saving…"),

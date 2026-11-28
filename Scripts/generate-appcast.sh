@@ -21,7 +21,7 @@ if [[ -n "$ARCHIVE_PATH" && -f "$ARCHIVE_PATH" ]]; then
   ARCHIVE_NAME="$(basename "$ARCHIVE_PATH")"
 else
   BYTE_LENGTH="0"
-  ARCHIVE_NAME="气泡音-${VERSION}-macos-arm64.zip"
+  ARCHIVE_NAME="Qipao-${VERSION}-macos-arm64.zip"
 fi
 
 PUB_DATE="$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")"
@@ -29,13 +29,15 @@ REPO_URL="https://github.com/williamcachamwri/Qipao"
 DOWNLOAD_URL="${REPO_URL}/releases/download/v${VERSION}/${ARCHIVE_NAME}"
 RELEASE_URL="${REPO_URL}/releases/tag/v${VERSION}"
 
+RECENT_ITEMS="$(git -C "$ROOT_DIR" log -n 8 --no-merges --format='          <li>%s</li>' 2>/dev/null | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\&lt;li\&gt;/<li>/g; s/\&lt;\/li\&gt;/<\/li>/g' || true)"
+
 cat > "$APPCAST_PATH" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>气泡音 (Qipao) Changelog</title>
+    <title>气泡音 (Qipao) 更新订阅</title>
     <link>${REPO_URL}</link>
-    <description>Keyless Sparkle 2.0 Release Feed for 气泡音 (Qipao) on macOS</description>
+    <description>气泡音 (Qipao) macOS 无证书 Sparkle 2.0 更新源</description>
     <language>zh-cn</language>
     <item>
       <title>气泡音 v${VERSION}</title>
@@ -46,16 +48,44 @@ cat > "$APPCAST_PATH" <<EOF
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>${RELEASE_URL}</sparkle:releaseNotesLink>
       <description><![CDATA[
-        <h3>气泡音 (Qipao) v${VERSION}</h3>
-        <p>Native macOS 15+ Swift 6 &amp; Liquid Glass desktop client for Qishui Music (汽水音乐).</p>
+        <h3>气泡音 v${VERSION} 更新记录</h3>
         <ul>
-          <li>Lossless FLAC &amp; Hi-Res ISO-BMFF CENC real-time streaming engine</li>
-          <li>10-band per-device parametric EQ &amp; real-time Vocal Sing DSP (K歌伴奏)</li>
-          <li>ShazamKit system-audio &amp; microphone Song Recognizer + AI Mix Assistant</li>
-          <li>Word-synced KRC lyrics, Desktop Floating Lyrics, Menu Bar Lyrics &amp; collision-free Danmaku</li>
-          <li>Spotify / Apple Music / NetEase / QQ Music playlist importer &amp; Monochrome Sonic Report</li>
+${RECENT_ITEMS}
         </ul>
-        <p>Contributor: <a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
+        <p>贡献者：<a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
+      ]]></description>
+      <enclosure
+        url="${DOWNLOAD_URL}"
+        sparkle:version="${BUILD_NUM}"
+        sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
+    </item>
+  </channel>
+</rss>
+EOF
+
+# Write strictly self-closing enclosure tag for Sparkle 2 XML parsers
+cat > "$APPCAST_PATH" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>气泡音 (Qipao) 更新订阅</title>
+    <link>${REPO_URL}</link>
+    <description>气泡音 (Qipao) macOS 无证书 Sparkle 2.0 更新源</description>
+    <language>zh-cn</language>
+    <item>
+      <title>气泡音 v${VERSION}</title>
+      <pubDate>${PUB_DATE}</pubDate>
+      <link>${RELEASE_URL}</link>
+      <sparkle:version>${BUILD_NUM}</sparkle:version>
+      <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>${RELEASE_URL}</sparkle:releaseNotesLink>
+      <description><![CDATA[
+        <h3>气泡音 v${VERSION} 更新记录</h3>
+        <ul>
+${RECENT_ITEMS}
+        </ul>
+        <p>贡献者：<a href="https://github.com/williamcachamwri">@williamcachamwri</a></p>
       ]]></description>
       <enclosure
         url="${DOWNLOAD_URL}"

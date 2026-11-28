@@ -106,6 +106,7 @@ struct DesktopVolumeControl: View {
     }
 
     @ViewBuilder private var surfacedControl: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             controlContent.glassEffect(
                 isExpanded ? .regular.interactive() : .identity,
@@ -118,6 +119,13 @@ struct DesktopVolumeControl: View {
                 }
             }
         }
+        #else
+        controlContent.background {
+            if isExpanded {
+                Capsule().fill(Color.primary.opacity(0.08))
+            }
+        }
+        #endif
     }
 
     private var controlContent: some View {

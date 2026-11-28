@@ -5,8 +5,8 @@ import Observation
 @MainActor
 @Observable
 final class DesktopAppModel {
-    let session = QishuiSession()
-    let catalog = QishuiCatalogController()
+    let session = QipaoSession()
+    let catalog = QipaoCatalogController()
     let library = Library.shared
     let artwork = CoverArtwork.shared
     let player = Player(library: .shared)

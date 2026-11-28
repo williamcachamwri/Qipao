@@ -1,11 +1,11 @@
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 
-struct DoniStorage: Equatable, Sendable {
-    /// Cached Qishui decrypted audio streams in `Caches/QishuiMac/AudioStreamCache`.
+struct QipaoStorage: Equatable, Sendable {
+    /// Cached Qipao decrypted audio streams in `Caches/Qipao/AudioStreamCache`.
     var streamCacheBytes: Int64
-    /// Offline songs downloaded or imported by the user in `Application Support/QishuiMac/Downloads` + `Music`.
+    /// Offline songs downloaded or imported by the user in `Application Support/Qipao/Downloads` + `Music`.
     var offlineBytes: Int64
     /// Cached high-resolution cover artwork and user avatars.
     var pictureBytes: Int64
@@ -22,12 +22,12 @@ struct DoniStorage: Equatable, Sendable {
 }
 
 enum StorageTally {
-    static func measure() async -> DoniStorage {
+    static func measure() async -> QipaoStorage {
         await Task.detached(priority: .utility) {
             let capacity = DiskUsage.deviceCapacity()
-            return DoniStorage(
-                streamCacheBytes: DiskUsage.bytes(at: QishuiAudioResolverService.streamCacheDirectory),
-                offlineBytes: DiskUsage.bytes(at: QishuiAudioResolverService.offlineDownloadsDirectory)
+            return QipaoStorage(
+                streamCacheBytes: DiskUsage.bytes(at: QipaoAudioResolverService.streamCacheDirectory),
+                offlineBytes: DiskUsage.bytes(at: QipaoAudioResolverService.offlineDownloadsDirectory)
                     + DiskUsage.bytes(at: Library.musicDirectory),
                 pictureBytes: DiskUsage.bytes(at: CoverArtwork.sourceDirectory),
                 libraryBytes: StorageTally.libraryDatabaseBytes()
@@ -44,7 +44,7 @@ enum StorageTally {
     }
 
     static func clearStreamCache() -> Int64 {
-        QishuiAudioResolverService.clearStreamCache()
+        QipaoAudioResolverService.clearStreamCache()
     }
 
     private nonisolated static func libraryDatabaseBytes() -> Int64 {

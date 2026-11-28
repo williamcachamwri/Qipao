@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Colour tokens transcribed from the Telegram-iOS reference as *values*; every entry cites the
-/// `file:line` in `Docs/design-tokens.md` and none of its code is copied here. Doni is a dark app — the
+/// `file:line` in `Docs/design-tokens.md` and none of its code is copied here. Qipao is a dark app — the
 /// day values are kept because the login screens were measured on the day theme.
 public struct TelegramPalette: Sendable {
     public let accent: Color
@@ -61,7 +61,7 @@ public struct TelegramPalette: Sendable {
     public let unreadBadgeFill: Color
     public let unreadBadgeText: Color
     /// `chatList.unreadBadgeInactiveBackgroundColor` / `…TextColor` (day `:561`/`:562`,
-    /// dark `:501`/`:502`) — the *muted* bubble, which Doni borrows for a track whose file is not on
+    /// dark `:501`/`:502`) — the *muted* bubble, which Qipao borrows for a track whose file is not on
     /// the phone: the photo's grey pill measures `#666666` at 3x with black digits inside.
     public let unreadBadgeInactiveFill: Color
     public let unreadBadgeInactiveText: Color
@@ -70,7 +70,7 @@ public struct TelegramPalette: Sendable {
     /// composites to over the app's black. Without Liquid Glass the shell paints this, under a thin
     /// material.
     public let glassFallback: Color
-    /// Doni's own blue, for what the app lights up: a matched run, the playing row, the selected chip,
+    /// Qipao's own blue, for what the app lights up: a matched run, the playing row, the selected chip,
     /// the glass capsule's tint. It is Telegram's colour-customised dark accent
     /// (`DefaultDarkPresentationTheme.swift:7`), so the hue already sits in the theme file.
     public let highlight: Color
@@ -203,9 +203,9 @@ public struct TelegramPalette: Sendable {
         highlight: Color(rgb: 0x0088ff)
     )
 
-    /// `DefaultDarkPresentationTheme.swift` — the mode Doni ships in. The accent here is white, not blue:
+    /// `DefaultDarkPresentationTheme.swift` — the mode Qipao ships in. The accent here is white, not blue:
     /// Telegram's *plain* dark theme makes its accent white (`:344`, `:420`) and `#3e88f7` exists only in
-    /// the colour-customised variant (`:7`). Doni keeps both — white where Telegram puts white, blue
+    /// the colour-customised variant (`:7`). Qipao keeps both — white where Telegram puts white, blue
     /// where the app lights something up.
     public static let dark = TelegramPalette(
         accent: Color(rgb: 0xffffff),

@@ -8,7 +8,7 @@ struct DesktopArtworkView: View {
     var side: CGFloat = 36
     var cornerRadius: CGFloat = MusicArtworkMetrics.radius
 
-    @State private var loadedImage: DoniImage?
+    @State private var loadedImage: QipaoImage?
     @State private var loadedIdentity: String
 
     init(track: any Playable, side: CGFloat = 36, cornerRadius: CGFloat = MusicArtworkMetrics.radius) {
@@ -41,7 +41,7 @@ struct DesktopArtworkView: View {
         Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
             .overlay {
                 if let displayImage {
-                    Image(doni: displayImage)
+                    Image(qipao: displayImage)
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
@@ -81,7 +81,7 @@ struct DesktopArtworkView: View {
             }
     }
 
-    private var immediateCachedImage: DoniImage? {
+    private var immediateCachedImage: QipaoImage? {
         if let track {
             return CoverArtwork.shared.cachedImage(for: track, side: side)
         }

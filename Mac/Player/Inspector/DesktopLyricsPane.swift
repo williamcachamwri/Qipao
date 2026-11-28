@@ -1,6 +1,6 @@
 import Combine
-import DoniLyrics
-import DoniLyricsDesktop
+import QipaoLyrics
+import QipaoLyricsDesktop
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -177,7 +177,7 @@ private struct DesktopLyricsPaneIsolator: View {
         .onReceive(lyrics.$errorMessage) { err in
             words.errorMessage = err.map { tr($0) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .qishuiLanguageDidChange)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .qipaoLanguageDidChange)) { _ in
             words.errorMessage = lyrics.errorMessage.map { tr($0) }
         }
     }

@@ -15,7 +15,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         languageObserver = NotificationCenter.default.addObserver(
-            forName: .qishuiLanguageDidChange,
+            forName: .qipaoLanguageDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -192,7 +192,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                             sub.title = tr("排列在前面")
                         } else if t.contains("Remove Window") || t.contains("从窗口组") || t.contains("從視窗群組") || t.contains("Tab") || t.contains("标签页") {
                             sub.isHidden = true
-                        } else if ["Qipao", "气泡音", "氣泡音", "Qishui Music", "汽水音乐", "汽水音樂"].contains(t) {
+                        } else if ["Qipao", "气泡音", "氣泡音", "Qipao", "汽水音乐", "汽水音樂"].contains(t) {
                             sub.title = appTitle
                         }
                     }
@@ -224,7 +224,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         for window in NSApp.windows where window.canBecomeMain {
-            if ["Qipao", "气泡音", "氣泡音", "Qishui Music", "汽水音乐", "汽水音樂"].contains(window.title) {
+            if ["Qipao", "气泡音", "氣泡音", "Qipao", "汽水音乐", "汽水音樂"].contains(window.title) {
                 window.title = appTitle
             }
         }

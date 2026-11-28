@@ -184,7 +184,7 @@ func unknownLengthIsAnAnswer() async throws {
         // otherwise is how a song ends up "0:00" forever with no error said about it.
         #expect(duration.seconds == 0 || duration.isIndefinite)
     } catch {
-        #expect(true)
+        #expect(Bool(true))
     }
     loader.stop()
 }

@@ -1,8 +1,8 @@
 import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
-import DoniLyrics
-import QishuiCore
+import QipaoLyrics
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -177,7 +177,7 @@ struct DesktopLyricPosterStudioSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyrics: Lyrics
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var artwork: CoverArtwork
 
     let track: any Playable
@@ -515,7 +515,7 @@ struct DesktopLyricPosterStudioSheet: View {
             aspect: aspect,
             title: track.displayTitle,
             performer: track.displayPerformer,
-            brandName: QishuiL10n.s("气泡音", language: language),
+            brandName: QipaoL10n.s("气泡音", language: language),
             lines: selectedExcerptLines,
             includeTranslation: includeTranslation && hasTranslations,
             coverImage: coverImage,
@@ -551,7 +551,7 @@ struct DesktopLyricPosterStudioSheet: View {
 
         if !track.uniqueId.hasPrefix("local:") {
             isLoadingLyrics = true
-            if let fetched = try? await QishuiAudioResolverService.shared.fetchLyrics(trackID: track.uniqueId),
+            if let fetched = try? await QipaoAudioResolverService.shared.fetchLyrics(trackID: track.uniqueId),
                !fetched.lines.isEmpty {
                 applyRawLines(fetched.lines)
             }

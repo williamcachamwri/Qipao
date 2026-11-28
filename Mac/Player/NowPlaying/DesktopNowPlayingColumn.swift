@@ -1,11 +1,11 @@
 import AppKit
 import AVFoundation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qishui MV / Douyin `ugc_video` streams inside Now Playing and Stream Feed.
+/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qipao MV / Douyin `ugc_video` streams inside Now Playing and Stream Feed.
 struct DesktopInlineVideoSurface: NSViewRepresentable {
     let avPlayer: AVPlayer
     var videoGravity: AVLayerVideoGravity = .resizeAspect
@@ -201,7 +201,7 @@ struct DesktopNowPlayingProgress: View {
                     .buttonStyle(.plain)
                     .help(tr("查看音质详情、倍速与输出设备"))
                     .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-                        QishuiSoundQualityPopover()
+                        QipaoSoundQualityPopover()
                             .environment(model)
                             .environmentObject(player)
                             .environmentObject(lyricsPrefs)
@@ -222,7 +222,7 @@ struct DesktopNowPlayingProgress: View {
                     }
                     .buttonStyle(.plain)
                     .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-                        QishuiSoundQualityPopover()
+                        QipaoSoundQualityPopover()
                             .environment(model)
                             .environmentObject(player)
                             .environmentObject(lyricsPrefs)
@@ -347,7 +347,7 @@ struct DesktopNowPlayingColumn: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let layout: DesktopNowPlayingLayout
@@ -412,14 +412,14 @@ struct DesktopNowPlayingColumn: View {
                     .lineLimit(1)
 
                 if player.current?.isVIPTrack == true {
-                    QishuiTrackVIPBadge()
+                    QipaoTrackVIPBadge()
                 }
 
                 if player.current?.isAITrack == true {
-                    QishuiTrackAIBadge(darkBackground: true)
+                    QipaoTrackAIBadge(darkBackground: true)
                 }
             }
-            if let qTrack = player.current as? QishuiTrack,
+            if let qTrack = player.current as? QipaoTrack,
                let firstArtist = qTrack.artists?.first,
                !firstArtist.id.isEmpty {
                 Button {
@@ -481,7 +481,7 @@ struct DesktopNowPlayingColumn: View {
     }
 
     private static func abbreviateCount(_ count: Int) -> String {
-        switch QishuiL10n.currentLanguage() {
+        switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 {
                 return String(format: "%.1fM", Double(count) / 1_000_000.0)
@@ -602,7 +602,7 @@ struct DesktopNowPlayingOverflowMenu: View {
         Menu {
             if let track = player.current {
                 Section(tr("汽水音效")) {
-                    ForEach(QishuiAudioEffect.allCases) { preset in
+                    ForEach(QipaoAudioEffect.allCases) { preset in
                         Button {
                             player.audioEffect = preset
                         } label: {
@@ -616,7 +616,7 @@ struct DesktopNowPlayingOverflowMenu: View {
                     }
                 }
                 Section(tr("音质选择")) {
-                    ForEach(QishuiAudioQuality.allCases) { q in
+                    ForEach(QipaoAudioQuality.allCases) { q in
                         Button {
                             player.preferredQuality = q
                         } label: {
@@ -630,7 +630,7 @@ struct DesktopNowPlayingOverflowMenu: View {
                     }
                 }
                 Section(tr("倍速播放")) {
-                    ForEach(QishuiPlaybackSpeed.allCases) { speed in
+                    ForEach(QipaoPlaybackSpeed.allCases) { speed in
                         Button {
                             player.playbackRate = speed.rawValue
                         } label: {
@@ -678,7 +678,7 @@ struct DesktopNowPlayingOverflowMenu: View {
                     set: { player.isAutoplayEnabled = $0 }
                 ))
                 Menu {
-                    ForEach(QishuiSleepTimerOption.allCases) { opt in
+                    ForEach(QipaoSleepTimerOption.allCases) { opt in
                         Button {
                             player.setSleepTimer(opt)
                         } label: {
@@ -829,13 +829,13 @@ struct DesktopNowPlayingControls: View {
     }
 }
 
-/// Centered, true-aspect-ratio Cinema Stage for Qishui MVs & Douyin Music Videos (`16:9`, `21:9`, `4:3`, or `9:16` vertical).
+/// Centered, true-aspect-ratio Cinema Stage for Qipao MVs & Douyin Music Videos (`16:9`, `21:9`, `4:3`, or `9:16` vertical).
 /// Replaces the 2-column lyrics split when playing a video so there is no empty "No Lyrics Available" pane on the right.
 struct DesktopNowPlayingVideoCinemaView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let viewport: CGSize
@@ -917,7 +917,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
 
-                            if let mt = player.current?.qishuiMediaType, (mt == "mv" || mt == "ugc_video") {
+                            if let mt = player.current?.qipaoMediaType, (mt == "mv" || mt == "ugc_video") {
                                 Text(mt == "mv" ? "MV" : tr("视频"))
                                     .font(.system(size: 9.5 * scale, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.86))
@@ -927,11 +927,11 @@ struct DesktopNowPlayingVideoCinemaView: View {
                             }
 
                             if player.current?.isVIPTrack == true {
-                                QishuiTrackVIPBadge()
+                                QipaoTrackVIPBadge()
                             }
                         }
 
-                        if let qTrack = player.current as? QishuiTrack,
+                        if let qTrack = player.current as? QipaoTrack,
                            let firstArtist = qTrack.artists?.first,
                            !firstArtist.id.isEmpty {
                             Button {

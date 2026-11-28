@@ -3,7 +3,7 @@
 Values are **read out of** the Telegram-iOS reference checkout (GPL-2.0) and recorded here as
 facts: hex numbers, point sizes, durations. No source file, class, asset or translation of that
 code is copied into this app, which is written from scratch in SwiftUI. The checkout lives at
-`~/Library/Caches/Doni/Telegram-iOS-DesignReference` (outside this repo, refreshed by
+`~/Library/Caches/Qipao/Telegram-iOS-DesignReference` (outside this repo, refreshed by
 `make reference`) and is pinned by head commit so a quoted `file:line` stays checkable.
 
 Reference head: `279f89e` (2026-10-28).
@@ -50,7 +50,7 @@ Each screen adds its own section *before* it is built. Nothing here is guessed: 
 
 ## Palette — dark
 
-Doni is a dark app: the reference the whole shell is measured against is Telegram iOS 26 in dark
+Qipao is a dark app: the reference the whole shell is measured against is Telegram iOS 26 in dark
 mode, so the dark palette is extracted in full rather than one token at a time. `DefaultDarkPresentationTheme.swift`
 is the file; line numbers below are its own.
 
@@ -162,13 +162,13 @@ grep for `.passcode` there returns nothing. Assuming the blue gradient here woul
 |---|---|---|
 | `separatorColor .clear`, `opaqueBackgroundColor .clear`, `edgeEffectColor .clear` | the sequence's bar is transparent: no fill, no hairline, only the back chevron is drawn | `AuthorizationSequenceController.swift:84` |
 | `statusBarHeight` (wide) / `navigationBarHeight` (≤ 320 pt) | `insets.top` of the code screen. The wide layout leaves the bar zone to the 100×100 `IntroMessage` sticker (`:591`, item at `:650`); the compact one pushes the content below the bar | `AuthorizationSequenceCodeEntryControllerNode.swift:534`, `:655` |
-| `44.0` | the bar's own content height Doni reserves under the status bar | iOS standard; Doni has no sticker art, so it uses the compact rule wherever the chevron shows |
+| `44.0` | the bar's own content height Qipao reserves under the status bar | iOS standard; Qipao has no sticker art, so it uses the compact rule wherever the chevron shows |
 | `#0088ff`, disabled `#d0d0d0` | back arrow colour | `Display/Source/NavigationBackButtonNode.swift:34`, `:40` |
 | `4.0` arrow→label spacing, label `systemFont(17)`, hit slop `16` vertical / `10` horizontal | the rest of the back button | `:20`, `:7`, `:57` |
 | alert, no title, generic action first and default action second; the default one runs `back()` | tapping the chevron does not go back immediately — it asks first | `AuthorizationSequenceCodeEntryController.swift:67-89` |
 | `.phoneEntry(countryCode: default, number: "")` | what `back()` actually does: the engine is put back on the phone step with an empty number | `AuthorizationSequenceController.swift:379-386` |
 
-**Doni's difference, forced by TDLib.** There is no cancel-authentication request at all —
+**Qipao's difference, forced by TDLib.** There is no cancel-authentication request at all —
 `td_api.tl` offers only `logOut` (`:12292`), `close` (`:12295`) and `destroy` (`:12299`), none of
 which leaves the session waiting for a phone number. Going back is therefore a UI move: the code
 screen flies off, the number screen comes back with the number it was left with (Telegram clears
@@ -372,7 +372,7 @@ store and Now Playing all read one whole name, and the longest repaired name is 
 row's own middle truncation is what cuts it, not the data. A caption that is cut as well keeps its own
 ellipsis — the list never claims a name it does not have.
 
-### The library row Doni wears
+### The library row Qipao wears
 
 Chrome from `### The cell`, content column from `### The row Telegram actually uses for audio`. The
 icon column holds art rather than the 44 pt play control because 44 pt is too small a square for a
@@ -383,24 +383,24 @@ cover, and Telegram itself puts a 54 pt picture there.
 | `floor(base × 54/17)` → **54** | the icon column's side — Telegram's own scaled target, so the tile is neither invented nor borrowed | `ChatListItem.swift:4212` |
 | `floor((68 − 54) / 2)` → **7** | the tile is centred in the cell exactly as the avatar is | `:4208` |
 | `floor(54 × 0.25)` → **13** | clipping is `.roundedRect`, not a circle: a square cover keeps its corners | `PeerAvatar.swift:209` |
-| black at `0.3 / 4` over the art | Telegram's scrim over album art is 0.3, drawn under the controls (`ChatMessageInteractiveFileNode.swift:1815`); nothing sits on this tile, so a quarter of it evens a bright cover without muddying it | ratio is Doni's |
+| black at `0.3 / 4` over the art | Telegram's scrim over album art is 0.3, drawn under the controls (`ChatMessageInteractiveFileNode.swift:1815`); nothing sits on this tile, so a quarter of it evens a bright cover without muddying it | ratio is Qipao's |
 | `84 − 16 − 54` → **14** | the gap after the tile, chosen so the text column still starts at `textLeftInset` 84 and the rule still begins where the text does | `ChatListItem.swift:2567`, `:5378` |
 | seven gradient pairs, `abs(messageId) % 7`, lighter stop on top | a coverless track gets colour the way a photoless peer does, and it is stable because a message id is | `AvatarNode.swift:322-330`, `PeerAvatar.swift:407-414`, `:426` |
 | **20**, and a bubble holding no count is a square of that side | the unread-bubble slot carries download state instead of a number | `ChatListItem.swift:2578`, `ChatListBadgeNode.swift:89`, `:94` |
-| `mediaActiveControl` played / `mediaInactiveControl` not | in dark both are **white**, the idle one at 40 % — `#0088ff` / `#cacaca` are the day values and Doni is a dark app | `DefaultDarkPresentationTheme.swift:559`, `:595` |
+| `mediaActiveControl` played / `mediaInactiveControl` not | in dark both are **white**, the idle one at 40 % — `#0088ff` / `#cacaca` are the day values and Qipao is a dark app | `DefaultDarkPresentationTheme.swift:559`, `:595` |
 | title one line `.middle`, preview one line `.end` | a song's name matters at both ends, the way the audio row cuts it (`ChatMessageInteractiveFileNode.swift:751`), while a preview line is cut the way the chat list cuts its own (`ChatListItem.swift:3824`) | both cited |
 | tabular digits in the duration column | `m:ss` and `h:mm:ss` line up down the column, as Telegram's bar title and its file sizes do | `ChatTitleView.swift:26`, `ChatMessageInteractiveFileNode.swift:579` |
-| **12** pt heart, in the highlight, left of the duration | Doni's own: the chat list has no keep-mark in a row. 12 because it shares that line with `regular(14)` and a mark taller than the number beside it reads as the column's subject. It is the only way a library row can say "already kept" | `TelegramLibraryMetrics.favoriteMark` |
-| the duration slot showing `1:20–4:05` instead | the same column, on a heart row that holds a slice — the list hands the row its headline, since a marked part of a song is the more useful number than its whole length | Doni's own, `TrackRow.headline` |
+| **12** pt heart, in the highlight, left of the duration | Qipao's own: the chat list has no keep-mark in a row. 12 because it shares that line with `regular(14)` and a mark taller than the number beside it reads as the column's subject. It is the only way a library row can say "already kept" | `TelegramLibraryMetrics.favoriteMark` |
+| the duration slot showing `1:20–4:05` instead | the same column, on a heart row that holds a slice — the list hands the row its headline, since a marked part of a song is the more useful number than its whole length | Qipao's own, `TrackRow.headline` |
 | a length read off the file, once, and kept | `messageDocument` carries no duration in the schema (`td_api.tl:594`) and TDLib does not open the container to fill one in, so the app measures: `AVURLAsset` on the copy the phone already has at launch, on the file the moment a download lands, and `AVAudioPlayer`'s own duration for a song being played. Whole seconds into `track.duration`, which the next walk leaves alone because its `NULL` loses the upsert's `COALESCE` | `AudioDuration`, `Library.measureStoredDurations`, `Library.recordDownload`, `Player.open` |
 | a timestamp for a song the phone has never held | `downloadFile` takes an `offset` and a `limit`, and the limit is the byte count after which TDLib cancels the fetch itself (`td_api.tl:14998`), so **32 KB** of a head answers the question without ever asking for the other hundred megabytes — read only inside `download_offset … + downloaded_prefix_size` (`:304`), because a partial file is longer than the bytes it holds and the rest is garbage (`:305`). The container's own number is used: an `mvhd` for m4a, a `Xing` frame count for a variable-bitrate mp3, the first frame's bitrate divided into the file's size for a constant one. A tag bigger than the head is asked for again, an `moov` written after the audio sends a second read to the end of the file, and a `VBRI` — variable bitrate that keeps its frame count to itself — is refused rather than guessed at. Nothing is probed while a row is waiting on that file whole: TDLib keeps one offset and limit per file id and the newest request wins (`FileManager.cpp:3103-3107`), so a probe would truncate the song the user pressed play on | `AudioDuration.read`, `TdFileDownloader.part`, `Library.probe` |
 | long-press a row to keep or un-keep it | not a new gesture: the chat list's own row menu is built by `chatContextMenuItems`, and its destructive entries are drawn in the menu's destructive colour | `ChatContextMenus.swift:83`, `ChatListController.swift:1026`, `:1257` |
 | clear button scaled `0.2 → 1.0`, not faded | Telegram scales the pill's clear button when it appears and goes | `SearchBarNode.swift:1647` |
 
-**Doni's own, not copied from a line.** Colouring the matched run inside a title: Telegram's chat list
+**Qipao's own, not copied from a line.** Colouring the matched run inside a title: Telegram's chat list
 *filters* rows for a query and never tints runs (`ChatListUI` has no such call), so the accent half of
-`HighlightedText` is Doni's — but the colour it uses is Telegram's `accent #0088ff`
-(`DefaultDayPresentationTheme.swift:56`). Also Doni's own: the "Thử lại" capsule, the spinner ring, `—`
+`HighlightedText` is Qipao's — but the colour it uses is Telegram's `accent #0088ff`
+(`DefaultDayPresentationTheme.swift:56`). Also Qipao's own: the "Thử lại" capsule, the spinner ring, `—`
 where a duration is missing, and `performer · size` as the preview line. The two glyphs inside the
 tiles (18 pt note, 9 pt play / download arrow) are measured off renders, because Telegram's equivalents
 are native assets (`Media/Message Audio Play`), not point sizes in a file.
@@ -425,7 +425,7 @@ moment it was asked for and the list fell back to a 40×30 tile stretched 4.5×.
 | **4.** the inline `minithumbnail`, and **only** on surfaces at or below the first tier | 40×30 is a placeholder, not artwork: rows, bubbles and the strip forgive it, a card or a hero must not, and shows the gradient instead of an upscale | `td_api.tl:361`, `CoverArtwork.miniCeiling` |
 | tiers **192 / 512 / 768** px, a surface picking the smallest that covers `points × 3` | 54 pt at @3x wants 162, so a row gets 192; the 154/166 pt cards get 512; a hero gets 768. One `NSCache` holds every tier, keyed by it, costed by bytes at **64 MB** | `CoverArtwork.tiers` / `.pixels(forSide:)` |
 | `min(tier, the source's own longest side)` in `kCGImageSourceThumbnailMaxPixelSize`, handed to `CGImageSourceCreateThumbnailAtIndex` | the key only means anything to *that* call — the pipeline used to hand it to `CGImageSourceCreateImageAtIndex`, which ignores it and decoded every cover whole. Clamping to the source matters just as much: asking a 320 px thumbnail for 512 buys the same picture with more of it smeared | `CoverArtwork.downsampled(source:side:)` |
-| **source tier** — the cover's **own bytes** in `Library/Caches/Doni/Covers/<first 12 bytes of sha256(key)>.img`, keyed **without** a tier | the memory cache was the only thing standing between a backgrounded app and a grid of grey squares, and iOS takes it back the moment the process goes; one file then answers 192, 512 and 768 from the resolution the bot actually posted, so nothing is re-stored smaller than it came and a relaunch costs a disk read rather than a download. `Caches` because every byte there can be refetched or read out of the song again | `CoverArtwork.sourceDirectory` / `.sourceURL(_:)` |
+| **source tier** — the cover's **own bytes** in `Library/Caches/Qipao/Covers/<first 12 bytes of sha256(key)>.img`, keyed **without** a tier | the memory cache was the only thing standing between a backgrounded app and a grid of grey squares, and iOS takes it back the moment the process goes; one file then answers 192, 512 and 768 from the resolution the bot actually posted, so nothing is re-stored smaller than it came and a relaunch costs a disk read rather than a download. `Caches` because every byte there can be refetched or read out of the song again | `CoverArtwork.sourceDirectory` / `.sourceURL(_:)` |
 | a cover is filed under its **`file_unique_id`**, never its `file_id` | `file:id:int32` (`td_api.tl:326`) counts rows in whichever TDLib database made them, so the same number means a different file after a rebuild — and this cache directory outlives that rebuild, which is how one song came to wear another song's picture. `remote:unique_id` (`:314`) is MTProto's and is the same in every database, so every memory key and every source name is built from it. A row indexed before it was recorded keeps working from memory only, and its directory of number-named files is deleted on the way in | `td_api.tl:314`, `:326`, `CoverArtwork.token(for:)` / `.CoverToken` / `.discardLegacySources()` |
 | **40** covers the screens just asked for, remembered and re-asked when the app comes back | the memory tier is cold after a relaunch, but TDLib answers `getFile` from its own database, so replaying the list is a disk read per cover and not a download; each answer bumps `revision` and the rows redraw from it. Both `willEnterForeground` and `didBecomeActive` are observed — the first because it lands before anything is drawn again, the second because a cold launch and a dismissed system dialog only send that one — and a refill already running is not started twice | `CoverArtwork.recent` / `.recentLimit` / `.rewind()` |
 | **8 MB** of the last-drawn tiles pinned in a plain dictionary beside `NSCache` | `NSCache` is the system's to empty and it does so the moment a suspended app is asked for room, which is exactly the moment the user is about to look at again — that is why every cover went back to the flat gradient on the way out of Now Playing. The same `UIImage`s are held here so nothing has to be decoded to be shown; 192 px tile is 147 KB, so the cap is some fifty-five of them, and the count is bounded by bytes rather than entries because one 768 px hero is 2.3 MB of it | `CoverArtwork.pinned` / `.pinnedBudget` / `.pin(_:forKey:)` |
@@ -471,9 +471,9 @@ Telegram's `.modern` field, the one the chat list uses:
 
 ## Tab bar and the mini player
 
-Doni's shell is four tabs with a strip of player above them, so both are measured against the
+Qipao's shell is four tabs with a strip of player above them, so both are measured against the
 files that draw the real thing rather than invented. What Telegram does not have is marked as
-Doni's own.
+Qipao's own.
 
 ### Tab bar (`TabBarController.swift`, `TabBarNode.swift`)
 
@@ -487,11 +487,11 @@ Doni's own.
 | `1.0 / UIScreen.main.scale` | the separator, one physical pixel like every other rule in the app | `:18` |
 | `Font.regular(13.0)` | the count badge that rides the icon | `:90` |
 | icon, selected icon, text all `#ffffff` | dark carries selection by weight and by the glass capsule, never by colour | `DefaultDarkPresentationTheme.swift:362-365` |
-| 24 pt glyph | Doni's own — the reference draws bundled PNGs whose box is not in the source, and SF Symbols have to be given one | |
+| 24 pt glyph | Qipao's own — the reference draws bundled PNGs whose box is not in the source, and SF Symbols have to be given one | |
 
 ### The music bar (`OverlayAudioPlayerControlsNode.swift`)
 
-This is the panel Telegram slides up while audio plays. Doni's strip is a compressed version of
+This is the panel Telegram slides up while audio plays. Qipao's strip is a compressed version of
 it, so every element inside the strip takes this file's number.
 
 | Value | What | Source |
@@ -503,26 +503,26 @@ it, so every element inside the strip takes this file's number.
 | 58 below the text origin | where the scrubber sits under the two lines | `:862` |
 | **64 × 64** per button, play/pause glyph **76 × 76** | the control row | `:887`, `:899` |
 | **190.0**, plus 8 when it is not the Saved-Music variant | the panel's own height, because it carries the scrubber and the buttons too | `:806`, `:820` |
-| **64 pt** strip | Doni's own height: 46 of measured artwork plus 9 of padding above and below | |
-| **2 pt** progress line | Doni's own — the strip is a way back to the player, not the player, so it takes the hairline weight the rest of the shell uses | |
+| **64 pt** strip | Qipao's own height: 46 of measured artwork plus 9 of padding above and below | |
+| **2 pt** progress line | Qipao's own — the strip is a way back to the player, not the player, so it takes the hairline weight the rest of the shell uses | |
 
 ### Now Playing (`UI/NowPlayingView.swift`)
 
-The reference has no such screen: Telegram slides the 190 pt panel up over the chat instead. Doni
+The reference has no such screen: Telegram slides the 190 pt panel up over the chat instead. Qipao
 opens it full-screen, because the list is a scroll view of its own and a 190 pt sheet over a chat
-list would cover three rows for no reason. The layout is therefore Doni's, and every element inside
+list would cover three rows for no reason. The layout is therefore Qipao's, and every element inside
 it keeps the number above.
 
 | Value | What | Source |
 |---|---|---|
 | 7 pt round-capped line, **no handle** | the scrubber, exactly as `:716` draws it | measured |
-| **26** pt band around that line | `height: 10.0 + 8.0 * 2.0` is the frame the reference gives the scrubber, so the hit area is the frame it measured rather than one Doni picked | `:867` |
-| side − 2 × 16, capped at **360** | the cover, 16 being the bar's own `sideInset` (`:846`); the cap is Doni's so a Max does not get a blurry square | measured inset, Doni's cap |
+| **26** pt band around that line | `height: 10.0 + 8.0 * 2.0` is the frame the reference gives the scrubber, so the hit area is the frame it measured rather than one Qipao picked | `:867` |
+| side − 2 × 16, capped at **360** | the cover, 16 being the bar's own `sideInset` (`:846`); the cap is Qipao's so a Max does not get a blurry square | measured inset, Qipao's cap |
 | corner **10** on that cover | the same corner the 46 pt strip art is drawn with (`:857`) | measured |
 | `semibold(17)` / `regular(15)` / `medium(12)` | title / artist / both timestamps (`:111`, `:112`, `:267`, `:270`) | measured |
-| **64 × 64** per transport button (`:887`), glyphs at 26 and 40 | the reference's glyphs are bundled PNGs in a 76 pt box (`:899`), which yields no point size for an SF Symbol, so the sizes are Doni's | box measured, sizes own |
-| centre three spread over **320**, side buttons starting 12 pt outside the 16 pt inset | `buttonsWidth = min(width − insets − 2 × (sideInset + 60.0), 320.0)` (`:888`) and `x = leftInset + sideInset − 12.0` / its mirror (`:891`, `:892`). The reference's flanks are an order button and a looping one; Doni keeps the loop — as a cut, which is Doni's own behaviour — and spends the other slot on a heart at 24 pt | bands measured, glyph own |
-| 20 pt caption line under the transport | Doni's own height, holding one `medium(12)` row (`:267`) whether or not a cut exists so marking one never moves the transport under the finger | |
+| **64 × 64** per transport button (`:887`), glyphs at 26 and 40 | the reference's glyphs are bundled PNGs in a 76 pt box (`:899`), which yields no point size for an SF Symbol, so the sizes are Qipao's | box measured, sizes own |
+| centre three spread over **320**, side buttons starting 12 pt outside the 16 pt inset | `buttonsWidth = min(width − insets − 2 × (sideInset + 60.0), 320.0)` (`:888`) and `x = leftInset + sideInset − 12.0` / its mirror (`:891`, `:892`). The reference's flanks are an order button and a looping one; Qipao keeps the loop — as a cut, which is Qipao's own behaviour — and spends the other slot on a heart at 24 pt | bands measured, glyph own |
+| 20 pt caption line under the transport | Qipao's own height, holding one `medium(12)` row (`:267`) whether or not a cut exists so marking one never moves the transport under the finger | |
 | 44 pt bar, centred `semibold(17)` title, hairline under it | the nav bar every other screen in the app already wears | `ChatTitleView.swift:26`; the rule is `1.0 / scale`, as measured at `ChatListItem.swift:928` and `TabBarNode.swift:18` |
 
 ### Playlists (`UI/PlaylistsView.swift`)
@@ -530,19 +530,19 @@ it keeps the number above.
 The reference has nothing like this screen. Its music player only has saved music on the server
 (`TelegramCore/Sources/TelegramEngine/Peers/SavedMusic.swift`, `Peer Info/SavedMusic.imageset`), and
 the tree carries no user-named playlist for audio — `git ls-tree` over the whole repository returns
-`PeerMessagesMediaPlaylist` (a media browser section) and nothing else. So the *layout* is Doni's,
+`PeerMessagesMediaPlaylist` (a media browser section) and nothing else. So the *layout* is Qipao's,
 and it is built entirely out of numbers this file already measured:
 
 | Value | What | Source |
 |---|---|---|
 | 68 / 16 / 84 / 54 / 13 / 7 / 10 / −2 / 1 px rule | the playlist row is the chat list's row with the icon column holding a gradient and a note glyph instead of a cover | `ChatListItem.swift:4042-4051`, `:2560`, `:2567`, `:4212`, `PeerAvatar.swift:209`, `:4208`, `:4054`, `:4766`, `:928` |
 | `abs(id) % 7` gradient on the tile | the same seed and palette a coverless peer's avatar gets, seeded by the playlist's own id | `AvatarNode.swift:322-330`, `PeerAvatar.swift:407-414` |
-| `music.note.list` at the tile's 18 pt | the glyph is Doni's (Telegram's is a bundled PDF, `Chat List/AudioIcon`), the size is the one already on a coverless tile | `TelegramLibraryMetrics.artGlyph` |
+| `music.note.list` at the tile's 18 pt | the glyph is Qipao's (Telegram's is a bundled PDF, `Chat List/AudioIcon`), the size is the one already on a coverless tile | `TelegramLibraryMetrics.artGlyph` |
 | 44 pt bar, `semibold(17)` title, `regular(13)` count, hairline | the bar every screen wears | `ChatTitleView.swift:26`, `:27` |
 | 48 pt of title padding each side | not invented: the two flanking buttons are the 44 pt touch targets plus the 4 pt the library's bar already gives them | `Docs` above |
 | a playlist's rows open through the stack, and each level hides the system bar to draw its own | Telegram's controller stack does exactly this — a pushed list replaces the bar rather than adding to it | behaviour, not numbers |
-| flat verbs in the row menu, no submenu | Doni's own, and deliberate: a submenu is the one SwiftUI shape this project cannot verify without a simulator | |
-| "N bài", "Chưa có danh sách nào", the `+` in the bar, `music.note.list` | Doni's own — no counterpart exists in the reference | |
+| flat verbs in the row menu, no submenu | Qipao's own, and deliberate: a submenu is the one SwiftUI shape this project cannot verify without a simulator | |
+| "N bài", "Chưa có danh sách nào", the `+` in the bar, `music.note.list` | Qipao's own — no counterpart exists in the reference | |
 
 ### Motion (`ChatListBadgeNode.swift`)
 
@@ -565,15 +565,15 @@ subset — `fontSize.itemListBaseFontSize` is passed through — but the module'
 | Value | What | Source |
 |---|---|---|
 | `regular(17)` | a settings row's title — the same 17 the bar titles wear, but regular, because the row is not a heading | `ItemListActionItem.swift:159` |
-| **15.0** above and below that title, so the row is text height + 30 | the glass vertical inset. Legacy is 11 (`:191`); Doni wears the glass number the way the app wears the glass bar | `:186-189`, `:200` |
+| **15.0** above and below that title, so the row is text height + 30 | the glass vertical inset. Legacy is 11 (`:191`); Qipao wears the glass number the way the app wears the glass bar | `:186-189`, `:200` |
 | `y = floorToScreenPixels((height − textHeight) / 2) + 1.0` | the title's own placement — the +1 is in the source, not a rounding artefact | `:303` |
 | **16** for the title, and **16** for the hairline's left end | `leftInset = 16.0 + params.leftInset`, `bottomStripeInset = 16.0 + params.leftInset` | `:237`, `:282` |
-| in the plain style the rule runs from there to the edge; only the grouped card stops it **16** short | `bottomStripeNode.frame = (x: leftInset, width: params.width − leftInset)` for `.plain` (`:253`), and `params.width − rightInset − bottomStripeInset − separatorRightInset` with `separatorRightInset = 16.0` for the card (`:184`, `:298`) | Doni's rows are plain, so they take `:253` |
+| in the plain style the rule runs from there to the edge; only the grouped card stops it **16** short | `bottomStripeNode.frame = (x: leftInset, width: params.width − leftInset)` for `.plain` (`:253`), and `params.width − rightInset − bottomStripeInset − separatorRightInset` with `separatorRightInset = 16.0` for the card (`:184`, `:298`) | Qipao's rows are plain, so they take `:253` |
 | `regular(15)` for the value at the right, **20** in from the edge | the disclosure row's right-hand text | `ItemListDisclosureItem.swift:467`, `:503` |
 | `regular(14)` for the line under a title | a row's secondary text, scaled off the same base | `ItemListSwitchItem.swift:290` |
 | **13** above and below a row that has that second line, with **1** between the two lines | `verticalInset = 13.0` the moment a label exists, and `titleSpacing = 1.0`; the row is `inset × 2 + title + 1 + label` (`:551`) — so a two-line row is not a one-line row plus a line | `ItemListDisclosureItem.swift:525-528`, `:546`, `:551` |
 | **44** fixed for a row that holds a control | the switch row does not size on its text at all | `ItemListSwitchItem.swift:311`, `:316` |
-| **43** of column, icon centred inside it | the icon band a settings title is pushed right by (`leftInset += 43.0`; `iconNode.frame.x = params.leftInset + floor((leftInset − params.leftInset − icon.width) / 2)`). Doni's rows have no icons, so its titles sit at 16 — the position the reference gives a row that sets `noInsets` (`:418`) | `ItemListDisclosureItem.swift:418-422`, `:607` |
+| **43** of column, icon centred inside it | the icon band a settings title is pushed right by (`leftInset += 43.0`; `iconNode.frame.x = params.leftInset + floor((leftInset − params.leftInset − icon.width) / 2)`). Qipao's rows have no icons, so its titles sit at 16 — the position the reference gives a row that sets `noInsets` (`:418`) | `ItemListDisclosureItem.swift:418-422`, `:607` |
 | `itemDestructiveColor` | the colour a destructive row's text takes | `ItemListActionItem.swift:168-170` |
 
 ### The section header
@@ -583,7 +583,7 @@ subset — `fontSize.itemListBaseFontSize` is passed through — but the module'
 | `regular(13)`, **15** in from the left | a header is *not* on the row's 16: the inset is 15 | `ItemListSectionHeaderItem.swift:180`, `:183` |
 | band = text height **+ 13**, title pinned at **y = 7.0** | so a header is 7 above and 6 below its text — the numbers are the frame, not a guess at it | `:228`, `:252` |
 | **24** above a header, **28** when another section already ended above it | the gap that separates sections | `:231`, `:233` |
-| `sectionHeaderTextColor` = `#8d8e93` | dark's own header grey — the same value the chat list's date already carries, so Doni spends no new colour on it | `DefaultDarkPresentationTheme.swift:430`, `:205` in `TelegramPalette.swift` |
+| `sectionHeaderTextColor` = `#8d8e93` | dark's own header grey — the same value the chat list's date already carries, so Qipao spends no new colour on it | `DefaultDarkPresentationTheme.swift:430`, `:205` in `TelegramPalette.swift` |
 | an action in the header is `itemAccentColor` | the "clear everything" style verb, if a header ever gets one | `:204` |
 | rows in a plain list get **22** between sections | the non-grouped rhythm, recorded because the grouped one is measured above and the two are not interchangeable | `ItemListItem.swift:84`, `:90` |
 
@@ -592,23 +592,23 @@ subset — `fontSize.itemListBaseFontSize` is passed through — but the module'
 Telegram's settings screens set the card's side margin from their own caller
 (`ListView`'s `params.leftInset` is `state.insets.left`, `ListView.swift:2316`, filled by
 `additionalInsets` — `ItemListController.swift:138` — which no fetched module sets), so the
-grouped card's margin is the one number here the reference does not give. Doni therefore keeps
+grouped card's margin is the one number here the reference does not give. Qipao therefore keeps
 the treatment the rest of the shell already wears: full-bleed rows on `chatListBackground`, an
-inset hairline at 16, and no rounded card. That is Doni's own *choice*, made so the screen reads
+inset hairline at 16, and no rounded card. That is Qipao's own *choice*, made so the screen reads
 as one app with the library rather than as two widgets, and every number inside it is measured.
 
 | Value | What | Source |
 |---|---|---|
 | 44 pt bar, centred `semibold(17)`, 1 px rule | the bar on every other screen | `ChatTitleView.swift:26`, `ChatListItem.swift:928` |
 | title 17 / value 15 / secondary 14 / header 13, insets 16 and 15, 15 pt of vertical padding (13 and a 1 pt line once a row has a second line), 20 pt for the value, 24 pt between sections | all five rows and both headers | the two tables above |
-| full-bleed rows, no icons, no card | Doni's own, as just stated | |
-| the counts, "Đăng xuất", the channel rows' `@username` line | Doni's own content — the app has one purpose, so its settings say what is on the phone rather than offering 30 sections | |
-| logout wipes the library (`Library.wipe()`) before the session closes | Doni's own behaviour, and the reason the row exists at all: `file_id` is TDLib's per-database number (`td_api.tl:326`), so rows kept across a logout would point at nothing | `App/Library.swift` |
+| full-bleed rows, no icons, no card | Qipao's own, as just stated | |
+| the counts, "Đăng xuất", the channel rows' `@username` line | Qipao's own content — the app has one purpose, so its settings say what is on the phone rather than offering 30 sections | |
+| logout wipes the library (`Library.wipe()`) before the session closes | Qipao's own behaviour, and the reason the row exists at all: `file_id` is TDLib's per-database number (`td_api.tl:326`), so rows kept across a logout would point at nothing | `App/Library.swift` |
 
-## The screenshot oracle — the scale and the materials Doni actually wears
+## The screenshot oracle — the scale and the materials Qipao actually wears
 
 The parity test is a photo: `IMG_2544` is the reference app's chat list on the user's phone, and
-`IMG_2543` is Doni on the same phone. Both are 1170 × 2532 px, i.e. 390 × 844 pt @3x, so every number
+`IMG_2543` is Qipao on the same phone. Both are 1170 × 2532 px, i.e. 390 × 844 pt @3x, so every number
 below is `px / 3` read off the reference with `Scripts/probe.swift` (`box`, `vedges`, `hedges`, `bands`).
 Two things come out of that photo that the source files alone cannot give: **which text scale the app
 is really drawn at**, and **what the glass actually reads as** once it is over black.
@@ -617,7 +617,7 @@ is really drawn at**, and **what the glass actually reads as** once it is over b
 17; the phone is not. Three independent measurements say so: the row pitch is 168 px = **56 pt** (at 17
 it is 68), the avatar is 147 px = **49 pt** = `floor(14 × 60/17)`, and the ink heights are those of
 `semibold(13)` / `regular(12)` — "Zalo" (ascender only) is 27 px = 9.0 pt, "macbook" 30 px = 10.0 pt,
-and a 16 pt title would measure 11.7. So the whole list is Telegram's smallest text size, and Doni
+and a 16 pt title would measure 11.7. So the whole list is Telegram's smallest text size, and Qipao
 copies the photo rather than the default: every font below is `floor(14 × n / 17)`.
 
 **2026-11-04 — the user overruled the oracle's scale.** Seen on the device, the photo's `extraSmall`
@@ -631,7 +631,7 @@ timestamp `regular(14)`. The rows above keep the photo's numbers as measured; th
 `hedges` across y 336…344 px finds nothing — and the band it does occupy reads `#1c1c1d`, which is both
 what `glassEffect` composites to over black and what `chatList.pinnedItemBackground` (`:483`) is, so the
 photo cannot separate the two; what it does say is that the bar and the pinned block are the same colour
-and neither is a rule. The capsules are glass. Doni keeps the geometry Telegram measured and takes its
+and neither is a rule. The capsules are glass. Qipao keeps the geometry Telegram measured and takes its
 surfaces from HIG + Liquid Glass: real glass where the OS has it (`#available(iOS 26.0, *)`),
 `.ultraThinMaterial` over the measured colour where it does not.
 
@@ -649,7 +649,7 @@ surfaces from HIG + Liquid Glass: real glass where the OS has it (`#available(iO
 | `#545458` at 0.55, **1 px**, from **75 pt** to **374 pt** | the rule: it starts where the text does and stops 16 from the right edge. Over black it reads `#2e2e30`, over the pinned block `#3b3b3d` — the same token, two composites | `hedges 1349`, `hedges 1517` |
 | 63 × 48 px = **21 × 16 pt**, pill, `#666666` fill, `#000000` digits, `semibold(9)` tabular (`floor(14 × 12/17)`, `:2294`) | the unread bubble slot: `badgeDiameter = floor(base × 20/17)` = 16 (`:2578`), content-width (`badgeWidth = max(16, text + 8)`, `ChatListBadgeNode.swift:89`), right edge at `contentRect.maxX` = `width − 16` because `params.rightInset` is zero, top at `contentRect.maxY − 16 − floor(4 × 14/17)` (`:4614-4625`) = **21.7 pt** below the row's top | `hedges 1440`: 1059 → 1122 px; `vedges 1112`: 1420 → 1457 px, and at `x=1080`: 1415 → 1463 px |
 | `#eb5545` fill, white digits | a mention bubble — the same pill, the destructive colour | `box 150 2300` |
-| `#38c4ed` fill, white digits | the fork's own accent on the active pill. Doni uses its own accent token here, so this hex is recorded as *theirs*, not as a target | `box 1030 2100` |
+| `#38c4ed` fill, white digits | the fork's own accent on the active pill. Qipao uses its own accent token here, so this hex is recorded as *theirs*, not as a target | `box 1030 2100` |
 
 ### The bar, as photographed
 
@@ -668,8 +668,8 @@ because the pill itself is now the vessel the band was.
 | `semibold(22)`, centred, 16.0 pt of ink | the large title — the photo's bar title is *not* the literal `semibold(17)` the source sets (`DocumentPreviewController.swift:202`); its stems measure 7 px where the row's `semibold(13)` measures 4, and 13 × 7 ÷ 4 = 22.7 | `bands 380 800 150 341`: 212→259 px; `row 236` runs |
 | leading capsule left edge **16 pt**, 12 pt of padding around the word | the text action ("Sửa") | `hedges 225`: 47→211 px |
 | group capsule **116.7 pt** wide, 44 tall, right edge at **374 pt**, three items on a 38.9 pt pitch | the trailing icon group | `hedges 225`: 773→1123 px |
-| icon ink 19.3 pt tall | the glyph size inside that group — Doni sizes an SF Symbol to land on it | `bands 780 1120 150 320`: 208→265 px |
-| glass reads `#3e3e40` over the pinned block, rim `#686869` | what `glassEffect(.regular)` composites to on this screen — the fallback Doni must land near | `box`/`vedges` inside the capsules |
+| icon ink 19.3 pt tall | the glyph size inside that group — Qipao sizes an SF Symbol to land on it | `bands 780 1120 150 320`: 208→265 px |
+| glass reads `#3e3e40` over the pinned block, rim `#686869` | what `glassEffect(.regular)` composites to on this screen — the fallback Qipao must land near | `box`/`vedges` inside the capsules |
 
 ### The floating tab bar, as photographed
 
@@ -682,13 +682,13 @@ because the pill itself is now the vessel the band was.
 | icon ink 19.3 pt tall, centre **25.1 pt** below the band's top; label centre **50.3 pt** | the item's two rows: a 24 pt glyph over a `medium(10)` label, both on centres rather than in a stack with a fixed gap | `bands 300 480 2270 2472`: 2320→2371, 2410→2435 px |
 | selected item: glyph and label in the accent, and the glass behind it reads blue (`#304562` family) | selection is *tinted glass*, not a filled circle | `hedges 2320` |
 | the list scrolls **under** the glass — a row is cut mid-height by the bar in the photo | the bar is an overlay, and the scroll content is inset instead of clipped | the last row of `IMG_2544` |
-| loupe ink **21.0 pt** tall, centred in the circle | the glyph inside the 64 pt search circle — Doni sizes an SF Symbol to land on it, which wants `pointSize` 24 | `bands 918 1110 2280 2472`: 2344 → 2406 px |
-| the capsule is **278 pt** because the margins and the circle take the rest | 390 − 2 × 20 − 64 − 8. Doni's four tabs share that same 278 pt, so its item is 69.5 rather than the measured 92.7 | `hedges 2380`: 60 → 894, 918 → 1110 px |
+| loupe ink **21.0 pt** tall, centred in the circle | the glyph inside the 64 pt search circle — Qipao sizes an SF Symbol to land on it, which wants `pointSize` 24 | `bands 918 1110 2280 2472`: 2344 → 2406 px |
+| the capsule is **278 pt** because the margins and the circle take the rest | 390 − 2 × 20 − 64 − 8. Qipao's four tabs share that same 278 pt, so its item is 69.5 rather than the measured 92.7 | `hedges 2380`: 60 → 894, 918 → 1110 px |
 
 **Superseded, 2026-11-04.** MeloX replaced this oracle (see the next section), and the bar it wears is
 the iOS system bar: five full-width items, home first and search last, each a 24 pt glyph over a
 `medium(10)` label, the selected item in the scene's red tint and no badge anywhere. Since the shell
-overhaul the same day, the bar *is* `TabView` — Doni no longer draws it, so the 67.3 pt band, the 92.7
+overhaul the same day, the bar *is* `TabView` — Qipao no longer draws it, so the 67.3 pt band, the 92.7
 pt pitch and the 64 pt search circle above are history, not tokens.
 
 **The clearance the floating chrome needed.** A hand-built bar has to be told where the content ends,
@@ -697,16 +697,16 @@ so the shell used to hand `TelegramFloatingBarMetrics.clearance(stripVisible:)` 
 instead, so the environment key, the metrics and every `.contentMargins(.bottom:)` that read them are
 gone.
 
-## MeloX — the music shell Doni now wears (2026-11-04)
+## MeloX — the music shell Qipao now wears (2026-11-04)
 
 The user replaced the oracle: *"lấy toàn bộ giao diện home, playlist, tạo playlist, settings, thêm
 nhạc vào playlist, queue hàng chờ nhạc tiếp theo, tab bar và cả now playing và animation giao diện
 của app… https://github.com/youshen2/MeloX"*. MeloX is SwiftUI, GPL-3.0, deployment target **iOS 26**,
-and leans on system Liquid Glass. Doni's floor is iOS 26 too, so the shell calls the same APIs; only
+and leans on system Liquid Glass. Qipao's floor is iOS 26 too, so the shell calls the same APIs; only
 the *numbers* are transcribed into `MusicScreenTheme.swift` — no file, type or asset is copied.
 Provenance is `file:line` in `/tmp/MeloX/MeloX`.
 
-**Global.** The accent is `.tint(.red)` (`App/MeloXApp.swift:95`); Doni forces the dark scheme, where
+**Global.** The accent is `.tint(.red)` (`App/MeloXApp.swift:95`); Qipao forces the dark scheme, where
 system red is `#ff453a` → `MusicTint.accent`.
 
 | Token | Value | Source |
@@ -784,20 +784,20 @@ Interface auto-hide 5 s.
 
 **The overdamped spring has no iOS 17 call.** MeloX asks for its settlement horizon with
 `Spring(mass: 1, stiffness: 350, damping: 40, allowOverDamping: true).settlingDuration(…)`. The
-`allowOverDamping:` initialiser is newer than iOS 17, so Doni carries the evaluated number: damping 40
+`allowOverDamping:` initialiser is newer than iOS 17, so Qipao carries the evaluated number: damping 40
 against a critical 2√350 ≈ 37.4 is overdamped, roots −12.9289 and −27.0711, y(0) = −1 with y′(0) = 0
 gives A = −1.91421, and −ln(0.001 ÷ 1.91421) ÷ 12.9289 ≈ **0.5845 s** → `MusicMotion.pageSpringSettling`.
 
-**API substitutions — all resolved 2026-11-04.** The shell overhaul lifted Doni's floor to iOS 26, so
-every chrome MeloX asks the system for, Doni now asks the system for too. There is nothing left to
+**API substitutions — all resolved 2026-11-04.** The shell overhaul lifted Qipao's floor to iOS 26, so
+every chrome MeloX asks the system for, Qipao now asks the system for too. There is nothing left to
 substitute:
 
-| MeloX | Doni, now |
+| MeloX | Qipao, now |
 | --- | --- |
 | `TabView` + `.tabViewBottomAccessory { MiniPlayerView }` + `.tabBarMinimizeBehavior(.onScrollDown)` | the same three calls, in `UI/RootView.swift`; `AMTabBar` deleted |
 | `matchedTransitionSource` + `.navigationTransition(.zoom)` | the same pair on the strip's cover and the panel; the `matchedGeometryEffect` morph is gone |
 | `GlassEffectContainer`, `.buttonStyle(.glass)` / `.glassProminent` | the same, on the playlist hero; `telegramGlass(_:fallback:)` and its iOS 17 blur fallback deleted |
-| `MeshGradient` / Metal `layerEffect` backdrop | blurred-artwork backdrop at the same 1.35 / 90 numbers — the one MeloX surface Doni still draws |
+| `MeshGradient` / Metal `layerEffect` backdrop | blurred-artwork backdrop at the same 1.35 / 90 numbers — the one MeloX surface Qipao still draws |
 | `Picker(.segmented)` above the home content, whose second segment is `ExploreView` | the same picker in `UI/LibraryView.swift`, with `UI/HomeBrowse.swift` standing where the reference's explore screen does |
 | `Tab(role: .search)` | the search tab's own role, with `.searchable(placement: .navigationBarDrawer(displayMode: .always))` inside it |
 | Nuke `LazyImage` thumbnails | `TrackCover` + `CoverArtwork` |
@@ -812,21 +812,21 @@ Two structural notes the transcription keeps. First, MeloX's queue is **not a sh
 page of the player's own `ZStack`, with the artwork pinned to a 72 pt header while it slides up. Second,
 MeloX's home has no search field: search is a tab, and the tab bar carries `role: .search`.
 
-**Doni's own, on the home feed.** The feed's *contents*: there is no recommender behind a Telegram
+**Qipao's own, on the home feed.** The feed's *contents*: there is no recommender behind a Telegram
 channel, so the six tiles are the six things this app can do (shuffle the channel, newest, open likes,
 play what is on the device, open playlists, resume the player), each wearing one of MeloX's six gradient
 pairs in MeloX's order, and the shelves are the four groups the store keeps. A shelf cuts itself at 20
-cards (`LibraryView.shelfLimit`) because Doni's library is one channel's thousand songs.
+cards (`LibraryView.shelfLimit`) because Qipao's library is one channel's thousand songs.
 
 The second segment is where the rest of the library lives. The reference switches its home sections in
-a `VStack(spacing: 0)` and hands the `.music` one to `ExploreView` (`HomeView.swift:66-73`), so Doni's
+a `VStack(spacing: 0)` and hands the `.music` one to `ExploreView` (`HomeView.swift:66-73`), so Qipao's
 "Nhạc" segment is `UI/HomeBrowse.swift` — the chips, the hero and the adaptive grid — and the facets
 behind those chips carry the whole library at 50 songs each (`LibraryView.facetLimit`), counted out of
 the same store the shelves read. A "Tất cả bài hát" list under the feed used to do that job in a form
 the reference does not have, and the user asked for it gone.
 
 **The playlist detail wears the cover's colours, not a fixed surface.** This is the whole reason MeloX's
-detail screens look nothing like Doni's old one: the average of the artwork decides the background, and
+detail screens look nothing like Qipao's old one: the average of the artwork decides the background, and
 the same reading decides whether the screen is light or dark — so the nav bar, the tab bar and the play
 pill all move with the art. Transcribed into `App/ArtworkPalette.swift` as `ArtworkPaletteProvider`:
 
@@ -846,20 +846,20 @@ pill all move with the art. Transcribed into `App/ArtworkPalette.swift` as `Artw
 
 Two ends of that pipeline are what make the zoom survivable. `PlaylistDetailView.swift:42-53` seeds the
 state from `ArtworkAccentColorProvider.cachedDetailAssets` before the body ever runs, so a screen pushed
-with `.navigationTransition(.zoom)` opens already dressed instead of flashing dark→light; and Doni copies
+with `.navigationTransition(.zoom)` opens already dressed instead of flashing dark→light; and Qipao copies
 the same seed through `ArtworkPaletteProvider.cached(forKey:)`, reading the synchronous cache off the
 actor. On the other end, the 350 ms wait is cancelled by a `defer` the moment the task is re-keyed, so a
 playlist changed mid-zoom never lands its colours on the wrong screen.
 
-Doni's one divergence: MeloX fetches a `160y160` variant of the artwork from the network
-(`:166-173`); Doni has no such endpoint, so it downsamples the bitmap it already holds. That is why
+Qipao's one divergence: MeloX fetches a `160y160` variant of the artwork from the network
+(`:166-173`); Qipao has no such endpoint, so it downsamples the bitmap it already holds. That is why
 `CoverArtwork.largest(for:)` walks *every* cached tier down to the 40×30 minithumbnail — a song with no
 real cover still gets a colour rather than the gradient, which is exactly what MeloX's `fallback` means.
 The reading then drives `.environment(\.colorScheme:)`, `.toolbarColorScheme(_:for: .navigationBar,
 .tabBar)` and the `.glassProminent` play pill's white-on-black / black-on-white flip
 (`PlaylistDetailView.swift:150-151,167`, `PlaylistDetailContent.swift:403-409`).
 
-**The zoom has two ends and a prefetch, and Doni now has all three.** MeloX declares one
+**The zoom has two ends and a prefetch, and Qipao now has all three.** MeloX declares one
 `@Namespace` for the whole tab bar (`ContentView.swift:45`), injects it through the environment
 (`:393`) and hands it to every tab's stack (`:385-387`), so a card in a shelf on one tab can pass its
 cover to a screen pushed on top of it: `matchedTransitionSource(id: "playlist-\(id)", in:)` on the
@@ -867,7 +867,7 @@ card, `.navigationTransition(.zoom(sourceID:in:))` on the destination
 (`MusicNavigationTransitions.swift:43-52`, `:82-85`, `AppNavigation.swift:128-133,243-248`). The
 source carries a second thing — `ArtworkDetailAssetsPrefetchModifier` asks for the detail's artwork
 while the card is still on screen (`MusicNavigationTransitions.swift:48-52, 59-74`), so the cover that
-flies out of the card is already the cover the hero draws. Doni's cards cannot fetch a variant of a
+flies out of the card is already the cover the hero draws. Qipao's cards cannot fetch a variant of a
 URL, but they can order the tier: a playlist card now loads its cover at `heroSide` (300 pt → 768 px)
 rather than its own 54/166/172 pt, which is the same promise, and `sharp(for:side:)` answers a small
 surface from a big tier through `atLeast(_:than:)`, so the card loses nothing by asking.
@@ -877,11 +877,11 @@ of search's lists, and the destination is the pushed `PlaylistDetailView` on eac
 **Search is the tab's, not a field drawn by hand.** The reference makes search a `Tab` with
 `role: .search` whose content is a `.searchable` list (`ContentView.swift:366-372`,
 `SearchView.swift:36-40`), so the glass field in the tab bar *is* the search button: it takes the
-keyboard the moment the tab is tapped and the bar shrinks away as the results scroll. Doni already
+keyboard the moment the tab is tapped and the bar shrinks away as the results scroll. Qipao already
 wired it that way; what was missing was everything behind the field. MeloX's empty field is a
 discovery screen — a shelf of recommended playlists over a grid of twenty genre tiles — and its filled
 field is a plain list of artwork rows with scopes (`Bài hát / Album / Nghệ sĩ / Danh sách / Podcast`)
-and completions under the keyboard. Doni wears the same furniture with the three facets its store can
+and completions under the keyboard. Qipao wears the same furniture with the three facets its store can
 actually answer for (`UI/SearchView.swift`, `UI/SearchDiscoveryView.swift`): the shelf is the user's
 own lists, the tiles are the artists the channel really carries — each tile taps into a search for
 that name, which is what MeloX's tile does to a genre — and the scopes are songs, lists and artists.
@@ -889,12 +889,12 @@ that name, which is what MeloX's tile does to a genre — and the scopes are son
 Two differences are forced by where the answers come from, not by taste. A Telegram channel has no
 genres, so the tiles cycle MeloX's six gradient pairs and six category glyphs over artist names. And
 MeloX waits on a network: it sleeps 350 ms before searching, keeps a result cache, and draws a
-`ProgressView` row while the request is out; Doni asks its own index, which has the answer already, so
+`ProgressView` row while the request is out; Qipao asks its own index, which has the answer already, so
 it shows results immediately and keeps only the 300 ms debounce in front of the completions
 (`SearchView.swift:113-126`).
 
 **The account card asks TDLib who this is.** The reference fills its first card from the service's own
-account call; Doni's equivalent is `getMe`, which answers a `user` whose `first_name` and `last_name`
+account call; Qipao's equivalent is `getMe`, which answers a `user` whose `first_name` and `last_name`
 are the name and whose `usernames.active_usernames` is the handle the channels are read by
 (`td_api.tl:12388`, `:2806`, `:2775`). One request, made on the way into the ready state, and `TdAccount`
 is what the settings card reads. Nothing coming back leaves the card on the reference's loading branch
@@ -910,7 +910,7 @@ oversampling, and it is a fifth of the bytes of the 640. The mark keeps the refe
 (`SettingsHomeComponents.swift:58-88`) at its 30 pt, so the divider still starts at 62; only its
 contents change, and it is round for the same reason the account mark is — it stands for a chat, not for
 a cover. What is drawn comes off the phone: `chat.photo`'s bytes are copied once into
-`Application Support/Doni/Avatars`, named for the file's `file_unique_id` rather than TDLib's row number
+`Application Support/Qipao/Avatars`, named for the file's `file_unique_id` rather than TDLib's row number
 (`:326`) so a rebuilt database cannot hand one channel another's face, and the path is recorded on the
 channel row. A visit after the first is then one read and no round trip. A channel added from the picker
 or a link already carries its photo in the answer that named it (`searchPublicChat`, `getChat`, `:12413`),

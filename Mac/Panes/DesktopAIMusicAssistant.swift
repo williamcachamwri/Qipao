@@ -1,21 +1,21 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Qishui AI Music Assistant (`汽水 AI 找歌助手` — `/luna/assistant/ai_chat` + Semantic Mood/Scene Curated Mix).
+/// Qipao AI Music Assistant (`汽水 AI 找歌助手` — `/luna/assistant/ai_chat` + Semantic Mood/Scene Curated Mix).
 /// Supports Chinese, English, and Vietnamese natural-language mood, genre, and activity prompts.
 struct DesktopAIMusicAssistantSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 
     @State private var promptText = ""
     @State private var isGenerating = false
-    @State private var curatedTracks: [QishuiTrack] = []
+    @State private var curatedTracks: [QipaoTrack] = []
     @State private var assistantHeadline = ""
     @State private var activePromptLabel = ""
     @State private var isSavingPlaylist = false
@@ -232,7 +232,7 @@ struct DesktopAIMusicAssistantSheet: View {
         }
     }
 
-    private func assistantTrackRow(index: Int, track: QishuiTrack) -> some View {
+    private func assistantTrackRow(index: Int, track: QipaoTrack) -> some View {
         let isCurrent = player.current?.uniqueId == track.id
         return Button {
             player.play(track, in: curatedTracks)
@@ -254,7 +254,7 @@ struct DesktopAIMusicAssistantSheet: View {
                             .lineLimit(1)
 
                         if track.isVIPTrack {
-                            QishuiTrackVIPBadge()
+                            QipaoTrackVIPBadge()
                         }
                     }
 
@@ -295,7 +295,7 @@ struct DesktopAIMusicAssistantSheet: View {
             curatedTracks = result.tracks
             assistantHeadline = result.headline
             if !result.tracks.isEmpty {
-                library.upsertQishuiTracks(result.tracks)
+                library.upsertQipaoTracks(result.tracks)
             }
             isGenerating = false
         }
@@ -328,12 +328,12 @@ struct DesktopAIMusicAssistantSheet: View {
 
     // MARK: - `/luna/assistant/ai_chat` + Multilingual Semantic Curation Pipeline
 
-    private func curateTracks(for prompt: String) async -> (tracks: [QishuiTrack], headline: String) {
+    private func curateTracks(for prompt: String) async -> (tracks: [QipaoTrack], headline: String) {
         struct AIChatProbeResponse: Decodable {
             var reply: String?
             var message: String?
-            var tracks: [QishuiTrack]?
-            var mediaList: [QishuiTrack]?
+            var tracks: [QipaoTrack]?
+            var mediaList: [QipaoTrack]?
             enum CodingKeys: String, CodingKey {
                 case reply
                 case message
@@ -342,9 +342,9 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        var collected: [QishuiTrack] = []
+        var collected: [QipaoTrack] = []
         var seen = Set<String>()
-        func appendUnique(_ items: [QishuiTrack]) {
+        func appendUnique(_ items: [QipaoTrack]) {
             for item in items where !item.id.isEmpty && !item.isVideoMedia {
                 if seen.insert(item.id).inserted {
                     collected.append(item)
@@ -352,9 +352,9 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        // 1. Probe Qishui's `/luna/assistant/ai_chat` endpoint first
+        // 1. Probe Qipao's `/luna/assistant/ai_chat` endpoint first
         var serverReply: String?
-        if let aiResp: AIChatProbeResponse = try? await QishuiHTTPClient.shared.postDictionary(
+        if let aiResp: AIChatProbeResponse = try? await QipaoHTTPClient.shared.postDictionary(
             "/luna/assistant/ai_chat",
             body: [
                 "query": prompt,
@@ -370,7 +370,7 @@ struct DesktopAIMusicAssistantSheet: View {
         // 2. Semantic query expansion across Chinese, English, and Vietnamese mood/genre tokens
         let queries = Self.semanticSearchQueries(for: prompt)
         let searchService = catalog.searchService
-        await withTaskGroup(of: [QishuiTrack].self) { group in
+        await withTaskGroup(of: [QipaoTrack].self) { group in
             for q in queries.prefix(4) {
                 group.addTask {
                     let resp = try? await searchService.search(query: q, type: .track)
@@ -382,7 +382,7 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        // 3. Match a Qishui SceneMode if applicable for authentic taste alignment
+        // 3. Match a Qipao SceneMode if applicable for authentic taste alignment
         if let matchedMode = Self.matchingSceneMode(for: prompt, in: catalog.sceneModes) {
             if let modeTracks = try? await catalog.feedService.fetchFeedSongTab(
                 count: 10,
@@ -447,7 +447,7 @@ struct DesktopAIMusicAssistantSheet: View {
         return unique
     }
 
-    private static func matchingSceneMode(for prompt: String, in modes: [QishuiSceneModeItem]) -> QishuiSceneModeItem? {
+    private static func matchingSceneMode(for prompt: String, in modes: [QipaoSceneModeItem]) -> QipaoSceneModeItem? {
         let lower = prompt.lowercased()
         for mode in modes {
             let label = mode.localizedTitle.lowercased()
@@ -455,7 +455,7 @@ struct DesktopAIMusicAssistantSheet: View {
                 return mode
             }
         }
-        let matchesAny: (QishuiSceneModeItem, [String]) -> Bool = { item, tokens in
+        let matchesAny: (QipaoSceneModeItem, [String]) -> Bool = { item, tokens in
             let hay = item.localizedTitle.lowercased()
             return tokens.contains { hay.contains($0.lowercased()) }
         }

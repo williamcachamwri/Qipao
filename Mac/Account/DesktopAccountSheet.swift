@@ -1,16 +1,16 @@
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
 struct DesktopAccountMark: View {
-    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var session: QipaoSession
     let size: CGFloat
 
     var body: some View {
         Group {
             if let photo = session.accountPhoto {
-                Image(doni: photo)
+                Image(qipao: photo)
                     .resizable()
                     .scaledToFill()
                     .clipShape(Circle())
@@ -33,8 +33,8 @@ struct DesktopAccountMark: View {
 struct DesktopAccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @State private var confirmsLogout = false
 
@@ -50,7 +50,7 @@ struct DesktopAccountSheet: View {
                             .lineLimit(1)
 
                         if session.vipTier != .none {
-                            QishuiProfileVIPBadge(tier: session.vipTier, size: .small)
+                            QipaoProfileVIPBadge(tier: session.vipTier, size: .small)
                         }
                     }
 

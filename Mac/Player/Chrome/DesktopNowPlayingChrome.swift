@@ -43,7 +43,7 @@ private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {
     }
 
     @MainActor
-    func prebake(image: DoniImage, key: String) async -> CGImage? {
+    func prebake(image: QipaoImage, key: String) async -> CGImage? {
         if let hit = cached(for: key) { return hit }
         var rect = CGRect(origin: .zero, size: image.size)
         guard let cgSource = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
@@ -118,7 +118,7 @@ struct DesktopNowPlayingBackdrop: View {
         return "\(track.uniqueId)|\(track.coverUniqueId ?? "")"
     }
 
-    private var liveSourceImage: DoniImage? {
+    private var liveSourceImage: QipaoImage? {
         guard let track else { return nil }
         return CoverArtwork.shared.cachedImage(for: track, side: 300)
             ?? CoverArtwork.shared.largest(for: track)
@@ -166,7 +166,7 @@ struct DesktopNowPlayingBackdrop: View {
             retainedKey = key
             return
         }
-        let source: DoniImage?
+        let source: QipaoImage?
         if let existing = liveSourceImage {
             source = existing
         } else {

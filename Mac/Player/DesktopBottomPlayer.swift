@@ -1,4 +1,4 @@
-import QishuiCore
+import QipaoCore
 import SwiftUI
 import TelegramDesignSystem
 
@@ -100,6 +100,7 @@ struct DesktopBottomPlayer: View {
     }
 
     @ViewBuilder private var surfacedPlayer: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: 0) {
                 playerContent.glassEffect(
@@ -108,19 +109,26 @@ struct DesktopBottomPlayer: View {
                 )
             }
         } else {
-            playerContent
-                .background(
-                    .regularMaterial,
-                    in: .rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: DesktopBottomPlayerMetrics.cornerRadius,
-                        style: .continuous
-                    )
-                    .stroke(.white.opacity(0.42), lineWidth: 0.65)
-                }
+            fallbackPlayerSurface
         }
+        #else
+        fallbackPlayerSurface
+        #endif
+    }
+
+    private var fallbackPlayerSurface: some View {
+        playerContent
+            .background(
+                .regularMaterial,
+                in: .rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(
+                    cornerRadius: DesktopBottomPlayerMetrics.cornerRadius,
+                    style: .continuous
+                )
+                    .stroke(.white.opacity(0.42), lineWidth: 0.65)
+            }
     }
 
     private var playerContent: some View {
@@ -221,7 +229,7 @@ struct DesktopBottomPlayer: View {
         .fixedSize()
         .help(tr("汽水音效与副歌巡航"))
         .popover(isPresented: $showsEffectPopover, arrowEdge: .top) {
-            QishuiAudioEffectPopover()
+            QipaoAudioEffectPopover()
                 .environmentObject(player)
         }
     }
@@ -263,10 +271,10 @@ struct DesktopBottomPlayer: View {
             HStack(spacing: 4) {
                 Text(badge)
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(isHighSpec ? QishuiBrandTokens.sodaMint : Color.primary.opacity(0.78))
+                    .foregroundStyle(isHighSpec ? QipaoBrandTokens.sodaMint : Color.primary.opacity(0.78))
 
                 if activeTier.requiredVIPTier != .none {
-                    QishuiCommentVIPBadge(tier: activeTier.requiredVIPTier)
+                    QipaoCommentVIPBadge(tier: activeTier.requiredVIPTier)
                         .scaleEffect(0.84)
                         .frame(width: activeTier.requiredVIPTier == .svip ? 25 : 20, height: 12)
                 }
@@ -274,7 +282,7 @@ struct DesktopBottomPlayer: View {
             .padding(.horizontal, 6.5)
             .padding(.vertical, 3)
             .background(
-                (isHighSpec ? QishuiBrandTokens.sodaMint : Color.primary).opacity(0.11),
+                (isHighSpec ? QipaoBrandTokens.sodaMint : Color.primary).opacity(0.11),
                 in: .capsule
             )
             .contentShape(.capsule)
@@ -283,7 +291,7 @@ struct DesktopBottomPlayer: View {
         .fixedSize()
         .help(tr("音质详情、倍速与音频输出设备"))
         .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-            QishuiSoundQualityPopover()
+            QipaoSoundQualityPopover()
                 .environment(model)
                 .environmentObject(player)
                 .environmentObject(lyricsPrefs)

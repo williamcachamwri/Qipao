@@ -106,7 +106,7 @@
 ## 安装与构建
 
 ### 下载安装包
-1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下载最新的 **`气泡音-0.1.0-macos-arm64.zip`** 或 **`.dmg`**。
+1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下载最新版本的 **`气泡音`** 安装包（`.dmg` 或 `.zip`）。
 2. 将 **`气泡音.app`** 拖入 `/Applications`（应用程序）文件夹。
 3. 由于本项目采用开源无证书（Ad-Hoc）签名分发，首次打开前请在终端执行一次以下命令解除 Gatekeeper 隔离标记：
 
@@ -140,7 +140,7 @@ make install
 make bump VERSION=0.1.1
 
 # 根据打包产物重新生成无证书 Sparkle appcast.xml
-./Scripts/generate-appcast.sh 0.1.1 9000101 dist/气泡音-0.1.1-macos-arm64.zip
+./Scripts/generate-appcast.sh 0.1.1 9000101 dist/Qipao-0.1.1-macos-arm64.zip
 ```
 
 ---
@@ -152,9 +152,9 @@ Qipao/
 ├── Mac/                        # AppKit + SwiftUI Liquid Glass 桌面主界面、播放舞台、音频工坊与设置
 ├── Shared/                     # AppVersion (90XXYYZZ)、无证书 Sparkle Appcast 更新服务与公共标识视图
 ├── Packages/
-│   ├── QishuiCore/             # 汽水 API 客户端、扫码鉴权、CENC AES-128-CTR 解密、10 段 EQ 与 K歌 DSP
-│   ├── DoniLyrics/             # 多源逐字 KRC / TTML / YRC / QRC / LRCLIB 歌词解析与时间轴同步
-│   ├── DoniLyricsDesktop/      # NSPanel 跨空间鼠标穿透桌面悬浮卡拉 OK 歌词
+│   ├── QipaoCore/             # 汽水 API 客户端、扫码鉴权、CENC AES-128-CTR 解密、10 段 EQ 与 K歌 DSP
+│   ├── QipaoLyrics/             # 多源逐字 KRC / TTML / YRC / QRC / LRCLIB 歌词解析与时间轴同步
+│   ├── QipaoLyricsDesktop/      # NSPanel 跨空间鼠标穿透桌面悬浮卡拉 OK 歌词
 │   ├── TelegramDesignSystem/   # 流体动画曲线、色彩令牌与液态玻璃材质修饰器
 │   └── Support/                # 简 / 繁 / 英三语实时热切换本地化引擎
 ├── Frameworks/                 # 原生 arm64 libMetaSecML.dylib 安全签名动态库桥接
@@ -170,7 +170,7 @@ Qipao/
 
 ## 贡献者
 
-- **[@williamcachamwri](https://github.com/williamcachamwri)** (Le Vinh Khang) — 项目作者与核心维护者
+- [@williamcachamwri](https://github.com/williamcachamwri)
 
 ## 开源许可
 

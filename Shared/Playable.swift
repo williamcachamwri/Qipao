@@ -1,5 +1,5 @@
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 
 /// Unified contract consumed by `Player`, `CoverArtwork`, `DesktopTrackRow`, `DesktopMediaCard`,
@@ -21,21 +21,21 @@ protocol Playable {
     var mimeType: String { get }
     var miniArtwork: Data? { get }
     var coverFileId: Int? { get }
-    /// Holds the HTTPS cover URL (for Qishui songs) or local cover token.
+    /// Holds the HTTPS cover URL (for Qipao songs) or local cover token.
     var coverUniqueId: String? { get }
-    /// Whether Qishui marks this track as `only_vip_playable`.
+    /// Whether Qipao marks this track as `only_vip_playable`.
     var isVIPTrack: Bool { get }
-    /// Whether Qishui marks this track as AI-generated (`AI 创作`).
+    /// Whether Qipao marks this track as AI-generated (`AI 创作`).
     var isAITrack: Bool { get }
-    /// Whether Qishui marks this track as `原唱` (`label_info.is_original`).
+    /// Whether Qipao marks this track as `原唱` (`label_info.is_original`).
     var isOriginalTrack: Bool { get }
-    /// Underlying Qishui media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
-    var qishuiMediaType: String { get }
+    /// Underlying Qipao media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
+    var qipaoMediaType: String { get }
     /// Chorus / highlight segment `(startSeconds, durationSeconds)` when available.
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? { get }
     /// High-resolution (`1200px`) cover URL for full-screen Lightbox inspection & saving.
     var highResCoverURL: URL? { get }
-    /// Natural video width/height aspect ratio (`W / H`) when known from Qishui video metadata.
+    /// Natural video width/height aspect ratio (`W / H`) when known from Qipao video metadata.
     var metadataVideoAspect: CGFloat? { get }
 }
 
@@ -77,8 +77,8 @@ extension StoreTrack: Playable {
         return CGFloat(min(max(w / h, 0.45), 2.6))
     }
 
-    var qishuiMediaType: String {
-        if let range = mimeType.range(of: "qishui=") {
+    var qipaoMediaType: String {
+        if let range = mimeType.range(of: "qipao=") {
             let tail = String(mimeType[range.upperBound...])
             let token = tail.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !token.isEmpty { return token }
@@ -120,7 +120,7 @@ extension StoreTrack: Playable {
     }
 }
 
-extension QishuiTrack: Playable {
+extension QipaoTrack: Playable {
     var uniqueId: String { id }
     var chatId: Int64 { 386_088 }
     var messageId: Int64 { Int64(id.suffix(12)) ?? 0 }
@@ -134,14 +134,14 @@ extension QishuiTrack: Playable {
     var displayPerformer: String { artistDisplayName }
     var fileName: String { albumDisplayName }
     var fileExtension: String { isVideoEntity ? "mp4" : "m4a" }
-    var mimeType: String { isVideoEntity ? "video/mp4;qishui=\(effectiveMediaType)" : "audio/mp4;qishui=\(effectiveMediaType)" }
+    var mimeType: String { isVideoEntity ? "video/mp4;qipao=\(effectiveMediaType)" : "audio/mp4;qipao=\(effectiveMediaType)" }
     var miniArtwork: Data? { nil }
     var coverFileId: Int? { coverUniqueId != nil ? 1 : nil }
     var coverUniqueId: String? { coverURL(sidePixels: 640)?.absoluteString }
     var isVIPTrack: Bool { isVIPOnly }
     var isAITrack: Bool { isAICreated }
     var isOriginalTrack: Bool { isOriginalSong }
-    var qishuiMediaType: String { effectiveMediaType }
+    var qipaoMediaType: String { effectiveMediaType }
     var highResCoverURL: URL? { coverURL(sidePixels: 1200) }
     var metadataVideoAspect: CGFloat? {
         guard let w = videoWidth, let h = videoHeight, w > 1, h > 1 else { return nil }
@@ -179,7 +179,7 @@ extension StoreTrack {
 
 extension Playable {
     var isVideoMedia: Bool {
-        let mt = qishuiMediaType
+        let mt = qipaoMediaType
         return mt == "ugc_video" || mt == "mv"
     }
 

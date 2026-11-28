@@ -1,12 +1,12 @@
 import AppKit
 import Foundation
 import Observation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Coordinates Qishui `一起听` (`ListenTogether`) synchronized playback rooms, QR/link invites, and wall-clock-compensated joining.
+/// Coordinates Qipao `一起听` (`ListenTogether`) synchronized playback rooms, QR/link invites, and wall-clock-compensated joining.
 @MainActor
 @Observable
 final class ListenTogetherController {
@@ -23,8 +23,8 @@ final class ListenTogetherController {
     func startRoom(
         hostName: String,
         player: Player,
-        accountService: QishuiAccountService,
-        catalog: QishuiCatalogController
+        accountService: QipaoAccountService,
+        catalog: QipaoCatalogController
     ) async {
         guard !isCreatingOrJoining else { return }
         isCreatingOrJoining = true
@@ -35,7 +35,7 @@ final class ListenTogetherController {
         if let trackID = currentTrack?.uniqueId, !trackID.hasPrefix("local:") {
             serverRoomID = await accountService.createListenTogetherRoom(
                 trackID: trackID,
-                mediaType: currentTrack?.qishuiMediaType ?? "track"
+                mediaType: currentTrack?.qipaoMediaType ?? "track"
             )
         } else {
             serverRoomID = nil
@@ -79,10 +79,10 @@ final class ListenTogetherController {
         comps.queryItems = items
         let urlString = comps.url?.absoluteString ?? "https://music.douyin.com/qishui?lt_room=\(roomID)"
         inviteLink = urlString
-        qrImage = QishuiQRCodeRenderer.makeImage(from: urlString, pixelSide: 360)
+        qrImage = QipaoQRCodeRenderer.makeImage(from: urlString, pixelSide: 360)
     }
 
-    func copyInviteCommand(player: Player, catalog: QishuiCatalogController) {
+    func copyInviteCommand(player: Player, catalog: QipaoCatalogController) {
         refreshInvitePayload(player: player)
         let songTitle = player.current?.displayTitle ?? tr("当前队列")
         let performer = player.current?.displayPerformer ?? ""
@@ -98,7 +98,7 @@ final class ListenTogetherController {
         from rawInput: String,
         player: Player,
         library: Library,
-        catalog: QishuiCatalogController
+        catalog: QipaoCatalogController
     ) async -> Bool {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
@@ -143,9 +143,9 @@ final class ListenTogetherController {
         let syncedSeconds = max(0, (posMs / 1000.0) + networkDrift)
 
         if let trackID = queryMap["track_id"], !trackID.isEmpty {
-            if let resolved = try? await QishuiAudioResolverService.shared.resolvePlayback(trackID: trackID),
+            if let resolved = try? await QipaoAudioResolverService.shared.resolvePlayback(trackID: trackID),
                let meta = resolved.trackMetadata {
-                library.upsertQishuiTracks([meta])
+                library.upsertQipaoTracks([meta])
                 player.play(meta, in: [meta])
                 try? await Task.sleep(for: .milliseconds(220))
                 player.seek(to: syncedSeconds)
@@ -168,7 +168,7 @@ final class ListenTogetherController {
         return true
     }
 
-    func endRoom(catalog: QishuiCatalogController) {
+    func endRoom(catalog: QipaoCatalogController) {
         let oldRoom = roomID
         isActive = false
         roomID = ""
@@ -188,12 +188,12 @@ final class ListenTogetherController {
     }
 }
 
-/// Minimalist, editorial macOS popover for Qishui `一起听` (`ListenTogether`).
+/// Minimalist, editorial macOS popover for Qipao `一起听` (`ListenTogether`).
 struct DesktopListenTogetherPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
 
     @State private var joinInput = ""

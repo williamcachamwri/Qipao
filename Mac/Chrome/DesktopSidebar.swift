@@ -5,8 +5,8 @@ import TelegramDesignSystem
 struct DesktopSidebar: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var session: QishuiSession
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sidebarFrame = CGRect(x: 8, y: 8, width: 199, height: 0)
@@ -120,7 +120,7 @@ struct DesktopSidebar: View {
 
 struct DesktopSidebarAccountFooter: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -148,7 +148,7 @@ struct DesktopSidebarAccountFooter: View {
                                 .lineLimit(1)
 
                             if session.vipTier != .none {
-                                QishuiProfileVIPBadge(tier: session.vipTier, size: .compact)
+                                QipaoProfileVIPBadge(tier: session.vipTier, size: .compact)
                             }
                         }
 

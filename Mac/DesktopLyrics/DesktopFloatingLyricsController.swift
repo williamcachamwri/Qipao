@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TelegramDesignSystem
 
-/// Always-on-top, non-activating `NSPanel` controller modeled directly on Qishui Music's `desktopLyrics` window:
+/// Always-on-top, non-activating `NSPanel` controller modeled directly on Qipao's `desktopLyrics` window:
 /// joins all macOS Spaces & full-screen apps, supports click-through lock (`ignoresMouseEvents`), and remembers screen frame.
 @MainActor
 final class DesktopFloatingLyricsController {
@@ -12,7 +12,7 @@ final class DesktopFloatingLyricsController {
     private weak var prefs: LyricsPreferences?
     private var frameObserver: NSObjectProtocol?
 
-    private static let frameDefaultsKey = "qishui.desktopLyrics.frame"
+    private static let frameDefaultsKey = "qipao.desktopLyrics.frame"
 
     func bind(player: Player, lyrics: Lyrics, prefs: LyricsPreferences) {
         self.player = player
@@ -62,8 +62,8 @@ final class DesktopFloatingLyricsController {
         created.level = .statusBar
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         created.isMovableByWindowBackground = true
-        created.minSize = NSSize(width: QishuiDesktopLyricsTokens.minWidth, height: 92)
-        created.maxSize = NSSize(width: QishuiDesktopLyricsTokens.maxWidth, height: 220)
+        created.minSize = NSSize(width: QipaoDesktopLyricsTokens.minWidth, height: 92)
+        created.maxSize = NSSize(width: QipaoDesktopLyricsTokens.maxWidth, height: 220)
         created.ignoresMouseEvents = prefs.desktopLyricsLocked
 
         let rootView = DesktopFloatingLyricsView(
@@ -108,13 +108,13 @@ final class DesktopFloatingLyricsController {
     private func restoredFrame() -> NSRect {
         if let saved = UserDefaults.standard.string(forKey: Self.frameDefaultsKey) {
             let rect = NSRectFromString(saved)
-            if rect.width >= QishuiDesktopLyricsTokens.minWidth, rect.height >= 80 {
+            if rect.width >= QipaoDesktopLyricsTokens.minWidth, rect.height >= 80 {
                 return rect
             }
         }
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let width = QishuiDesktopLyricsTokens.defaultWidth
-        let height = QishuiDesktopLyricsTokens.defaultHeight
+        let width = QipaoDesktopLyricsTokens.defaultWidth
+        let height = QipaoDesktopLyricsTokens.defaultHeight
         let x = screen.midX - width / 2
         let y = screen.minY + 44
         return NSRect(x: x, y: y, width: width, height: height)

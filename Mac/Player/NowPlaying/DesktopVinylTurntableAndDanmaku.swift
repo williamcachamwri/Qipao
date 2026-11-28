@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -634,7 +634,7 @@ private struct DesktopTurntableTonearm: View {
 
 private struct PreparedDanmakuEntry: Identifiable {
     let id: String
-    let comment: QishuiComment
+    let comment: QipaoComment
     let clippedText: String
     let isImageOnly: Bool
     let allocatedWidth: CGFloat
@@ -656,7 +656,7 @@ private struct PreparedDanmakuLane {
 /// per lane with an `84pt` minimum gap so two comments NEVER collide or overlap at any timestamp.
 struct DesktopAtmosphereDanmakuOverlay: View {
     @EnvironmentObject private var player: Player
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let viewportWidth: CGFloat
@@ -671,7 +671,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
     private static let measureFont = NSFont.systemFont(ofSize: 12.2, weight: .semibold)
     private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .semibold)
 
-    private var activeComments: [QishuiComment] {
+    private var activeComments: [QipaoComment] {
         guard let id = player.current?.uniqueId, !id.isEmpty else { return [] }
         return Array((catalog.danmakuCommentsCache[id] ?? []).prefix(24))
     }
@@ -751,7 +751,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
     // MARK: - Exact Pixel Width Measurement & Shortest-Lane Packing
 
     private static func buildNonOverlappingLanes(
-        from comments: [QishuiComment],
+        from comments: [QipaoComment],
         viewportWidth: CGFloat
     ) -> [PreparedDanmakuLane] {
         guard !comments.isEmpty else { return [] }
@@ -800,7 +800,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         return result
     }
 
-    private static func measureEntry(for comment: QishuiComment) -> (clipped: String, isImageOnly: Bool, width: CGFloat) {
+    private static func measureEntry(for comment: QipaoComment) -> (clipped: String, isImageOnly: Bool, width: CGFloat) {
         let rawSingle = comment.content
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
@@ -822,7 +822,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         if isImageOnly {
             contentWidth = ceil((displayString as NSString).size(withAttributes: [.font: measureFont]).width)
         } else {
-            let segments = QishuiEmojiCatalog.shared.tokenize(displayString, textExtra: nil)
+            let segments = QipaoEmojiCatalog.shared.tokenize(displayString, textExtra: nil)
             for seg in segments.prefix(12) {
                 switch seg {
                 case let .text(str), let .mention(str, _, _):
@@ -911,7 +911,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
         } else {
-            let segments = QishuiEmojiCatalog.shared.tokenize(entry.clippedText, textExtra: nil)
+            let segments = QipaoEmojiCatalog.shared.tokenize(entry.clippedText, textExtra: nil)
             HStack(spacing: 1.5) {
                 ForEach(Array(segments.prefix(12).enumerated()), id: \.offset) { _, seg in
                     switch seg {
@@ -926,7 +926,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                             .foregroundStyle(.white.opacity(0.75))
                             .lineLimit(1)
                     case let .emoji(name, resourceName, _):
-                        if let nsImg = QishuiEmojiCatalog.shared.image(forResourceName: resourceName) {
+                        if let nsImg = QipaoEmojiCatalog.shared.image(forResourceName: resourceName) {
                             Image(nsImage: nsImg)
                                 .resizable()
                                 .interpolation(.high)
@@ -943,7 +943,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         }
     }
 
-    private func toggleLike(_ comment: QishuiComment) {
+    private func toggleLike(_ comment: QipaoComment) {
         guard let track = player.current else { return }
         let currentlyLiked = likedIDs.contains(comment.id) || comment.isDigged
         if currentlyLiked {

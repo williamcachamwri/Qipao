@@ -1,7 +1,7 @@
 import CryptoKit
-import DoniLyrics
+import QipaoLyrics
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 
@@ -52,8 +52,8 @@ final class LyricsPreferences: ObservableObject {
 }
 
 /// Resolves word-synced lyrics for the active song:
-/// 1. Native Qishui KRC karaoke + LRC translation (`track_v2`) with sub-millisecond syllable accuracy.
-/// 2. Multi-provider fallback (`AMLL TTML`, `NetEase YRC`, `QQ Music QRC`, `LRCLIB`) when Qishui has none.
+/// 1. Native Qipao KRC karaoke + LRC translation (`track_v2`) with sub-millisecond syllable accuracy.
+/// 2. Multi-provider fallback (`AMLL TTML`, `NetEase YRC`, `QQ Music QRC`, `LRCLIB`) when Qipao has none.
 @MainActor
 final class Lyrics: ObservableObject {
     static let shared = Lyrics()
@@ -68,7 +68,7 @@ final class Lyrics: ObservableObject {
     private var task: Task<Void, Never>?
     private let prefs = LyricsPreferences.shared
     private var currentTrack: (any Playable)?
-    private var qishuiMemoryCache: [String: (lines: [LyricLine], isPureMusic: Bool)] = [:]
+    private var qipaoMemoryCache: [String: (lines: [LyricLine], isPureMusic: Bool)] = [:]
 
     private static let fallbackSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -95,8 +95,8 @@ final class Lyrics: ObservableObject {
     }
 
     /// Receives native KRC word-synced lyrics already fetched alongside `track_v2` audio resolution.
-    func acceptQishuiLyrics(trackID: String, lines: [LyricLine], isPureMusic: Bool) {
-        qishuiMemoryCache[trackID] = (lines, isPureMusic)
+    func acceptQipaoLyrics(trackID: String, lines: [LyricLine], isPureMusic: Bool) {
+        qipaoMemoryCache[trackID] = (lines, isPureMusic)
         guard currentTrack?.uniqueId == trackID,
               Self.settings.lyricsSourcePreference == .automatic else {
             return
@@ -112,7 +112,7 @@ final class Lyrics: ObservableObject {
             self.lines = lines
             self.errorMessage = nil
         } else {
-            // Qishui cloud confirmed this track has no native lyrics: surface "暂无歌词" immediately
+            // Qipao cloud confirmed this track has no native lyrics: surface "暂无歌词" immediately
             // so Now Playing never sits blank while external providers finish their quick fallback check.
             isLoading = false
             if self.lines.isEmpty {
@@ -129,16 +129,16 @@ final class Lyrics: ObservableObject {
         key = song
         task?.cancel()
 
-        // 1. Check in-memory Qishui KRC cache first when Automatic source is active
-        if preference == .automatic, let cachedQishui = qishuiMemoryCache[track.uniqueId] {
-            if cachedQishui.isPureMusic {
+        // 1. Check in-memory Qipao KRC cache first when Automatic source is active
+        if preference == .automatic, let cachedQipao = qipaoMemoryCache[track.uniqueId] {
+            if cachedQipao.isPureMusic {
                 isLoading = false
                 lines = []
                 errorMessage = "纯音乐，请欣赏"
                 return
-            } else if !cachedQishui.lines.isEmpty {
+            } else if !cachedQipao.lines.isEmpty {
                 isLoading = false
-                lines = cachedQishui.lines
+                lines = cachedQipao.lines
                 errorMessage = nil
                 return
             }
@@ -157,8 +157,8 @@ final class Lyrics: ObservableObject {
             return
         }
 
-        if preference == .automatic, let cachedEmpty = qishuiMemoryCache[track.uniqueId], cachedEmpty.lines.isEmpty {
-            // Already confirmed empty on Qishui; display "暂无歌词" immediately while doing fast fallback
+        if preference == .automatic, let cachedEmpty = qipaoMemoryCache[track.uniqueId], cachedEmpty.lines.isEmpty {
+            // Already confirmed empty on Qipao; display "暂无歌词" immediately while doing fast fallback
             isLoading = false
             lines = []
             errorMessage = "暂无歌词"
@@ -169,20 +169,20 @@ final class Lyrics: ObservableObject {
         }
 
         task = Task {
-            // Try Qishui native KRC endpoint first for cloud Qishui tracks
+            // Try Qipao native KRC endpoint first for cloud Qipao tracks
             if preference == .automatic, !track.uniqueId.hasPrefix("local:") {
-                if let qishuiResult = try? await QishuiAudioResolverService.shared.fetchLyrics(trackID: track.uniqueId) {
+                if let qipaoResult = try? await QipaoAudioResolverService.shared.fetchLyrics(trackID: track.uniqueId) {
                     guard !Task.isCancelled, self.key == song else { return }
-                    qishuiMemoryCache[track.uniqueId] = qishuiResult
-                    if qishuiResult.isPureMusic {
+                    qipaoMemoryCache[track.uniqueId] = qipaoResult
+                    if qipaoResult.isPureMusic {
                         isLoading = false
                         lines = []
                         errorMessage = "纯音乐，请欣赏"
                         return
                     }
-                    if !qishuiResult.lines.isEmpty {
+                    if !qipaoResult.lines.isEmpty {
                         isLoading = false
-                        lines = qishuiResult.lines
+                        lines = qipaoResult.lines
                         errorMessage = nil
                         return
                     }
@@ -207,7 +207,7 @@ final class Lyrics: ObservableObject {
             case .failed:
                 isLoading = false
                 if lines.isEmpty {
-                    errorMessage = (preference == .automatic && qishuiMemoryCache[track.uniqueId] != nil)
+                    errorMessage = (preference == .automatic && qipaoMemoryCache[track.uniqueId] != nil)
                         ? "暂无歌词"
                         : "无法连接歌词服务，请稍后重试"
                 }
@@ -310,7 +310,7 @@ final class Lyrics: ObservableObject {
 
     nonisolated static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = base.appendingPathComponent("QishuiMac/Lyrics", isDirectory: true)
+        let url = base.appendingPathComponent("Qipao/Lyrics", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

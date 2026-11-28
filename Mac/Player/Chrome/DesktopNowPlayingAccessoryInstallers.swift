@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -31,7 +31,7 @@ final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
 /// so opening/closing Now Playing never mutates `NSTitlebar` height while receiving 100% reliable clicks.
 struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
-    let catalog: QishuiCatalogController
+    let catalog: QipaoCatalogController
     let player: Player
     let library: Library
     let close: () -> Void
@@ -90,7 +90,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         private let modePopover = NSPopover()
         private let singPopover = NSPopover()
         private let eqPopover = NSPopover()
-        private var lastCatalog: QishuiCatalogController?
+        private var lastCatalog: QipaoCatalogController?
         private var lastPlayer: Player?
         private var lastLibrary: Library?
         private var lastClose: (() -> Void)?
@@ -105,7 +105,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             eqPopover.behavior = .transient
             eqPopover.animates = true
             languageObserver = NotificationCenter.default.addObserver(
-                forName: .qishuiLanguageDidChange,
+                forName: .qipaoLanguageDidChange,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
@@ -134,7 +134,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 
         func update(
             isPresented: Bool,
-            catalog: QishuiCatalogController,
+            catalog: QipaoCatalogController,
             player: Player,
             library: Library,
             close: @escaping () -> Void
@@ -261,7 +261,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         }
 
         private func togglePopover(
-            catalog: QishuiCatalogController,
+            catalog: QipaoCatalogController,
             player: Player,
             library: Library
         ) {
@@ -333,7 +333,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 
 private struct DesktopNowPlayingLeadingBarView: View {
     let isPresented: Bool
-    @ObservedObject var catalog: QishuiCatalogController
+    @ObservedObject var catalog: QipaoCatalogController
     @ObservedObject var player: Player
     let close: () -> Void
     let toggleModePopover: () -> Void
@@ -341,7 +341,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
     let toggleEQPopover: () -> Void
     let refreshStream: () -> Void
 
-    private var activeMode: QishuiSceneModeItem? {
+    private var activeMode: QipaoSceneModeItem? {
         catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
     }
 
@@ -516,7 +516,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
 }
 
 struct DesktopNowPlayingModePopoverView: View {
-    @ObservedObject var catalog: QishuiCatalogController
+    @ObservedObject var catalog: QipaoCatalogController
     @ObservedObject var player: Player
     let library: Library
     let dismissPopover: () -> Void

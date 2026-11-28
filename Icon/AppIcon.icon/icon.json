@@ -11,7 +11,7 @@
   },
   "groups": [
     {
-      "name": "QishuiMonolith",
+      "name": "QipaoMonolith",
       "lighting": "individual",
       "specular": true,
       "shadow": { "kind": "neutral", "opacity": 0.20 },
@@ -29,9 +29,9 @@
         {
           "name": "VinylBody",
           "image-name-specializations": [
-            { "value": "qishui-vinyl-body.svg" },
-            { "appearance": "dark", "value": "qishui-vinyl-body-ivory.svg" },
-            { "appearance": "tinted", "value": "qishui-vinyl-body-ivory.svg" }
+            { "value": "qipao-vinyl-body.svg" },
+            { "appearance": "dark", "value": "qipao-vinyl-body-ivory.svg" },
+            { "appearance": "tinted", "value": "qipao-vinyl-body-ivory.svg" }
           ],
           "glass": true
         }

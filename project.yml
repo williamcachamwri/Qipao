@@ -1,6 +1,6 @@
-name: QishuiMac
+name: Qipao
 options:
-  bundleIdPrefix: local.qishuimac
+  bundleIdPrefix: local.qipao
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
@@ -30,15 +30,15 @@ packages:
     path: Packages/Support
   TelegramDesignSystem:
     path: Packages/TelegramDesignSystem
-  DoniLyrics:
-    path: Packages/DoniLyrics
-  DoniLyricsDesktop:
-    path: Packages/DoniLyricsDesktop
-  QishuiCore:
-    path: Packages/QishuiCore
+  QipaoLyrics:
+    path: Packages/QipaoLyrics
+  QipaoLyricsDesktop:
+    path: Packages/QipaoLyricsDesktop
+  QipaoCore:
+    path: Packages/QipaoCore
 
 targets:
-  QishuiMac:
+  Qipao:
     type: application
     platform: macOS
     sources:
@@ -70,16 +70,16 @@ targets:
     settings:
       base:
         PRODUCT_NAME: 气泡音
-        PRODUCT_MODULE_NAME: QishuiMac
-        EXECUTABLE_NAME: QishuiMac
-        PRODUCT_BUNDLE_IDENTIFIER: local.qishuimac.desktop
+        PRODUCT_MODULE_NAME: Qipao
+        EXECUTABLE_NAME: Qipao
+        PRODUCT_BUNDLE_IDENTIFIER: local.qipao.desktop
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: Support
       - package: TelegramDesignSystem
-      - package: DoniLyrics
-      - package: DoniLyricsDesktop
-      - package: QishuiCore
+      - package: QipaoLyrics
+      - package: QipaoLyricsDesktop
+      - package: QipaoCore
     postBuildScripts:
       - name: Embed libMetaSecML Dylib
         basedOnDependencyAnalysis: false
@@ -90,9 +90,9 @@ targets:
           chmod 755 "$DEST/libMetaSecML.dylib"
 
 schemes:
-  QishuiMac:
+  Qipao:
     build:
       targets:
-        QishuiMac: all
+        Qipao: all
     run:
       config: Debug

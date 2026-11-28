@@ -8,7 +8,7 @@ public enum LyricSource: String, Hashable, Sendable, Codable {
 }
 
 /// Which source the words should come from, after MeloX's `LyricSourcePreference`: `automatic` asks
-/// every source and ranks by quality, while a named source uses only that one. Doni adds `lrclib` to
+/// every source and ranks by quality, while a named source uses only that one. Qipao adds `lrclib` to
 /// the reference's three because it keeps LRCLIB in the chain. NetEase is always queried, since AMLL
 /// is keyed by its song ID.
 public enum LyricSourcePreference: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {

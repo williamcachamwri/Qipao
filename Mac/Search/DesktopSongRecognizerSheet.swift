@@ -1,6 +1,6 @@
 import AVFoundation
 import CoreMedia
-import QishuiCore
+import QipaoCore
 import ScreenCaptureKit
 import ShazamKit
 import Support
@@ -14,7 +14,7 @@ struct RecognizedSongRecord: Codable, Identifiable, Equatable, Sendable {
     let title: String
     let artist: String
     let artworkURLString: String?
-    let matchedTrack: QishuiTrack?
+    let matchedTrack: QipaoTrack?
     let recognizedAt: Date
 }
 
@@ -57,7 +57,7 @@ final class DesktopSongRecognizerController: NSObject {
     var liveLevel: Double = 0
     var history: [RecognizedSongRecord] = []
 
-    private static let historyDefaultsKey = "qishui.shazam.history"
+    private static let historyDefaultsKey = "qipao.shazam.history"
 
     private var shazamSession: SHSession?
     private var shazamDelegate: ShazamSessionDelegateProxy?
@@ -65,7 +65,7 @@ final class DesktopSongRecognizerController: NSObject {
     private var scStream: SCStream?
     private var scOutputAdapter: SystemAudioStreamAdapter?
     private var timeoutTask: Task<Void, Never>?
-    private weak var catalogRef: QishuiCatalogController?
+    private weak var catalogRef: QipaoCatalogController?
 
     override init() {
         super.init()
@@ -75,7 +75,7 @@ final class DesktopSongRecognizerController: NSObject {
         }
     }
 
-    func startListening(catalog: QishuiCatalogController) {
+    func startListening(catalog: QipaoCatalogController) {
         stopListening(resetPhase: false)
         self.catalogRef = catalog
         phase = .listening
@@ -225,18 +225,18 @@ final class DesktopSongRecognizerController: NSObject {
             return
         }
 
-        var matchedQishuiTrack: QishuiTrack?
+        var matchedQipaoTrack: QipaoTrack?
         if let catalog = catalogRef {
             let query = artist.isEmpty ? title : "\(title) \(artist)"
             let candidates = (try? await catalog.searchService.search(query: query, type: .track))?.tracks ?? []
-            matchedQishuiTrack = candidates.first(where: { !$0.isVideoMedia }) ?? candidates.first
+            matchedQipaoTrack = candidates.first(where: { !$0.isVideoMedia }) ?? candidates.first
         }
 
         let record = RecognizedSongRecord(
             title: title,
             artist: artist,
             artworkURLString: item.artworkURL?.absoluteString,
-            matchedTrack: matchedQishuiTrack,
+            matchedTrack: matchedQipaoTrack,
             recognizedAt: Date()
         )
         phase = .matched(record)
@@ -300,7 +300,7 @@ private final class ShazamSessionDelegateProxy: NSObject, SHSessionDelegate, @un
 }
 
 private final class SystemAudioStreamAdapter: NSObject, SCStreamOutput, @unchecked Sendable {
-    let audioQueue = DispatchQueue(label: "local.qishuimac.shazamSystemAudio", qos: .userInteractive)
+    let audioQueue = DispatchQueue(label: "local.qipao.shazamSystemAudio", qos: .userInteractive)
     private let shazamSession: SHSession
     private let onLevel: @Sendable (Double) -> Void
 
@@ -341,7 +341,7 @@ private final class SystemAudioStreamAdapter: NSObject, SCStreamOutput, @uncheck
 struct DesktopSongRecognizerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 
@@ -508,7 +508,7 @@ struct DesktopSongRecognizerSheet: View {
                         if record.matchedTrack != nil {
                             Text(tr("已在曲库找到无损音源"))
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(QishuiBrandTokens.sodaMint)
+                                .foregroundStyle(QipaoBrandTokens.sodaMint)
                         }
 
                         Text(record.matchedTrack?.name ?? record.title)
@@ -523,7 +523,7 @@ struct DesktopSongRecognizerSheet: View {
                         HStack(spacing: 10) {
                             if let track = record.matchedTrack {
                                 Button {
-                                    library.upsertQishuiTracks([track])
+                                    library.upsertQipaoTracks([track])
                                     player.play(track, in: [track])
                                     dismiss()
                                 } label: {
@@ -534,7 +534,7 @@ struct DesktopSongRecognizerSheet: View {
 
                                 let liked = library.isFavorite(track.id)
                                 Button {
-                                    library.upsertQishuiTracks([track])
+                                    library.upsertQipaoTracks([track])
                                     library.toggleFavorite(track)
                                 } label: {
                                     Image(systemName: liked ? "heart.fill" : "heart")
@@ -621,7 +621,7 @@ struct DesktopSongRecognizerSheet: View {
                     ForEach(controller.history.prefix(8)) { item in
                         Button {
                             if let track = item.matchedTrack {
-                                library.upsertQishuiTracks([track])
+                                library.upsertQipaoTracks([track])
                                 player.play(track, in: [track])
                                 dismiss()
                             }

@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -10,14 +10,14 @@ import TelegramDesignSystem
 /// container (`thickMaterial`), adapting naturally to Light and Dark Mode, and smoothly expands to the full
 /// music workspace upon QR confirmation.
 struct DesktopLoginView: View {
-    @ObservedObject var session: QishuiSession
-    @ObservedObject private var qr: QishuiPassportQRController
+    @ObservedObject var session: QipaoSession
+    @ObservedObject private var qr: QipaoPassportQRController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
 
     @State private var isHoveringRefresh = false
 
-    init(session: QishuiSession) {
+    init(session: QipaoSession) {
         self.session = session
         self.qr = session.qrController
     }
@@ -38,11 +38,11 @@ struct DesktopLoginView: View {
 
                 refreshControl
             }
-            .padding(.horizontal, QishuiLoginMetrics.cardPadding)
+            .padding(.horizontal, QipaoLoginMetrics.cardPadding)
             .padding(.bottom, 24)
             .frame(
-                width: QishuiLoginMetrics.windowWidth,
-                height: QishuiLoginMetrics.windowHeight
+                width: QipaoLoginMetrics.windowWidth,
+                height: QipaoLoginMetrics.windowHeight
             )
 
             Menu {
@@ -130,11 +130,11 @@ struct DesktopLoginView: View {
 
     private var qrPedestal: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: QishuiLoginMetrics.qrCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
                 .fill(.white)
                 .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
                 .overlay {
-                    RoundedRectangle(cornerRadius: QishuiLoginMetrics.qrCornerRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
                         .strokeBorder(.black.opacity(0.06), lineWidth: 0.5)
                 }
 
@@ -144,8 +144,8 @@ struct DesktopLoginView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(
-                        width: QishuiLoginMetrics.qrImageSide,
-                        height: QishuiLoginMetrics.qrImageSide
+                        width: QipaoLoginMetrics.qrImageSide,
+                        height: QipaoLoginMetrics.qrImageSide
                     )
                     .blur(radius: shouldVeilQR ? 6 : 0)
                     .opacity(shouldVeilQR ? 0.16 : 1)
@@ -160,10 +160,10 @@ struct DesktopLoginView: View {
             stateOverlay
         }
         .frame(
-            width: QishuiLoginMetrics.qrBoxSide,
-            height: QishuiLoginMetrics.qrBoxSide
+            width: QipaoLoginMetrics.qrBoxSide,
+            height: QipaoLoginMetrics.qrBoxSide
         )
-        .animation(reduceMotion ? nil : QishuiLoginMetrics.stateSpring, value: qr.step)
+        .animation(reduceMotion ? nil : QipaoLoginMetrics.stateSpring, value: qr.step)
     }
 
     private var shouldVeilQR: Bool {
@@ -335,8 +335,8 @@ private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
             }
 
             let targetContentSize = NSSize(
-                width: QishuiLoginMetrics.windowWidth,
-                height: QishuiLoginMetrics.windowHeight
+                width: QipaoLoginMetrics.windowWidth,
+                height: QipaoLoginMetrics.windowHeight
             )
             window.contentMinSize = targetContentSize
             window.contentMaxSize = targetContentSize

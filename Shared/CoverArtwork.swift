@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
-import QishuiCore
+import QipaoCore
 import Support
 
 /// Four-tier (`96, 192, 512, 768`), byte-budgeted `NSCache` + pinned LRU + disk cache for cover art,
@@ -37,12 +37,12 @@ final class CoverArtwork: ObservableObject {
     private nonisolated static let tokenLock = NSLock()
     private nonisolated(unsafe) static var tokenMemo: [String: String] = [:]
 
-    private let cache = NSCache<NSString, DoniImage>()
-    private var pinned: [NSString: DoniImage] = [:]
+    private let cache = NSCache<NSString, QipaoImage>()
+    private var pinned: [NSString: QipaoImage] = [:]
     private var pinnedOrder: [NSString] = []
     private var pinnedBytes = 0
     private var downloadTasks: [String: Task<Data?, Never>] = [:]
-    private var decodeTasks: [NSString: Task<DoniImage?, Never>] = [:]
+    private var decodeTasks: [NSString: Task<QipaoImage?, Never>] = [:]
     private var unreadableSources: Set<NSString> = []
     private var queued: [Ask] = []
     private var draining = false
@@ -76,12 +76,12 @@ final class CoverArtwork: ObservableObject {
 
     nonisolated static var sourceDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("QishuiMac/Covers", isDirectory: true)
+        let dir = base.appendingPathComponent("Qipao/Covers", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    func image(for track: any Playable, side points: CGFloat = 60) -> DoniImage? {
+    func image(for track: any Playable, side points: CGFloat = 60) -> QipaoImage? {
         if let hit = cachedImage(for: track, side: points) { return hit }
         let px = Self.pixels(forSide: points)
         let token = Self.token(for: track)
@@ -89,7 +89,7 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
-    func image(forURL url: URL?, side points: CGFloat = 60) -> DoniImage? {
+    func image(forURL url: URL?, side points: CGFloat = 60) -> QipaoImage? {
         guard let url else { return nil }
         if let hit = cachedImage(forURL: url, side: points) { return hit }
         let px = Self.pixels(forSide: points)
@@ -98,15 +98,15 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
-    func image(at path: String) -> DoniImage? {
+    func image(at path: String) -> QipaoImage? {
         let key = "path:\(path)" as NSString
         if let hit = held(key) { return hit }
-        guard let img = DoniImage(contentsOfFile: path) else { return nil }
+        guard let img = QipaoImage(contentsOfFile: path) else { return nil }
         hold(img, forKey: key)
         return img
     }
 
-    func largest(for track: any Playable) -> DoniImage? {
+    func largest(for track: any Playable) -> QipaoImage? {
         let token = Self.token(for: track)
         for tier in Self.tiers.reversed() {
             if let hit = held(Self.tileKey(token: token, pixels: tier)) {
@@ -117,7 +117,7 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
-    func cachedImage(for track: any Playable, side points: CGFloat = 60) -> DoniImage? {
+    func cachedImage(for track: any Playable, side points: CGFloat = 60) -> QipaoImage? {
         let px = Self.pixels(forSide: points)
         let token = Self.token(for: track)
         let key = Self.tileKey(token: token, pixels: px)
@@ -130,7 +130,7 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
-    func cachedImage(forURL url: URL?, side points: CGFloat = 60) -> DoniImage? {
+    func cachedImage(forURL url: URL?, side points: CGFloat = 60) -> QipaoImage? {
         guard let url else { return nil }
         let px = Self.pixels(forSide: points)
         let token = Self.hashToken(url.absoluteString)
@@ -152,7 +152,7 @@ final class CoverArtwork: ObservableObject {
     }
 
     @discardableResult
-    func load(track: any Playable, side points: CGFloat = 60) async -> DoniImage? {
+    func load(track: any Playable, side points: CGFloat = 60) async -> QipaoImage? {
         if let hit = cachedImage(for: track, side: points) { return hit }
         let token = Self.token(for: track)
         let remoteURL = track.coverUniqueId.flatMap(URL.init(string:))
@@ -166,7 +166,7 @@ final class CoverArtwork: ObservableObject {
     }
 
     @discardableResult
-    func load(url: URL?, side points: CGFloat = 60) async -> DoniImage? {
+    func load(url: URL?, side points: CGFloat = 60) async -> QipaoImage? {
         guard let url else { return nil }
         if let hit = cachedImage(forURL: url, side: points) { return hit }
         let token = Self.hashToken(url.absoluteString)
@@ -260,7 +260,7 @@ final class CoverArtwork: ObservableObject {
         localAudioPath: String?,
         points: CGFloat,
         notifyGlobal: Bool = false
-    ) async -> DoniImage? {
+    ) async -> QipaoImage? {
         let px = Self.pixels(forSide: points)
         let key = Self.tileKey(token: token, pixels: px)
         if let hit = held(key) { return hit }
@@ -270,7 +270,7 @@ final class CoverArtwork: ObservableObject {
             return await existingDecode.value
         }
 
-        let task = Task<DoniImage?, Never> { [weak self] in
+        let task = Task<QipaoImage?, Never> { [weak self] in
             guard let self else { return nil }
 
             // 1. Local `file://` URL fast path
@@ -366,7 +366,7 @@ final class CoverArtwork: ObservableObject {
     private nonisolated static func downloadWithFallback(url: URL, session: URLSession) async -> Data? {
         func makeRequest(_ target: URL) -> URLRequest {
             var req = URLRequest(url: target)
-            req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(QipaoConstants.userAgent, forHTTPHeaderField: "User-Agent")
             req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
             return req
         }
@@ -404,7 +404,7 @@ final class CoverArtwork: ObservableObject {
         guard decodeTasks[key] == nil, !unreadableSources.contains(key) else { return }
         let file = directLocalFile ?? Self.sourceFile(for: token)
         guard FileManager.default.fileExists(atPath: file.path) else { return }
-        let task = Task<DoniImage?, Never> { [weak self] in
+        let task = Task<QipaoImage?, Never> { [weak self] in
             guard let img = await Self.downsample(file: file, maxPixels: pixels) else {
                 self?.unreadableSources.insert(key)
                 return nil
@@ -420,13 +420,13 @@ final class CoverArtwork: ObservableObject {
         }
     }
 
-    private func held(_ key: NSString) -> DoniImage? {
+    private func held(_ key: NSString) -> QipaoImage? {
         if let img = pinned[key] { return img }
         if let img = cache.object(forKey: key) { return img }
         return nil
     }
 
-    private func hold(_ image: DoniImage, forKey key: NSString) {
+    private func hold(_ image: QipaoImage, forKey key: NSString) {
         let cost = max(Int(image.size.width * image.size.height * 4), 1024)
         cache.setObject(image, forKey: key, cost: cost)
         if pinned[key] == nil {
@@ -442,7 +442,7 @@ final class CoverArtwork: ObservableObject {
         }
     }
 
-    private nonisolated static func downsampleFileSync(file: URL, maxPixels: Int) -> DoniImage? {
+    private nonisolated static func downsampleFileSync(file: URL, maxPixels: Int) -> QipaoImage? {
         let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
             return nil
@@ -456,10 +456,10 @@ final class CoverArtwork: ObservableObject {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
             return nil
         }
-        return DoniImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
-    private static func downsample(file: URL, maxPixels: Int) async -> DoniImage? {
+    private static func downsample(file: URL, maxPixels: Int) async -> QipaoImage? {
         let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
             guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
@@ -474,10 +474,10 @@ final class CoverArtwork: ObservableObject {
             return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
         }.value
         guard let cg = handoff else { return nil }
-        return DoniImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
-    private static func downsample(data: Data, maxPixels: Int) async -> DoniImage? {
+    private static func downsample(data: Data, maxPixels: Int) async -> QipaoImage? {
         let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
             guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else {
@@ -492,7 +492,7 @@ final class CoverArtwork: ObservableObject {
             return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
         }.value
         guard let cg = handoff else { return nil }
-        return DoniImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     private nonisolated static func token(for track: any Playable) -> String {

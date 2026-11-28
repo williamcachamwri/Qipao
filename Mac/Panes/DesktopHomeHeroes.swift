@@ -63,7 +63,7 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .dailyRadio: QishuiBrandTokens.sodaMint
+        case .dailyRadio: QipaoBrandTokens.sodaMint
         case .resume: .blue
         case .liked: .orange
         case .discover: .purple
@@ -80,7 +80,7 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
 struct DesktopHomeHeroes: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
 
     private static let minimumCardWidth: CGFloat = 200

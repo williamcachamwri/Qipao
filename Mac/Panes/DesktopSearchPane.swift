@@ -1,32 +1,32 @@
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Multi-scope Qishui Music Search Pane (`综合` / `单曲` / `歌单` / `专辑` / `歌手` + live `Sug` autocomplete).
+/// Multi-scope Qipao Search Pane (`综合` / `单曲` / `歌单` / `专辑` / `歌手` + live `Sug` autocomplete).
 /// Uses an inline search field and underline tab strip below the window drag area so every tab responds reliably
 /// both before and after typing a query.
 struct DesktopSearchPane: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @FocusState private var isSearchFieldFocused: Bool
     @State private var query = ""
-    @State private var scope: QishuiSearchType = .all
-    @State private var suggestions: [QishuiSugItem] = []
+    @State private var scope: QipaoSearchType = .all
+    @State private var suggestions: [QipaoSugItem] = []
     @State private var recentQueries: [String] = Self.loadHistory()
     @State private var hoveredHistoryItem: String?
 
-    private static let historyDefaultsKey = "qishui.search.history"
+    private static let historyDefaultsKey = "qipao.search.history"
     private static let maxHistoryItems = 12
 
-    @State private var tracks: [QishuiTrack] = []
-    @State private var playlists: [QishuiPlaylist] = []
-    @State private var albums: [QishuiAlbum] = []
-    @State private var artists: [QishuiArtist] = []
+    @State private var tracks: [QipaoTrack] = []
+    @State private var playlists: [QipaoPlaylist] = []
+    @State private var albums: [QipaoAlbum] = []
+    @State private var artists: [QipaoArtist] = []
     @State private var nextCursor: String?
     @State private var hasMore = false
     @State private var isSearching = false
@@ -148,7 +148,7 @@ struct DesktopSearchPane: View {
     private var scopeTabStrip: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 24) {
-                ForEach(QishuiSearchType.allCases) { tab in
+                ForEach(QipaoSearchType.allCases) { tab in
                     let isSelected = scope == tab
                     Button {
                         guard scope != tab else { return }
@@ -291,9 +291,9 @@ struct DesktopSearchPane: View {
 
     // MARK: - Empty-Query Discovery per Tab (Every Tab Works Immediately)
 
-    private var browsePlaylists: [QishuiPlaylist] {
+    private var browsePlaylists: [QipaoPlaylist] {
         var seen = Set<String>()
-        var out: [QishuiPlaylist] = []
+        var out: [QipaoPlaylist] = []
         for pl in catalog.discoverPlaylists + catalog.cloudPlaylists + catalog.mixedCollections.compactMap(\.playlist) {
             if !pl.id.isEmpty, seen.insert(pl.id).inserted {
                 out.append(pl)
@@ -302,9 +302,9 @@ struct DesktopSearchPane: View {
         return out
     }
 
-    private var browseAlbums: [QishuiAlbum] {
+    private var browseAlbums: [QipaoAlbum] {
         var seen = Set<String>()
-        var out: [QishuiAlbum] = []
+        var out: [QipaoAlbum] = []
         for alb in catalog.mixedCollections.compactMap(\.album) {
             if !alb.id.isEmpty, seen.insert(alb.id).inserted {
                 out.append(alb)
@@ -323,9 +323,9 @@ struct DesktopSearchPane: View {
         return out
     }
 
-    private var browseArtists: [QishuiArtist] {
+    private var browseArtists: [QipaoArtist] {
         var seen = Set<String>()
-        var out: [QishuiArtist] = []
+        var out: [QipaoArtist] = []
         let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
         for tr in allQTracks {
             for art in tr.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
@@ -602,7 +602,7 @@ struct DesktopSearchPane: View {
         }
     }
 
-    private func playlistCard(_ pl: QishuiPlaylist) -> some View {
+    private func playlistCard(_ pl: QipaoPlaylist) -> some View {
         DesktopMediaCard(
             title: pl.localizedTitle,
             subtitle: pl.countTracks.map { tr("\($0) 首") },
@@ -613,14 +613,14 @@ struct DesktopSearchPane: View {
             Task {
                 if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                    let first = detail.tracks.first {
-                    library.upsertQishuiTracks(detail.tracks)
+                    library.upsertQipaoTracks(detail.tracks)
                     player.play(first, in: detail.tracks)
                 }
             }
         }
     }
 
-    private func albumCard(_ alb: QishuiAlbum) -> some View {
+    private func albumCard(_ alb: QipaoAlbum) -> some View {
         DesktopMediaCard(
             title: alb.name,
             subtitle: alb.artistDisplayName,
@@ -630,7 +630,7 @@ struct DesktopSearchPane: View {
         }
     }
 
-    private func artistCard(_ art: QishuiArtist) -> some View {
+    private func artistCard(_ art: QipaoArtist) -> some View {
         DesktopMediaCard(
             title: art.name,
             subtitle: art.countTracks.map { tr("\($0) 首单曲") },
@@ -661,7 +661,7 @@ struct DesktopSearchPane: View {
         }
     }
 
-    private func applySuggestedItem(_ item: QishuiSugItem) {
+    private func applySuggestedItem(_ item: QipaoSugItem) {
         if let ct = item.contentType?.lowercased() {
             if ct.contains("artist") { scope = .artist }
             else if ct.contains("album") { scope = .album }
@@ -767,11 +767,11 @@ struct DesktopSearchPane: View {
             albums = resp.albums
             artists = resp.artists
             if !resp.tracks.isEmpty {
-                library.upsertQishuiTracks(resp.tracks)
+                library.upsertQipaoTracks(resp.tracks)
             }
         case .track:
             tracks = resp.tracks
-            library.upsertQishuiTracks(resp.tracks)
+            library.upsertQipaoTracks(resp.tracks)
         case .playlist:
             playlists = resp.playlists
         case .album:
@@ -806,7 +806,7 @@ struct DesktopSearchPane: View {
             let existing = Set(tracks.map(\.id))
             let added = resp.tracks.filter { !existing.contains($0.id) }
             tracks.append(contentsOf: added)
-            library.upsertQishuiTracks(added)
+            library.upsertQipaoTracks(added)
         case .playlist:
             let existing = Set(playlists.map(\.id))
             playlists.append(contentsOf: resp.playlists.filter { !existing.contains($0.id) })

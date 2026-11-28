@@ -1,25 +1,25 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-/// Official Qishui Music (`汽水音乐`) Song Comments & Replies Inspector (`CommentPanel` + `CommentBlock` + `CommentDouyinEmojiPanel`).
+/// Official Qipao (`汽水音乐`) Song Comments & Replies Inspector (`CommentPanel` + `CommentBlock` + `CommentDouyinEmojiPanel`).
 ///
 /// Supports:
 /// - Level-1 song comments (`GET /luna/pc/comments` with `image_strategy=2`) and infinite pagination
 /// - Level-2 full reply threads (`GET /luna/pc/comments/{id}/replies`) with parent header & pagination
-/// - Inline Qishui native emoji rendering (`[比心]`, `[流泪]`, `[666]`, all 226 stickers) + `@mention` highlighting
-/// - Official Qishui `CommentVipBadge` (`VIP` & `SVIP`), `ThumbUpSolid`/`ThumbUpOutline` digg (`type=1` / `type=3`), quote replies (`回复 @xxx：`), comment images, and `DeleteComment`
-/// - Interactive native Qishui Emoji Picker popover (`所有表情`)
+/// - Inline Qipao native emoji rendering (`[比心]`, `[流泪]`, `[666]`, all 226 stickers) + `@mention` highlighting
+/// - Official Qipao `CommentVipBadge` (`VIP` & `SVIP`), `ThumbUpSolid`/`ThumbUpOutline` digg (`type=1` / `type=3`), quote replies (`回复 @xxx：`), comment images, and `DeleteComment`
+/// - Interactive native Qipao Emoji Picker popover (`所有表情`)
 struct DesktopCommentsPane: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var player: Player
-    @EnvironmentObject private var catalog: QishuiCatalogController
-    @EnvironmentObject private var session: QishuiSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
+    @EnvironmentObject private var session: QipaoSession
 
     var presentation: DesktopQueuePresentation = .inspector
 
@@ -33,7 +33,7 @@ struct DesktopCommentsPane: View {
 
     // Level-1 state
     @State private var sortMode: CommentSortMode = .hot
-    @State private var comments: [QishuiComment] = []
+    @State private var comments: [QipaoComment] = []
     @State private var totalCount = 0
     @State private var cursor = ""
     @State private var hasMore = false
@@ -41,12 +41,12 @@ struct DesktopCommentsPane: View {
     @State private var errorMessage: String?
     @State private var promptPlaceholder = "说点什么…"
     @State private var expandedCommentIDs: Set<String> = []
-    @State private var reportingComment: QishuiComment?
-    @State private var pendingImages: [QishuiPendingCommentImage] = []
+    @State private var reportingComment: QipaoComment?
+    @State private var pendingImages: [QipaoPendingCommentImage] = []
 
     // Level-2 reply detail view state
-    @State private var activeReplyParent: QishuiComment?
-    @State private var level2Replies: [QishuiComment] = []
+    @State private var activeReplyParent: QipaoComment?
+    @State private var level2Replies: [QipaoComment] = []
     @State private var level2Cursor = ""
     @State private var level2HasMore = false
     @State private var isLoadingLevel2 = false
@@ -54,8 +54,8 @@ struct DesktopCommentsPane: View {
     // Composer & emoji picker state
     @State private var composerText = ""
     @State private var isSending = false
-    @State private var quoteParentComment: QishuiComment?
-    @State private var quoteTargetReply: QishuiComment?
+    @State private var quoteParentComment: QipaoComment?
+    @State private var quoteTargetReply: QipaoComment?
     @State private var isEmojiPopoverPresented = false
     @FocusState private var isComposerFocused: Bool
 
@@ -349,9 +349,9 @@ struct DesktopCommentsPane: View {
     // MARK: - Official `CommentBlock`
 
     private func commentBlock(
-        _ item: QishuiComment,
-        parentComment: QishuiComment,
-        replyTarget: QishuiComment?,
+        _ item: QipaoComment,
+        parentComment: QipaoComment,
+        replyTarget: QipaoComment?,
         isIndented: Bool
     ) -> some View {
         let avatarSide: CGFloat = isIndented ? 22 : 28
@@ -387,14 +387,14 @@ struct DesktopCommentsPane: View {
                     .buttonStyle(.plain)
 
                     if item.authorVIPTier != .none {
-                        QishuiCommentVIPBadge(tier: item.authorVIPTier)
+                        QipaoCommentVIPBadge(tier: item.authorVIPTier)
                     }
 
                     Spacer(minLength: 4)
                 }
 
                 if !item.content.isEmpty || !replyPrefix.isEmpty {
-                    QishuiRichCommentText(
+                    QipaoRichCommentText(
                         prefix: replyPrefix,
                         content: item.content,
                         textExtra: item.textExtra,
@@ -445,7 +445,7 @@ struct DesktopCommentsPane: View {
                                     .fill(Color.primary.opacity(0.28))
                                     .frame(width: 1.5)
 
-                                QishuiRichCommentText(
+                                QipaoRichCommentText(
                                     prefix: "",
                                     content: quoted.content,
                                     textExtra: quoted.textExtra,
@@ -514,7 +514,7 @@ struct DesktopCommentsPane: View {
                 }
             } label: {
                 VStack(spacing: 2) {
-                    QishuiThumbUpIcon(isDigged: item.isDigged, side: 15)
+                    QipaoThumbUpIcon(isDigged: item.isDigged, side: 15)
                         .foregroundStyle(item.isDigged ? MusicTint.accent : Color.secondary.opacity(0.82))
 
                     if item.countDigged > 0 {
@@ -580,7 +580,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    private func expandRepliesButton(for comment: QishuiComment) -> some View {
+    private func expandRepliesButton(for comment: QipaoComment) -> some View {
         Button {
             Task { await openReplyThread(for: comment) }
         } label: {
@@ -601,9 +601,9 @@ struct DesktopCommentsPane: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Composer Bar + Native Qishui Emoji Picker (`CommentInput` + `CommentDouyinEmojiPanel`)
+    // MARK: - Composer Bar + Native Qipao Emoji Picker (`CommentInput` + `CommentDouyinEmojiPanel`)
 
-    private var activeQuotedComment: QishuiComment? {
+    private var activeQuotedComment: QipaoComment? {
         quoteTargetReply ?? quoteParentComment
     }
 
@@ -642,7 +642,7 @@ struct DesktopCommentsPane: View {
                             ZStack(alignment: .topTrailing) {
                                 Button {
                                     DesktopCommentImagePreviewController.shared.present(
-                                        images: pendingImages.map { QishuiCommentImage(localFileURL: $0.localPreviewURL) },
+                                        images: pendingImages.map { QipaoCommentImage(localFileURL: $0.localPreviewURL) },
                                         initialIndex: pendingImages.firstIndex(where: { $0.id == pending.id }) ?? 0,
                                         authorName: session.profile?.displayName ?? tr("我")
                                     )
@@ -677,7 +677,7 @@ struct DesktopCommentsPane: View {
 
             if let quoted = activeQuotedComment {
                 HStack(spacing: 6) {
-                    QishuiRichCommentText(
+                    QipaoRichCommentText(
                         prefix: tr("回复 @\(quoted.authorName)："),
                         content: quoted.content,
                         textExtra: quoted.textExtra,
@@ -753,7 +753,7 @@ struct DesktopCommentsPane: View {
                     .buttonStyle(.plain)
                     .help(tr("选择表情"))
                     .popover(isPresented: $isEmojiPopoverPresented, arrowEdge: .top) {
-                        QishuiEmojiPickerPopover { emoji in
+                        QipaoEmojiPickerPopover { emoji in
                             composerText.append(emoji.token)
                             isComposerFocused = true
                         } onClose: {
@@ -804,7 +804,7 @@ struct DesktopCommentsPane: View {
 
     // MARK: - Actions & Networking
 
-    private func canDelete(_ item: QishuiComment) -> Bool {
+    private func canDelete(_ item: QipaoComment) -> Bool {
         if item.canDelete { return true }
         if let myID = session.profile?.id, !myID.isEmpty, item.user?.id == myID {
             return true
@@ -812,7 +812,7 @@ struct DesktopCommentsPane: View {
         return false
     }
 
-    private func setQuote(parent: QishuiComment, reply: QishuiComment?) {
+    private func setQuote(parent: QipaoComment, reply: QipaoComment?) {
         quoteParentComment = parent
         quoteTargetReply = reply
         isComposerFocused = true
@@ -825,7 +825,7 @@ struct DesktopCommentsPane: View {
 
     @ViewBuilder
     private func commentImageGallery(
-        _ images: [QishuiCommentImage],
+        _ images: [QipaoCommentImage],
         authorName: String,
         compactThumb: Bool = false
     ) -> some View {
@@ -873,7 +873,7 @@ struct DesktopCommentsPane: View {
         clearQuote()
     }
 
-    private func navigateToAuthor(of item: QishuiComment) {
+    private func navigateToAuthor(of item: QipaoComment) {
         if let artist = item.userArtistInfo?.artistBrief, !artist.id.isEmpty {
             withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                 model.ui.isNowPlayingPresented = false
@@ -902,7 +902,7 @@ struct DesktopCommentsPane: View {
         let artistID: String?
     }
 
-    private static func extractNavigableMentions(from item: QishuiComment) -> [NavigableMention] {
+    private static func extractNavigableMentions(from item: QipaoComment) -> [NavigableMention] {
         var out: [NavigableMention] = []
         var seen = Set<String>()
 
@@ -914,7 +914,7 @@ struct DesktopCommentsPane: View {
             }
         }
 
-        let segments = QishuiEmojiCatalog.shared.tokenize(item.content, textExtra: item.textExtra)
+        let segments = QipaoEmojiCatalog.shared.tokenize(item.content, textExtra: item.textExtra)
         for seg in segments {
             if case let .mention(rawMention, uid, aid) = seg, (uid?.isEmpty == false || aid?.isEmpty == false) {
                 let cleanLabel = rawMention.hasPrefix("@") ? String(rawMention.dropFirst()) : rawMention
@@ -932,12 +932,12 @@ struct DesktopCommentsPane: View {
             model.ui.isNowPlayingPresented = false
         }
         if let aid = m.artistID, !aid.isEmpty {
-            model.ui.navigate(to: .artist(QishuiArtist(id: aid, name: m.label)))
+            model.ui.navigate(to: .artist(QipaoArtist(id: aid, name: m.label)))
         } else if let uid = m.userID, !uid.isEmpty {
             if uid == session.profile?.id {
                 model.ui.openProfile()
             } else {
-                model.ui.navigate(to: .user(QishuiUserProfile(id: uid, nickname: m.label)))
+                model.ui.navigate(to: .user(QipaoUserProfile(id: uid, nickname: m.label)))
             }
         }
     }
@@ -989,7 +989,7 @@ struct DesktopCommentsPane: View {
               let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.88]) else {
             return
         }
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("QishuiCommentImages", isDirectory: true)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("QipaoCommentImages", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let localURL = tempDir.appendingPathComponent("\(UUID().uuidString).jpg")
         try? jpeg.write(to: localURL, options: .atomic)
@@ -1001,10 +1001,10 @@ struct DesktopCommentsPane: View {
         }
         let w = max(rep.pixelsWide, max(1, Int(targetImage.size.width)))
         let h = max(rep.pixelsHigh, max(1, Int(targetImage.size.height)))
-        pendingImages.append(QishuiPendingCommentImage(data: jpeg, width: w, height: h, localPreviewURL: localURL))
+        pendingImages.append(QipaoPendingCommentImage(data: jpeg, width: w, height: h, localPreviewURL: localURL))
     }
 
-    private static func prefetchCommentMedia(_ list: [QishuiComment]) {
+    private static func prefetchCommentMedia(_ list: [QipaoComment]) {
         var avatarURLs: [URL] = []
         var photoURLs: [URL] = []
         for item in list {
@@ -1042,7 +1042,7 @@ struct DesktopCommentsPane: View {
         expandedCommentIDs = []
         closeReplyThread()
         guard let track = player.current, !track.uniqueId.hasPrefix("local:") else { return }
-        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
+        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
 
         isLoading = true
         do {
@@ -1086,7 +1086,7 @@ struct DesktopCommentsPane: View {
 
     private func loadMoreComments() async {
         guard let track = player.current, !isLoading, hasMore else { return }
-        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
+        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
         isLoading = true
         defer { isLoading = false }
         guard let resp = try? await catalog.commentService.listComments(
@@ -1105,9 +1105,9 @@ struct DesktopCommentsPane: View {
         cursor = nextCur
     }
 
-    private func openReplyThread(for parent: QishuiComment) async {
+    private func openReplyThread(for parent: QipaoComment) async {
         guard let track = player.current else { return }
-        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
+        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
         clearQuote()
         activeReplyParent = parent
         level2Replies = parent.replyComments ?? []
@@ -1150,7 +1150,7 @@ struct DesktopCommentsPane: View {
               let parent = activeReplyParent,
               !isLoadingLevel2,
               level2HasMore else { return }
-        let groupType = QishuiCommentService.groupType(forMediaType: track.qishuiMediaType)
+        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
         isLoadingLevel2 = true
         defer { isLoadingLevel2 = false }
         guard let resp = try? await catalog.commentService.listReplies(
@@ -1170,7 +1170,7 @@ struct DesktopCommentsPane: View {
     }
 
     private func toggleDigg(
-        target: QishuiComment,
+        target: QipaoComment,
         parentCommentID: String,
         replyID: String?
     ) async {
@@ -1204,11 +1204,11 @@ struct DesktopCommentsPane: View {
         let targetParentID = quoteParentComment?.id ?? activeReplyParent?.id
         let targetReply = quoteTargetReply
         let attachments = pendingImages
-        let groupType = QishuiCommentService.groupType(
-            forMediaType: player.current?.qishuiMediaType ?? "track"
+        let groupType = QipaoCommentService.groupType(
+            forMediaType: player.current?.qipaoMediaType ?? "track"
         )
 
-        let created: QishuiComment
+        let created: QipaoComment
         do {
             guard let postResult = try await catalog.commentService.createComment(
                 trackID: trackID,
@@ -1256,9 +1256,9 @@ struct DesktopCommentsPane: View {
     }
 
     private func deleteComment(
-        _ item: QishuiComment,
-        parentComment: QishuiComment,
-        replyTarget: QishuiComment?
+        _ item: QipaoComment,
+        parentComment: QipaoComment,
+        replyTarget: QipaoComment?
     ) async {
         do {
             try await catalog.commentService.deleteComment(
@@ -1292,7 +1292,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    private func mutateComment(id: String, _ transform: (inout QishuiComment) -> Void) {
+    private func mutateComment(id: String, _ transform: (inout QipaoComment) -> Void) {
         for idx in comments.indices {
             if comments[idx].id == id {
                 transform(&comments[idx])
@@ -1317,7 +1317,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    // MARK: - Official Qishui Formatting (`getRelativeTime` & `abbreviateNumberPinyin`)
+    // MARK: - Official Qipao Formatting (`getRelativeTime` & `abbreviateNumberPinyin`)
 
     private static func formatRelativeDate(_ epoch: Int64, ip: String?) -> String {
         let now = Date()
@@ -1348,14 +1348,14 @@ struct DesktopCommentsPane: View {
         }
 
         if let ip, !ip.isEmpty {
-            let localizedIP = QishuiL10n.currentLanguage() == .zhHant ? QishuiL10n.toTraditionalChinese(ip) : ip
+            let localizedIP = QipaoL10n.currentLanguage() == .zhHant ? QipaoL10n.toTraditionalChinese(ip) : ip
             return "\(rel) · \(localizedIP)"
         }
         return rel
     }
 
     private static func formatAbbreviatedCount(_ count: Int) -> String {
-        switch QishuiL10n.currentLanguage() {
+        switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 {
                 return String(format: "%.1fM", Double(count) / 1_000_000.0)
@@ -1386,10 +1386,10 @@ struct DesktopCommentsPane: View {
 
 // MARK: - Inline Rich Comment Renderer (`[比心]`, `[流泪]`, `@mention`)
 
-struct QishuiRichCommentText: View {
+struct QipaoRichCommentText: View {
     let prefix: String
     let content: String
-    let textExtra: [QishuiCommentTextExtra]?
+    let textExtra: [QipaoCommentTextExtra]?
     var fontSize: CGFloat = 13
     var emojiHeight: CGFloat = 20
     var textColor: Color = .primary
@@ -1405,7 +1405,7 @@ struct QishuiRichCommentText: View {
             ? Text(verbatim: "")
             : Text(verbatim: prefix).foregroundColor(.secondary)
 
-        let segments = QishuiEmojiCatalog.shared.tokenize(content, textExtra: textExtra)
+        let segments = QipaoEmojiCatalog.shared.tokenize(content, textExtra: textExtra)
         for seg in segments {
             switch seg {
             case .text(let str):
@@ -1413,7 +1413,7 @@ struct QishuiRichCommentText: View {
             case .mention(let mention, _, _):
                 acc = acc + Text(verbatim: mention).foregroundColor(MusicTint.accent)
             case .emoji(let name, _, _):
-                if let nsImg = QishuiEmojiCatalog.shared.inlineImage(forName: name, height: emojiHeight) {
+                if let nsImg = QipaoEmojiCatalog.shared.inlineImage(forName: name, height: emojiHeight) {
                     acc = acc + Text("\(Image(nsImage: nsImg))").baselineOffset(-3.5)
                 } else {
                     acc = acc + Text(verbatim: "[\(name)]")
@@ -1424,9 +1424,9 @@ struct QishuiRichCommentText: View {
     }
 }
 
-// MARK: - Official Qishui + Douyin Native Emoji Picker (`CommentDouyinEmojiPanel` — 100% Complete 277+ Emojis)
+// MARK: - Official Qipao + Douyin Native Emoji Picker (`CommentDouyinEmojiPanel` — 100% Complete 277+ Emojis)
 
-private struct QishuiEmojiPickerPopover: View {
+private struct QipaoEmojiPickerPopover: View {
     enum Scope: String, CaseIterable, Identifiable {
         case all = "全部"
         case keyboard = "常用"
@@ -1435,17 +1435,17 @@ private struct QishuiEmojiPickerPopover: View {
         var displayTitle: String { tr(rawValue) }
     }
 
-    let onSelect: (QishuiEmojiItem) -> Void
+    let onSelect: (QipaoEmojiItem) -> Void
     let onClose: () -> Void
 
-    @State private var hoveredItem: QishuiEmojiItem?
+    @State private var hoveredItem: QipaoEmojiItem?
     @State private var searchQuery = ""
     @State private var scope: Scope = .all
 
     private let columns = Array(repeating: GridItem(.fixed(38), spacing: 6), count: 7)
 
-    private var displayedEmojis: [QishuiEmojiItem] {
-        QishuiEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
+    private var displayedEmojis: [QipaoEmojiItem] {
+        QipaoEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
     }
 
     var body: some View {
@@ -1455,7 +1455,7 @@ private struct QishuiEmojiPickerPopover: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(hoveredItem.map {
-                    "[\(lang == .zhHant ? QishuiL10n.toTraditionalChinese($0.name) : $0.name)]"
+                    "[\(lang == .zhHant ? QipaoL10n.toTraditionalChinese($0.name) : $0.name)]"
                 } ?? tr("抖音与汽水全量表情（\(list.count)）"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(hoveredItem != nil ? Color.primary : Color.secondary)
@@ -1526,7 +1526,7 @@ private struct QishuiEmojiPickerPopover: View {
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                                         .fill(hoveredItem?.id == item.id ? Color.primary.opacity(0.09) : Color.clear)
 
-                                    if let img = QishuiEmojiCatalog.shared.image(forResourceName: item.resourceName) {
+                                    if let img = QipaoEmojiCatalog.shared.image(forResourceName: item.resourceName) {
                                         Image(nsImage: img)
                                             .resizable()
                                             .interpolation(.high)
@@ -1555,7 +1555,7 @@ private struct QishuiEmojiPickerPopover: View {
 // MARK: - Native Comment Image Thumbnail & In-App Lightbox (`imagePreview`)
 
 private struct CommentImageThumbnailButton: View {
-    let image: QishuiCommentImage
+    let image: QipaoCommentImage
     let side: CGFloat
     let badgeCount: Int?
     let onOpen: () -> Void
@@ -1625,12 +1625,12 @@ final class DesktopCommentImagePreviewController {
     private var panel: LightboxPanel?
 
     func presentCover(url: URL, title: String) {
-        let wrapped = QishuiCommentImage(localFileURL: url)
+        let wrapped = QipaoCommentImage(localFileURL: url)
         present(images: [wrapped], initialIndex: 0, authorName: title, customHeaderTitle: tr("《\(title)》高清封面"))
     }
 
     func present(
-        images: [QishuiCommentImage],
+        images: [QipaoCommentImage],
         initialIndex: Int,
         authorName: String,
         customHeaderTitle: String? = nil
@@ -1715,7 +1715,7 @@ final class DesktopCommentImagePreviewController {
             return (img, data)
         }
         var req = URLRequest(url: url)
-        req.setValue(QishuiConstants.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(QipaoConstants.userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("https://api.qishui.com/", forHTTPHeaderField: "Referer")
         req.timeoutInterval = 12
         guard let (data, _) = try? await URLSession.shared.data(for: req),
@@ -1767,7 +1767,7 @@ private final class LightboxPanel: NSPanel {
 }
 
 private struct DesktopCommentImageLightboxView: View {
-    let images: [QishuiCommentImage]
+    let images: [QipaoCommentImage]
     let authorName: String
     let customHeaderTitle: String?
     let onDismiss: () -> Void
@@ -1785,7 +1785,7 @@ private struct DesktopCommentImageLightboxView: View {
     @FocusState private var isFocused: Bool
 
     init(
-        images: [QishuiCommentImage],
+        images: [QipaoCommentImage],
         initialIndex: Int,
         authorName: String,
         customHeaderTitle: String? = nil,
@@ -1798,7 +1798,7 @@ private struct DesktopCommentImageLightboxView: View {
         _currentIndex = State(initialValue: initialIndex)
     }
 
-    private var activeItem: QishuiCommentImage {
+    private var activeItem: QipaoCommentImage {
         images[min(max(currentIndex, 0), images.count - 1)]
     }
 
@@ -2079,7 +2079,7 @@ private struct DesktopCommentImageLightboxView: View {
                     Text(tr(copiedBadge ? "已复制" : "复制"))
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundStyle(copiedBadge ? QishuiBrandTokens.sodaMint : .white)
+                .foregroundStyle(copiedBadge ? QipaoBrandTokens.sodaMint : .white)
             }
             .disabled(loadedImage == nil)
             .help(tr("复制图片到剪贴板"))
@@ -2168,11 +2168,11 @@ private struct DesktopCommentImageLightboxView: View {
     }
 }
 
-// MARK: - Official Qishui `ReportCommentDialog` Sheet
+// MARK: - Official Qipao `ReportCommentDialog` Sheet
 
 private struct DesktopReportCommentSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let comment: QishuiComment
+    let comment: QipaoComment
     let onSubmit: (Int, String) -> Void
 
     private static let reasons: [(code: Int, title: String)] = [

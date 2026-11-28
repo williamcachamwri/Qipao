@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import UniformTypeIdentifiers
@@ -28,18 +28,18 @@ final class Library: ObservableObject {
     @Published private(set) var calibratedAtLiveSeconds = 0
     @Published private(set) var serverSyncedBaseSeconds = 0
     @Published private(set) var serverSyncedAtLiveSeconds = 0
-    @Published private(set) var disk: DoniStorage?
+    @Published private(set) var disk: QipaoStorage?
     @Published private(set) var storeFailure: String?
 
     private var pendingUnpublishedListenSeconds = 0
 
     private static let recentLimit = 80
-    private static let liveListenDefaultsKey = "qishui.listenSeconds.liveAccumulated"
-    private static let calibratedBaseDefaultsKey = "qishui.listenSeconds.calibratedBase"
-    private static let calibratedAnchorDefaultsKey = "qishui.listenSeconds.calibratedAnchorLive"
+    private static let liveListenDefaultsKey = "qipao.listenSeconds.liveAccumulated"
+    private static let calibratedBaseDefaultsKey = "qipao.listenSeconds.calibratedBase"
+    private static let calibratedAnchorDefaultsKey = "qipao.listenSeconds.calibratedAnchorLive"
     private let filename: String
 
-    /// Optional hook wired by `QishuiCatalogController` so heart toggles sync straight to Qishui Cloud!
+    /// Optional hook wired by `QipaoCatalogController` so heart toggles sync straight to Qipao Cloud!
     var onCloudFavoriteChanged: ((String, Bool) -> Void)?
 
     init(filename: String = "library.db") {
@@ -54,7 +54,7 @@ final class Library: ObservableObject {
 
     nonisolated static var supportDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("QishuiMac", isDirectory: true)
+        let dir = base.appendingPathComponent("Qipao", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -106,7 +106,7 @@ final class Library: ObservableObject {
         refresh()
     }
 
-    func upsertQishuiTracks(_ tracks: [QishuiTrack], syncFavorites: Bool = false) {
+    func upsertQipaoTracks(_ tracks: [QipaoTrack], syncFavorites: Bool = false) {
         guard !tracks.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970)
         let rows = tracks.enumerated().map { idx, item in
@@ -335,7 +335,7 @@ final class Library: ObservableObject {
             store.setLocalPath(nil, uniqueId: entry.uniqueId)
             removed += 1
         }
-        _ = DiskUsage.clear(QishuiAudioResolverService.offlineDownloadsDirectory)
+        _ = DiskUsage.clear(QipaoAudioResolverService.offlineDownloadsDirectory)
         refresh()
         return removed
     }
@@ -346,8 +346,8 @@ final class Library: ObservableObject {
         for name in [filename, "\(filename)-wal", "\(filename)-shm"] {
             try? FileManager.default.removeItem(at: base.appendingPathComponent(name))
         }
-        _ = DiskUsage.clear(QishuiAudioResolverService.offlineDownloadsDirectory)
-        _ = QishuiAudioResolverService.clearStreamCache()
+        _ = DiskUsage.clear(QipaoAudioResolverService.offlineDownloadsDirectory)
+        _ = QipaoAudioResolverService.clearStreamCache()
         liveListenSeconds = 0
         UserDefaults.standard.removeObject(forKey: Self.liveListenDefaultsKey)
         store.reopen()

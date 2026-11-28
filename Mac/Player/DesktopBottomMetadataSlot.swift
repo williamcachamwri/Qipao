@@ -139,11 +139,11 @@ struct DesktopBottomMetadataSlot: View {
                                 .lineLimit(1)
 
                             if track.isVIPTrack {
-                                QishuiTrackVIPBadge()
+                                QipaoTrackVIPBadge()
                             }
 
                             if track.isAITrack {
-                                QishuiTrackAIBadge()
+                                QipaoTrackAIBadge()
                             }
 
                             if player.isFetchingFile {
@@ -271,7 +271,7 @@ struct DesktopBottomMetadataSlot: View {
                 }
             }
             Menu {
-                ForEach(QishuiSleepTimerOption.allCases) { opt in
+                ForEach(QipaoSleepTimerOption.allCases) { opt in
                     Button {
                         player.setSleepTimer(opt)
                     } label: {

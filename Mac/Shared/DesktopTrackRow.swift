@@ -1,4 +1,4 @@
-import QishuiCore
+import QipaoCore
 import SwiftUI
 import TelegramDesignSystem
 
@@ -81,7 +81,7 @@ struct DesktopTrackRow: View {
                         .lineLimit(1)
 
                     if track.isVideoMedia {
-                        Text(track.qishuiMediaType == "mv" ? "MV" : tr("视频"))
+                        Text(track.qipaoMediaType == "mv" ? "MV" : tr("视频"))
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4.5)
@@ -93,13 +93,13 @@ struct DesktopTrackRow: View {
                     }
 
                     if track.isVIPTrack {
-                        QishuiTrackVIPBadge()
+                        QipaoTrackVIPBadge()
                     }
 
                     if track.isAITrack {
-                        QishuiTrackAIBadge()
+                        QipaoTrackAIBadge()
                     } else if track.isOriginalTrack {
-                        QishuiTrackOriginalBadge()
+                        QipaoTrackOriginalBadge()
                     }
                 }
                 Text(track.displayPerformer)
@@ -246,7 +246,7 @@ struct DesktopTrackRow: View {
             }
         }
 
-        if let qTrack = track as? QishuiTrack {
+        if let qTrack = track as? QipaoTrack {
             if let album = qTrack.album, !album.id.isEmpty {
                 Button(tr("查看专辑《\(album.name)》"), systemImage: "square.stack") {
                     model.ui.navigate(to: .album(album))

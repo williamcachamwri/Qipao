@@ -6,14 +6,14 @@ PROJECT_YML="$ROOT_DIR/project.yml"
 
 usage() {
   cat <<'EOF'
-Usage:
+用法:
   ./Scripts/bump-version.sh <patch|minor|major|X.Y.Z>
 
-Examples:
+示例:
   ./Scripts/bump-version.sh patch     # 0.1.0 -> 0.1.1 (build 9000101)
   ./Scripts/bump-version.sh minor     # 0.1.0 -> 0.2.0 (build 9000200)
   ./Scripts/bump-version.sh major     # 0.1.0 -> 1.0.0 (build 9010000)
-  ./Scripts/bump-version.sh 0.2.1     # explicit SemVer
+  ./Scripts/bump-version.sh 0.2.1     # 指定版本号
 EOF
   exit 1
 }
@@ -65,6 +65,12 @@ perl -pi -e "s/CURRENT_PROJECT_VERSION:\s*\"[0-9]+\"/CURRENT_PROJECT_VERSION: \"
 
 if command -v xcodegen >/dev/null 2>&1; then
   (cd "$ROOT_DIR" && xcodegen generate --quiet)
+fi
+
+chmod +x "$ROOT_DIR/Scripts/generate-release-notes.sh" "$ROOT_DIR/Scripts/generate-appcast.sh" 2>/dev/null || true
+
+if [[ -x "$ROOT_DIR/Scripts/generate-release-notes.sh" ]]; then
+  "$ROOT_DIR/Scripts/generate-release-notes.sh" "$ROOT_DIR/RELEASE_NOTES.md" "v${NEW_VER}"
 fi
 
 if [[ -x "$ROOT_DIR/Scripts/generate-appcast.sh" ]]; then

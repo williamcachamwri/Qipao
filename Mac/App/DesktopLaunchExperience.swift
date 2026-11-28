@@ -1,5 +1,5 @@
 import AppKit
-import QishuiCore
+import QipaoCore
 import SwiftUI
 
 extension View {
@@ -50,7 +50,7 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
         }
         hasInspectedClipboard = true
         guard let text = NSPasteboard.general.string(forType: .string),
-              let trackID = Self.extractQishuiTrackID(from: text) else {
+              let trackID = Self.extractQipaoTrackID(from: text) else {
             return
         }
         detectedTrackID = trackID
@@ -68,12 +68,12 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
     private func playDetectedTrack() {
         guard let id = detectedTrackID else { return }
         detectedTrackID = nil
-        let placeholder = QishuiTrack(id: id, name: tr("汽水单曲 #\(id.suffix(6))"))
+        let placeholder = QipaoTrack(id: id, name: tr("汽水单曲 #\(id.suffix(6))"))
         model.player.play(placeholder, in: [placeholder])
     }
 
-    private static func extractQishuiTrackID(from text: String) -> String? {
-        guard text.contains("qishui") || text.contains("douyin.com") else { return nil }
+    private static func extractQipaoTrackID(from text: String) -> String? {
+        guard text.contains("qishui.com") || text.contains("douyin.com") else { return nil }
         guard let regex = try? NSRegularExpression(pattern: #"track_id=(\d{15,22})"#),
               let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) else {
             return nil

@@ -21,6 +21,7 @@ struct DesktopPlayerSidePanel: View {
 
     @ViewBuilder private var surfacedPanel: some View {
         if isPresented || renderingSelection != nil {
+            #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 crossfadingContent.background {
                     Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 0))
@@ -30,6 +31,11 @@ struct DesktopPlayerSidePanel: View {
                     Rectangle().fill(.ultraThinMaterial)
                 }
             }
+            #else
+            crossfadingContent.background {
+                Rectangle().fill(.ultraThinMaterial)
+            }
+            #endif
         } else {
             Color.clear
         }

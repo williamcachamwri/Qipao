@@ -9,7 +9,7 @@ import Testing
 
 /// Four ASCII bytes, the way a container spells a type rather than numbers it.
 private func four(_ text: String) -> [UInt8] {
-    var bytes = [UInt8](text.utf8)
+    let bytes = [UInt8](text.utf8)
     precondition(bytes.count == 4, "\(text) is not four bytes")
     return bytes
 }
@@ -158,7 +158,7 @@ func anythingElseAnswersNothing() {
 @Test("a file the phone holds whole is timed by AVFoundation itself")
 func readsAFileWhole() async throws {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appendingPathComponent("doni-duration-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("qipao-duration-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appendingPathComponent("two-seconds.wav")
@@ -175,9 +175,19 @@ func readsAFileWhole() async throws {
 /// A PCM WAV of `seconds` silence: 16-bit mono at `sampleRate`, so 88 200 bytes to the second.
 private func wav(seconds: Int, sampleRate: Int) -> Data {
     let bytes = sampleRate * 2 * seconds
-    var out = four("RIFF") + le32(bytes + 36) + four("WAVE")
-    out += four("fmt ") + le32(16) + [1, 0] + [1, 0] + le32(sampleRate) + le32(sampleRate * 2)
-    out += [2, 0] + [16, 0]
-    out += four("data") + le32(bytes) + [UInt8](repeating: 0, count: bytes)
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes + 44)
+    out.append(contentsOf: four("RIFF"))
+    out.append(contentsOf: le32(bytes + 36))
+    out.append(contentsOf: four("WAVE"))
+    out.append(contentsOf: four("fmt "))
+    out.append(contentsOf: le32(16))
+    out.append(contentsOf: [UInt8]([1, 0, 1, 0]))
+    out.append(contentsOf: le32(sampleRate))
+    out.append(contentsOf: le32(sampleRate * 2))
+    out.append(contentsOf: [UInt8]([2, 0, 16, 0]))
+    out.append(contentsOf: four("data"))
+    out.append(contentsOf: le32(bytes))
+    out.append(contentsOf: [UInt8](repeating: 0, count: bytes))
     return Data(out)
 }

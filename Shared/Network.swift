@@ -29,6 +29,6 @@ final class Network: ObservableObject {
                 print("network \(online ? "up" : "down")")
             }
         }
-        monitor.start(queue: DispatchQueue(label: "local.doni.network"))
+        monitor.start(queue: DispatchQueue(label: "local.qipao.network"))
     }
 }

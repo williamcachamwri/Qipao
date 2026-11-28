@@ -77,7 +77,7 @@ struct DesktopQueueMetrics {
 /// The up-next list (`DesktopQueueView.swift`).
 ///
 /// The reference's mode row is autoplay and automix — a service that keeps offering songs and a
-/// crossfader between them. Doni has neither, and the two modes it does have are shuffle and repeat, so
+/// crossfader between them. Qipao has neither, and the two modes it does have are shuffle and repeat, so
 /// those are what wear the capsules. Same slot, same measurements, honest contents.
 struct DesktopQueuePane: View {
     @EnvironmentObject private var player: Player

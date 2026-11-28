@@ -106,7 +106,7 @@
 ## 安裝與建置
 
 ### 下載安裝套件
-1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下載最新的 **`气泡音-0.1.0-macos-arm64.zip`** 或 **`.dmg`**。
+1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下載最新版本的 **`气泡音`** 安裝套件（`.dmg` 或 `.zip`）。
 2. 將 **`气泡音.app`** 拖入 `/Applications`（應用程式）資料夾。
 3. 由於本專案採用開源免憑證（Ad-Hoc）簽章散佈，首次開啟前請在終端機執行一次以下指令解除 Gatekeeper 隔離標記：
 
@@ -140,7 +140,7 @@ make install
 make bump VERSION=0.1.1
 
 # 依據打包產物重新產生免憑證 Sparkle appcast.xml
-./Scripts/generate-appcast.sh 0.1.1 9000101 dist/气泡音-0.1.1-macos-arm64.zip
+./Scripts/generate-appcast.sh 0.1.1 9000101 dist/Qipao-0.1.1-macos-arm64.zip
 ```
 
 ---
@@ -151,7 +151,7 @@ make bump VERSION=0.1.1
 
 ## 貢獻者
 
-- **[@williamcachamwri](https://github.com/williamcachamwri)** (Le Vinh Khang) — 專案作者與核心維護者
+- [@williamcachamwri](https://github.com/williamcachamwri)
 
 ## 開源授權
 

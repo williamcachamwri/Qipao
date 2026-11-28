@@ -1,7 +1,7 @@
 import AVFoundation
 import Darwin
 import Foundation
-import QishuiCore
+import QipaoCore
 import Support
 
 /// Audio and video playback engine abstraction over `TunedAudioSongEngine` (`AVAudioEngine` + real-time 6-band EQ + Reverb)
@@ -21,8 +21,8 @@ protocol SongEngine: AnyObject {
     var isReadyToPlay: Bool { get }
     var videoPlayer: AVPlayer? { get }
     var videoAspectRatio: CGFloat? { get }
-    func applyAudioEffect(_ effect: QishuiAudioEffect)
-    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect)
+    func applyAudioEffect(_ effect: QipaoAudioEffect)
+    func applyCustomEQProfile(_ profile: QipaoCustomEQProfile, fallbackEffect: QipaoAudioEffect)
     func setVocalAttenuation(_ attenuation: Float)
     func setLoudnessNormalizationEnabled(_ enabled: Bool)
     func play()
@@ -36,7 +36,7 @@ enum LocalMediaEngineLoader {
     static func load(
         path: String,
         preferAVPlayer: Bool,
-        initialEffect: QishuiAudioEffect
+        initialEffect: QipaoAudioEffect
     ) async -> (any SongEngine)? {
         if preferAVPlayer || path.lowercased().hasSuffix(".mp4") {
             if let avEngine = await AVPlayerSongEngine.load(path: path) {
@@ -54,19 +54,19 @@ enum LocalMediaEngineLoader {
 }
 
 /// Thread-safe streaming PCM chunk feeder (`4,096` frames x `3` buffers in flight = `~92ms` response)
-/// that reads `AVAudioFile` off the main thread and runs `QishuiVocalKaraokeDSP` (real-time vocal removal + stereo width).
+/// that reads `AVAudioFile` off the main thread and runs `QipaoVocalKaraokeDSP` (real-time vocal removal + stereo width).
 private final class TunedAudioDSPFeeder: @unchecked Sendable {
     private static let chunkFrames: AVAudioFrameCount = 4_096
     private static let buffersInFlight = 3
 
-    private let queue = DispatchQueue(label: "local.qishuimac.audioDSPFeeder", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "local.qipao.audioDSPFeeder", qos: .userInteractive)
     private let paramLock = NSLock()
     private let audioFile: AVAudioFile
     private let format: AVAudioFormat
     private let totalFrames: AVAudioFramePosition
     private weak var playerNode: AVAudioPlayerNode?
 
-    private var vocalDSP: QishuiVocalKaraokeDSP
+    private var vocalDSP: QipaoVocalKaraokeDSP
     private var generation: UInt64 = 0
     private var cursorFrame: AVAudioFramePosition = 0
     private var _vocalAttenuation: Float = 0
@@ -79,7 +79,7 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
         self.format = audioFile.processingFormat
         self.totalFrames = audioFile.length
         self.playerNode = playerNode
-        self.vocalDSP = QishuiVocalKaraokeDSP(sampleRate: format.sampleRate)
+        self.vocalDSP = QipaoVocalKaraokeDSP(sampleRate: format.sampleRate)
     }
 
     func setParameters(vocalAttenuation: Float, spatialWidth: Float) {
@@ -167,10 +167,10 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
 }
 
 /// Real-time DSP audio engine powered by `AVAudioEngine` (`AVAudioPlayerNode` -> `AVAudioUnitTimePitch` -> `10-Band AVAudioUnitEQ` -> `AVAudioUnitReverb` -> Output).
-/// Supports zero-latency 10-band parametric EQ, `QishuiAudioEffect` presets, and real-time Vocal Sing cancellation.
+/// Supports zero-latency 10-band parametric EQ, `QipaoAudioEffect` presets, and real-time Vocal Sing cancellation.
 @MainActor
 final class TunedAudioSongEngine: SongEngine {
-    private static let bandFrequencies: [Float] = QishuiCustomEQProfile.frequencies
+    private static let bandFrequencies: [Float] = QipaoCustomEQProfile.frequencies
 
     private let audioFile: AVAudioFile
     private let engine = AVAudioEngine()
@@ -191,15 +191,15 @@ final class TunedAudioSongEngine: SongEngine {
     private var currentFadeMultiplier: Float = 1.0
     private let measuredLoudnessGainDB: Float
     private var isLoudnessEnabled = false
-    private var activeCustomEQ: QishuiCustomEQProfile = .flat
-    private var activeEffect: QishuiAudioEffect = .off
+    private var activeCustomEQ: QipaoCustomEQProfile = .flat
+    private var activeEffect: QipaoAudioEffect = .off
     private var currentVocalAttenuation: Float = 0
 
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
     var videoAspectRatio: CGFloat? { nil }
 
-    private init?(audioFile: AVAudioFile, initialEffect: QishuiAudioEffect, measuredLoudnessGainDB: Float) {
+    private init?(audioFile: AVAudioFile, initialEffect: QipaoAudioEffect, measuredLoudnessGainDB: Float) {
         let format = audioFile.processingFormat
         let sr = format.sampleRate
         let len = audioFile.length
@@ -247,7 +247,7 @@ final class TunedAudioSongEngine: SongEngine {
         }
     }
 
-    static func load(path: String, initialEffect: QishuiAudioEffect) async -> TunedAudioSongEngine? {
+    static func load(path: String, initialEffect: QipaoAudioEffect) async -> TunedAudioSongEngine? {
         let url = URL(fileURLWithPath: path)
         let box = await Task.detached(priority: .userInitiated) {
             guard let file = try? AVAudioFile(forReading: url) else {
@@ -317,12 +317,12 @@ final class TunedAudioSongEngine: SongEngine {
         }
     }
 
-    func applyAudioEffect(_ effect: QishuiAudioEffect) {
+    func applyAudioEffect(_ effect: QipaoAudioEffect) {
         activeEffect = effect
         refreshEQAndReverb()
     }
 
-    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {
+    func applyCustomEQProfile(_ profile: QipaoCustomEQProfile, fallbackEffect: QipaoAudioEffect) {
         activeCustomEQ = profile
         activeEffect = fallbackEffect
         dspFeeder?.setParameters(vocalAttenuation: currentVocalAttenuation, spatialWidth: profile.spatialWidth)
@@ -516,8 +516,8 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
         return engine
     }
 
-    func applyAudioEffect(_ effect: QishuiAudioEffect) {}
-    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {}
+    func applyAudioEffect(_ effect: QipaoAudioEffect) {}
+    func applyCustomEQProfile(_ profile: QipaoCustomEQProfile, fallbackEffect: QipaoAudioEffect) {}
     func setVocalAttenuation(_ attenuation: Float) {}
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
@@ -573,7 +573,7 @@ final class AVPlayerSongEngine: SongEngine {
     private let hasVisualTrack: Bool
     private let detectedVideoAspect: CGFloat?
     private let resolvedDuration: TimeInterval
-    private let cencLoader: QishuiCencVideoStreamLoader?
+    private let cencLoader: QipaoCencVideoStreamLoader?
     private var desiredRate: Float = 1.0
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
@@ -598,7 +598,7 @@ final class AVPlayerSongEngine: SongEngine {
         hasVisualTrack: Bool,
         detectedVideoAspect: CGFloat?,
         resolvedDuration: TimeInterval,
-        cencLoader: QishuiCencVideoStreamLoader? = nil
+        cencLoader: QipaoCencVideoStreamLoader? = nil
     ) {
         self.avPlayer = avPlayer
         self.hasVisualTrack = hasVisualTrack
@@ -616,7 +616,7 @@ final class AVPlayerSongEngine: SongEngine {
         }
     }
 
-    /// Streams a remote Qishui MV / Douyin video instantly via HTTP `206` Byte Ranges (and on-the-fly CENC decryption if encrypted).
+    /// Streams a remote Qipao MV / Douyin video instantly via HTTP `206` Byte Ranges (and on-the-fly CENC decryption if encrypted).
     static func loadStreamingVideo(
         trackID: String,
         candidateURLs: [URL],
@@ -629,7 +629,7 @@ final class AVPlayerSongEngine: SongEngine {
         // 1. Unencrypted MP4: direct native `AVURLAsset` HTTP Range streaming (`~150ms` start)
         if cencKeyBytes == nil {
             let headers: [String: String] = [
-                "User-Agent": QishuiConstants.userAgent,
+                "User-Agent": QipaoConstants.userAgent,
                 "Referer": "https://api.qishui.com/"
             ]
             for url in candidateURLs {
@@ -652,9 +652,9 @@ final class AVPlayerSongEngine: SongEngine {
             }
         }
 
-        // 2. CENC-encrypted MP4 (or custom header mirror): `QishuiCencVideoStreamLoader` 1 MiB sliding range decryptor
-        let loader = QishuiCencVideoStreamLoader(candidateURLs: candidateURLs, keyBytes: cencKeyBytes)
-        let customURL = QishuiCencVideoStreamLoader.makeStreamingAssetURL(trackID: trackID.isEmpty ? firstURL.lastPathComponent : trackID)
+        // 2. CENC-encrypted MP4 (or custom header mirror): `QipaoCencVideoStreamLoader` 1 MiB sliding range decryptor
+        let loader = QipaoCencVideoStreamLoader(candidateURLs: candidateURLs, keyBytes: cencKeyBytes)
+        let customURL = QipaoCencVideoStreamLoader.makeStreamingAssetURL(trackID: trackID.isEmpty ? firstURL.lastPathComponent : trackID)
         let asset = AVURLAsset(url: customURL)
         asset.resourceLoader.setDelegate(loader, queue: loader.delegateQueue)
         do {
@@ -731,8 +731,8 @@ final class AVPlayerSongEngine: SongEngine {
         }
     }
 
-    func applyAudioEffect(_ effect: QishuiAudioEffect) {}
-    func applyCustomEQProfile(_ profile: QishuiCustomEQProfile, fallbackEffect: QishuiAudioEffect) {}
+    func applyAudioEffect(_ effect: QipaoAudioEffect) {}
+    func applyCustomEQProfile(_ profile: QipaoCustomEQProfile, fallbackEffect: QipaoAudioEffect) {}
     func setVocalAttenuation(_ attenuation: Float) {}
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 

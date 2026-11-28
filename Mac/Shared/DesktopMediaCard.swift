@@ -5,7 +5,7 @@ import TelegramDesignSystem
 enum DesktopCardArtwork {
     case track(any Playable)
     case url(URL?)
-    case image(DoniImage?)
+    case image(QipaoImage?)
     case glyph(String)
 }
 
@@ -85,7 +85,7 @@ struct DesktopMediaCard: View {
             if let image {
                 Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
                     .overlay {
-                        Image(doni: image)
+                        Image(qipao: image)
                             .resizable()
                             .scaledToFill()
                     }

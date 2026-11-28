@@ -6,7 +6,7 @@ import Testing
 /// A database in a temporary directory, thrown away when the test ends.
 private func makeStore() throws -> (LibraryStore, URL) {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appendingPathComponent("doni-store-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("qipao-store-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return (LibraryStore(path: directory.appendingPathComponent("library.db").path), directory)
 }
@@ -82,7 +82,7 @@ struct LibraryStoreTests {
     @Test("a database from the one-channel build keeps its selected channel indexed")
     func selectedColumnMigratesToIndexed() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("doni-store-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("qipao-store-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let path = directory.appendingPathComponent("library.db").path
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -156,7 +156,7 @@ struct LibraryStoreTests {
     @Test("a database written before channels had pictures gains the columns and keeps the rows")
     func avatarColumnsMigrate() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("doni-store-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("qipao-store-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let path = directory.appendingPathComponent("library.db").path
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -465,7 +465,7 @@ struct LibraryStoreTests {
     @Test("a library from the build before list covers still opens, and gains the column")
     func oldDatabaseGainsTheCoverColumn() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("doni-legacy-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("qipao-legacy-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("library.db").path
@@ -565,7 +565,7 @@ struct LibraryStoreTests {
     func brokenFile() throws {
         let directory = try #require(
             FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        ).appendingPathComponent("DoniTests-\(UUID().uuidString)", isDirectory: true)
+        ).appendingPathComponent("QipaoTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 

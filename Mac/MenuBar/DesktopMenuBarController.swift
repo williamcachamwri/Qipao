@@ -1,15 +1,15 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
-import DoniLyrics
+import QipaoLyrics
 import Observation
-import QishuiCore
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
 /// System-wide global media actions configurable in `DesktopShortcutsPage` (`ShortcutEditor`).
-enum QishuiHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
+enum QipaoHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
     case playPause = 1
     case nextTrack = 2
     case previousTrack = 3
@@ -44,28 +44,28 @@ enum QishuiHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var defaultBinding: QishuiHotKeyBinding {
+    var defaultBinding: QipaoHotKeyBinding {
         let ctrlOpt = UInt32(controlKey | optionKey)
         switch self {
         case .playPause:
-            return QishuiHotKeyBinding(keyCode: kVK_Space, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_Space, carbonModifiers: ctrlOpt, isEnabled: true)
         case .nextTrack:
-            return QishuiHotKeyBinding(keyCode: kVK_RightArrow, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_RightArrow, carbonModifiers: ctrlOpt, isEnabled: true)
         case .previousTrack:
-            return QishuiHotKeyBinding(keyCode: kVK_LeftArrow, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_LeftArrow, carbonModifiers: ctrlOpt, isEnabled: true)
         case .toggleLike:
-            return QishuiHotKeyBinding(keyCode: kVK_ANSI_L, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_ANSI_L, carbonModifiers: ctrlOpt, isEnabled: true)
         case .toggleDesktopLyrics:
-            return QishuiHotKeyBinding(keyCode: kVK_ANSI_D, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_ANSI_D, carbonModifiers: ctrlOpt, isEnabled: true)
         case .seekToChorus:
-            return QishuiHotKeyBinding(keyCode: kVK_ANSI_C, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_ANSI_C, carbonModifiers: ctrlOpt, isEnabled: true)
         case .toggleMenuBarLyrics:
-            return QishuiHotKeyBinding(keyCode: kVK_ANSI_M, carbonModifiers: ctrlOpt, isEnabled: true)
+            return QipaoHotKeyBinding(keyCode: kVK_ANSI_M, carbonModifiers: ctrlOpt, isEnabled: true)
         }
     }
 }
 
-struct QishuiHotKeyBinding: Codable, Equatable, Sendable {
+struct QipaoHotKeyBinding: Codable, Equatable, Sendable {
     var keyCode: Int
     var carbonModifiers: UInt32
     var isEnabled: Bool
@@ -155,11 +155,11 @@ struct QishuiHotKeyBinding: Codable, Equatable, Sendable {
 final class DesktopMenuBarPreferences {
     static let shared = DesktopMenuBarPreferences()
 
-    private static let enabledKey = "qishui.menubar.enabled"
-    private static let showTitleKey = "qishui.menubar.showTrackAndArtist"
-    private static let showLyricsKey = "qishui.menubar.showLiveLyrics"
-    private static let globalHotKeysKey = "qishui.hotkeys.enabled"
-    private static let customBindingsKey = "qishui.hotkeys.customBindings"
+    private static let enabledKey = "qipao.menubar.enabled"
+    private static let showTitleKey = "qipao.menubar.showTrackAndArtist"
+    private static let showLyricsKey = "qipao.menubar.showLiveLyrics"
+    private static let globalHotKeysKey = "qipao.hotkeys.enabled"
+    private static let customBindingsKey = "qipao.hotkeys.customBindings"
 
     var isMenuBarEnabled: Bool {
         didSet {
@@ -189,7 +189,7 @@ final class DesktopMenuBarPreferences {
         }
     }
 
-    var customBindings: [UInt32: QishuiHotKeyBinding] {
+    var customBindings: [UInt32: QipaoHotKeyBinding] {
         didSet {
             if let data = try? JSONEncoder().encode(customBindings) {
                 UserDefaults.standard.set(data, forKey: Self.customBindingsKey)
@@ -208,18 +208,18 @@ final class DesktopMenuBarPreferences {
         self.showsLyricsInMenuBar = defaults.object(forKey: Self.showLyricsKey) as? Bool ?? true
         self.isGlobalHotKeysEnabled = defaults.object(forKey: Self.globalHotKeysKey) as? Bool ?? true
         if let data = defaults.data(forKey: Self.customBindingsKey),
-           let decoded = try? JSONDecoder().decode([UInt32: QishuiHotKeyBinding].self, from: data) {
+           let decoded = try? JSONDecoder().decode([UInt32: QipaoHotKeyBinding].self, from: data) {
             self.customBindings = decoded
         } else {
             self.customBindings = [:]
         }
     }
 
-    func binding(for action: QishuiHotKeyAction) -> QishuiHotKeyBinding {
+    func binding(for action: QipaoHotKeyAction) -> QipaoHotKeyBinding {
         customBindings[action.rawValue] ?? action.defaultBinding
     }
 
-    func setBinding(_ binding: QishuiHotKeyBinding, for action: QishuiHotKeyAction) {
+    func setBinding(_ binding: QipaoHotKeyBinding, for action: QipaoHotKeyAction) {
         customBindings[action.rawValue] = binding
     }
 
@@ -267,7 +267,7 @@ final class DesktopMenuBarController: NSObject {
             }
             .store(in: &cancellables)
 
-        NotificationCenter.default.publisher(for: .qishuiLanguageDidChange)
+        NotificationCenter.default.publisher(for: .qipaoLanguageDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusButtonAppearance(force: true)
@@ -515,7 +515,7 @@ final class DesktopMenuBarController: NSObject {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// Cached 18×18 vector monochrome Qishui Music App Icon (`isTemplate = true`) for the macOS Menu Bar.
+    /// Cached 18×18 vector monochrome Qipao App Icon (`isTemplate = true`) for the macOS Menu Bar.
     /// Always remains visible whether playing, paused, or idle, and adapts automatically to light/dark menu bars.
     private static let cachedTemplateStatusIcon: NSImage = {
         let size = NSSize(width: 18, height: 18)
@@ -533,7 +533,7 @@ final class DesktopMenuBarController: NSObject {
             let rHole: CGFloat = 56.0
 
             let path = CGMutablePath()
-            // Exact Qishui vinyl-note outer contour (1024-grid coordinates mapped to 18x18pt)
+            // Exact Qipao vinyl-note outer contour (1024-grid coordinates mapped to 18x18pt)
             path.move(to: pt(420.0, 180.0))
             path.addLine(to: pt(586.0, 180.0))
             path.addLine(to: pt(694.75, 615.0))
@@ -626,7 +626,7 @@ final class DesktopMenuBarController: NSObject {
         guard status == noErr else { return }
 
         let prefs = DesktopMenuBarPreferences.shared
-        for action in QishuiHotKeyAction.allCases {
+        for action in QipaoHotKeyAction.allCases {
             let binding = prefs.binding(for: action)
             guard binding.isEnabled else { continue }
             var ref: EventHotKeyRef?
@@ -658,7 +658,7 @@ final class DesktopMenuBarController: NSObject {
     }
 
     private func performHotKey(id: UInt32) {
-        guard let model = appModel, let action = QishuiHotKeyAction(rawValue: id) else { return }
+        guard let model = appModel, let action = QipaoHotKeyAction(rawValue: id) else { return }
         switch action {
         case .playPause:
             model.player.toggle()
@@ -688,7 +688,7 @@ final class DesktopMenuBarController: NSObject {
 
 private struct DesktopMenuBarMiniPlayerView: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var catalog: QishuiCatalogController
+    @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
@@ -725,7 +725,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             .lineLimit(1)
 
                         if player.current?.isVIPTrack == true {
-                            QishuiTrackVIPBadge()
+                            QipaoTrackVIPBadge()
                         }
                     }
                     Text(player.current?.displayPerformer ?? tr("点击下方电台开启汽水音乐"))
@@ -922,7 +922,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
             HStack(spacing: 8) {
                 Menu {
-                    ForEach(QishuiAudioEffect.allCases) { preset in
+                    ForEach(QipaoAudioEffect.allCases) { preset in
                         Button {
                             player.audioEffect = preset
                         } label: {
@@ -943,7 +943,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 .fixedSize(horizontal: true, vertical: false)
 
                 Menu {
-                    ForEach(QishuiSleepTimerOption.allCases) { opt in
+                    ForEach(QipaoSleepTimerOption.allCases) { opt in
                         Button {
                             player.setSleepTimer(opt)
                         } label: {

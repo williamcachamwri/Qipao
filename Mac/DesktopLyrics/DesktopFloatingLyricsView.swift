@@ -1,4 +1,4 @@
-import DoniLyrics
+import QipaoLyrics
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -14,8 +14,8 @@ struct DesktopFloatingLyricsView: View {
 
     @State private var isHovered = false
 
-    private var palette: QishuiDesktopLyricsTokens.PalettePreset {
-        QishuiDesktopLyricsTokens.PalettePreset(rawValue: prefs.desktopLyricsPaletteRaw)
+    private var palette: QipaoDesktopLyricsTokens.PalettePreset {
+        QipaoDesktopLyricsTokens.PalettePreset(rawValue: prefs.desktopLyricsPaletteRaw)
             ?? .classicCrimson
     }
 
@@ -25,7 +25,7 @@ struct DesktopFloatingLyricsView: View {
                 hoverToolbar
                     .transition(.opacity.combined(with: .move(edge: .top)))
             } else {
-                Spacer().frame(height: QishuiDesktopLyricsTokens.controlBarHeight)
+                Spacer().frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
             }
 
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying)) { context in
@@ -41,13 +41,13 @@ struct DesktopFloatingLyricsView: View {
         .background {
             if isHovered && !prefs.desktopLyricsLocked {
                 RoundedRectangle(
-                    cornerRadius: QishuiDesktopLyricsTokens.cornerRadius,
+                    cornerRadius: QipaoDesktopLyricsTokens.cornerRadius,
                     style: .continuous
                 )
                 .fill(.black.opacity(0.62))
                 .overlay {
                     RoundedRectangle(
-                        cornerRadius: QishuiDesktopLyricsTokens.cornerRadius,
+                        cornerRadius: QipaoDesktopLyricsTokens.cornerRadius,
                         style: .continuous
                     )
                     .strokeBorder(.white.opacity(0.14), lineWidth: 0.7)
@@ -99,7 +99,7 @@ struct DesktopFloatingLyricsView: View {
                 Text("A+").font(.system(size: 11, weight: .bold))
             }
 
-            ForEach(QishuiDesktopLyricsTokens.PalettePreset.allCases) { preset in
+            ForEach(QipaoDesktopLyricsTokens.PalettePreset.allCases) { preset in
                 Button {
                     prefs.desktopLyricsPaletteRaw = preset.rawValue
                 } label: {
@@ -119,7 +119,7 @@ struct DesktopFloatingLyricsView: View {
             } label: {
                 Text(tr("译"))
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(prefs.desktopLyricsBilingual ? QishuiBrandTokens.sodaMint : .white.opacity(0.55))
+                    .foregroundStyle(prefs.desktopLyricsBilingual ? QipaoBrandTokens.sodaMint : .white.opacity(0.55))
             }
             .help(tr("显示 / 隐藏双语歌词"))
 
@@ -136,7 +136,7 @@ struct DesktopFloatingLyricsView: View {
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.white.opacity(0.92))
-        .frame(height: QishuiDesktopLyricsTokens.controlBarHeight)
+        .frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
     }
 
     @ViewBuilder
