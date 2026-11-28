@@ -15,6 +15,8 @@ struct DesktopExternalPlaylistImporterSheet: View {
         var isSelected: Bool
     }
 
+    var onImported: ((QishuiPlaylist) -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QishuiCatalogController
@@ -362,8 +364,13 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 catalog.syncAll(into: library)
                 catalog.showToast("已成功导入 \(ids.count) 首歌曲至「\(targetName)」")
                 isCreatingPlaylist = false
-                dismiss()
-                model.ui.navigate(to: .cloudPlaylist(created))
+                if let onImported {
+                    onImported(created)
+                } else {
+                    dismiss()
+                    try? await Task.sleep(for: .milliseconds(240))
+                    model.ui.navigate(to: .cloudPlaylist(created))
+                }
             } else {
                 catalog.showToast("创建云端歌单失败，请稍后重试")
                 isCreatingPlaylist = false

@@ -7,9 +7,9 @@ struct DesktopCommands: Commands {
     let model: DesktopAppModel
 
     var body: some Commands {
-        let _ = AppLocalization.shared.language
+        let lang = AppLocalization.shared.language
         CommandGroup(replacing: .appInfo) {
-            Button(tr("关于汽水音乐")) {
+            Button(lang == .en ? "About 气泡音" : (lang == .zhHant ? "關於 气泡音" : "关于 气泡音")) {
                 NSApp.activate(ignoringOtherApps: true)
                 model.ui.openSettings(tab: .about)
             }

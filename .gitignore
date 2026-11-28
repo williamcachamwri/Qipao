@@ -15,3 +15,4 @@ Packages/*/.swiftpm/
 session-cookies.json
 Config/*.xcconfig
 !Config/*.example.xcconfig
+.derivedData/

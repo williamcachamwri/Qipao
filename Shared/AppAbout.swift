@@ -10,7 +10,7 @@ struct DoniLogo: View {
             .interpolation(.high)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: side * 0.225, style: .continuous))
-            .accessibilityLabel(tr("汽水音乐"))
+            .accessibilityLabel("气泡音")
     }
 }
 
@@ -28,7 +28,7 @@ enum AppAbout {
     }
 
     static let licences: [Licence] = [
-        Licence(nameKey: "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）", licenceKey: "GPL-3.0"),
+        Licence(nameKey: "气泡音 macOS 原生客户端（Liquid Glass 设计系统）", licenceKey: "GPL-3.0"),
         Licence(nameKey: "QishuiCore Swift 6 + CENC 音频引擎", licenceKey: "MIT"),
         Licence(nameKey: "SQLite3 本地资料库", licenceKey: "Public Domain"),
         Licence(nameKey: "CommonCrypto / Security / CoreAudio", licenceKey: "Apple SDK"),

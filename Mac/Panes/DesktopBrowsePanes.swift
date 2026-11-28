@@ -602,11 +602,17 @@ struct DesktopPlaylistsPane: View {
             }
         }
         .sheet(isPresented: $showsExternalImport) {
-            DesktopExternalPlaylistImporterSheet()
-                .environment(model)
-                .environmentObject(catalog)
-                .environmentObject(library)
-                .environmentObject(player)
+            DesktopExternalPlaylistImporterSheet { created in
+                showsExternalImport = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(240))
+                    model.ui.navigate(to: .cloudPlaylist(created))
+                }
+            }
+            .environment(model)
+            .environmentObject(catalog)
+            .environmentObject(library)
+            .environmentObject(player)
         }
     }
 }
@@ -1254,7 +1260,7 @@ struct DesktopPlaylistDetail: View {
         DesktopCollectionHeroPage(
             eyebrow: tr("本机歌单"),
             title: playlist?.name ?? tr("歌单"),
-            authorLine: tr("汽水音乐 Mac"),
+            authorLine: "气泡音",
             descriptionLine: nil,
             artworkURL: tracks.first?.coverUniqueId.flatMap(URL.init(string:)),
             tracks: tracks,

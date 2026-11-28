@@ -13,7 +13,7 @@ struct QishuiMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(tr("汽水音乐")) {
+        WindowGroup("气泡音") {
             DesktopRootView()
                 .environment(model)
                 .environmentObject(model.session)

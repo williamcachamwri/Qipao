@@ -342,7 +342,7 @@ final class DesktopMenuBarController: NSObject {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = tr("汽水音乐迷你播放器")
+            button.toolTip = "气泡音"
         }
         self.statusItem = item
         lastAppliedTitle = "__created__"
@@ -396,7 +396,7 @@ final class DesktopMenuBarController: NSObject {
         } else {
             computedTitle = ""
             if force || playbackElapsed == nil {
-                button.toolTip = tr("汽水音乐迷你播放器")
+                button.toolTip = "气泡音"
             }
         }
 
@@ -577,7 +577,7 @@ final class DesktopMenuBarController: NSObject {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = "汽水音乐"
+        img.accessibilityDescription = "气泡音"
         return img
     }()
 

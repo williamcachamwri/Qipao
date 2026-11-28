@@ -47,7 +47,9 @@ targets:
       path: Mac/Info.plist
     settings:
       base:
-        PRODUCT_NAME: QishuiMac
+        PRODUCT_NAME: 气泡音
+        PRODUCT_MODULE_NAME: QishuiMac
+        EXECUTABLE_NAME: QishuiMac
         PRODUCT_BUNDLE_IDENTIFIER: local.qishuimac.desktop
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:

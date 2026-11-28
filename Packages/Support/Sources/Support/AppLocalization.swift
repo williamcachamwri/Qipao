@@ -169,10 +169,7 @@ public enum QishuiL10n {
     // MARK: - Dynamic / Interpolated Phrase Translator
 
     private static func translateDynamic(_ raw: String, to lang: AppLanguage) -> String? {
-        // 1. Track / Song / Reply / Mode counts
-        if raw.hasSuffix(" 首"), let num = sliceBefore(raw, suffix: " 首"), !num.contains("·") {
-            return lang == .zhHant ? "\(num) 首" : "\(num) songs"
-        }
+        // 1. Track / Song / Reply / Mode counts (specific prefixes BEFORE generic `hasSuffix(" 首")`)
         if raw.hasPrefix("隐私 · "), raw.hasSuffix(" 首") {
             let num = String(raw.dropFirst("隐私 · ".count).dropLast(" 首".count))
             return lang == .zhHant ? "隱私 · \(num) 首" : "Private · \(num) songs"
@@ -188,6 +185,9 @@ public enum QishuiL10n {
         if raw.hasPrefix("已选 "), raw.hasSuffix(" 首") {
             let num = String(raw.dropFirst("已选 ".count).dropLast(" 首".count))
             return lang == .zhHant ? "已選 \(num) 首" : "\(num) selected"
+        }
+        if raw.hasSuffix(" 首"), let num = sliceBefore(raw, suffix: " 首"), !num.contains("·") {
+            return lang == .zhHant ? "\(num) 首" : "\(num) songs"
         }
         if raw.hasSuffix(" 首单曲"), !raw.contains("·") {
             let num = String(raw.dropLast(" 首单曲".count))
@@ -1255,6 +1255,7 @@ public enum QishuiL10n {
         "已开启": ("已開啟", "Enabled"),
         "已关闭": ("已關閉", "Off"),
         "macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统": ("macOS 原生 Swift 6 用戶端 · Liquid Glass 設計系統", "Native macOS Swift 6 Client · Liquid Glass Design"),
+        "气泡音 macOS 原生客户端（Liquid Glass 设计系统）": ("氣泡音 macOS 原生用戶端（Liquid Glass 設計系統）", "Qipao Native macOS Client (Liquid Glass)"),
         "汽水音乐 macOS 原生客户端（Liquid Glass 设计系统）": ("汽水音樂 macOS 原生用戶端（Liquid Glass 設計系統）", "Qishui Music Native macOS Client (Liquid Glass)"),
         "QishuiCore Swift 6 + CENC 音频引擎": ("QishuiCore Swift 6 + CENC 音訊引擎", "QishuiCore Swift 6 + CENC Audio Engine"),
         "SQLite3 本地资料库": ("SQLite3 本機資料庫", "SQLite3 Local Library"),
@@ -1500,6 +1501,7 @@ public enum QishuiL10n {
         "无缝淡入淡出": ("無縫淡入淡出", "Crossfade"),
         "关": ("關", "Off"),
         "AI 找歌": ("AI 找歌", "AI Mix"),
+        "AI 找歌助手": ("AI 找歌助手", "AI Music Assistant"),
         "汽水 AI 找歌助手": ("汽水 AI 找歌助手", "Qishui AI Music Assistant"),
         "描述此刻的心情、场景、流派或年代，即时为你编排专属歌单": ("描述此刻的心情、場景、流派或年代，即時為你編排專屬歌單", "Describe a mood, scene, genre, or era to curate an instant playable mix"),
         "例如：适合雨夜读书的柔和钢琴与独立民谣 / Chill late-night R&B…": ("例如：適合雨夜讀書的柔和鋼琴與獨立民謠 / Chill late-night R&B…", "e.g., Rainy night indie folk & soft piano / Chill late-night R&B…"),

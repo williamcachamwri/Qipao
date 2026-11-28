@@ -418,9 +418,13 @@ struct DesktopTabPage: View {
         @Bindable var ui = model.ui
         let isInspectorPresented = ui.inspector != nil
 
+        let activePathBinding: Binding<[DesktopRoute]> = section == ui.selection
+            ? $ui.path
+            : .constant([])
+
         let pageContent = Group {
             if ui.isProfilePresented {
-                NavigationStack(path: $ui.profilePath) {
+                NavigationStack(path: section == ui.selection ? $ui.profilePath : .constant([])) {
                     DesktopProfilePane()
                         .navigationDestination(for: DesktopRoute.self) { route in
                             DesktopRouteView(route: route)
@@ -431,7 +435,7 @@ struct DesktopTabPage: View {
                 DesktopSettingsView()
                     .transition(.opacity)
             } else {
-                NavigationStack(path: $ui.path) {
+                NavigationStack(path: activePathBinding) {
                     DesktopSectionContentView(section: section)
                         .navigationDestination(for: DesktopRoute.self) { route in
                             DesktopRouteView(route: route)
@@ -545,20 +549,24 @@ struct DesktopRouteView: View {
     let route: DesktopRoute
 
     var body: some View {
-        switch route {
-        case let .cloudPlaylist(playlist):
-            DesktopCloudPlaylistDetail(playlist: playlist)
-        case let .localPlaylist(id):
-            DesktopPlaylistDetail(id: id)
-        case let .album(album):
-            DesktopAlbumDetail(album: album)
-        case let .artist(artist):
-            DesktopArtistDetail(artist: artist)
-        case let .user(profile):
-            DesktopUserDetail(initialProfile: profile)
-        case let .chart(_, title, subtitle, tracks):
-            DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
+        Group {
+            switch route {
+            case let .cloudPlaylist(playlist):
+                DesktopCloudPlaylistDetail(playlist: playlist)
+            case let .localPlaylist(id):
+                DesktopPlaylistDetail(id: id)
+            case let .album(album):
+                DesktopAlbumDetail(album: album)
+            case let .artist(artist):
+                DesktopArtistDetail(artist: artist)
+            case let .user(profile):
+                DesktopUserDetail(initialProfile: profile)
+            case let .chart(_, title, subtitle, tracks):
+                DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -600,6 +608,8 @@ private struct DesktopOpenShareLinkSheet: View {
                     let raw = inputText
                     isResolving = true
                     Task {
+                        dismiss()
+                        try? await Task.sleep(for: .milliseconds(220))
                         await catalog.resolveAndOpenShareInput(
                             raw,
                             ui: model.ui,
@@ -608,7 +618,6 @@ private struct DesktopOpenShareLinkSheet: View {
                             listenTogether: model.listenTogether
                         )
                         isResolving = false
-                        dismiss()
                     }
                 } label: {
                     Text(tr(isResolving ? "正在解析…" : "立即打开"))
