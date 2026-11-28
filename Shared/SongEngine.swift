@@ -19,6 +19,7 @@ protocol SongEngine: AnyObject {
     var transportFailure: AudioStreamError? { get }
     var isReadyToPlay: Bool { get }
     var videoPlayer: AVPlayer? { get }
+    var videoAspectRatio: CGFloat? { get }
     func applyAudioEffect(_ effect: QishuiAudioEffect)
     func play()
     func pause()
@@ -71,6 +72,7 @@ final class TunedAudioSongEngine: SongEngine {
 
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
+    var videoAspectRatio: CGFloat? { nil }
 
     private init?(audioFile: AVAudioFile, initialEffect: QishuiAudioEffect) {
         let format = audioFile.processingFormat
@@ -277,6 +279,7 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     private let player: AVAudioPlayer
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
+    var videoAspectRatio: CGFloat? { nil }
 
     private init(player: AVAudioPlayer) {
         player.enableRate = true
@@ -337,6 +340,7 @@ private struct FileSongHandoff: @unchecked Sendable {
 final class AVPlayerSongEngine: SongEngine {
     private let avPlayer: AVPlayer
     private let hasVisualTrack: Bool
+    private let detectedVideoAspect: CGFloat?
     private let resolvedDuration: TimeInterval
     private var desiredRate: Float = 1.0
     private var endObserver: NSObjectProtocol?
@@ -346,9 +350,24 @@ final class AVPlayerSongEngine: SongEngine {
         hasVisualTrack ? avPlayer : nil
     }
 
-    private init(avPlayer: AVPlayer, item: AVPlayerItem, hasVisualTrack: Bool, resolvedDuration: TimeInterval) {
+    var videoAspectRatio: CGFloat? {
+        guard hasVisualTrack else { return nil }
+        if let ps = avPlayer.currentItem?.presentationSize, ps.width > 1, ps.height > 1 {
+            return min(max(ps.width / ps.height, 0.45), 2.6)
+        }
+        return detectedVideoAspect
+    }
+
+    private init(
+        avPlayer: AVPlayer,
+        item: AVPlayerItem,
+        hasVisualTrack: Bool,
+        detectedVideoAspect: CGFloat?,
+        resolvedDuration: TimeInterval
+    ) {
         self.avPlayer = avPlayer
         self.hasVisualTrack = hasVisualTrack
+        self.detectedVideoAspect = detectedVideoAspect
         self.resolvedDuration = resolvedDuration
         self.endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -369,6 +388,16 @@ final class AVPlayerSongEngine: SongEngine {
             guard isPlayable else { return nil }
             let cmDuration = try await asset.load(.duration)
             let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+            var aspect: CGFloat?
+            if let firstVT = videoTracks.first,
+               let (natSize, prefTransform) = try? await firstVT.load(.naturalSize, .preferredTransform) {
+                let transformed = natSize.applying(prefTransform)
+                let w = abs(transformed.width)
+                let h = abs(transformed.height)
+                if w > 1, h > 1 {
+                    aspect = min(max(w / h, 0.45), 2.6)
+                }
+            }
             let durSeconds = cmDuration.isNumeric ? max(0, CMTimeGetSeconds(cmDuration)) : 0
             let item = AVPlayerItem(asset: asset)
             item.audioTimePitchAlgorithm = .timeDomain
@@ -378,6 +407,7 @@ final class AVPlayerSongEngine: SongEngine {
                 avPlayer: player,
                 item: item,
                 hasVisualTrack: !videoTracks.isEmpty,
+                detectedVideoAspect: aspect,
                 resolvedDuration: durSeconds
             )
         } catch {

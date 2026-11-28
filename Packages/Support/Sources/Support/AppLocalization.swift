@@ -1364,6 +1364,8 @@ public enum QishuiL10n {
         "试听 30 秒副歌高潮": ("試聽 30 秒副歌高潮", "Preview 30s Chorus"),
         "停止副歌试听": ("停止副歌試聽", "Stop 30s Preview"),
         "音乐视频与 MV": ("音樂影片與 MV", "Music Videos & MVs"),
+        "切换为封面模式": ("切換為封面模式", "Switch to Cover Art"),
+        "切换为视频画面": ("切換為影片畫面", "Switch to Video"),
         "换一批视频": ("換一批影片", "Refresh Videos"),
         "已为你换一批音乐视频推荐": ("已為你換一批音樂影片推薦", "Refreshed music video picks"),
         "本周听歌": ("本週聽歌", "This Week"),

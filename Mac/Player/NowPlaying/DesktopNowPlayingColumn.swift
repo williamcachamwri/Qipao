@@ -8,14 +8,19 @@ import TelegramDesignSystem
 /// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qishui MV / Douyin `ugc_video` streams inside Now Playing and Stream Feed.
 struct DesktopInlineVideoSurface: NSViewRepresentable {
     let avPlayer: AVPlayer
+    var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeNSView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
+        view.playerLayer.videoGravity = videoGravity
         view.playerLayer.player = avPlayer
         return view
     }
 
     func updateNSView(_ nsView: PlayerLayerView, context: Context) {
+        if nsView.playerLayer.videoGravity != videoGravity {
+            nsView.playerLayer.videoGravity = videoGravity
+        }
         if nsView.playerLayer.player !== avPlayer {
             nsView.playerLayer.player = avPlayer
         }
@@ -27,7 +32,7 @@ struct DesktopInlineVideoSurface: NSViewRepresentable {
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
             wantsLayer = true
-            playerLayer.videoGravity = .resizeAspectFill
+            playerLayer.videoGravity = .resizeAspect
             playerLayer.backgroundColor = NSColor.black.cgColor
             layer = playerLayer
         }
@@ -54,32 +59,45 @@ struct DesktopNowPlayingArtwork: View {
         player.activeVideoPlayer != nil && player.prefersVideoDisplay
     }
 
+    private var videoAspect: CGFloat {
+        player.activeVideoAspectRatio ?? (16.0 / 9.0)
+    }
+
     var body: some View {
         Group {
             if showsVideo, let avPlayer = player.activeVideoPlayer {
-                DesktopInlineVideoSurface(avPlayer: avPlayer)
+                let targetWidth = pausedSize / Self.pausedArtworkScale
+                let fittedHeight = min(targetWidth, targetWidth / max(videoAspect, 0.56))
+                let fittedWidth = fittedHeight * videoAspect
+                DesktopInlineVideoSurface(avPlayer: avPlayer, videoGravity: .resizeAspect)
+                    .frame(width: min(fittedWidth, targetWidth), height: fittedHeight)
                     .clipShape(.rect(cornerRadius: 12, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                            .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
                     }
+                    .shadow(color: .black.opacity(0.36), radius: 22, y: 12)
                     .onTapGesture {
                         player.toggle()
                     }
-            } else if let track {
-                DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 11)
             } else {
-                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+                Group {
+                    if let track {
+                        DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 11)
+                    } else {
+                        Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .frame(width: pausedSize, height: pausedSize)
+                .scaleEffect(expansionScale * bounceScale)
+                .shadow(
+                    color: .black.opacity(isPlaying ? 0.34 : 0.18),
+                    radius: isPlaying ? 26 : 14,
+                    y: isPlaying ? 15 : 8
+                )
             }
         }
-        .aspectRatio(1, contentMode: .fit)
-        .frame(width: pausedSize, height: pausedSize)
-        .scaleEffect(showsVideo ? (1 / Self.pausedArtworkScale) : (expansionScale * bounceScale))
-        .shadow(
-            color: .black.opacity(isPlaying ? 0.34 : 0.18),
-            radius: isPlaying ? 26 : 14,
-            y: isPlaying ? 15 : 8
-        )
         .animation(reduceMotion ? nil : .smooth(duration: 0.48), value: isPlaying)
         .task(id: isPlaying) {
             await animateBounce(whenPlaying: isPlaying)
@@ -348,30 +366,18 @@ struct DesktopNowPlayingColumn: View {
             .frame(maxWidth: .infinity)
             .padding(.top, layout.artworkTopInset)
 
-            HStack(alignment: .bottom, spacing: 10 * elementScale) {
+            HStack(alignment: .bottom, spacing: 8 * elementScale) {
                 metadata(elementScale: elementScale)
 
                 Spacer(minLength: 6 * elementScale)
 
-                if player.activeVideoPlayer != nil {
-                    Button {
-                        player.prefersVideoDisplay.toggle()
-                    } label: {
-                        Text(player.prefersVideoDisplay ? tr("封面") : tr("视频"))
-                            .font(.system(size: 11 * elementScale, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .padding(.horizontal, 9 * elementScale)
-                            .frame(height: 28 * elementScale)
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .modifier(DesktopNowPlayingCircularGlass())
+                if player.activeVideoPlayer != nil || player.current?.isVideoMedia == true {
+                    videoDisplayToggleButton(elementScale: elementScale)
                 }
 
                 favouriteButton(elementScale: elementScale)
                 commentButton(elementScale: elementScale)
                 posterButton(elementScale: elementScale)
-                listenTogetherButton(elementScale: elementScale)
                 rowMenu(elementScale: elementScale)
             }
             .padding(.top, layout.metadataTopInset)
@@ -512,7 +518,25 @@ struct DesktopNowPlayingColumn: View {
         .modifier(DesktopNowPlayingCircularGlass())
     }
 
-    private func posterButton(elementScale: CGFloat) -> some View {
+    fileprivate func videoDisplayToggleButton(elementScale: CGFloat) -> some View {
+        let showingVideo = player.prefersVideoDisplay
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.08)) {
+                player.prefersVideoDisplay.toggle()
+            }
+        } label: {
+            Image(systemName: showingVideo ? "photo" : "play.rectangle.fill")
+                .font(.system(size: 12.5 * elementScale, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28 * elementScale, height: 28 * elementScale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+        .help(tr(showingVideo ? "切换为封面模式" : "切换为视频画面"))
+    }
+
+    fileprivate func posterButton(elementScale: CGFloat) -> some View {
         Button {
             if let track = player.current {
                 model.ui.openLyricPoster(for: track)
@@ -554,6 +578,19 @@ struct DesktopNowPlayingColumn: View {
     }
 
     private func rowMenu(elementScale: CGFloat) -> some View {
+        DesktopNowPlayingOverflowMenu(elementScale: elementScale, showsListenTogether: $showsListenTogether)
+    }
+}
+
+struct DesktopNowPlayingOverflowMenu: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+
+    let elementScale: CGFloat
+    @Binding var showsListenTogether: Bool
+
+    var body: some View {
         Menu {
             if let track = player.current {
                 Section(tr("汽水音效")) {
@@ -694,6 +731,14 @@ struct DesktopNowPlayingColumn: View {
         .tint(.white)
         .foregroundStyle(.white)
         .modifier(DesktopNowPlayingCircularGlass())
+        .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
+            DesktopListenTogetherPopover()
+                .environment(model)
+                .environmentObject(player)
+                .environmentObject(model.session)
+                .environmentObject(model.catalog)
+                .environmentObject(library)
+        }
     }
 }
 
@@ -764,5 +809,246 @@ struct DesktopNowPlayingControls: View {
         .frame(width: prominentWidth)
         .buttonStyle(.plain)
         .foregroundStyle(.white)
+    }
+}
+
+/// Centered, true-aspect-ratio Cinema Stage for Qishui MVs & Douyin Music Videos (`16:9`, `21:9`, `4:3`, or `9:16` vertical).
+/// Replaces the 2-column lyrics split when playing a video so there is no empty "No Lyrics Available" pane on the right.
+struct DesktopNowPlayingVideoCinemaView: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var catalog: QishuiCatalogController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let viewport: CGSize
+    let layout: DesktopNowPlayingLayout
+    let tint: Color
+    let isActive: Bool
+    @Binding var activePage: DesktopInspector
+
+    @State private var showsListenTogether = false
+
+    private var videoAspect: CGFloat {
+        min(max(player.activeVideoAspectRatio ?? (16.0 / 9.0), 0.45), 2.6)
+    }
+
+    private var fittedVideoSize: CGSize {
+        let scale = layout.elementScale
+        let maxW = max(viewport.width - 112, 320)
+        let maxH = max(viewport.height - layout.chromeHeight - (188 * scale), 180)
+        if maxW / maxH > videoAspect {
+            let h = maxH
+            return CGSize(width: h * videoAspect, height: h)
+        } else {
+            let w = maxW
+            return CGSize(width: w, height: w / videoAspect)
+        }
+    }
+
+    private var activeCommentCount: Int {
+        guard let id = player.current?.uniqueId else { return 0 }
+        return catalog.commentCountCache[id] ?? 0
+    }
+
+    var body: some View {
+        let scale = layout.elementScale
+        let vSize = fittedVideoSize
+        let deckWidth = min(max(vSize.width, 440 * scale), 680 * scale)
+
+        VStack(spacing: 0) {
+            Spacer(minLength: 10 * scale)
+
+            // True-Aspect-Ratio Video Surface (Zero Cropping)
+            ZStack {
+                Color.black
+
+                if let avPlayer = player.activeVideoPlayer {
+                    DesktopInlineVideoSurface(avPlayer: avPlayer, videoGravity: .resizeAspect)
+                } else if let track = player.current {
+                    DesktopArtworkView(track: track, side: max(vSize.width, vSize.height), cornerRadius: 0)
+                        .opacity(0.75)
+
+                    if player.isFetchingFile {
+                        ProgressView()
+                            .controlSize(.regular)
+                            .tint(.white)
+                    }
+                }
+            }
+            .frame(width: vSize.width, height: vSize.height)
+            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.6)
+            }
+            .shadow(color: .black.opacity(0.48), radius: 30, y: 16)
+            .contentShape(.rect(cornerRadius: 14))
+            .onTapGesture {
+                player.toggle()
+            }
+
+            Spacer(minLength: 16 * scale)
+
+            // Centered Cinema Control Deck
+            VStack(spacing: 0) {
+                HStack(alignment: .bottom, spacing: 10 * scale) {
+                    VStack(alignment: .leading, spacing: 4 * scale) {
+                        HStack(spacing: 6 * scale) {
+                            Text(player.current?.displayTitle ?? tr("暂未播放"))
+                                .font(.system(size: 17.5 * scale, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+
+                            if let mt = player.current?.qishuiMediaType, (mt == "mv" || mt == "ugc_video") {
+                                Text(mt == "mv" ? "MV" : tr("视频"))
+                                    .font(.system(size: 9.5 * scale, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.86))
+                                    .padding(.horizontal, 5.5)
+                                    .padding(.vertical, 1.5)
+                                    .background(.white.opacity(0.14), in: .rect(cornerRadius: 4, style: .continuous))
+                            }
+
+                            if player.current?.isVIPTrack == true {
+                                QishuiTrackVIPBadge()
+                            }
+                        }
+
+                        if let qTrack = player.current as? QishuiTrack,
+                           let firstArtist = qTrack.artists?.first,
+                           !firstArtist.id.isEmpty {
+                            Button {
+                                withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                    model.ui.isNowPlayingPresented = false
+                                }
+                                model.ui.navigate(to: .artist(firstArtist))
+                            } label: {
+                                Text(player.current?.displayPerformer ?? "")
+                                    .font(.system(size: 13.5 * scale, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.66))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text(player.current?.displayPerformer ?? "")
+                                .font(.system(size: 13.5 * scale, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 12 * scale)
+
+                    // Switch to Square Cover + Lyrics Split if desired
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.08)) {
+                            player.prefersVideoDisplay = false
+                        }
+                    } label: {
+                        Image(systemName: "photo")
+                            .font(.system(size: 12.5 * scale, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28 * scale, height: 28 * scale)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(DesktopNowPlayingCircularGlass())
+                    .help(tr("切换为封面模式"))
+
+                    cinemaFavouriteButton(scale: scale)
+                    cinemaCommentButton(scale: scale)
+                    cinemaListenTogetherButton(scale: scale)
+                    DesktopNowPlayingOverflowMenu(elementScale: scale, showsListenTogether: $showsListenTogether)
+                }
+
+                DesktopNowPlayingProgress(tint: tint, isActive: isActive, scale: scale)
+                    .padding(.top, 14 * scale)
+
+                DesktopNowPlayingControls(
+                    prominentWidth: min(deckWidth, 360 * scale),
+                    prominentScale: scale
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14 * scale)
+            }
+            .frame(width: deckWidth)
+
+            Spacer(minLength: 20 * scale)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.06), value: videoAspect)
+    }
+
+    private func cinemaFavouriteButton(scale: CGFloat) -> some View {
+        let kept = player.current.map { library.isFavorite($0.uniqueId) } == true
+        return Button {
+            guard let track = player.current else { return }
+            library.toggleFavorite(track)
+        } label: {
+            Image(systemName: kept ? "heart.fill" : "heart")
+                .font(.system(size: 13 * scale, weight: .semibold))
+                .foregroundStyle(kept ? MusicTint.accent : .white)
+                .frame(width: 28 * scale, height: 28 * scale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+    }
+
+    private func cinemaCommentButton(scale: CGFloat) -> some View {
+        let count = activeCommentCount
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                activePage = .comments
+            }
+        } label: {
+            if count > 0 {
+                HStack(spacing: 4.5 * scale) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 12.5 * scale, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text("\(count)")
+                        .font(.system(size: 11.5 * scale, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .padding(.horizontal, 9.5 * scale)
+                .frame(height: 28 * scale)
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
+            } else {
+                Image(systemName: "bubble.left")
+                    .font(.system(size: 13 * scale, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28 * scale, height: 28 * scale)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+        }
+        .buttonStyle(.plain)
+        .help(tr("查看评论"))
+    }
+
+    private func cinemaListenTogetherButton(scale: CGFloat) -> some View {
+        let active = model.listenTogether.isActive
+        return Button {
+            showsListenTogether.toggle()
+        } label: {
+            Image(systemName: active ? "person.2.wave.2.fill" : "person.2.wave.2")
+                .font(.system(size: 12 * scale, weight: .semibold))
+                .foregroundStyle(active ? MusicTint.accent : .white)
+                .frame(width: 28 * scale, height: 28 * scale)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .modifier(DesktopNowPlayingCircularGlass())
+        .help(tr("一起听"))
+        .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
+            DesktopListenTogetherPopover()
+                .environment(model)
+                .environmentObject(player)
+                .environmentObject(model.session)
+                .environmentObject(catalog)
+                .environmentObject(library)
+        }
     }
 }

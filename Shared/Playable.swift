@@ -35,6 +35,8 @@ protocol Playable {
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? { get }
     /// High-resolution (`1200px`) cover URL for full-screen Lightbox inspection & saving.
     var highResCoverURL: URL? { get }
+    /// Natural video width/height aspect ratio (`W / H`) when known from Qishui video metadata.
+    var metadataVideoAspect: CGFloat? { get }
 }
 
 extension StoreTrack: Playable {
@@ -59,6 +61,20 @@ extension StoreTrack: Playable {
             .replacingOccurrences(of: "600x600", with: "1200x1200")
             .replacingOccurrences(of: "320x320", with: "1200x1200")
         return URL(string: upgraded) ?? URL(string: raw)
+    }
+
+    var metadataVideoAspect: CGFloat? {
+        guard let range = mimeType.range(of: "vaspect=") else { return nil }
+        let tail = String(mimeType[range.upperBound...])
+        let token = tail.split(separator: ";").first.map(String.init) ?? ""
+        let parts = token.split(separator: ",")
+        guard parts.count == 2,
+              let w = Double(parts[0]),
+              let h = Double(parts[1]),
+              w > 1, h > 1 else {
+            return nil
+        }
+        return CGFloat(min(max(w / h, 0.45), 2.6))
     }
 
     var qishuiMediaType: String {
@@ -127,6 +143,10 @@ extension QishuiTrack: Playable {
     var isOriginalTrack: Bool { isOriginalSong }
     var qishuiMediaType: String { effectiveMediaType }
     var highResCoverURL: URL? { coverURL(sidePixels: 1200) }
+    var metadataVideoAspect: CGFloat? {
+        guard let w = videoWidth, let h = videoHeight, w > 1, h > 1 else { return nil }
+        return CGFloat(min(max(Double(w) / Double(h), 0.45), 2.6))
+    }
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? {
         guard let s = chorus?.startTimeMs, let d = chorus?.durationMs, s >= 0, d > 1_000 else {
             return nil

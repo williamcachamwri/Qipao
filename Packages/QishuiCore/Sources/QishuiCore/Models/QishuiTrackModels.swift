@@ -80,6 +80,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var nodes: [QishuiVideoNode]?
     public var bitRates: [QishuiBitRateDescriptor]?
     public var labelInfo: QishuiTrackLabelInfo?
+    public var videoWidth: Int?
+    public var videoHeight: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -98,6 +100,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         case nodes
         case bitRates = "bit_rates"
         case labelInfo = "label_info"
+        case videoWidth = "width"
+        case videoHeight = "height"
     }
 
     public init(
@@ -116,7 +120,9 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         preview: QishuiChorus? = nil,
         nodes: [QishuiVideoNode]? = nil,
         bitRates: [QishuiBitRateDescriptor]? = nil,
-        labelInfo: QishuiTrackLabelInfo? = nil
+        labelInfo: QishuiTrackLabelInfo? = nil,
+        videoWidth: Int? = nil,
+        videoHeight: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -139,6 +145,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         )
         self.bitRates = bitRates
         self.labelInfo = labelInfo
+        self.videoWidth = videoWidth
+        self.videoHeight = videoHeight
     }
 
     public init(from decoder: Decoder) throws {
@@ -168,6 +176,8 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         )
         self.bitRates = try? c.decodeIfPresent([QishuiBitRateDescriptor].self, forKey: .bitRates)
         self.labelInfo = try? c.decodeIfPresent(QishuiTrackLabelInfo.self, forKey: .labelInfo)
+        self.videoWidth = QishuiFlexibleDecode.int(from: c, forKey: .videoWidth)
+        self.videoHeight = QishuiFlexibleDecode.int(from: c, forKey: .videoHeight)
     }
 
     /// Resolves Qishui's chorus highlight segment across `chorus` (`{"start": 60480, "duration": 0}`),
@@ -262,6 +272,9 @@ public struct QishuiTrack: Codable, Equatable, Hashable, Identifiable, Sendable 
         }
         if isOriginalSong {
             encodedMime += ";orig=1"
+        }
+        if let w = videoWidth, let h = videoHeight, w > 0, h > 0 {
+            encodedMime += ";vaspect=\(w),\(h)"
         }
         let ext = isVideoEntity ? "mp4" : "m4a"
         return StoreTrack(
@@ -431,7 +444,9 @@ public struct QishuiVideo: Codable, Equatable, Hashable, Identifiable, Sendable 
             chorus: videoChorus,
             nodes: nodes,
             bitRates: nil,
-            labelInfo: labelInfo
+            labelInfo: labelInfo,
+            videoWidth: width,
+            videoHeight: height
         )
     }
 }

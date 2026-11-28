@@ -58,29 +58,52 @@ struct DesktopNowPlayingWindow: View {
         }
     }
 
+    private var isVideoMediaActive: Bool {
+        (player.activeVideoPlayer != nil || player.current?.isVideoMedia == true) && player.prefersVideoDisplay
+    }
+
+    private var isCenteredVideoCinema: Bool {
+        isVideoMediaActive && page == .lyrics
+    }
+
     private func content(in proxy: GeometryProxy, layout: DesktopNowPlayingLayout) -> some View {
         let panelWidth = max(proxy.size.width - layout.panelLeading - layout.trailing, 1)
 
         return ZStack(alignment: .topLeading) {
-            DesktopNowPlayingColumn(
-                layout: layout,
-                tint: .white,
-                isActive: isActive,
-                activePage: $page
-            )
-            .frame(width: layout.playerWidth, height: layout.contentHeight, alignment: .top)
-            .onHover { isOverLeftPlayerColumn = $0 }
-            .offset(x: layout.leading, y: layout.chromeHeight)
+            if isCenteredVideoCinema {
+                DesktopNowPlayingVideoCinemaView(
+                    viewport: proxy.size,
+                    layout: layout,
+                    tint: .white,
+                    isActive: isActive,
+                    activePage: $page
+                )
+                .frame(width: proxy.size.width, height: layout.contentHeight)
+                .offset(x: 0, y: layout.chromeHeight)
+                .onHover { isOverLeftPlayerColumn = $0 }
+                .transition(.opacity)
+            } else {
+                DesktopNowPlayingColumn(
+                    layout: layout,
+                    tint: .white,
+                    isActive: isActive,
+                    activePage: $page
+                )
+                .frame(width: layout.playerWidth, height: layout.contentHeight, alignment: .top)
+                .onHover { isOverLeftPlayerColumn = $0 }
+                .offset(x: layout.leading, y: layout.chromeHeight)
 
-            panel(width: panelWidth, layout: layout)
-                .frame(width: panelWidth, height: layout.contentHeight, alignment: .top)
-                .offset(x: layout.panelLeading, y: layout.chromeHeight)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: page)
+                panel(width: panelWidth, layout: layout)
+                    .frame(width: panelWidth, height: layout.contentHeight, alignment: .top)
+                    .offset(x: layout.panelLeading, y: layout.chromeHeight)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: page)
+            }
 
             pageSwitcher
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.06), value: isCenteredVideoCinema)
     }
 
     private func panel(width: CGFloat, layout: DesktopNowPlayingLayout) -> some View {
@@ -111,7 +134,7 @@ struct DesktopNowPlayingWindow: View {
                 .frame(width: 108, height: 36)
 
             HStack(spacing: -18) {
-                switchButton(.lyrics, systemImage: "text.quote")
+                switchButton(.lyrics, systemImage: isVideoMediaActive ? "play.rectangle" : "text.quote")
                 switchButton(.comments, systemImage: "bubble.left.and.bubble.right")
                 switchButton(.queue, systemImage: "list.bullet")
             }

@@ -132,6 +132,7 @@ final class Player: ObservableObject {
     @Published private(set) var activeStreamBytes: Int64 = 0
     @Published private(set) var availableQualities: [QishuiAudioQuality] = QishuiAudioQuality.allCases
     @Published private(set) var activeVideoPlayer: AVPlayer?
+    @Published private(set) var activeVideoAspectRatio: CGFloat?
     @Published var prefersVideoDisplay = true
 
     /// Pitch-preserving playback rate (`0.75x` – `2.0x` via `AVAudioUnitTimePitch`).
@@ -664,6 +665,7 @@ final class Player: ObservableObject {
         engine?.stop()
         engine = nil
         activeVideoPlayer = nil
+        activeVideoAspectRatio = nil
         activeChorus = nil
         current = nil
         queue = []
@@ -702,6 +704,7 @@ final class Player: ObservableObject {
         engine?.stop()
         engine = nil
         activeVideoPlayer = nil
+        activeVideoAspectRatio = track.metadataVideoAspect ?? (track.isVideoMedia ? (16.0 / 9.0) : nil)
         activeChorus = track.chorusSegment
 
         current = track
@@ -775,6 +778,9 @@ final class Player: ObservableObject {
                 )
                 var resolvedInitialPosition = initialPosition
                 if let updatedTrack = resolved.trackMetadata {
+                    if let updatedAspect = updatedTrack.metadataVideoAspect {
+                        self.activeVideoAspectRatio = updatedAspect
+                    }
                     if let updatedChorus = updatedTrack.chorusSegment {
                         self.activeChorus = updatedChorus
                         if self.auditionTrackID == targetID {
@@ -893,6 +899,11 @@ final class Player: ObservableObject {
 
         engine = loaded
         activeVideoPlayer = loaded.videoPlayer
+        if let exactAspect = loaded.videoAspectRatio {
+            activeVideoAspectRatio = exactAspect
+        } else if loaded.videoPlayer == nil {
+            activeVideoAspectRatio = nil
+        }
 
         if autoPlay {
             heldOutputDevice = OutputDeviceMonitor.current()
