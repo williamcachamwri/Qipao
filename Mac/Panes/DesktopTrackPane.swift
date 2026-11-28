@@ -8,7 +8,6 @@ struct DesktopTrackPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var artwork: CoverArtwork
 
     let title: String
     var subtitle: String?
@@ -113,7 +112,7 @@ struct DesktopTrackPane: View {
             Button("取消", role: .cancel) {}
         }
         .task(id: Array(tracks.prefix(Self.coverWarm).map(\.uniqueId))) {
-            artwork.prefetch(Array(tracks.prefix(Self.coverWarm)), side: Self.rowArtworkSide)
+            CoverArtwork.shared.prefetch(Array(tracks.prefix(Self.coverWarm)), side: Self.rowArtworkSide)
         }
     }
 

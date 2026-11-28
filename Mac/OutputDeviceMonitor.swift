@@ -7,42 +7,91 @@ struct AudioOutputDeviceItem: Identifiable, Equatable, Sendable {
     let isCurrentDefault: Bool
 }
 
-/// CoreAudio output device monitor and live output route switcher.
+/// CoreAudio output device monitor and live output route switcher with event-driven in-memory caching
+/// so SwiftUI `Menu` / `Popover` evaluation performs zero `AudioObjectGetPropertyData` IPC calls.
 @MainActor
 enum OutputDeviceMonitor {
+    private static var isListening = false
+    private static var cachedDeviceIDs: [AudioDeviceID] = []
+    private static var cachedDefaultID: AudioDeviceID?
+    private static var cachedOutputDevices: [AudioOutputDeviceItem] = []
+
+    private static func ensureInitialized() {
+        guard !isListening else { return }
+        isListening = true
+        reloadCache()
+
+        var devicesAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var defaultAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &devicesAddr,
+            DispatchQueue.main
+        ) { _, _ in
+            MainActor.assumeIsolated {
+                reloadCache()
+            }
+        }
+
+        AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &defaultAddr,
+            DispatchQueue.main
+        ) { _, _ in
+            MainActor.assumeIsolated {
+                reloadCache()
+            }
+        }
+    }
+
+    private static func reloadCache() {
+        let ids = queryDevices()
+        let cur = queryCurrentDefault()
+        cachedDeviceIDs = ids
+        cachedDefaultID = cur
+
+        var out: [AudioOutputDeviceItem] = []
+        out.reserveCapacity(ids.count)
+        for devID in ids where hasOutputChannels(devID) {
+            guard let name = deviceName(devID), !name.isEmpty else { continue }
+            out.append(AudioOutputDeviceItem(id: devID, name: name, isCurrentDefault: devID == cur))
+        }
+        cachedOutputDevices = out
+    }
+
     /// Whether `device` is still one of the machine's audio devices.
     static func isPresent(_ device: AudioDeviceID) -> Bool {
-        devices().contains(device)
+        ensureInitialized()
+        return cachedDeviceIDs.contains(device)
     }
 
     /// The device sound is going to right now.
     static func current() -> AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        var id = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
-                                         &address, 0, nil, &size, &id) == noErr, id != 0 else {
-            return nil
-        }
-        return id
+        ensureInitialized()
+        return cachedDefaultID
     }
 
     static func currentDeviceName() -> String {
-        guard let cur = current() else { return "系统默认输出" }
+        ensureInitialized()
+        if let hit = cachedOutputDevices.first(where: \.isCurrentDefault) {
+            return hit.name
+        }
+        guard let cur = cachedDefaultID else { return "系统默认输出" }
         return deviceName(cur) ?? "系统默认输出"
     }
 
     static func availableOutputDevices() -> [AudioOutputDeviceItem] {
-        let currentID = current()
-        var out: [AudioOutputDeviceItem] = []
-        for devID in devices() where hasOutputChannels(devID) {
-            guard let name = deviceName(devID), !name.isEmpty else { continue }
-            out.append(AudioOutputDeviceItem(id: devID, name: name, isCurrentDefault: devID == currentID))
-        }
-        return out
+        ensureInitialized()
+        return cachedOutputDevices
     }
 
     @discardableResult
@@ -54,7 +103,7 @@ enum OutputDeviceMonitor {
             mElement: kAudioObjectPropertyElementMain
         )
         let size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        return AudioObjectSetPropertyData(
+        let ok = AudioObjectSetPropertyData(
             AudioObjectID(kAudioObjectSystemObject),
             &address,
             0,
@@ -62,6 +111,10 @@ enum OutputDeviceMonitor {
             size,
             &target
         ) == noErr
+        if ok {
+            reloadCache()
+        }
+        return ok
     }
 
     private static func hasOutputChannels(_ deviceID: AudioDeviceID) -> Bool {
@@ -103,7 +156,22 @@ enum OutputDeviceMonitor {
         return unwrapped as String
     }
 
-    private static func devices() -> [AudioDeviceID] {
+    private static func queryCurrentDefault() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
+                                         &address, 0, nil, &size, &id) == noErr, id != 0 else {
+            return nil
+        }
+        return id
+    }
+
+    private static func queryDevices() -> [AudioDeviceID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,

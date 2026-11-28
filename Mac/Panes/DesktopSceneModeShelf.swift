@@ -179,7 +179,6 @@ private struct DesktopAdaptiveGridLayout: Layout {
 /// Faithful native translation of Qishui's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24x24` official PNG icon,
 /// inverted contrast state on active/hover, and live animated 3-bar equalizer).
 struct QishuiFeedModePill: View {
-    @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
@@ -189,14 +188,13 @@ struct QishuiFeedModePill: View {
     let action: () -> Void
 
     @State private var isHovered = false
+    @State private var remoteIconImage: NSImage?
 
     private var isInverted: Bool {
         isActive || isHovered
     }
 
     var body: some View {
-        let _ = artwork.revision
-
         Button(action: action) {
             HStack(spacing: 10) {
                 leadingIconView
@@ -229,7 +227,7 @@ struct QishuiFeedModePill: View {
         }
         .task(id: mode.iconURL?.absoluteString ?? mode.id) {
             if let url = mode.iconURL {
-                await artwork.load(url: url, side: 48)
+                remoteIconImage = await CoverArtwork.shared.load(url: url, side: 48)
             }
         }
     }
@@ -274,8 +272,11 @@ struct QishuiFeedModePill: View {
            let cached = QishuiEmbeddedModeIconCache.image(forKey: mode.id, base64: b64) {
             return cached
         }
+        if let remoteIconImage {
+            return remoteIconImage
+        }
         if let url = mode.iconURL {
-            return artwork.image(forURL: url, side: 48)
+            return CoverArtwork.shared.cachedImage(forURL: url, side: 48)
         }
         return nil
     }

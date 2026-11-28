@@ -235,16 +235,30 @@ struct DesktopNowPlayingProgress: View {
     }
 
     private var progressSlider: some View {
-        ZStack {
-            GeometryReader { geometry in
-                progressTrack(width: geometry.size.width)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            }
-            .allowsHitTesting(false)
-
-            hiddenInteractionSlider
-                .opacity(0.001)
-                .allowsHitTesting(true)
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            progressTrack(width: width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            if scrubbedProgress == nil {
+                                setTrackExpanded(true)
+                            }
+                            let fraction = min(max(value.location.x / width, 0), 1)
+                            let target = Double(fraction) * maximumProgress
+                            scrubbedProgress = target
+                            player.seek(to: target)
+                        }
+                        .onEnded { value in
+                            let fraction = min(max(value.location.x / width, 0), 1)
+                            let target = Double(fraction) * maximumProgress
+                            player.seek(to: target)
+                            scrubbedProgress = nil
+                            setTrackExpanded(false)
+                        }
+                )
         }
         .frame(height: Self.expandedTrackHeight * contentScale)
         .contentShape(.rect)
@@ -269,29 +283,6 @@ struct DesktopNowPlayingProgress: View {
         }
         .clipShape(.capsule)
         .frame(width: width, height: trackHeight)
-    }
-
-    @ViewBuilder private var hiddenInteractionSlider: some View {
-        if #available(macOS 26.0, *) {
-            interactionSlider.sliderThumbVisibility(.hidden)
-        } else {
-            interactionSlider
-        }
-    }
-
-    private var interactionSlider: some View {
-        Slider(
-            value: Binding(
-                get: { displayedProgress },
-                set: { value in
-                    scrubbedProgress = value
-                    player.seek(to: value)
-                }
-            ),
-            in: 0...maximumProgress,
-            onEditingChanged: setScrubbing
-        )
-        .controlSize(.large)
     }
 
     private var displayedProgress: TimeInterval {

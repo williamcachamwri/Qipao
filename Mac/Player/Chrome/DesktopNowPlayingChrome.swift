@@ -105,7 +105,6 @@ private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {
 /// up to 1.35 and blurred to nothing, a 0.10 veil over it, and a top-to-bottom gradient whose three
 /// stops exist so white text is readable at the bottom of a bright album.
 struct DesktopNowPlayingBackdrop: View {
-    @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let track: (any Playable)?
@@ -121,8 +120,8 @@ struct DesktopNowPlayingBackdrop: View {
 
     private var liveSourceImage: DoniImage? {
         guard let track else { return nil }
-        return artwork.cachedImage(for: track, side: 300)
-            ?? artwork.largest(for: track)
+        return CoverArtwork.shared.cachedImage(for: track, side: 300)
+            ?? CoverArtwork.shared.largest(for: track)
     }
 
     var body: some View {
@@ -171,7 +170,7 @@ struct DesktopNowPlayingBackdrop: View {
         if let existing = liveSourceImage {
             source = existing
         } else {
-            source = await artwork.load(track: track, side: 300)
+            source = await CoverArtwork.shared.load(track: track, side: 300)
         }
         guard let source, !Task.isCancelled else { return }
         if let baked = await DesktopNowPlayingBackdropCache.shared.prebake(image: source, key: key),

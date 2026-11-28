@@ -7,7 +7,6 @@ struct DesktopNowPlayingWindow: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: QishuiCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var artwork: CoverArtwork
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let isActive: Bool
@@ -47,7 +46,7 @@ struct DesktopNowPlayingWindow: View {
         }
         .task(id: player.current?.uniqueId) {
             guard let track = player.current else { return }
-            await artwork.load(track: track, side: MusicArtworkMetrics.heroSide)
+            await CoverArtwork.shared.load(track: track, side: MusicArtworkMetrics.heroSide)
             await catalog.prefetchCommentCount(for: track.uniqueId)
             await prefetchMoreStreamIfNeeded(currentID: track.uniqueId)
         }

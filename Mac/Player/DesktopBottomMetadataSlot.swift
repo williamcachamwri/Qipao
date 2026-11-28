@@ -12,19 +12,27 @@ struct DesktopBottomSeekBar: View {
     @EnvironmentObject private var player: Player
     let isExpanded: Bool
     let isPressed: Bool
+    let isVisible: Bool
 
     var body: some View {
-        ZStack {
-            GeometryReader { geometry in
-                progressTrack(width: geometry.size.width)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            }
-            .allowsHitTesting(false)
-
-            hiddenInteractionSlider
-                .opacity(0.001)
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            progressTrack(width: width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard isExpanded else { return }
+                            let fraction = min(max(value.location.x / width, 0), 1)
+                            player.seek(to: Double(fraction) * max(player.duration, 0))
+                        }
+                )
         }
+        .allowsHitTesting(isExpanded)
         .frame(maxWidth: .infinity)
+        .accessibilityElement()
+        .accessibilityLabel("播放进度")
     }
 
     private func progressTrack(width: CGFloat) -> some View {
@@ -52,27 +60,8 @@ struct DesktopBottomSeekBar: View {
         )
     }
 
-    @ViewBuilder private var hiddenInteractionSlider: some View {
-        if #available(macOS 26.0, *) {
-            interactionSlider.sliderThumbVisibility(.hidden)
-        } else {
-            interactionSlider
-        }
-    }
-
-    private var interactionSlider: some View {
-        Slider(
-            value: Binding(
-                get: { min(player.clock.elapsed, max(player.duration, 0)) },
-                set: { player.seek(to: $0) }
-            ),
-            in: 0...max(player.duration, 1)
-        )
-        .controlSize(.large)
-        .accessibilityLabel("播放进度")
-    }
-
     private var progressFraction: CGFloat {
+        guard isVisible else { return 0 }
         let duration = max(player.duration, 0)
         guard duration > 0 else { return 0 }
         return CGFloat(min(max(player.clock.elapsed / duration, 0), 1))
@@ -241,7 +230,11 @@ struct DesktopBottomMetadataSlot: View {
                 .transition(.blurReplace.combined(with: .scale(0.94, anchor: .bottom)))
             }
 
-            DesktopBottomSeekBar(isExpanded: isProgressExpanded, isPressed: isProgressPressed)
+            DesktopBottomSeekBar(
+                isExpanded: isProgressExpanded,
+                isPressed: isProgressPressed,
+                isVisible: !model.ui.isNowPlayingPresented
+            )
                 .frame(height: DesktopBottomProgressMetrics.interactionStripHeight)
                 .contentShape(.rect)
         }
