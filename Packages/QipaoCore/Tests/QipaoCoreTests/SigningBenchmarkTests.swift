@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import QipaoNativeBridge
-import Synchronization
 import Testing
 @testable import QipaoCore
 
@@ -150,23 +149,27 @@ struct SigningBenchmarkTests {
         // 4. 并发吞吐（桥接层全局互斥：预期吞吐接近单线程上限，验证无竞争崩溃）
         for workers in [1, 4, 8, 16] {
             let perWorker = 1_000
-            let concurrentFailures = Mutex(0)
             let cpu0 = Self.cpuTimeNanos()
             let t0 = Self.now()
-            await withTaskGroup(of: Void.self) { group in
+            let concurrentFailures = await withTaskGroup(of: Int.self) { group in
                 for w in 0..<workers {
                     group.addTask {
+                        var workerFailures = 0
                         for i in 0..<perWorker {
                             do { _ = try await provider.sign(Self.request(w * perWorker + i)) }
-                            catch { concurrentFailures.withLock { $0 += 1 } }
+                            catch { workerFailures += 1 }
                         }
+                        return workerFailures
                     }
                 }
+                var sum = 0
+                for await count in group { sum += count }
+                return sum
             }
             let elapsed = Self.now() - t0
             let cpu = Self.cpuTimeNanos() - cpu0
             let total = workers * perWorker
-            failures += concurrentFailures.withLock { $0 }
+            failures += concurrentFailures
             report["concurrent_\(workers)_workers"] = [
                 "ops": total,
                 "ops_per_sec": Double(total) / (Double(elapsed) / 1_000_000_000.0),
@@ -242,14 +245,17 @@ struct SigningBenchmarkTests {
 }
 
 /// 记录每次签名耗时的包装后端（只记录耗时，不记录签名内容）。
-private final class TimingSignatureProvider: QipaoSignatureProvider, Sendable {
+private final class TimingSignatureProvider: QipaoSignatureProvider, @unchecked Sendable {
     private let inner: any QipaoSignatureProvider
-    private let store = Mutex<[UInt64]>([])
+    private let lock = NSLock()
+    private var recorded: [UInt64] = []
 
     init(inner: any QipaoSignatureProvider) { self.inner = inner }
 
     var backendID: String { inner.backendID }
-    var samples: [UInt64] { store.withLock { $0 } }
+    var samples: [UInt64] {
+        lock.withLock { recorded }
+    }
 
     func prepare(deviceID: String) throws(QipaoSignatureError) {
         try inner.prepare(deviceID: deviceID)
@@ -259,7 +265,7 @@ private final class TimingSignatureProvider: QipaoSignatureProvider, Sendable {
         let t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         defer {
             let dt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0
-            store.withLock { $0.append(dt) }
+            lock.withLock { recorded.append(dt) }
         }
         return try await inner.sign(request)
     }
