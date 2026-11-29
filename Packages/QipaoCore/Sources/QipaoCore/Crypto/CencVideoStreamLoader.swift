@@ -15,7 +15,7 @@ public final class QipaoCencVideoStreamLoader: NSObject, AVAssetResourceLoaderDe
     private let candidateURLs: [URL]
     private let keyBytes: Data?
     private let worker = StreamCoreActor()
-    public let delegateQueue = DispatchQueue(label: "local.qipao.cenc-video-loader", qos: .userInitiated)
+    public let delegateQueue = DispatchQueue(label: "local.qipao.cenc-video-loader", qos: .utility)
 
     public init(candidateURLs: [URL], keyBytes: Data?) {
         self.candidateURLs = candidateURLs
@@ -91,7 +91,7 @@ private actor StreamCoreActor {
     struct EncryptedSample: Sendable {
         let startOffset: Int64
         let byteLength: Int
-        let iv16: [UInt8]
+        let iv16: (UInt64, UInt64)
         let subsamples: [SubsampleRun]?
     }
 
@@ -101,6 +101,7 @@ private actor StreamCoreActor {
         let patchedMoovOffset: Int64
         let patchedMoovData: Data?
         let sortedEncryptedSamples: [EncryptedSample]
+        let keyBytes: Data?
     }
 
     private let session: URLSession = {
@@ -117,6 +118,7 @@ private actor StreamCoreActor {
     private var blockCache: [Int64: Data] = [:]
     private var blockOrder: [Int64] = []
     private var blockTasks: [Int64: Task<Data, Error>] = [:]
+    private var cachedKeystream: AesCtrCryptor.KeystreamContext?
 
     func register(_ box: RequestBox) {
         openRequests[box.id] = box
@@ -176,8 +178,7 @@ private actor StreamCoreActor {
                 let slice = try await readDecryptedRange(
                     start: cursor,
                     end: sliceEnd,
-                    meta: meta,
-                    keyBytes: keyBytes
+                    meta: meta
                 )
                 guard !box.isCancelled else { return }
                 dataReq.respond(with: slice)
@@ -237,17 +238,21 @@ private actor StreamCoreActor {
             throw lastErr
         }
 
-        // Seed block 0 into our LRU cache so we never re-fetch the first 1 MiB!
-        cacheBlock(index: 0, data: headData)
-
         guard let keyBytes, keyBytes.count == 16 else {
-            return ParsedContainerMetadata(
+            let unencryptedMeta = ParsedContainerMetadata(
                 totalLength: totalLength,
                 activeURL: activeURL,
                 patchedMoovOffset: 0,
                 patchedMoovData: nil,
-                sortedEncryptedSamples: []
+                sortedEncryptedSamples: [],
+                keyBytes: nil
             )
+            cacheBlock(index: 0, data: headData)
+            return unencryptedMeta
+        }
+
+        if cachedKeystream == nil {
+            cachedKeystream = try? AesCtrCryptor.KeystreamContext(key: keyBytes)
         }
 
         // Locate top-level `moov` box
@@ -258,23 +263,31 @@ private actor StreamCoreActor {
         )
 
         guard let (moovOffset, rawMoovBytes) = moovLocation else {
-            return ParsedContainerMetadata(
+            let fallbackMeta = ParsedContainerMetadata(
                 totalLength: totalLength,
                 activeURL: activeURL,
                 patchedMoovOffset: 0,
                 patchedMoovData: nil,
-                sortedEncryptedSamples: []
+                sortedEncryptedSamples: [],
+                keyBytes: nil
             )
+            cacheBlock(index: 0, data: headData)
+            return fallbackMeta
         }
 
         let (patchedMoov, samples) = Self.parseAndNeutralizeMoov(rawMoov: rawMoovBytes)
-        return ParsedContainerMetadata(
+        let builtMeta = ParsedContainerMetadata(
             totalLength: totalLength,
             activeURL: activeURL,
             patchedMoovOffset: moovOffset,
             patchedMoovData: samples.isEmpty ? nil : patchedMoov,
-            sortedEncryptedSamples: samples
+            sortedEncryptedSamples: samples,
+            keyBytes: samples.isEmpty ? nil : keyBytes
         )
+        // Decrypt block 0 ONCE and seed into LRU cache so initial AVPlayer header + frame probes do zero repeat work
+        let decryptedHead = decryptBlockOnce(rawBlock: headData, blockStart: 0, meta: builtMeta)
+        cacheBlock(index: 0, data: decryptedHead)
+        return builtMeta
     }
 
     private func locateAndFetchMoov(
@@ -326,209 +339,153 @@ private actor StreamCoreActor {
         return nil
     }
 
-    // MARK: - Range Read + On-the-Fly Sample Decryption
+    // MARK: - Zero-Repeat Cached Block Read + One-Time Hardware AES-CTR Block Decryption
 
     private func readDecryptedRange(
         start: Int64,
         end: Int64,
-        meta: ParsedContainerMetadata,
-        keyBytes: Data?
+        meta: ParsedContainerMetadata
     ) async throws -> Data {
         guard end > start else { return Data() }
-        let rawSlice = try await assembleRawRange(start: start, end: end, meta: meta)
-        guard !rawSlice.isEmpty else { return rawSlice }
+        // Every 1 MiB block inside `blockCache` is already neutralized (`moov`) and CENC-decrypted ONCE upon arrival!
+        return try await assembleDecryptedRange(start: start, end: end, meta: meta)
+    }
 
-        var output = rawSlice
+    private func decryptBlockOnce(
+        rawBlock: consuming Data,
+        blockStart: Int64,
+        meta: ParsedContainerMetadata
+    ) -> Data {
+        guard !rawBlock.isEmpty else { return rawBlock }
+        let blockEnd = blockStart + Int64(rawBlock.count)
+        var output = rawBlock
 
-        // 1. Overlay neutralized `moov` bytes if `[start..<end]` overlaps `moov`
+        // 1. Overlay neutralized `moov` bytes if `[blockStart..<blockEnd]` overlaps `moov`
         if let patchedMoov = meta.patchedMoovData {
             let moovStart = meta.patchedMoovOffset
             let moovEnd = moovStart + Int64(patchedMoov.count)
-            let overlapStart = max(start, moovStart)
-            let overlapEnd = min(end, moovEnd)
+            let overlapStart = max(blockStart, moovStart)
+            let overlapEnd = min(blockEnd, moovEnd)
             if overlapStart < overlapEnd {
-                let dstRange = Int(overlapStart - start)..<Int(overlapEnd - start)
+                let dstRange = Int(overlapStart - blockStart)..<Int(overlapEnd - blockStart)
                 let srcRange = Int(overlapStart - moovStart)..<Int(overlapEnd - moovStart)
                 output.replaceSubrange(dstRange, with: patchedMoov.subdata(in: srcRange))
             }
         }
 
-        // 2. Decrypt any CENC samples overlapping `[start..<end]`
-        guard let keyBytes, keyBytes.count == 16, !meta.sortedEncryptedSamples.isEmpty else {
+        // 2. Decrypt all CENC samples overlapping `[blockStart..<blockEnd]` in a single pointer pass
+        guard let keyBytes = meta.keyBytes,
+              keyBytes.count == 16,
+              !meta.sortedEncryptedSamples.isEmpty else {
             return output
         }
+        if cachedKeystream == nil {
+            cachedKeystream = try? AesCtrCryptor.KeystreamContext(key: keyBytes)
+        }
+        guard let keystream = cachedKeystream else { return output }
 
         let samples = meta.sortedEncryptedSamples
-        // Binary search first sample whose `startOffset + byteLength > start`
         var lo = 0
         var hi = samples.count
         while lo < hi {
             let mid = (lo + hi) >> 1
             let sEnd = samples[mid].startOffset + Int64(samples[mid].byteLength)
-            if sEnd <= start {
+            if sEnd <= blockStart {
                 lo = mid + 1
             } else {
                 hi = mid
             }
         }
 
-        var idx = lo
-        while idx < samples.count {
-            let sample = samples[idx]
-            if sample.startOffset >= end { break }
-            let sampleEnd = sample.startOffset + Int64(sample.byteLength)
-            if sampleEnd > start && sample.byteLength > 0 {
-                decryptSampleOverlap(
-                    sample: sample,
-                    windowStart: start,
-                    windowEnd: end,
-                    windowBuffer: &output,
-                    keyBytes: keyBytes
-                )
+        output.withUnsafeMutableBytes { mutBuf in
+            guard let windowBase = mutBuf.baseAddress else { return }
+            let bufCount = mutBuf.count
+            var idx = lo
+            while idx < samples.count {
+                let sample = samples[idx]
+                if sample.startOffset >= blockEnd { break }
+                let sampleEnd = sample.startOffset + Int64(sample.byteLength)
+                if sampleEnd > blockStart && sample.byteLength > 0 {
+                    var ivTuple = sample.iv16
+                    withUnsafeBytes(of: &ivTuple) { ivBuf in
+                        guard let ivPtr = ivBuf.baseAddress else { return }
+                        if let subs = sample.subsamples, !subs.isEmpty {
+                            var fileCursor = sample.startOffset
+                            var cipherStreamOffset = 0
+                            for sub in subs {
+                                fileCursor += Int64(sub.clearBytes)
+                                let encLen = sub.encryptedBytes
+                                if encLen > 0 {
+                                    let runStart = fileCursor
+                                    let runEnd = fileCursor + Int64(encLen)
+                                    let ovStart = max(blockStart, runStart)
+                                    let ovEnd = min(blockEnd, runEnd)
+                                    if ovStart < ovEnd {
+                                        let bufOff = Int(ovStart - blockStart)
+                                        let sliceLen = Int(ovEnd - ovStart)
+                                        if bufOff >= 0, bufOff + sliceLen <= bufCount {
+                                            let streamBytePos = cipherStreamOffset + Int(ovStart - runStart)
+                                            try? keystream.decryptSliceInPlace(
+                                                targetPtr: windowBase.advanced(by: bufOff),
+                                                length: sliceLen,
+                                                iv16Ptr: ivPtr,
+                                                ctrStreamByteOffset: streamBytePos
+                                            )
+                                        }
+                                    }
+                                    cipherStreamOffset += encLen
+                                }
+                                fileCursor += Int64(encLen)
+                            }
+                        } else {
+                            let ovStart = max(blockStart, sample.startOffset)
+                            let ovEnd = min(blockEnd, sampleEnd)
+                            if ovStart < ovEnd {
+                                let bufOff = Int(ovStart - blockStart)
+                                let sliceLen = Int(ovEnd - ovStart)
+                                if bufOff >= 0, bufOff + sliceLen <= bufCount {
+                                    let streamBytePos = Int(ovStart - sample.startOffset)
+                                    try? keystream.decryptSliceInPlace(
+                                        targetPtr: windowBase.advanced(by: bufOff),
+                                        length: sliceLen,
+                                        iv16Ptr: ivPtr,
+                                        ctrStreamByteOffset: streamBytePos
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                idx += 1
             }
-            idx += 1
         }
 
         return output
     }
 
-    private func decryptSampleOverlap(
-        sample: EncryptedSample,
-        windowStart: Int64,
-        windowEnd: Int64,
-        windowBuffer: inout Data,
-        keyBytes: Data
-    ) {
-        if let subs = sample.subsamples, !subs.isEmpty {
-            // Subsample NAL CENC (H.264 / HEVC video frames): continuous CTR stream across encrypted runs of this sample
-            var totalEncryptedLen = 0
-            for s in subs { totalEncryptedLen += s.encryptedBytes }
-            guard totalEncryptedLen > 0 else { return }
+    // MARK: - 1 MiB Decrypted Sliding Block Cache + Prefetch
 
-            // Fetch full sample bytes if partially outside `[windowStart..<windowEnd]`?
-            // Note: encrypted runs in CTR can be decrypted directly at any 16-byte block offset!
-            var fileCursor = sample.startOffset
-            var cipherStreamOffset = 0
-            for sub in subs {
-                fileCursor += Int64(sub.clearBytes)
-                let encLen = sub.encryptedBytes
-                if encLen > 0 {
-                    let runStart = fileCursor
-                    let runEnd = fileCursor + Int64(encLen)
-                    let ovStart = max(windowStart, runStart)
-                    let ovEnd = min(windowEnd, runEnd)
-                    if ovStart < ovEnd {
-                        let offsetInRun = Int(ovStart - runStart)
-                        let streamBytePos = cipherStreamOffset + offsetInRun
-                        decryptCTRSliceInWindow(
-                            windowBuffer: &windowBuffer,
-                            bufferOffset: Int(ovStart - windowStart),
-                            sliceLength: Int(ovEnd - ovStart),
-                            baseIV16: sample.iv16,
-                            ctrStreamByteOffset: streamBytePos,
-                            keyBytes: keyBytes
-                        )
-                    }
-                    cipherStreamOffset += encLen
-                }
-                fileCursor += Int64(encLen)
-            }
-        } else {
-            // Full-sample CENC (`enca` audio or full-frame CTR)
-            let ovStart = max(windowStart, sample.startOffset)
-            let ovEnd = min(windowEnd, sample.startOffset + Int64(sample.byteLength))
-            guard ovStart < ovEnd else { return }
-            let streamBytePos = Int(ovStart - sample.startOffset)
-            decryptCTRSliceInWindow(
-                windowBuffer: &windowBuffer,
-                bufferOffset: Int(ovStart - windowStart),
-                sliceLength: Int(ovEnd - ovStart),
-                baseIV16: sample.iv16,
-                ctrStreamByteOffset: streamBytePos,
-                keyBytes: keyBytes
-            )
-        }
-    }
-
-    /// Random-access AES-128-CTR slice decryptor: advances the 64-bit big-endian block counter by `ctrStreamByteOffset / 16`
-    /// and handles unaligned leading bytes (`ctrStreamByteOffset % 16`) with zero heap churn.
-    private func decryptCTRSliceInWindow(
-        windowBuffer: inout Data,
-        bufferOffset: Int,
-        sliceLength: Int,
-        baseIV16: [UInt8],
-        ctrStreamByteOffset: Int,
-        keyBytes: Data
-    ) {
-        guard sliceLength > 0, bufferOffset >= 0, bufferOffset + sliceLength <= windowBuffer.count else { return }
-        let blockIndex = UInt64(ctrStreamByteOffset / 16)
-        let intraBlockOffset = ctrStreamByteOffset % 16
-
-        var iv = baseIV16
-        if iv.count < 16 {
-            iv.append(contentsOf: repeatElement(0, count: 16 - iv.count))
-        }
-        if blockIndex > 0 {
-            var counter: UInt64 = 0
-            for i in 8..<16 {
-                counter = (counter << 8) | UInt64(iv[i])
-            }
-            counter &+= blockIndex
-            for i in (8..<16).reversed() {
-                iv[i] = UInt8(truncatingIfNeeded: counter)
-                counter >>= 8
-            }
-        }
-
-        let totalPadLen = intraBlockOffset + sliceLength
-        var temp = [UInt8](repeating: 0, count: totalPadLen)
-        windowBuffer.withUnsafeBytes { rawBuf in
-            guard let src = rawBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
-            for i in 0..<sliceLength {
-                temp[intraBlockOffset + i] = src[bufferOffset + i]
-            }
-        }
-
-        var cryptor: CCCryptorRef?
-        let status = keyBytes.withUnsafeBytes { keyPtr in
-            CCCryptorCreateWithMode(
-                CCOperation(kCCDecrypt),
-                CCMode(kCCModeCTR),
-                CCAlgorithm(kCCAlgorithmAES),
-                CCPadding(ccNoPadding),
-                iv,
-                keyPtr.baseAddress,
-                kCCKeySizeAES128,
-                nil,
-                0,
-                0,
-                CCModeOptions(kCCModeOptionCTR_BE),
-                &cryptor
-            )
-        }
-        guard status == kCCSuccess, let cryptor else { return }
-        defer { CCCryptorRelease(cryptor) }
-
-        var moved = 0
-        let upd = temp.withUnsafeMutableBytes { buf in
-            CCCryptorUpdate(cryptor, buf.baseAddress, totalPadLen, buf.baseAddress, totalPadLen, &moved)
-        }
-        guard upd == kCCSuccess else { return }
-
-        windowBuffer.withUnsafeMutableBytes { mutBuf in
-            guard let dst = mutBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
-            for i in 0..<sliceLength {
-                dst[bufferOffset + i] = temp[intraBlockOffset + i]
-            }
-        }
-    }
-
-    // MARK: - 1 MiB Sliding Block Cache + Prefetch
-
-    private func assembleRawRange(start: Int64, end: Int64, meta: ParsedContainerMetadata) async throws -> Data {
+    private func assembleDecryptedRange(start: Int64, end: Int64, meta: ParsedContainerMetadata) async throws -> Data {
         let blockSz = Int64(QipaoCencVideoStreamLoader.blockSize)
         let firstBlock = start / blockSz
         let lastBlock = (end - 1) / blockSz
+
+        // Fast single-block slice (zero extra buffer concatenation for aligned <= 512 KiB slices)
+        if firstBlock == lastBlock {
+            let blockData = try await getBlock(index: firstBlock, meta: meta)
+            let blockFileStart = firstBlock * blockSz
+            let blockFileEnd = blockFileStart + Int64(blockData.count)
+            let copyStart = max(start, blockFileStart)
+            let copyEnd = min(end, blockFileEnd)
+            let nextBlock = lastBlock + 1
+            if nextBlock * blockSz < meta.totalLength, blockCache[nextBlock] == nil, blockTasks[nextBlock] == nil {
+                Task {
+                    _ = try? await self.getBlock(index: nextBlock, meta: meta)
+                }
+            }
+            guard copyStart < copyEnd else { return Data() }
+            return blockData.subdata(in: Int(copyStart - blockFileStart)..<Int(copyEnd - blockFileStart))
+        }
 
         var out = Data()
         out.reserveCapacity(Int(end - start))
@@ -574,10 +531,11 @@ private actor StreamCoreActor {
         }
         blockTasks[index] = task
         do {
-            let data = try await task.value
+            let rawData = try await task.value
             blockTasks.removeValue(forKey: index)
-            cacheBlock(index: index, data: data)
-            return data
+            let decrypted = decryptBlockOnce(rawBlock: rawData, blockStart: bStart, meta: meta)
+            cacheBlock(index: index, data: decrypted)
+            return decrypted
         } catch {
             blockTasks.removeValue(forKey: index)
             throw error
@@ -837,18 +795,25 @@ private actor StreamCoreActor {
                 let hasSubs = (sencFlags & 0x02) != 0
                 let ivSize = trk.perSampleIVSize
 
-                var constIV = [UInt8](repeating: 0, count: 16)
+                var constIV: (UInt64, UInt64) = (0, 0)
                 if ivSize == 0, let civ = trk.constantIV {
-                    civ.copyBytes(to: &constIV, count: min(civ.count, 16))
+                    withUnsafeMutableBytes(of: &constIV) { dst in
+                        _ = civ.copyBytes(to: dst)
+                    }
                 }
 
                 var cursor = sencOffset + 16
                 let count = min(sencCount, sampleOffsets.count)
+                let rawBase = raw.baseAddress
                 for i in 0..<count {
-                    var iv16 = [UInt8](repeating: 0, count: 16)
+                    var iv16: (UInt64, UInt64) = (0, 0)
                     if ivSize > 0 {
                         guard (ivSize == 8 || ivSize == 16), cursor + ivSize <= sencEnd else { break }
-                        for b in 0..<ivSize { iv16[b] = raw[cursor + b] }
+                        if let rawBase {
+                            withUnsafeMutableBytes(of: &iv16) { dst in
+                                dst.baseAddress?.copyMemory(from: rawBase.advanced(by: cursor), byteCount: ivSize)
+                            }
+                        }
                         cursor += ivSize
                     } else {
                         iv16 = constIV
