@@ -6,24 +6,26 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.1.7</title>
-      <pubDate>Sat, 28 Nov 2026 18:26:58 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.7</link>
-      <sparkle:version>9000107</sparkle:version>
-      <sparkle:shortVersionString>0.1.7</sparkle:shortVersionString>
+      <title>气泡音 0.1.8</title>
+      <pubDate>Sun, 29 Nov 2026 05:35:41 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.8</link>
+      <sparkle:version>9000108</sparkle:version>
+      <sparkle:shortVersionString>0.1.8</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.1.7</h2>
+<h2>版本 0.1.8</h2>
 <ul>
-  <li><strong>dock：</strong>新增 macOS 程序坞原生槽位内嵌迷你播放器与三档渐进布局</li>
+  <li><strong>音频引擎：</strong>新增 CoreAudio 原生采样率直通（Bit-Perfect）与外置 DAC 硬件时钟自动锁定</li>
+  <li><strong>playlists：</strong>升级外部歌单导入工作台，支持剪贴板自动识别、实时流式匹配与单曲试听</li>
+  <li><strong>dock：</strong>全面适配多屏幕与侧边程序坞，新增光学折射动效及退出自动收拢还原图标</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.7/Qipao-0.1.7-macos-arm64.zip"
-        sparkle:version="9000107"
-        sparkle:shortVersionString="0.1.7"
-        sparkle:edSignature="bbU32Iev14wm/K8jvtiYbIUB0yf3EH5IVbMKEiMbjanXbO4dmRvRQxwdLefneOJ2A2nfbCKTxZt8en5/nKBgBw=="
-        length="10183127"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.8/Qipao-0.1.8-macos-arm64.zip"
+        sparkle:version="9000108"
+        sparkle:shortVersionString="0.1.8"
+        sparkle:edSignature="X0ibujWZK1tz1+6u3xquRWYCetQLm5AHHfhFRTF1wS32nOdz9BAjD/SyCLFwAA2b6xEQvPXA2rUZ5tdWxlT+Cg=="
+        length="10376604"
         type="application/octet-stream" />
     </item>
   </channel>
