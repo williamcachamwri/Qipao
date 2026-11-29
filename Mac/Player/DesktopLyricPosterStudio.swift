@@ -56,7 +56,14 @@ private enum PosterBackdropRenderer {
         static let fallback = Assets(backdropImage: nil, cardTintRGB: (0.20, 0.12, 0.19))
     }
 
-    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let ciContext: CIContext = {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return CIContext(options: [
+            .useSoftwareRenderer: false,
+            .workingColorSpace: srgb,
+            .outputColorSpace: srgb
+        ])
+    }()
 
     /// Synthesizes an Apple Music–style multi-lobe organic blurred artwork mesh (`CIGaussianBlur` + tonal balance)
     /// so both live preview and `@3x` `ImageRenderer` export look silky, deep, and zero-banding.
@@ -88,41 +95,30 @@ private enum PosterBackdropRenderer {
         bmp.setFillColor(CGColor(red: avg.0 * 0.45, green: avg.1 * 0.45, blue: avg.2 * 0.48, alpha: 1.0))
         bmp.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
-        // Base full-bleed stretch
-        bmp.draw(cg, in: CGRect(x: -140, y: -80, width: w + 280, height: h + 160))
-
-        // Upper-left rotated lobe
-        bmp.saveGState()
-        bmp.translateBy(x: CGFloat(w) * 0.25, y: CGFloat(h) * 0.74)
-        bmp.rotate(by: 0.58)
-        bmp.setAlpha(0.82)
-        bmp.draw(cg, in: CGRect(x: -360, y: -360, width: 720, height: 720))
-        bmp.restoreGState()
-
-        // Lower-right counter-rotated lobe
-        bmp.saveGState()
-        bmp.translateBy(x: CGFloat(w) * 0.78, y: CGFloat(h) * 0.24)
-        bmp.rotate(by: -0.72)
-        bmp.setAlpha(0.80)
-        bmp.draw(cg, in: CGRect(x: -380, y: -380, width: 760, height: 760))
-        bmp.restoreGState()
+        // Clean centered aspect-fill cover image (no scrambled rotated lobes, preserving natural cover composition)
+        let srcW = CGFloat(max(cg.width, 1))
+        let srcH = CGFloat(max(cg.height, 1))
+        let scale = max(CGFloat(w) / srcW, CGFloat(h) / srcH) * 1.06
+        let drawW = srcW * scale
+        let drawH = srcH * scale
+        let drawRect = CGRect(
+            x: (CGFloat(w) - drawW) * 0.5,
+            y: (CGFloat(h) - drawH) * 0.5,
+            width: drawW,
+            height: drawH
+        )
+        bmp.draw(cg, in: drawRect)
 
         guard let composedCG = bmp.makeImage() else {
             return Assets(backdropImage: nil, cardTintRGB: avg)
         }
 
         let extent = CGRect(x: 0, y: 0, width: w, height: h)
-        let ciInput = CIImage(cgImage: composedCG)
-
-        let controls = CIFilter.colorControls()
-        controls.inputImage = ciInput
-        controls.saturation = 1.28
-        controls.brightness = -0.09
-        controls.contrast = 1.06
+        let ciInput = CIImage(cgImage: composedCG, options: [.colorSpace: cs])
 
         let blur = CIFilter.gaussianBlur()
-        blur.inputImage = (controls.outputImage ?? ciInput).clampedToExtent()
-        blur.radius = 68.0
+        blur.inputImage = ciInput.clampedToExtent()
+        blur.radius = 34.0
 
         guard let blurred = blur.outputImage?.cropped(to: extent),
               let finalCG = ciContext.createCGImage(blurred, from: extent, format: .RGBA8, colorSpace: cs) else {
@@ -715,17 +711,6 @@ private struct LyricPosterCanvasView: View {
                     endPoint: .bottomTrailing
                 )
             }
-
-            // Subtle organic vignette for contrast depth (matches Apple Music Story shader)
-            LinearGradient(
-                colors: [
-                    .black.opacity(0.14),
-                    .clear,
-                    .black.opacity(0.18)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
 
             // 2. Centered Translucent Smoked Lyric Card (1:1 faithful to Apple Music Story Sticker)
             VStack(alignment: .leading, spacing: 0) {
