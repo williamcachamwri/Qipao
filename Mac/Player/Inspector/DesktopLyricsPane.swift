@@ -264,8 +264,17 @@ private struct DesktopLyricsPaneIsolator: View {
             store.rate = targetRate
         }
         store.onSeek = { [weak store, player] seconds in
-            player.seek(to: max(0, seconds - LyricsPreferences.shared.offset))
-            store?.seekRevision += 1
+            let audioTarget = max(0, seconds - LyricsPreferences.shared.offset)
+            player.seek(to: audioTarget)
+            if !player.isPlaying {
+                player.resume()
+            }
+            if let store {
+                store.progress = seconds + 0.015
+                store.isPlaying = true
+                store.rate = Double(player.playbackRate)
+                store.seekRevision += 1
+            }
         }
         if words.lyrics != lyrics.lines {
             words.lyrics = lyrics.lines

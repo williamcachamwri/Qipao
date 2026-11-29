@@ -108,12 +108,10 @@ struct DesktopLyricLineView: View, Equatable {
             && !isActiveIndependentVocalLine
             ? self.focusBlurRadius
             : 0
-        let clearsBlurWhileBrowsing = motionProfile != nil
-            && isBrowsingLyrics
-            && model.settings.lyricsUsesUniformDimmingWhileBrowsing
-        let blurIntensity = motionProfile == nil
-            ? CGFloat(model.settings.lyricsBlurIntensity)
-            : clearsBlurWhileBrowsing ? 0 : 1
+        let clearsBlurWhileBrowsing = isBrowsingLyrics
+        let blurIntensity = clearsBlurWhileBrowsing
+            ? 0
+            : (motionProfile == nil ? CGFloat(model.settings.lyricsBlurIntensity) : 1)
         let distanceBlurScale = resolvedAllowsLyricBlur
             ? motionProfile == nil
                 ? CGFloat(model.settings.lyricsDistanceBlurScale)
@@ -245,7 +243,7 @@ struct DesktopLyricLineView: View, Equatable {
                                 : 1
                     let combinedBlur = hypot(max(targetFocusBlur, 0), max(blurRadius, 0))
                     let effectiveBlur: CGFloat =
-                        (isLineHovered || isActiveIndependentVocalLine || combinedBlur < 0.12)
+                        (isBrowsingLyrics || isLineHovered || isActiveIndependentVocalLine || combinedBlur < 0.12)
                             ? 0
                             : combinedBlur
                     return
@@ -258,11 +256,15 @@ struct DesktopLyricLineView: View, Equatable {
         }
         .contentShape(.rect)
         .onContinuousHover { phase in
+            guard !isBrowsingLyrics else {
+                if isHovered { isHovered = false }
+                return
+            }
             switch phase {
             case .active:
-                isHovered = true
+                if !isHovered { isHovered = true }
             case .ended:
-                isHovered = false
+                if isHovered { isHovered = false }
             }
         }
         .accessibilityLabel(

@@ -37,6 +37,7 @@ struct DesktopLyricsScrollView: View {
     @State private var isViewportChanging = false
     @State private var isBrowsingLyrics = false
     @State private var browsingGeneration = 0
+    @State private var lastTapSeekAt: Date = .distantPast
     @State private var positionedLyricID: LyricLine.ID?
     @State private var positionedInterludeID: LyricInterlude.ID?
     @State private var playbackFocus: AppleMusicLyricsPlaybackFocus?
@@ -1071,11 +1072,10 @@ struct DesktopLyricsScrollView: View {
         guard isActive,
               !isViewportChanging,
               !reduceMotion,
-              motionProfile != nil
-                || isForwardAdjacentTransition(
-                    from: movementOriginLyricID,
-                    to: highlightedID
-                ),
+              isForwardAdjacentTransition(
+                  from: movementOriginLyricID,
+                  to: highlightedID
+              ),
               let highlightedIndex = model.lyrics.lyrics.firstIndex(
                 where: { $0.id == highlightedID }
               ) else {
@@ -2290,6 +2290,7 @@ struct DesktopLyricsScrollView: View {
         let containsSyllableSyncedLyrics = lyrics.contains(
             where: \.isSyllableSynced
         )
+        let suppressOriginTracking = isBrowsingLyrics
 
         let scrollView = ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
@@ -2312,14 +2313,14 @@ struct DesktopLyricsScrollView: View {
                                 onInterfaceInteraction: nil
                             )
                             .environment(model.player)
-                            .onGeometryChange(for: CGRect.self) { geometry in
-                                Self.quantizedGeometryFrame(
-                                    geometry.frame(
-                                        in: .scrollView(axis: .vertical)
-                                    )
-                                )
+                            .onGeometryChange(for: CGRect.self) { [suppressOriginTracking] geometry in
+                                let raw = geometry.frame(in: .scrollView(axis: .vertical))
+                                if suppressOriginTracking {
+                                    return CGRect(origin: .zero, size: Self.quantizedGeometryFrame(raw).size)
+                                }
+                                return Self.quantizedGeometryFrame(raw)
                             } action: { frame in
-                                guard acceptsGeometryUpdates else { return }
+                                guard acceptsGeometryUpdates, !isBrowsingLyrics else { return }
                                 recordInterludeGeometry(
                                     frame,
                                     for: interlude.id
@@ -2370,11 +2371,11 @@ struct DesktopLyricsScrollView: View {
             )
             .onScrollPhaseChange { _, newPhase in
                 switch newPhase {
-                case .tracking, .interacting:
+                case .tracking, .interacting, .decelerating:
                     beginManualLyricsBrowsing()
                 case .idle:
                     schedulePlaybackFollowing()
-                case .decelerating, .animating:
+                case .animating:
                     break
                 }
             }
@@ -2571,16 +2572,18 @@ struct DesktopLyricsScrollView: View {
                 recordAnnotationHeight(height, for: line.id)
             },
             onSeek: {
-                resumePlaybackFollowing()
+                handleTapToSeek(to: line.id)
             }
         )
         .equatable()
-        .onGeometryChange(for: CGRect.self) { geometry in
-            Self.quantizedGeometryFrame(
-                geometry.frame(in: .scrollView(axis: .vertical))
-            )
+        .onGeometryChange(for: CGRect.self) { [suppressOriginTracking = isBrowsingLyrics] geometry in
+            let raw = geometry.frame(in: .scrollView(axis: .vertical))
+            if suppressOriginTracking {
+                return CGRect(origin: .zero, size: Self.quantizedGeometryFrame(raw).size)
+            }
+            return Self.quantizedGeometryFrame(raw)
         } action: { frame in
-            guard acceptsGeometryUpdates else { return }
+            guard acceptsGeometryUpdates, !isBrowsingLyrics else { return }
             recordLyricGeometry(frame, for: line.id)
         }
         .onDisappear {
@@ -2677,6 +2680,7 @@ struct DesktopLyricsScrollView: View {
     }
 
     private func beginManualLyricsBrowsing() {
+        guard Date.now.timeIntervalSince(lastTapSeekAt) > 0.38 else { return }
         browsingGeneration &+= 1
         guard !isBrowsingLyrics else { return }
 
@@ -2690,6 +2694,24 @@ struct DesktopLyricsScrollView: View {
                 for: visualCascadeFocusLyricID ?? highlightedID
             )
         }
+    }
+
+    private func handleTapToSeek(to id: LyricLine.ID) {
+        lastTapSeekAt = .now
+        browsingGeneration &+= 1
+        isBrowsingLyrics = false
+        positionedInterludeID = nil
+        positionedLyricID = id
+        playbackFocus = .lyric(id)
+        timelineHighlightedLyricID = id
+        lyricMovementTransition = nil
+        lyricMovementOffsetByID = focusedLineFollowingOffsets(for: id)
+        updateVisualFocus(to: id)
+        requestScroll(
+            to: id,
+            animationDuration: reduceMotion ? nil : 0.32,
+            usesLineChangeSpring: true
+        )
     }
 
     private func schedulePlaybackFollowing() {
