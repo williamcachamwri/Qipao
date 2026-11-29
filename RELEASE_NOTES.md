@@ -46,6 +46,7 @@
 - **signing**: 新增 SignatureProvider 协议、NativeMetaSecProvider 与确定性后端选择器 (`31d24a2`)
 
 ### 构建、测试与文档 (Build, CI & Docs)
+- **bench**: 以值返回式任务组替换非可拷贝互斥锁捕获以兼容 Swift 6.2 (`254e7d4`)
 - **ticket-guard**: 补充服务端数据 Cookie/响应头两种来源的解析与会话绑定测试 (`d0d1463`)
 - **bench**: 新增可复现的原生 MetaSec 签名基准（默认跳过） (`25a89a7`)
 - **signing**: 新增请求签名分层架构文档并更新过时的扫码登录与协议说明 (`ac8d035`)
