@@ -16,6 +16,7 @@
 - **security**: 新增 ByteDance 零信任 bd-ticket-guard P-256 签名器与真实设备标识同步 (`933ac91`)
 
 ### 问题修复 (Bug Fixes)
+- **library**: 移除收藏持久化分离任务对 MainActor 实例的跨隔离域捕获 (`e61ad74`)
 - **ci**: 拆分复杂可选链表达式并补齐 Liquid Glass 编译器版本守卫以修复 CI 构建 (`151e2c0`)
 - **ticket-guard**: 对齐 bdticket 签名路径末尾斜杠规范化与全量受保护路由 (`71b5b36`)
 - **ticket-guard**: 从 Set-Cookie 读取 bd_ticket_guard_server_data 并兼容 tickets 数组结构 (`66a8b9e`)
