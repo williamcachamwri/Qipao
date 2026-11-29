@@ -293,11 +293,17 @@ enum DesktopPanes {
     static func favorites(_ model: DesktopAppModel) -> [any Playable] {
         var seen = Set<String>()
         var out: [any Playable] = []
-        for fav in model.library.favorites where seen.insert(fav.track.uniqueId).inserted {
-            out.append(fav.track)
-        }
-        for cloud in model.catalog.likedTracks where seen.insert(cloud.id).inserted {
-            out.append(cloud)
+        if !model.catalog.likedTracks.isEmpty {
+            for cloud in model.catalog.likedTracks where seen.insert(cloud.id).inserted {
+                out.append(cloud)
+            }
+            for fav in model.library.favorites where fav.track.uniqueId.hasPrefix("local:") && seen.insert(fav.track.uniqueId).inserted {
+                out.append(fav.track)
+            }
+        } else {
+            for fav in model.library.favorites where seen.insert(fav.track.uniqueId).inserted {
+                out.append(fav.track)
+            }
         }
         return out
     }
