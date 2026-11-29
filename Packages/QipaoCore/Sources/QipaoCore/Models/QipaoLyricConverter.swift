@@ -25,8 +25,24 @@ public enum QipaoLyricConverter {
 
     // MARK: - KRC Word-Synced Parser (`[27780,2160]<0,120,0>有<300,390,0>太...`)
 
+    private static func extractOffsetMs(from text: String) -> Double {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"\[offset:\s*([+-]?\d+)\s*\]"#,
+            options: [.caseInsensitive]
+        ) else {
+            return 0
+        }
+        let ns = text as NSString
+        guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: min(ns.length, 1024))),
+              match.numberOfRanges >= 2 else {
+            return 0
+        }
+        return Double(ns.substring(with: match.range(at: 1))) ?? 0
+    }
+
     private static func parseKRCLines(_ text: String, translations: [(time: TimeInterval, text: String)]) -> [LyricLine] {
         var result: [LyricLine] = []
+        let offsetMs = extractOffsetMs(from: text)
         let rawLines = text.components(separatedBy: .newlines)
 
         for rawLine in rawLines {
@@ -43,7 +59,7 @@ public enum QipaoLyricConverter {
                 continue
             }
 
-            let lineStartSec = lineStartMs / 1000.0
+            let lineStartSec = max(0, (lineStartMs - offsetMs) / 1000.0)
             let lineDurSec = max(lineDurMs / 1000.0, 0.05)
             let body = String(line[line.index(after: closeBracket)...])
 
@@ -184,6 +200,7 @@ public enum QipaoLyricConverter {
             return []
         }
 
+        let offsetSec = extractOffsetMs(from: raw) / 1000.0
         var entries: [(time: TimeInterval, text: String)] = []
         for rawLine in raw.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -204,7 +221,7 @@ public enum QipaoLyricConverter {
                     .replacingOccurrences(of: #"<\d+,\d+,\d+>"#, with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !content.isEmpty {
-                    entries.append((mins * 60.0 + secs + frac, content))
+                    entries.append((max(0, mins * 60.0 + secs + frac - offsetSec), content))
                 }
             } else if let match = msRegex.firstMatch(in: line, range: range) {
                 let startMs = Double(ns.substring(with: match.range(at: 1))) ?? 0
@@ -212,7 +229,7 @@ public enum QipaoLyricConverter {
                     .replacingOccurrences(of: #"<\d+,\d+,\d+>"#, with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !content.isEmpty {
-                    entries.append((startMs / 1000.0, content))
+                    entries.append((max(0, startMs / 1000.0 - offsetSec), content))
                 }
             }
         }

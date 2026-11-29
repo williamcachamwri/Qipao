@@ -159,6 +159,12 @@ final class Player: ObservableObject {
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published private(set) var activeVideoAspectRatio: CGFloat?
     @Published var prefersVideoDisplay = true
+    /// Persistent `闭屏纯听` ("Audio-Only") toggle for `听抖音` so advancing across videos preserves audio-only mode.
+    @Published var isPureAudioVideoMode = false {
+        didSet {
+            prefersVideoDisplay = !isPureAudioVideoMode
+        }
+    }
 
     /// Pitch-preserving playback rate (`0.75x` – `2.0x` via `AVAudioUnitTimePitch`).
     @Published var playbackRate: Float = 1.0 {
@@ -460,6 +466,7 @@ final class Player: ObservableObject {
     private var lastPersistedSecond = -1
     private var lastSampledElapsed: TimeInterval = 0
     private var lastSampledDate: Date = .now
+    private var pendingSeekDuringLoad: TimeInterval?
     private var hasRestoredPlayback = false
     private var cachedNowPlayingArtwork: (trackID: String, pixelWidth: Int, artwork: MPMediaItemArtwork)?
     private var sessionObservers: [Task<Void, Never>] = []
@@ -474,6 +481,10 @@ final class Player: ObservableObject {
     var upcomingIndices: [Int] {
         guard !queue.isEmpty else { return [] }
         return Array(queue.indices.dropFirst(min(index + 1, queue.count)))
+    }
+
+    var upcomingContainsVideoMedia: Bool {
+        upcomingIndices.contains { queue[$0].isVideoMedia }
     }
 
     var repeatSystemImage: String {
@@ -764,6 +775,34 @@ final class Player: ObservableObject {
         prefetchNextTrackIfNeeded()
     }
 
+    /// Replaces upcoming items (`queue[(index + 1)...]`) seamlessly without interrupting the active track,
+    /// or seeds `queue[0]` when nothing is currently loaded.
+    func replaceUpcomingQueue(with newTracks: [any Playable]) {
+        guard !newTracks.isEmpty else { return }
+        guard let active = current, queue.indices.contains(index) else {
+            source = newTracks
+            queue = newTracks
+            index = 0
+            startCurrent(autoPlay: isPlaying)
+            return
+        }
+        let prefix = Array(queue[0...index])
+        var seen = Set<String>([active.uniqueId])
+        var tail: [any Playable] = []
+        for candidate in newTracks where !candidate.uniqueId.isEmpty && seen.insert(candidate.uniqueId).inserted {
+            tail.append(candidate)
+        }
+        guard !tail.isEmpty else { return }
+        let updated = prefix + tail
+        queue = updated
+        source = updated
+        if isShuffled {
+            shuffleAhead()
+        }
+        persist()
+        prefetchNextTrackIfNeeded()
+    }
+
     func setSleepTimer(_ option: QipaoSleepTimerOption) {
         sleepTimerTicker?.invalidate()
         sleepTimerTicker = nil
@@ -822,7 +861,12 @@ final class Player: ObservableObject {
         elapsed = clamped
         lastSampledElapsed = clamped
         lastSampledDate = .now
-        engine?.currentTime = clamped
+        if let engine {
+            pendingSeekDuringLoad = nil
+            engine.currentTime = clamped
+        } else {
+            pendingSeekDuringLoad = clamped
+        }
         publishNowPlaying(elapsed: clamped)
         persist()
     }
@@ -940,7 +984,12 @@ final class Player: ObservableObject {
         activeChorus = track.chorusSegment
         crossfadeTriggeredTrackID = nil
 
+        let isTrackTransition = (current?.uniqueId != track.uniqueId)
+        if isTrackTransition, track.isVideoMedia {
+            prefersVideoDisplay = !isPureAudioVideoMode
+        }
         current = track
+        pendingSeekDuringLoad = initialPosition > 0 ? initialPosition : nil
         elapsed = initialPosition
         lastSampledElapsed = initialPosition
         lastSampledDate = .now
@@ -995,13 +1044,24 @@ final class Player: ObservableObject {
                 )
                 guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
 
-                self.activeQuality = resolved.activeQuality
-                self.activeBitrateKbps = resolved.bitrate > 1_000 ? (resolved.bitrate / 1_000) : resolved.bitrate
-                self.activeCodecName = resolved.codec.isEmpty
+                if self.activeQuality != resolved.activeQuality {
+                    self.activeQuality = resolved.activeQuality
+                }
+                let nextBitrate = resolved.bitrate > 1_000 ? (resolved.bitrate / 1_000) : resolved.bitrate
+                if self.activeBitrateKbps != nextBitrate {
+                    self.activeBitrateKbps = nextBitrate
+                }
+                let nextCodec = resolved.codec.isEmpty
                     ? (resolved.activeQuality == .lossless || resolved.activeQuality == .hiRes ? "FLAC" : "AAC")
                     : resolved.codec.uppercased()
-                self.activeStreamBytes = (try? FileManager.default.attributesOfItem(atPath: resolved.localFileURL.path)[.size] as? Int64) ?? 0
-                if !resolved.availableQualities.isEmpty {
+                if self.activeCodecName != nextCodec {
+                    self.activeCodecName = nextCodec
+                }
+                let nextBytes = (try? FileManager.default.attributesOfItem(atPath: resolved.localFileURL.path)[.size] as? Int64) ?? 0
+                if self.activeStreamBytes != nextBytes {
+                    self.activeStreamBytes = nextBytes
+                }
+                if !resolved.availableQualities.isEmpty && self.availableQualities != resolved.availableQualities {
                     self.availableQualities = resolved.availableQualities
                 }
                 Lyrics.shared.acceptQipaoLyrics(
@@ -1009,7 +1069,8 @@ final class Player: ObservableObject {
                     lines: resolved.lyricLines,
                     isPureMusic: resolved.isPureMusic
                 )
-                var resolvedInitialPosition = initialPosition
+                var resolvedInitialPosition = self.pendingSeekDuringLoad ?? initialPosition
+                self.pendingSeekDuringLoad = nil
                 if let updatedTrack = resolved.trackMetadata {
                     if let updatedAspect = updatedTrack.metadataVideoAspect {
                         self.activeVideoAspectRatio = updatedAspect
@@ -1049,6 +1110,7 @@ final class Player: ObservableObject {
                         path: resolved.localFileURL.path,
                         for: track,
                         preferAVPlayer: resolved.isVideoStream || track.isVideoMedia || resolved.activeQuality == .spatial,
+                        enableStereoSpatialization: resolved.activeQuality == .spatial,
                         autoPlay: shouldAutoPlay,
                         initialPosition: resolvedInitialPosition
                     )
@@ -1096,6 +1158,7 @@ final class Player: ObservableObject {
             trackID: track.uniqueId,
             candidateURLs: resolved.streamingCandidateURLs,
             cencKeyBytes: resolved.streamingCencKeyBytes,
+            enableStereoSpatialization: resolved.activeQuality == .spatial,
             fallbackAspect: activeVideoAspectRatio,
             fallbackDuration: fallbackDur
         ) {
@@ -1176,22 +1239,23 @@ final class Player: ObservableObject {
         path: String,
         for track: any Playable,
         preferAVPlayer: Bool,
+        enableStereoSpatialization: Bool = false,
         autoPlay: Bool,
         initialPosition: TimeInterval
     ) async {
-        // Pre-lock the CoreAudio / external DAC clock to the source file's native sample rate BEFORE AVAudioEngine mounts,
-        // preventing mid-stream graph reconfiguration clicks and eliminating macOS fractional resampling.
-        let probedSpecs: (sampleRateHz: Double, bitDepth: Int)
+        // Open `AVAudioFile` ONCE off the main thread and pre-lock external DAC clock BEFORE AVAudioEngine mounts,
+        // preventing double container parsing, mid-stream reconfiguration clicks, and fractional resampling.
+        let openedBox: OpenedAudioFileBox
         if !preferAVPlayer && !path.lowercased().hasSuffix(".mp4") {
-            probedSpecs = await LocalMediaEngineLoader.probeAudioFormat(path: path)
-            if isBitPerfectSampleRateEnabled, probedSpecs.sampleRateHz >= 8_000 {
-                let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: probedSpecs.sampleRateHz)
-                if outcome.deviceHz > 0 {
+            openedBox = await LocalMediaEngineLoader.openAndProbeAudioFile(path: path)
+            if isBitPerfectSampleRateEnabled, openedBox.sampleRateHz >= 8_000 {
+                let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: openedBox.sampleRateHz)
+                if outcome.deviceHz > 0, abs(activeHardwareSampleRateHz - outcome.deviceHz) > 0.5 {
                     activeHardwareSampleRateHz = outcome.deviceHz
                 }
             }
         } else {
-            probedSpecs = (0, 0)
+            openedBox = OpenedAudioFileBox(file: nil, sampleRateHz: 0, bitDepth: 0)
         }
 
         let effectiveStart: TimeInterval = {
@@ -1205,6 +1269,8 @@ final class Player: ObservableObject {
         guard let loaded = await LocalMediaEngineLoader.load(
             path: path,
             preferAVPlayer: preferAVPlayer,
+            enableStereoSpatialization: enableStereoSpatialization,
+            preopenedFile: openedBox.file,
             initialEffect: audioEffect,
             initialPosition: effectiveStart
         ) else {
@@ -1222,10 +1288,14 @@ final class Player: ObservableObject {
             return
         }
 
-        activeSourceSampleRateHz = loaded.sourceSampleRateHz > 0 ? loaded.sourceSampleRateHz : probedSpecs.sampleRateHz
-        activeSourceBitDepth = loaded.sourceBitDepth > 0 ? loaded.sourceBitDepth : probedSpecs.bitDepth
-        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? activeHardwareSampleRateHz
-        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
+        let nextSrcHz = loaded.sourceSampleRateHz > 0 ? loaded.sourceSampleRateHz : openedBox.sampleRateHz
+        if abs(activeSourceSampleRateHz - nextSrcHz) > 0.5 { activeSourceSampleRateHz = nextSrcHz }
+        let nextBits = loaded.sourceBitDepth > 0 ? loaded.sourceBitDepth : openedBox.bitDepth
+        if activeSourceBitDepth != nextBits { activeSourceBitDepth = nextBits }
+        let nextHwHz = OutputDeviceMonitor.currentNominalSampleRate() ?? activeHardwareSampleRateHz
+        if abs(activeHardwareSampleRateHz - nextHwHz) > 0.5 { activeHardwareSampleRateHz = nextHwHz }
+        let nextBT = OutputDeviceMonitor.isBluetoothOutputDevice()
+        if isCurrentOutputBluetooth != nextBT { isCurrentOutputBluetooth = nextBT }
 
         if track.uniqueId.hasPrefix("local:") {
             activeQuality = nil
@@ -1458,13 +1528,18 @@ final class Player: ObservableObject {
               upcoming.uniqueId != prefetchingID else {
             return
         }
-        prefetchingID = upcoming.uniqueId
+        let upcomingID = upcoming.uniqueId
+        prefetchingID = upcomingID
         prefetchTask?.cancel()
         let quality = preferredQuality
         let mediaType = upcoming.qipaoMediaType
-        prefetchTask = Task {
+        // Defer background prefetch by 1.5s at `.utility` priority so downloading + decrypting 30–120 MB
+        // Lossless / Hi-Res / Spatial tracks never competes with starting the current track or UI animations.
+        prefetchTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
             _ = try? await QipaoAudioResolverService.shared.resolvePlayback(
-                trackID: upcoming.uniqueId,
+                trackID: upcomingID,
                 mediaType: mediaType,
                 preferredQuality: quality,
                 persistToDownloads: false

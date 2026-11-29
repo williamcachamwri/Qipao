@@ -40,17 +40,30 @@ extension SongEngine {
 }
 
 @MainActor
+struct OpenedAudioFileBox: @unchecked Sendable {
+    let file: AVAudioFile?
+    let sampleRateHz: Double
+    let bitDepth: Int
+}
+
+@MainActor
 enum LocalMediaEngineLoader {
-    /// Lightweight container header probe (`< 0.5ms`) executed before `AVAudioEngine` mounts
-    /// so `OutputDeviceMonitor` can lock the hardware DAC sample rate ahead of graph start.
-    static func probeAudioFormat(path: String) async -> (sampleRateHz: Double, bitDepth: Int) {
+    /// Opens `AVAudioFile` once off the main thread and extracts native container format specs (`< 0.5ms`)
+    /// so `OutputDeviceMonitor` can lock the hardware DAC sample rate and hand the open `AVAudioFile` directly to `TunedAudioSongEngine` without double container parsing.
+    static func openAndProbeAudioFile(path: String) async -> OpenedAudioFileBox {
         let url = URL(fileURLWithPath: path)
         return await Task.detached(priority: .userInitiated) {
             guard let file = try? AVAudioFile(forReading: url) else {
-                return (0, 0)
+                return OpenedAudioFileBox(file: nil, sampleRateHz: 0, bitDepth: 0)
             }
-            return Self.extractFormatSpecs(from: file)
+            let specs = Self.extractFormatSpecs(from: file)
+            return OpenedAudioFileBox(file: file, sampleRateHz: specs.sampleRateHz, bitDepth: specs.bitDepth)
         }.value
+    }
+
+    static func probeAudioFormat(path: String) async -> (sampleRateHz: Double, bitDepth: Int) {
+        let box = await openAndProbeAudioFile(path: path)
+        return (box.sampleRateHz, box.bitDepth)
     }
 
     nonisolated static func extractFormatSpecs(from file: AVAudioFile) -> (sampleRateHz: Double, bitDepth: Int) {
@@ -76,16 +89,22 @@ enum LocalMediaEngineLoader {
     static func load(
         path: String,
         preferAVPlayer: Bool,
+        enableStereoSpatialization: Bool = false,
+        preopenedFile: AVAudioFile? = nil,
         initialEffect: QipaoAudioEffect,
         initialPosition: TimeInterval = 0
     ) async -> (any SongEngine)? {
         if preferAVPlayer || path.lowercased().hasSuffix(".mp4") {
-            if let avEngine = await AVPlayerSongEngine.load(path: path) {
+            if let avEngine = await AVPlayerSongEngine.load(
+                path: path,
+                enableStereoSpatialization: enableStereoSpatialization
+            ) {
                 return avEngine
             }
         }
         if let tuned = await TunedAudioSongEngine.load(
             path: path,
+            preopenedFile: preopenedFile,
             initialEffect: initialEffect,
             initialPosition: initialPosition
         ) {
@@ -94,24 +113,27 @@ enum LocalMediaEngineLoader {
         if let audioEngine = await FileSongEngine.load(path: path) {
             return audioEngine
         }
-        return await AVPlayerSongEngine.load(path: path)
+        return await AVPlayerSongEngine.load(
+            path: path,
+            enableStereoSpatialization: enableStereoSpatialization
+        )
     }
 }
 
 /// Thread-safe streaming PCM chunk feeder that reads `AVAudioFile` off the main thread
 /// and runs `QipaoVocalKaraokeDSP` (real-time vocal removal + stereo width).
-/// Uses `8,192` frames (`~170ms` response) when live DSP is active and `24,576` frames (`~500ms`)
-/// during bit-transparent playback to slash `AVAudioPlayerNode` `BufferCommand` / `coreaudiod` IPC wakeups by 6×.
+/// Scales passive chunk sizes proportionally with sample rate (`32,768` at 44.1/48kHz, `65,536` at 88.2/96kHz,
+/// `131,072` at 176.4/192kHz) on `.userInitiated` QoS so 24-bit Hi-Res FLAC decode bursts never preempt UI frames.
 private final class TunedAudioDSPFeeder: @unchecked Sendable {
-    private static let dspActiveChunkFrames: AVAudioFrameCount = 8_192
-    private static let passiveChunkFrames: AVAudioFrameCount = 24_576
     private static let buffersInFlight = 3
 
-    private let queue = DispatchQueue(label: "local.qipao.audioDSPFeeder", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "local.qipao.audioDSPFeeder", qos: .userInitiated)
     private let paramLock = NSLock()
     private let audioFile: AVAudioFile
     private let format: AVAudioFormat
     private let totalFrames: AVAudioFramePosition
+    private let dspActiveChunkFrames: AVAudioFrameCount
+    private let passiveChunkFrames: AVAudioFrameCount
     private weak var playerNode: AVAudioPlayerNode?
 
     private var vocalDSP: QipaoVocalKaraokeDSP
@@ -123,11 +145,22 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
     var onReachedEnd: (@Sendable (UInt64) -> Void)?
 
     init(audioFile: AVAudioFile, playerNode: AVAudioPlayerNode) {
+        let fmt = audioFile.processingFormat
         self.audioFile = audioFile
-        self.format = audioFile.processingFormat
+        self.format = fmt
         self.totalFrames = audioFile.length
         self.playerNode = playerNode
-        self.vocalDSP = QipaoVocalKaraokeDSP(sampleRate: format.sampleRate)
+        self.vocalDSP = QipaoVocalKaraokeDSP(sampleRate: fmt.sampleRate)
+        if fmt.sampleRate > 120_000 {
+            self.dspActiveChunkFrames = 16_384
+            self.passiveChunkFrames = 131_072
+        } else if fmt.sampleRate > 64_000 {
+            self.dspActiveChunkFrames = 16_384
+            self.passiveChunkFrames = 65_536
+        } else {
+            self.dspActiveChunkFrames = 8_192
+            self.passiveChunkFrames = 32_768
+        }
     }
 
     func setParameters(vocalAttenuation: Float, spatialWidth: Float) {
@@ -173,7 +206,7 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
 
         let (vocalAtten, spatialW) = currentParameters()
         let dspActive = (vocalAtten > 0.002 || spatialW > 0.002)
-        let preferredFrames = dspActive ? Self.dspActiveChunkFrames : Self.passiveChunkFrames
+        let preferredFrames = dspActive ? dspActiveChunkFrames : passiveChunkFrames
         let toRead = AVAudioFrameCount(min(AVAudioFramePosition(preferredFrames), remaining))
         guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: toRead) else {
             return false
@@ -240,6 +273,7 @@ final class TunedAudioSongEngine: SongEngine {
     nonisolated(unsafe) private var configChangeObserver: NSObjectProtocol?
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
+    private var scalarGainMultiplier: Float = 1.0
     private let measuredLoudnessGainDB: Float
     private var isLoudnessEnabled = false
     private var activeCustomEQ: QipaoCustomEQProfile = .flat
@@ -339,12 +373,14 @@ final class TunedAudioSongEngine: SongEngine {
 
     static func load(
         path: String,
+        preopenedFile: AVAudioFile? = nil,
         initialEffect: QipaoAudioEffect,
         initialPosition: TimeInterval = 0
     ) async -> TunedAudioSongEngine? {
         let url = URL(fileURLWithPath: path)
+        let handoffIn = AudioFileHandoff(file: preopenedFile, loudnessGainDB: 0)
         let box = await Task.detached(priority: .userInitiated) {
-            guard let file = try? AVAudioFile(forReading: url) else {
+            guard let file = handoffIn.file ?? (try? AVAudioFile(forReading: url)) else {
                 return AudioFileHandoff(file: nil, loudnessGainDB: 0)
             }
             let ch = file.processingFormat.channelCount
@@ -368,9 +404,9 @@ final class TunedAudioSongEngine: SongEngine {
         let total = file.length
         let format = file.processingFormat
         guard total > 4_096, format.channelCount > 0, format.channelCount <= 2 else { return 0 }
-        let sampleFrames: AVAudioFrameCount = 16_384
-        // Probe ~6s into the track instead of 34% so compressed FLAC/ALAC files never linearly decode 60+ seconds upfront!
-        let maxOffset = AVAudioFramePosition(min(Double(total) * 0.25, format.sampleRate * 6.0))
+        let sampleFrames: AVAudioFrameCount = 8_192
+        // Probe ~1.2s into the track so compressed 24-bit/192kHz FLAC files start instantaneously without linear pre-decode
+        let maxOffset = AVAudioFramePosition(min(Double(total) * 0.08, format.sampleRate * 1.2))
         let probeStart = min(max(0, maxOffset), max(0, total - AVAudioFramePosition(sampleFrames)))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: sampleFrames) else { return 0 }
         file.framePosition = probeStart
@@ -410,7 +446,7 @@ final class TunedAudioSongEngine: SongEngine {
             }
             band.frequency = freq
             band.gain = 0
-            band.bypass = false
+            band.bypass = true
         }
     }
 
@@ -442,8 +478,10 @@ final class TunedAudioSongEngine: SongEngine {
         var anyBandActive = false
         for idx in 0..<min(tenBands.count, eqNode.bands.count) {
             let gain = tenBands[idx]
+            let isActive = abs(gain) > 0.04
             eqNode.bands[idx].gain = gain
-            if abs(gain) > 0.04 {
+            eqNode.bands[idx].bypass = !isActive
+            if isActive {
                 anyBandActive = true
             }
         }
@@ -492,9 +530,24 @@ final class TunedAudioSongEngine: SongEngine {
         let loudness = isLoudnessEnabled ? measuredLoudnessGainDB : 0
         let preamp = activeCustomEQ.isEnabled ? activeCustomEQ.preampDB : 0
         let totalGain = min(max(loudness + preamp, -15), 15)
-        eqNode.globalGain = totalGain
-        let bandsActive = anyBandActive ?? eqNode.bands.contains(where: { abs($0.gain) > 0.04 })
-        eqNode.bypass = !bandsActive && abs(totalGain) < 0.04
+        let bandsActive = anyBandActive ?? eqNode.bands.contains(where: { !$0.bypass && abs($0.gain) > 0.04 })
+
+        // When all 10 EQ bands are flat and `totalGain <= 0.04 dB`, apply exact IEEE-754 linear gain (`10^(dB/20)`)
+        // on `mainMixerNode.outputVolume` so `eqNode.bypass = true` (0% biquad DSP CPU, 100% bit-exact scaling)!
+        if !bandsActive && totalGain <= 0.04 {
+            eqNode.globalGain = 0
+            eqNode.bypass = true
+            scalarGainMultiplier = abs(totalGain) < 0.01 ? 1.0 : powf(10.0, totalGain / 20.0)
+        } else {
+            scalarGainMultiplier = 1.0
+            eqNode.globalGain = totalGain
+            eqNode.bypass = false
+        }
+        applyMixerVolume()
+    }
+
+    private func applyMixerVolume() {
+        engine.mainMixerNode.outputVolume = min(max(baseVolume * currentFadeMultiplier * scalarGainMultiplier, 0), 1)
     }
 
     var duration: TimeInterval { fileDuration }
@@ -545,7 +598,7 @@ final class TunedAudioSongEngine: SongEngine {
         get { baseVolume }
         set {
             baseVolume = min(max(newValue, 0), 1)
-            engine.mainMixerNode.outputVolume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+            applyMixerVolume()
         }
     }
 
@@ -553,7 +606,7 @@ final class TunedAudioSongEngine: SongEngine {
         get { currentFadeMultiplier }
         set {
             currentFadeMultiplier = min(max(newValue, 0), 1)
-            engine.mainMixerNode.outputVolume = min(max(baseVolume * currentFadeMultiplier, 0), 1)
+            applyMixerVolume()
         }
     }
 
@@ -718,15 +771,20 @@ private struct FileSongHandoff: @unchecked Sendable {
 final class AVPlayerSongEngine: SongEngine {
     private let avPlayer: AVPlayer
     private let hasVisualTrack: Bool
-    private let detectedVideoAspect: CGFloat?
-    private let resolvedDuration: TimeInterval
+    private var cachedVideoAspect: CGFloat?
+    private var cachedDurationSeconds: TimeInterval
+    private var observedTimeSeconds: TimeInterval = 0
+    private var observedTimeHostDate: Date = .now
     private let cencLoader: QipaoCencVideoStreamLoader?
     private var desiredRate: Float = 1.0
     private var baseVolume: Float = 1.0
     private var currentFadeMultiplier: Float = 1.0
     private var isPlayingDesired = false
     private var pausedPositionSeconds: TimeInterval? = 0
+    private var isSeekInFlight = false
+    private var pendingSeekSeconds: TimeInterval?
     private var endObserver: NSObjectProtocol?
+    private var periodicTimeObserver: Any?
     var onEnd: (@MainActor () -> Void)?
 
     var videoPlayer: AVPlayer? {
@@ -734,11 +792,7 @@ final class AVPlayerSongEngine: SongEngine {
     }
 
     var videoAspectRatio: CGFloat? {
-        guard hasVisualTrack else { return nil }
-        if let ps = avPlayer.currentItem?.presentationSize, ps.width > 1, ps.height > 1 {
-            return min(max(ps.width / ps.height, 0.45), 2.6)
-        }
-        return detectedVideoAspect
+        hasVisualTrack ? cachedVideoAspect : nil
     }
 
     private init(
@@ -751,9 +805,36 @@ final class AVPlayerSongEngine: SongEngine {
     ) {
         self.avPlayer = avPlayer
         self.hasVisualTrack = hasVisualTrack
-        self.detectedVideoAspect = detectedVideoAspect
-        self.resolvedDuration = resolvedDuration
+        self.cachedVideoAspect = detectedVideoAspect
+        self.cachedDurationSeconds = resolvedDuration
         self.cencLoader = cencLoader
+
+        // Push-based CoreMedia periodic time observer (`0.20s`) so `Player.tick()` never synchronously blocks
+        // `@MainActor` on `avPlayer.currentTime()`, `currentItem.duration`, or `presentationSize` mutexes!
+        self.periodicTimeObserver = avPlayer.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.20, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] cmTime in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.isSeekInFlight, self.pendingSeekSeconds == nil, cmTime.isNumeric {
+                    self.observedTimeSeconds = max(0, CMTimeGetSeconds(cmTime))
+                    self.observedTimeHostDate = .now
+                }
+                if self.cachedDurationSeconds <= 0.1,
+                   let itemDur = self.avPlayer.currentItem?.duration,
+                   itemDur.isNumeric {
+                    let s = CMTimeGetSeconds(itemDur)
+                    if s > 0 { self.cachedDurationSeconds = s }
+                }
+                if self.hasVisualTrack, self.cachedVideoAspect == nil,
+                   let ps = self.avPlayer.currentItem?.presentationSize,
+                   ps.width > 1, ps.height > 1 {
+                    self.cachedVideoAspect = min(max(ps.width / ps.height, 0.45), 2.6)
+                }
+            }
+        }
+
         self.endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
@@ -770,10 +851,14 @@ final class AVPlayerSongEngine: SongEngine {
         trackID: String,
         candidateURLs: [URL],
         cencKeyBytes: Data?,
+        enableStereoSpatialization: Bool = false,
         fallbackAspect: CGFloat?,
         fallbackDuration: TimeInterval
     ) async -> AVPlayerSongEngine? {
         guard let firstURL = candidateURLs.first else { return nil }
+        let spatialFormats: AVAudioSpatializationFormats = enableStereoSpatialization
+            ? .monoStereoAndMultichannel
+            : .multichannel
 
         // 1. Unencrypted MP4: direct native `AVURLAsset` HTTP Range streaming (`~150ms` start)
         if cencKeyBytes == nil {
@@ -786,8 +871,7 @@ final class AVPlayerSongEngine: SongEngine {
                 if let playable = try? await asset.load(.isPlayable), playable {
                     let item = AVPlayerItem(asset: asset)
                     item.preferredForwardBufferDuration = 8.0
-                    item.audioTimePitchAlgorithm = .timeDomain
-                    item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
+                    item.allowedAudioSpatializationFormats = spatialFormats
                     let player = AVPlayer(playerItem: item)
                     player.automaticallyWaitsToMinimizeStalling = true
                     player.actionAtItemEnd = .pause
@@ -828,8 +912,7 @@ final class AVPlayerSongEngine: SongEngine {
             }
             let item = AVPlayerItem(asset: asset)
             item.preferredForwardBufferDuration = 6.0
-            item.audioTimePitchAlgorithm = .timeDomain
-            item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
+            item.allowedAudioSpatializationFormats = spatialFormats
             let player = AVPlayer(playerItem: item)
             player.automaticallyWaitsToMinimizeStalling = true
             player.actionAtItemEnd = .pause
@@ -847,7 +930,10 @@ final class AVPlayerSongEngine: SongEngine {
         }
     }
 
-    static func load(path: String) async -> AVPlayerSongEngine? {
+    static func load(
+        path: String,
+        enableStereoSpatialization: Bool = true
+    ) async -> AVPlayerSongEngine? {
         let url = URL(fileURLWithPath: path)
         let asset = AVURLAsset(url: url)
         do {
@@ -868,8 +954,9 @@ final class AVPlayerSongEngine: SongEngine {
             let durSeconds = cmDuration.isNumeric ? max(0, CMTimeGetSeconds(cmDuration)) : 0
             let item = AVPlayerItem(asset: asset)
             item.preferredForwardBufferDuration = 6.0
-            item.audioTimePitchAlgorithm = .timeDomain
-            item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
+            item.allowedAudioSpatializationFormats = enableStereoSpatialization
+                ? .monoStereoAndMultichannel
+                : .multichannel
             let player = AVPlayer(playerItem: item)
             player.actionAtItemEnd = .pause
             return AVPlayerSongEngine(
@@ -889,31 +976,65 @@ final class AVPlayerSongEngine: SongEngine {
     func setVocalAttenuation(_ attenuation: Float) {}
     func setLoudnessNormalizationEnabled(_ enabled: Bool) {}
 
-    var duration: TimeInterval {
-        if let itemDur = avPlayer.currentItem?.duration, itemDur.isNumeric {
-            let s = CMTimeGetSeconds(itemDur)
-            if s > 0 { return s }
-        }
-        return resolvedDuration
-    }
+    var duration: TimeInterval { cachedDurationSeconds }
 
     var durationIsExact: Bool { true }
 
     var currentTime: TimeInterval {
         get {
+            if let pending = pendingSeekSeconds {
+                return max(0, pending)
+            }
             if !isPlayingDesired, let paused = pausedPositionSeconds {
                 return max(0, paused)
             }
-            let t = avPlayer.currentTime()
-            return t.isNumeric ? max(0, CMTimeGetSeconds(t)) : (pausedPositionSeconds ?? 0)
+            if avPlayer.timeControlStatus == .playing, !isSeekInFlight {
+                let delta = max(0, Date.now.timeIntervalSince(observedTimeHostDate)) * Double(desiredRate)
+                let extrapolated = observedTimeSeconds + min(delta, 0.35)
+                return cachedDurationSeconds > 0 ? min(extrapolated, cachedDurationSeconds) : extrapolated
+            }
+            return max(0, observedTimeSeconds)
         }
         set {
             let clamped = max(0, newValue)
+            observedTimeSeconds = clamped
+            observedTimeHostDate = .now
             if !isPlayingDesired {
                 pausedPositionSeconds = clamped
             }
-            let target = CMTime(seconds: clamped, preferredTimescale: 600)
-            avPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+            enqueueCoalescedSeek(to: clamped)
+        }
+    }
+
+    private func enqueueCoalescedSeek(to seconds: TimeInterval) {
+        pendingSeekSeconds = seconds
+        guard !isSeekInFlight else { return }
+        dispatchNextSeekIfNeeded()
+    }
+
+    private func dispatchNextSeekIfNeeded() {
+        guard let targetSec = pendingSeekSeconds else {
+            isSeekInFlight = false
+            return
+        }
+        pendingSeekSeconds = nil
+        isSeekInFlight = true
+        let target = CMTime(seconds: targetSec, preferredTimescale: 600)
+        let tolerance = hasVisualTrack ? CMTime(seconds: 0.06, preferredTimescale: 600) : .zero
+        avPlayer.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.observedTimeSeconds = targetSec
+                self.observedTimeHostDate = .now
+                if self.pendingSeekSeconds != nil {
+                    self.dispatchNextSeekIfNeeded()
+                } else {
+                    self.isSeekInFlight = false
+                    if finished, self.isPlayingDesired, self.avPlayer.timeControlStatus != .playing {
+                        self.avPlayer.playImmediately(atRate: self.desiredRate)
+                    }
+                }
+            }
         }
     }
 
@@ -937,6 +1058,10 @@ final class AVPlayerSongEngine: SongEngine {
         get { desiredRate }
         set {
             desiredRate = min(max(newValue, 0.5), 2.5)
+            // Only engage AudioToolbox time-pitch converter when rate != 1.0!
+            if abs(desiredRate - 1.0) > 0.005 {
+                avPlayer.currentItem?.audioTimePitchAlgorithm = .timeDomain
+            }
             if avPlayer.timeControlStatus == .playing {
                 avPlayer.rate = desiredRate
             }
@@ -946,15 +1071,14 @@ final class AVPlayerSongEngine: SongEngine {
     func play() {
         isPlayingDesired = true
         pausedPositionSeconds = nil
+        observedTimeHostDate = .now
         avPlayer.playImmediately(atRate: desiredRate)
     }
 
     func pause() {
         if isPlayingDesired {
-            let t = avPlayer.currentTime()
-            if t.isNumeric {
-                pausedPositionSeconds = max(0, CMTimeGetSeconds(t))
-            }
+            pausedPositionSeconds = currentTime
+            observedTimeSeconds = pausedPositionSeconds ?? observedTimeSeconds
             isPlayingDesired = false
         }
         avPlayer.pause()
@@ -962,7 +1086,13 @@ final class AVPlayerSongEngine: SongEngine {
 
     func stop() {
         isPlayingDesired = false
+        pendingSeekSeconds = nil
+        isSeekInFlight = false
         avPlayer.pause()
+        if let periodicTimeObserver {
+            avPlayer.removeTimeObserver(periodicTimeObserver)
+            self.periodicTimeObserver = nil
+        }
         cencLoader?.stop()
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
