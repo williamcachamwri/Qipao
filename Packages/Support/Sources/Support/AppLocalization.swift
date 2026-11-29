@@ -184,6 +184,37 @@ public enum QipaoL10n {
             let num = String(raw.dropFirst("共 ".count).dropLast(" 首".count))
             return lang == .zhHant ? "共 \(num) 首" : "\(num) songs total"
         }
+        if raw.hasSuffix(" 个视频"), let num = sliceBefore(raw, suffix: " 个视频"), !num.contains("·") {
+            return lang == .zhHant ? "\(num) 部影片" : "\(num) videos"
+        }
+        if raw.hasSuffix(" 条内容"), let num = sliceBefore(raw, suffix: " 条内容"), !num.contains("·") {
+            return lang == .zhHant ? "\(num) 則內容" : "\(num) items"
+        }
+        if raw.hasSuffix(" 次浏览"), let num = sliceBefore(raw, suffix: " 次浏览") {
+            return lang == .zhHant ? "\(num) 次瀏覽" : "\(num) views"
+        }
+        if raw.hasSuffix(" 人参与"), let num = sliceBefore(raw, suffix: " 人参与") {
+            return lang == .zhHant ? "\(num) 人參與" : "\(num) posts"
+        }
+        if raw.hasPrefix("第 "), raw.hasSuffix(" 集") {
+            let num = String(raw.dropFirst("第 ".count).dropLast(" 集".count))
+            return lang == .zhHant ? "第 \(num) 集" : "Ep. \(num)"
+        }
+        if raw.hasPrefix("共 "), raw.hasSuffix(" 集") {
+            let num = String(raw.dropFirst("共 ".count).dropLast(" 集".count))
+            return lang == .zhHant ? "共 \(num) 集" : "\(num) Eps"
+        }
+        if raw.hasSuffix("集"), let num = sliceBefore(raw, suffix: "集"), !num.isEmpty, num.allSatisfy(\.isNumber) {
+            return lang == .zhHant ? "\(num)集" : "\(num) Eps"
+        }
+        if raw.hasPrefix("第 "), raw.hasSuffix(" 段") {
+            let num = String(raw.dropFirst("第 ".count).dropLast(" 段".count))
+            return lang == .zhHant ? "第 \(num) 段" : "Part \(num)"
+        }
+        if raw.hasPrefix("精彩段落 ") {
+            let num = String(raw.dropFirst("精彩段落 ".count))
+            return lang == .zhHant ? "精彩段落 \(num)" : "Highlight \(num)"
+        }
         if raw.hasPrefix("已选 "), raw.hasSuffix(" 行歌词") {
             let num = String(raw.dropFirst("已选 ".count).dropLast(" 行歌词".count))
             return lang == .zhHant ? "已選 \(num) 行歌詞" : "\(num) \(num == "1" ? "line" : "lines") selected"
@@ -1728,6 +1759,275 @@ public enum QipaoL10n {
         ),
         "注音显示范围": ("注音顯示範圍", "Romanization Scope"),
         "全部歌词行": ("全部歌詞行", "All Lines"),
-        "仅当前演唱行": ("僅目前演唱行", "Focused Line Only")
+        "仅当前演唱行": ("僅目前演唱行", "Focused Line Only"),
+
+        // iPhone-Style Mixed Video + Track Feed (`QipaoFeedContentMode.mix`)
+        "视频混排": ("影片混排", "Mix Videos"),
+        "已开启视频混排推荐 — 漫游将同时推荐音乐视频与单曲": (
+            "已開啟影片混排推薦 — 漫遊將同時推薦音樂影片與單曲",
+            "Mixed Video + Song feed enabled"
+        ),
+        "已切换为纯音乐推荐": ("已切換為純音樂推薦", "Switched to Audio-Only feed"),
+
+        // Qishui Mobile 20.4.0 Parity Features (#1–#5) & Full Screen Controls
+        "退出全屏": ("退出全螢幕", "Exit Full Screen"),
+        "长视频": ("長影片", "Long Video"),
+        "长视频歌单 (10p+)": ("長影片歌單 (10p+)", "Long Videos (10m+)"),
+        "MV 单曲": ("MV 單曲", "Music Videos"),
+        "音乐视频与听视频": ("音樂影片與聽影片", "Music Videos & Long Mixes"),
+        "AI 创作音乐…": ("AI 創作音樂…", "AI Music Studio…"),
+        "汽水 AI 创作工坊": ("汽水 AI 創作工坊", "Qipao AI Music Studio"),
+        "云端人声编曲与写词 · 与汽水音乐 App 实时双向同步": (
+            "雲端人聲編曲與寫詞 · 與汽水音樂 App 即時雙向同步",
+            "Cloud vocal arrangement & lyrics · Synced 2-way with Qipao Mobile"
+        ),
+        "灵感创作": ("靈感創作", "Prompt Mode"),
+        "自定义写词": ("自訂寫詞", "Custom Lyrics"),
+        "我的 AI 作品": ("我的 AI 作品", "My AI Songs"),
+        "我的 AI 创作": ("我的 AI 創作", "My AI Songs"),
+        "开始创作歌曲": ("開始創作歌曲", "Create Song"),
+        "AI 自动写词": ("AI 自動寫詞", "AI Write Lyrics"),
+        "AI 润色歌词": ("AI 潤飾歌詞", "AI Polish Lyrics"),
+        "音乐话题广场": ("音樂話題廣場", "Music Topics"),
+        "音乐话题": ("音樂話題", "Music Topic"),
+        "播放话题电台": ("播放話題電台", "Play Topic Radio"),
+        "视频收藏": ("影片收藏", "Saved Videos"),
+        "连播收藏视频": ("連播收藏影片", "Play All Videos"),
+        "收藏的视频": ("收藏的影片", "Saved Videos"),
+        "查看创作者主页": ("查看創作者主頁", "View Creator Profile"),
+        "云端排序": ("雲端排序", "Sort"),
+        "支持直接拖拽歌曲行调整云端顺序": ("支援直接拖曳歌曲行調整雲端順序", "Drag rows to reorder in Qipao Cloud"),
+        "置顶至歌单首位": ("置頂至歌單首位", "Move to Top"),
+        "好友一起听": ("好友一起聽", "Listen Together"),
+        "发起好友一起听房间": ("發起好友一起聽房間", "Start Listen Together Room"),
+        "免费领 VIP": ("免費領 VIP", "Free VIP"),
+        "领取免费 VIP": ("領取免費 VIP", "Claim Free VIP"),
+
+        // Hashtag Search (`#话题`) & `听抖音` ("Listen Douyin") Sidebar Tab
+        "听抖音": ("聽抖音", "Listen Douyin"),
+        "闭屏也能听抖音 · 同步抖音喜欢与收藏视频": (
+            "閉屏也能聽抖音 · 同步抖音喜歡與收藏影片",
+            "Listen to Douyin with video or audio-only · Synced likes & collections"
+        ),
+        "话题": ("話題", "Hashtags"),
+        "搜索歌曲、歌手、专辑、歌单、#话题": (
+            "搜尋歌曲、歌手、專輯、歌單、#話題",
+            "Search songs, artists, albums, playlists, #hashtags"
+        ),
+        "热门话题": ("熱門話題", "Trending Hashtags"),
+        "相关话题": ("相關話題", "Matching Hashtags"),
+        "官方话题": ("官方話題", "Official Topic"),
+        "抖音话题": ("抖音話題", "Video Tag"),
+        "参与": ("參與", "Posts"),
+        "暂无相关话题内容": ("暫無相關話題內容", "No content found for this hashtag"),
+        "加载更多动态": ("載入更多動態", "Load More Posts"),
+        "精选推荐": ("精選推薦", "Featured"),
+        "长视频合集": ("長影片合集", "Long Mixes"),
+        "音乐MV": ("音樂 MV", "Music Videos"),
+        "有声小说": ("有聲小說", "Audiobooks"),
+        "社会": ("社會", "Society"),
+        "影视解说": ("影視解說", "Film Commentary"),
+        "相声": ("相聲", "Crosstalk"),
+        "历史": ("歷史", "History"),
+        "情感": ("情感", "Stories"),
+        "搞笑": ("搞笑", "Comedy"),
+        "音乐": ("音樂", "Music"),
+        "知识": ("知識", "Knowledge"),
+        "我喜欢的": ("我喜歡的", "Liked Videos"),
+        "我收藏的": ("我收藏的", "Douyin Saved"),
+        "抖音收藏": ("抖音收藏", "Douyin Saved"),
+        "在抖音和汽水音乐喜欢过的长视频": (
+            "在抖音和汽水音樂喜歡過的長影片",
+            "Videos liked on Douyin & Qipao"
+        ),
+        "在抖音收藏过的长视频": (
+            "在抖音收藏過的長影片",
+            "Long videos saved on Douyin"
+        ),
+        "最近看过的抖音与音乐视频": (
+            "最近看過的抖音與音樂影片",
+            "Recently played Douyin & music videos"
+        ),
+        "抖音同步片单": ("抖音同步片單", "My Douyin Library"),
+        "视频画面": ("影片畫面", "Video Stage"),
+        "闭屏纯听": ("閉屏純聽", "Audio Only"),
+        "纯听省电模式 · 已关闭视频解码": (
+            "純聽省電模式 · 已關閉影片解碼",
+            "Audio-Only Saver · Hardware video decode paused"
+        ),
+        "全屏沉浸播放": ("全螢幕沉浸播放", "Open Cinema Stage"),
+        "换一批": ("換一批", "Refresh"),
+        "加载更多视频": ("載入更多影片", "Load More Videos"),
+        "已为你换一批抖音视频": ("已為你換一批抖音影片", "Refreshed Listen Douyin feed"),
+        "视频章节": ("影片章節", "Chapters"),
+        "开篇": ("開篇", "Intro"),
+        "开篇 · 第 1 段": ("開篇 · 第 1 段", "Intro · Part 1"),
+        "副歌高潮": ("副歌高潮", "Chorus"),
+        "倍速": ("倍速", "Speed"),
+        "不感兴趣": ("不感興趣", "Not Interested"),
+        "上一条视频": ("上一部影片", "Previous Video"),
+        "下一条视频": ("下一部影片", "Next Video"),
+        "连播全部": ("連播全部", "Play All"),
+        "返回推荐视频": ("返回推薦影片", "Back to Feed"),
+        "正在同步抖音视频推荐…": ("正在同步抖音影片推薦…", "Loading Douyin video stream…"),
+        "暂无该分类视频内容": ("暫無該分類影片內容", "No videos in this category yet"),
+        "暂无同步视频记录": ("暫無同步影片紀錄", "No synced videos yet"),
+        "在「听抖音」或播放页点亮红心的视频会自动保存在这里": (
+            "在「聽抖音」或播放頁點亮紅心的影片會自動儲存在這裡",
+            "Videos you like in Listen Douyin or Now Playing appear here automatically"
+        ),
+        "高清视频": ("高畫質影片", "HD Video"),
+        "高清视频原声": ("高畫質影片原聲", "HD Video Audio"),
+        "已加载该分类当前全部推荐视频": (
+            "已載入該分類目前全部推薦影片",
+            "All recommended videos in this category loaded"
+        ),
+        "显示边栏": ("顯示邊欄", "Show Sidebar"),
+        "隐藏边栏": ("隱藏邊欄", "Hide Sidebar"),
+        "显示 / 隐藏边栏": ("顯示 / 隱藏邊欄", "Show / Hide Sidebar"),
+        "显示边栏（⌃⌘S）": ("顯示邊欄（⌃⌘S）", "Show Sidebar (⌃⌘S)"),
+        "隐藏边栏（⌃⌘S）": ("隱藏邊欄（⌃⌘S）", "Hide Sidebar (⌃⌘S)"),
+
+        // Complete Overflow Menu, Video Context Menu, AI Studio, Listen Together & Account l10n
+        "拉黑该歌手": ("封鎖此歌手", "Block Artist"),
+        "拉黑该视频创作者": ("封鎖此影片創作者", "Block Video Creator"),
+        "拉黑该创作者": ("封鎖此創作者", "Block Creator"),
+        "移出黑名单": ("移出封鎖名單", "Unblock"),
+        "立即播放视频": ("立即播放影片", "Play Video Now"),
+        "收藏此视频": ("收藏此影片", "Save Video"),
+        "取消收藏视频": ("取消收藏影片", "Remove Saved Video"),
+        "倒序排列": ("倒序排列", "Reverse Order"),
+        "按时长从长到短": ("按時長從長到短", "Duration (Longest First)"),
+        "按歌名 A–Z 排序": ("按歌名 A–Z 排序", "Title (A–Z)"),
+        "按歌手 A–Z 排序": ("按歌手 A–Z 排序", "Artist (A–Z)"),
+        "人正在参与讨论": ("人正在參與討論", "people discussing"),
+        "当前筛选下暂无视频，点击右上角「换一批视频」加载更多。": (
+            "目前篩選下暫無影片，點擊右上角「換一批影片」載入更多。",
+            "No videos match this filter yet. Click Refresh Videos to load more."
+        ),
+        "使用汽水音乐手机端扫码或粘贴口令加入": (
+            "使用汽水音樂手機端掃碼或貼上口令加入",
+            "Scan with the Qipao mobile app or paste room link to join"
+        ),
+        "创建汽水音乐官方云端房间，支持手机端扫码加入或桌面端粘贴口令毫秒级同步收听。": (
+            "建立汽水音樂官方雲端房間，支援手機端掃碼加入或桌面端貼上口令毫秒級同步收聽。",
+            "Create an official Qipao Cloud room to listen in real-time sync across mobile and Mac."
+        ),
+        "正在创建云端房间…": ("正在建立雲端房間…", "Creating cloud room…"),
+        "粘贴 mate_room 链接或房间号…": ("貼上 mate_room 連結或房間號…", "Paste mate_room link or room ID…"),
+        "剩余下载": ("剩餘下載", "Downloads Left"),
+        "可尝试领取汽水每日免费 VIP 畅听权益": (
+            "可嘗試領取汽水每日免費 VIP 暢聽權益",
+            "Claim your daily free Qipao VIP listening pass"
+        ),
+        "查看或领取汽水每日免费 VIP 畅听权益": (
+            "查看或領取汽水每日免費 VIP 暢聽權益",
+            "View or claim daily free Qipao VIP pass"
+        ),
+        "汽水 VIP 会员已开通": ("汽水 VIP 會員已開通", "Qipao VIP Active"),
+        "汽水会员权益": ("汽水會員權益", "VIP Membership"),
+        "领取中…": ("領取中…", "Claiming…"),
+        "已领取今日免费 VIP 权益": ("已領取今日免費 VIP 權益", "Claimed today's free VIP pass"),
+        "当前账号已享有 VIP 权益（今日免费额度无需重复领取）": (
+            "目前帳號已享有 VIP 權益（今日免費額度無需重複領取）",
+            "VIP is already active on your account"
+        ),
+        "当前账号暂不符合今日免费领 VIP 活动条件": (
+            "目前帳號暫不符合今日免費領 VIP 活動條件",
+            "Not eligible for today's free VIP promotion"
+        ),
+        "暂无公开歌单与视频": ("暫無公開歌單與影片", "No Public Playlists or Videos"),
+        "QQ 音乐": ("QQ 音樂", "QQ Music"),
+        "网易云音乐": ("網易雲音樂", "NetEase Cloud Music"),
+        "AI 创作单曲": ("AI 創作單曲", "AI Created Song"),
+        "全部播放": ("全部播放", "Play All"),
+        "创作灵感与曲风描述": ("創作靈感與曲風描述", "Prompt & Musical Style"),
+        "创作灵感与风格": ("創作靈感與風格", "Inspiration & Style"),
+        "删除作品": ("刪除作品", "Delete Creation"),
+        "发布到汽水个人主页": ("發佈到汽水個人主頁", "Publish to Profile"),
+        "同步云端 AI 作品": ("同步雲端 AI 作品", "Sync Cloud Creations"),
+        "在发现页或正在播放视频时点击红心，即可将 MV 与长视频同步收藏至此。": (
+            "在發現頁或正在播放影片時點擊紅心，即可將 MV 與長影片同步收藏至此。",
+            "Like any MV or long video in Discover or Now Playing to save it here."
+        ),
+        "在左侧输入一句灵感或歌词，即可生成带完整人声演唱的原创单曲。": (
+            "在左側輸入一句靈感或歌詞，即可產生帶完整人聲演唱的原創單曲。",
+            "Enter a prompt or lyrics on the left to generate an original vocal song."
+        ),
+        "审核发布中": ("審核發佈中", "Under Review"),
+        "已发布": ("已發佈", "Published"),
+        "带入左侧编辑器复用": ("帶入左側編輯器複用", "Reuse in Composer"),
+        "搜索收藏…": ("搜尋收藏…", "Filter saved…"),
+        "播放此 AI 作品": ("播放此 AI 作品", "Play AI Song"),
+        "暂无 AI 创作歌曲": ("暫無 AI 創作歌曲", "No AI Creations Yet"),
+        "暂无收藏的音乐视频": ("暫無收藏的音樂影片", "No Saved Videos Yet"),
+        "暂无歌词内容": ("暫無歌詞內容", "No lyrics available"),
+        "查看歌词与创作配方…": ("查看歌詞與創作配方…", "View Lyrics & Prompt…"),
+        "歌曲标题（选填）": ("歌曲標題（選填）", "Song Title (Optional)"),
+        "歌词内容": ("歌詞內容", "Lyrics"),
+        "正在提交云端编曲…": ("正在提交雲端編曲…", "Submitting arrangement…"),
+        "正在提交汽水云端合成…": ("正在提交汽水雲端合成…", "Submitting to Qipao AI Studio…"),
+        "正在通过汽水 AI 写词…": ("正在透過汽水 AI 寫詞…", "Writing lyrics with Qipao AI…"),
+        "汽水 AI 原创音乐": ("汽水 AI 原創音樂", "Qipao AI Music Studio"),
+        "生成失败": ("產生失敗", "Generation Failed"),
+        "留空则由汽水 AI 自动拟题": ("留空則由汽水 AI 自動擬題", "Leave blank for AI auto-title"),
+        "编曲生成中": ("編曲產生中", "Generating…"),
+        "重命名作品…": ("重新命名作品…", "Rename…"),
+
+        // Douyin Compilation Episodes, Playlist Privacy & Comments, and Action Sync Feedback
+        "AI 写词暂时繁忙，请稍后重试": ("AI 寫詞暫時繁忙，請稍後重試", "AI lyricist is busy, please try again"),
+        "AI 歌词已生成": ("AI 歌詞已產生", "AI lyrics generated"),
+        "保存歌单排序失败，请稍后重试": ("儲存歌單排序失敗，請稍後重試", "Failed to save playlist order"),
+        "公开歌单": ("公開歌單", "Public Playlist"),
+        "关闭画面": ("關閉畫面", "Video Off"),
+        "切换歌单可见性失败，请稍后重试": ("切換歌單可見性失敗，請稍後重試", "Failed to update playlist visibility"),
+        "发布提交失败，请稍后重试": ("發佈提交失敗，請稍後重試", "Failed to submit for publishing"),
+        "取消红心同步失败，请稍后重试": ("取消紅心同步失敗，請稍後重試", "Failed to sync unlike to cloud"),
+        "少推荐": ("少推薦", "Show Less"),
+        "已为你换一批视频内容": ("已為你換一批影片內容", "Refreshed video recommendations"),
+        "已删除该 AI 作品": ("已刪除該 AI 作品", "Deleted AI creation"),
+        "已复制「好友一起听」官方房间邀请口令": (
+            "已複製「好友一起聽」官方房間邀請口令",
+            "Copied Listen Together room invite link"
+        ),
+        "已开始云端生成 AI 歌曲，预计 30–60 秒完成": (
+            "已開始雲端產生 AI 歌曲，預計 30–60 秒完成",
+            "Started generating AI song (approx. 30–60s)"
+        ),
+        "已提交发布至汽水音乐个人主页": ("已提交發佈至汽水音樂個人主頁", "Submitted to your Qipao profile"),
+        "已更新 AI 作品名称": ("已更新 AI 作品名稱", "Updated AI creation title"),
+        "已设为公开歌单": ("已設為公開歌單", "Playlist is now public"),
+        "已设为隐私歌单（仅自己可见）": ("已設為隱私歌單（僅自己可見）", "Playlist is now private (only visible to you)"),
+        "开启画面": ("開啟畫面", "Video On"),
+        "当前仅自己可见，点击切换为公开歌单": (
+            "目前僅自己可見，點擊切換為公開歌單",
+            "Private (only visible to you) — click to make public"
+        ),
+        "当前所有人可见，点击切换为隐私歌单": (
+            "目前所有人可見，點擊切換為隱私歌單",
+            "Public — click to make private"
+        ),
+        "拉黑": ("封鎖", "Block"),
+        "搜索集数或标题…": ("搜尋集數或標題…", "Search episode or title…"),
+        "播放列表": ("播放列表", "Episodes"),
+        "暂无剧集": ("暫無劇集", "No Episodes"),
+        "更新歌单失败，请稍后重试": ("更新歌單失敗，請稍後重試", "Failed to update playlist"),
+        "未找到匹配剧集": ("未找到符合劇集", "No Matching Episodes"),
+        "查看作者": ("查看作者", "View Creator"),
+        "查看歌单评论": ("查看歌單評論", "View Playlist Comments"),
+        "歌单评论区": ("歌單評論區", "Playlist Comments"),
+        "歌单顺序已同步至汽水音乐云端": ("歌單順序已同步至汽水音樂雲端", "Playlist order synced to Qipao Cloud"),
+        "正在加载合集剧集…": ("正在載入合集劇集…", "Loading series episodes…"),
+        "点赞评论失败，请稍后重试": ("按讚評論失敗，請稍後重試", "Failed to like comment"),
+        "当前登录态缺少新版零信任签名，重新扫码登录一次即可将评论点赞同步至手机端": (
+            "目前登入態缺少新版零信任簽章，重新掃碼登入一次即可將評論按讚同步至手機端",
+            "Re-login via QR once to enable Zero-Trust signing so comment likes sync to mobile"
+        ),
+        "红心同步至云端失败，请稍后重试": ("紅心同步至雲端失敗，請稍後重試", "Failed to sync like to cloud"),
+        "设为公开": ("設為公開", "Make Public"),
+        "设为隐私": ("設為隱私", "Make Private"),
+        "选集": ("選集", "Episodes"),
+        "锁屏与后台也能继续听": ("鎖屏與背景也能繼續聽", "Keep listening in background or Audio-Only mode"),
+        "领取失败，请稍后重试": ("領取失敗，請稍後重試", "Failed to claim, please try again")
     ]
 }
