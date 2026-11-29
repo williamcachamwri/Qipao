@@ -6,8 +6,8 @@ Every request to `https://api.qishui.com/luna/pc/*` carries:
 - Query parameters (`TTCommonParams`): `aid=386088`, `app_name=luna_pc`, `version_name=3.7.0`, `version_code=30070000`, `channel=mac_official`, `device_platform=mac`, `device_type=MacOS`, `device_id`, `iid`, `fp`.
 - Headers:
   - `User-Agent: LunaPC/3.7.0(452316191)`
-  - `X-SS-STUB`: Uppercase MD5 hex digest of JSON POST body.
-  - `X-Helios` & `X-Medusa`: Generated natively in-process via `QipaoMetaSecBridge.cpp` (`o0o0` vtable + `MSBridgeML`).
+  - `X-SS-STUB`: Uppercase MD5 hex digest of JSON POST body（`QipaoRequestDigest`）。
+  - `X-Helios` & `X-Medusa`: 由注入的 `QipaoSignatureProvider` 生成，默认 `NativeMetaSecProvider` → `QipaoMetaSecBridge.cpp`（`o0o0` 派发表 + `MSBridgeML`）进程内调用，详见 [signing-architecture.md](signing-architecture.md)。
 
 ## 2. Core RPC Endpoints
 
