@@ -10,6 +10,14 @@ final class QipaoCatalogController: ObservableObject {
     @Published private(set) var feedTracks: [QipaoTrack] = []
     @Published private(set) var streamTracks: [QipaoTrack] = []
     @Published private(set) var videoFeedTracks: [QipaoTrack] = []
+    @Published var feedContentMode: QipaoFeedContentMode = {
+        let raw = UserDefaults.standard.string(forKey: "qipao.feed.contentMode") ?? QipaoFeedContentMode.mix.rawValue
+        return QipaoFeedContentMode(rawValue: raw) ?? .mix
+    }() {
+        didSet {
+            UserDefaults.standard.set(feedContentMode.rawValue, forKey: "qipao.feed.contentMode")
+        }
+    }
     @Published private(set) var isLoadingStream = false
     @Published private(set) var isLoadingVideoFeed = false
     @Published private(set) var sceneModes: [QipaoSceneModeItem] = QipaoSceneModeItem.builtInTopModes
@@ -34,6 +42,24 @@ final class QipaoCatalogController: ObservableObject {
     @Published private(set) var cloudHistoryListenSeconds: Int = 0
     @Published private(set) var commentCountCache: [String: Int] = [:]
     @Published private(set) var danmakuCommentsCache: [String: [QipaoComment]] = [:]
+    @Published private(set) var listenVideoCategories: [QipaoListenVideoCategory] = []
+    @Published private(set) var listenVideoModules: [QipaoListenVideoModule] = []
+    @Published private(set) var listenDouyinTracks: [QipaoTrack] = []
+    @Published private(set) var isLoadingListenDouyin = false
+    @Published private(set) var selectedDouyinCategoryID: Int64?
+    @Published private(set) var douyinCategoryCache: [Int64: [QipaoTrack]] = [:]
+    @Published private(set) var douyinModulePlaylists: [String: QipaoPlaylist] = [:]
+    @Published private(set) var selectedListenVideoFilter: Int64?
+    @Published private(set) var categoryVideoTracks: [Int64: [QipaoTrack]] = [:]
+    @Published private(set) var recommendedHashtags: [QipaoHashtagInfo] = []
+    @Published private(set) var myPublishedVideos: [QipaoTrack] = []
+    @Published private(set) var aiCreations: [QipaoAICreationItem] = []
+    @Published private(set) var aiCreationConfig = QipaoAICreationConfig()
+    @Published private(set) var isLoadingAICreations = false
+    @Published private(set) var blockedEntityIDs: Set<String> = []
+    @Published private(set) var videoMixByID: [String: QipaoDouyinMixInfo] = [:]
+    @Published private(set) var freeVIPStatus: QipaoFreeVIPStatus?
+    @Published private(set) var vipPrivileges: [QipaoVIPPrivilegeItem] = []
     @Published var modeToastMessage: String?
 
     @Published private(set) var isReading = false
@@ -46,6 +72,7 @@ final class QipaoCatalogController: ObservableObject {
     let searchService: QipaoSearchService
     let commentService: QipaoCommentService
     let accountService: QipaoAccountService
+    let aiCreationService: QipaoAICreationService
 
     private var syncTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
@@ -61,6 +88,7 @@ final class QipaoCatalogController: ObservableObject {
         self.searchService = QipaoSearchService(client: client)
         self.commentService = QipaoCommentService(client: client)
         self.accountService = QipaoAccountService(client: client)
+        self.aiCreationService = QipaoAICreationService(client: client)
     }
 
     func noteMediaExposed(_ track: any Playable) {
@@ -87,14 +115,52 @@ final class QipaoCatalogController: ObservableObject {
         }
     }
 
-    func syncAll(into library: Library) {
-        syncTask?.cancel()
-        library.onCloudFavoriteChanged = { [weak self] trackID, liked in
-            guard !trackID.hasPrefix("local:") else { return }
-            Task { [weak self] in
-                try? await self?.catalogService.setTrackLiked(trackID: trackID, liked: liked)
+    func bindFavoriteSync(library: Library) {
+        library.onCloudFavoriteChanged = { [weak self] playable, liked in
+            let trackID = playable.uniqueId
+            guard !trackID.isEmpty, !trackID.hasPrefix("local:"), !trackID.hasPrefix("aicreate_") else { return }
+            let mediaType = playable.qipaoMediaType
+            let asQipaoTrack: QipaoTrack = {
+                if let q = playable as? QipaoTrack { return q }
+                return QipaoTrack(
+                    id: trackID,
+                    name: playable.displayTitle,
+                    mediaType: mediaType,
+                    durationMs: playable.duration.map { $0 * 1000 },
+                    artists: [QipaoArtist(id: "", name: playable.displayPerformer)],
+                    directCoverURL: playable.coverUniqueId.map { QipaoURLInfo(urls: [$0]) }
+                )
+            }()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if liked {
+                    self.likedTracks.removeAll { $0.id == trackID }
+                    self.likedTracks.insert(asQipaoTrack, at: 0)
+                    if let idx = self.cloudPlaylists.firstIndex(where: \.isFavoritePlaylist) {
+                        self.cloudPlaylists[idx].countTracks = (self.cloudPlaylists[idx].countTracks ?? 0) + 1
+                    }
+                } else {
+                    self.likedTracks.removeAll { $0.id == trackID }
+                    if let idx = self.cloudPlaylists.firstIndex(where: \.isFavoritePlaylist) {
+                        self.cloudPlaylists[idx].countTracks = max(0, (self.cloudPlaylists[idx].countTracks ?? 1) - 1)
+                    }
+                }
+                do {
+                    try await self.catalogService.setTrackLiked(
+                        trackID: trackID,
+                        mediaType: mediaType,
+                        liked: liked
+                    )
+                } catch {
+                    self.showToast(liked ? "红心同步至云端失败，请稍后重试" : "取消红心同步失败，请稍后重试")
+                }
             }
         }
+    }
+
+    func syncAll(into library: Library, player: Player? = nil, authorName: String = "汽水 AI 创作") {
+        syncTask?.cancel()
+        bindFavoriteSync(library: library)
 
         syncTask = Task { [weak self] in
             guard let self else { return }
@@ -109,6 +175,7 @@ final class QipaoCatalogController: ObservableObject {
             async let feedTask = try? feedService.fetchFeedSongTab(
                 count: 24,
                 isFirstRequest: true,
+                feedMode: feedContentMode,
                 playedMedia: sessionPlayedMedia,
                 totalRequestCount: 1
             )
@@ -128,6 +195,7 @@ final class QipaoCatalogController: ObservableObject {
             if let fetchedVideos, !fetchedVideos.isEmpty {
                 videoFeedTracks = fetchedVideos
                 library.upsertQipaoTracks(fetchedVideos)
+                prefetchVideoThumbnails(fetchedVideos, includeHero: true)
             }
 
             if let fetchedModes, !fetchedModes.isEmpty {
@@ -140,6 +208,10 @@ final class QipaoCatalogController: ObservableObject {
                     streamTracks = fetchedFeed
                 }
                 library.upsertQipaoTracks(fetchedFeed)
+                prefetchVideoThumbnails(fetchedFeed)
+                if let player, !player.isPlaying, activeRadioID == nil {
+                    player.replaceUpcomingQueue(with: fetchedFeed)
+                }
             }
             if let fetchedDiscover {
                 discoverPlaylists = fetchedDiscover.featuredPlaylists
@@ -172,15 +244,34 @@ final class QipaoCatalogController: ObservableObject {
                 cloudPlaylists = fetchedPlaylists
                 if let favList = fetchedPlaylists.first(where: \.isFavoritePlaylist) ?? fetchedPlaylists.first {
                     likedPlaylistID = favList.id
-                    if let detail = try? await playlistService.getPlaylistDetail(playlistID: favList.id, count: 200) {
-                        var allLiked = detail.tracks
-                        if detail.hasMore == true, let nextCur = detail.nextCursor, !nextCur.isEmpty,
-                           let page2 = try? await playlistService.getPlaylistDetail(playlistID: favList.id, cursor: nextCur, count: 200) {
-                            let seen = Set(allLiked.map(\.id))
-                            allLiked.append(contentsOf: page2.tracks.filter { !seen.contains($0.id) })
+                    if let firstPage = try? await playlistService.getPlaylistDetail(playlistID: favList.id, cursor: "0", count: 100) {
+                        var allLiked = firstPage.tracks
+                        var seen = Set(allLiked.map(\.id))
+                        var hasMore = (firstPage.hasMore == true)
+                        var cursor = firstPage.nextCursor ?? ""
+                        var pageGuard = 0
+                        while hasMore, !cursor.isEmpty, pageGuard < 25 {
+                            pageGuard += 1
+                            guard let nextPage = try? await playlistService.getPlaylistDetail(
+                                playlistID: favList.id,
+                                cursor: cursor,
+                                count: 100
+                            ) else { break }
+                            for item in nextPage.tracks where seen.insert(item.id).inserted {
+                                allLiked.append(item)
+                            }
+                            let nextCur = nextPage.nextCursor ?? ""
+                            hasMore = (nextPage.hasMore == true) && !nextCur.isEmpty && nextCur != cursor
+                            cursor = nextCur
                         }
                         likedTracks = allLiked
-                        library.upsertQipaoTracks(allLiked, syncFavorites: true)
+                        if let idx = cloudPlaylists.firstIndex(where: { $0.id == favList.id }) {
+                            let currentCount = cloudPlaylists[idx].countTracks ?? 0
+                            if allLiked.count > currentCount {
+                                cloudPlaylists[idx].countTracks = allLiked.count
+                            }
+                        }
+                        library.reconcileCloudFavorites(allLiked)
                     }
                 }
             }
@@ -208,6 +299,63 @@ final class QipaoCatalogController: ObservableObject {
             if feedTracks.isEmpty && discoverPlaylists.isEmpty && cloudPlaylists.isEmpty {
                 failureLine = tr("无法加载汽水音乐数据，请检查网络连接")
             }
+
+            // Secondary non-blocking hydration for Listen-Video V2 modules, Listen Douyin feed, Hashtags, AI Creations, Saved Videos, Blocklist, and VIP Benefits
+            async let lvModulesTask = try? feedService.fetchListenVideoModules()
+            async let listenDouyinTask = try? feedService.fetchListenDouyinFeed(count: 18, playedMedia: sessionPlayedMedia)
+            async let hashtagsTask = try? feedService.fetchRecommendedHashtags()
+            async let aiConfigTask = try? aiCreationService.getConfig()
+            async let aiListTask = try? aiCreationService.listCreations(count: 20, authorName: authorName)
+            async let myVideosTask = try? accountService.getMyVideoList(count: 30)
+            async let blockTask = try? accountService.getBlockUserList(cursor: "", count: 50)
+            async let vipStatusTask = try? accountService.fetchFreeVIPStatus()
+            async let vipPrivTask = try? accountService.fetchVIPPrivileges()
+
+            let (lvMod, initialDouyin, recTags, aiCfg, aiList, myVids, blkResp, vipStat, vipPrivs) =
+                await (lvModulesTask, listenDouyinTask, hashtagsTask, aiConfigTask, aiListTask, myVideosTask, blockTask, vipStatusTask, vipPrivTask)
+            guard !Task.isCancelled else { return }
+
+            if let lvMod {
+                if !lvMod.categories.isEmpty {
+                    listenVideoCategories = lvMod.categories
+                }
+                if !lvMod.modules.isEmpty {
+                    listenVideoModules = lvMod.modules
+                }
+            }
+            if let initialDouyin, !initialDouyin.isEmpty, listenDouyinTracks.isEmpty {
+                let clean = filterUnblockedTracks(initialDouyin)
+                listenDouyinTracks = clean
+                library.upsertQipaoTracks(clean)
+                prefetchVideoThumbnails(clean, includeHero: true)
+            }
+            if let recTags, !recTags.isEmpty {
+                recommendedHashtags = recTags
+            }
+            if let aiCfg {
+                aiCreationConfig = aiCfg
+            }
+            if let aiList {
+                aiCreations = aiList.items
+            }
+            if let myVids, !myVids.tracks.isEmpty {
+                myPublishedVideos = myVids.tracks
+                library.upsertQipaoTracks(myVids.tracks)
+                prefetchVideoThumbnails(myVids.tracks)
+            }
+            if let blkResp {
+                blockedEntityIDs = Set(blkResp.items.map(\.targetID).filter { !$0.isEmpty })
+                if !blockedEntityIDs.isEmpty {
+                    feedTracks = filterUnblockedTracks(feedTracks)
+                    streamTracks = filterUnblockedTracks(streamTracks)
+                }
+            }
+            if let vipStat {
+                freeVIPStatus = vipStat
+            }
+            if let vipPrivs, !vipPrivs.isEmpty {
+                vipPrivileges = vipPrivs
+            }
         }
     }
 
@@ -223,11 +371,18 @@ final class QipaoCatalogController: ObservableObject {
         }
         guard !streamTracks.isEmpty else { return }
 
-        // Never interrupt or reload if ANY track (`QipaoTrack` or `StoredTrack`) is already loaded!
+        // Never interrupt or reload if ANY track (`QipaoTrack` or `StoredTrack`) is already loaded,
+        // but ensure upcoming `漫游` items match the active mixed/track feed mode!
         if let current = player.current {
             if let qCurrent = current as? QipaoTrack,
                !streamTracks.contains(where: { $0.id == qCurrent.id }) {
                 streamTracks.insert(qCurrent, at: 0)
+            }
+            let currentMode = sceneModes.first { $0.id == activeSceneModeID }
+            let expectsVideos = (feedContentMode == .mix) && QipaoFeedService.supportsVideoMixing(sceneMode: currentMode)
+            if activeRadioID == nil,
+               (player.upcomingIndices.count < 3 || (expectsVideos && !player.upcomingContainsVideoMedia)) {
+                player.replaceUpcomingQueue(with: streamTracks)
             }
             return
         }
@@ -270,6 +425,7 @@ final class QipaoCatalogController: ObservableObject {
             count: 18,
             isFirstRequest: streamRequestCount == 1,
             sceneMode: activeMode,
+            feedMode: feedContentMode,
             playedMedia: sessionPlayedMedia,
             totalRequestCount: streamRequestCount
         )) ?? []
@@ -302,21 +458,46 @@ final class QipaoCatalogController: ObservableObject {
         library: Library
     ) async -> [any Playable] {
         let existingIDs = Set(existingQueue.map(\.uniqueId))
-        let related = (try? await feedService.fetchRelatedTracks(
-            seedTrackID: seed.uniqueId,
-            seedMediaType: seed.qipaoMediaType,
-            playedMedia: sessionPlayedMedia,
+        let activeMode = sceneModes.first { $0.id == activeSceneModeID }
+        let shouldMixVideos = (feedContentMode == .mix)
+            && activeRadioID == nil
+            && QipaoFeedService.supportsVideoMixing(sceneMode: activeMode)
+        let seedID = seed.uniqueId
+        let seedMediaType = seed.qipaoMediaType
+        let playedSnapshot = sessionPlayedMedia
+        let service = feedService
+
+        async let relatedTask = try? service.fetchRelatedTracks(
+            seedTrackID: seedID,
+            seedMediaType: seedMediaType,
+            playedMedia: playedSnapshot,
             sceneName: "autoplay_continuation"
-        )) ?? []
+        )
+        async let videosTask: [QipaoTrack] = shouldMixVideos
+            ? ((try? await service.fetchVideoPlaylistFeed(count: 6, playedMedia: playedSnapshot)) ?? [])
+            : []
+
+        let related = await relatedTask ?? []
+        let fetchedVideos = await videosTask
 
         var candidates = related.filter { !existingIDs.contains($0.id) }
+        if shouldMixVideos, !candidates.isEmpty, !fetchedVideos.isEmpty {
+            let unseenVideos = fetchedVideos
+                .filter { !existingIDs.contains($0.id) && ($0.durationMs ?? 0) <= 660_000 }
+            candidates = QipaoFeedService.interleaveMixedFeed(
+                tracks: candidates,
+                videos: Array(unseenVideos.prefix(max(2, candidates.count / 2))),
+                stride: 2
+            )
+        }
+
         if candidates.isEmpty {
             streamRequestCount += 1
-            let activeMode = sceneModes.first { $0.id == activeSceneModeID }
             let fallback = (try? await feedService.fetchFeedSongTab(
-                count: 16,
+                count: 18,
                 isFirstRequest: false,
                 sceneMode: activeMode,
+                feedMode: feedContentMode,
                 playedMedia: sessionPlayedMedia,
                 totalRequestCount: streamRequestCount
             )) ?? []
@@ -471,7 +652,7 @@ final class QipaoCatalogController: ObservableObject {
 
     func clearActiveSceneMode(player: Player, library: Library) async {
         guard activeSceneModeID != nil else {
-            await refreshDailyRadio(into: library)
+            await refreshDailyRadio(into: library, player: player)
             return
         }
         showToast("已切换回个性推荐漫游")
@@ -492,6 +673,7 @@ final class QipaoCatalogController: ObservableObject {
             count: 24,
             isFirstRequest: true,
             sceneMode: mode,
+            feedMode: feedContentMode,
             playedMedia: sessionPlayedMedia,
             totalRequestCount: streamRequestCount
         ), let first = tracks.first else { return }
@@ -555,22 +737,68 @@ final class QipaoCatalogController: ObservableObject {
         }
     }
 
-    func refreshDailyRadio(into library: Library) async {
+    func setFeedContentMode(
+        _ mode: QipaoFeedContentMode,
+        player: Player? = nil,
+        library: Library
+    ) async {
+        guard feedContentMode != mode else { return }
+        feedContentMode = mode
+        showToast(
+            mode == .mix
+                ? "已开启视频混排推荐 — 漫游将同时推荐音乐视频与单曲"
+                : "已切换为纯音乐推荐"
+        )
+        await refreshDailyRadio(
+            into: library,
+            player: player,
+            prioritizeLeadingVideoWhenMix: mode == .mix
+        )
+    }
+
+    func refreshDailyRadio(
+        into library: Library,
+        player: Player? = nil,
+        prioritizeLeadingVideoWhenMix: Bool = false
+    ) async {
         let activeMode = sceneModes.first { $0.id == activeSceneModeID }
         streamRequestCount += 1
         guard let fresh = try? await feedService.fetchFeedSongTab(
-            count: 20,
+            count: 24,
             isFirstRequest: false,
             sceneMode: activeMode,
+            feedMode: feedContentMode,
             playedMedia: sessionPlayedMedia,
             totalRequestCount: streamRequestCount
         ), !fresh.isEmpty else { return }
-        var combined = fresh
-        let freshIDs = Set(fresh.map(\.id))
-        combined.append(contentsOf: feedTracks.filter { !freshIDs.contains($0.id) })
-        feedTracks = Array(combined.prefix(80))
+
+        let oldTail: [QipaoTrack] = {
+            let freshIDs = Set(fresh.map(\.id))
+            return feedTracks.filter { item in
+                guard !freshIDs.contains(item.id) else { return false }
+                if feedContentMode == .track, item.isVideoEntity {
+                    return false
+                }
+                return true
+            }
+        }()
+        feedTracks = Array((fresh + oldTail).prefix(80))
         streamTracks = feedTracks
         library.upsertQipaoTracks(fresh)
+
+        if let player, activeRadioID == nil {
+            var upcomingList = fresh
+            if prioritizeLeadingVideoWhenMix,
+               feedContentMode == .mix,
+               player.current != nil,
+               player.current?.isVideoMedia != true,
+               let firstVideoIdx = upcomingList.firstIndex(where: \.isVideoEntity),
+               firstVideoIdx > 0 {
+                let video = upcomingList.remove(at: firstVideoIdx)
+                upcomingList.insert(video, at: 0)
+            }
+            player.replaceUpcomingQueue(with: upcomingList)
+        }
     }
 
     func refreshVideoFeed(into library: Library) async {
@@ -589,7 +817,20 @@ final class QipaoCatalogController: ObservableObject {
         }
         videoFeedTracks = Array(merged.prefix(36))
         library.upsertQipaoTracks(fetched)
+        prefetchVideoThumbnails(fetched, includeHero: true)
         showToast("已为你换一批音乐视频推荐")
+    }
+
+    private func prefetchVideoThumbnails(_ tracks: [QipaoTrack], includeHero: Bool = false) {
+        let videos = tracks.filter(\.isVideoEntity)
+        guard !videos.isEmpty else { return }
+        if includeHero, let firstURL = videos.first?.coverURL(sidePixels: 720) {
+            CoverArtwork.shared.prefetchURLs([firstURL], side: 360)
+        }
+        let cardURLs = videos.prefix(24).compactMap { $0.coverURL(sidePixels: 480) }
+        if !cardURLs.isEmpty {
+            CoverArtwork.shared.prefetchURLs(cardURLs, side: 220)
+        }
     }
 
     // MARK: - 2-Way Cloud Library Actions (Collect / Dislike / Edit / Delete / Track Membership)
@@ -656,6 +897,7 @@ final class QipaoCatalogController: ObservableObject {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(finalCopy, forType: .string)
         showToast("已复制汽水音乐分享口令到剪贴板")
+        await commentService.reportShareCount(itemID: itemID, itemType: itemType)
     }
 
     func resolveAndOpenShareInput(
@@ -668,7 +910,7 @@ final class QipaoCatalogController: ObservableObject {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        if let listenTogether, trimmed.contains("lt_room=") {
+        if let listenTogether, (trimmed.contains("lt_room=") || trimmed.contains("mate_room_id=")) {
             let joined = await listenTogether.joinRoomIfApplicable(
                 from: trimmed,
                 player: player,
@@ -778,6 +1020,12 @@ final class QipaoCatalogController: ObservableObject {
             }
         }
 
+        if let hashtagID = extractID(queryKey: "hashtag_id", pathMarker: "hashtag") {
+            ui.isNowPlayingPresented = false
+            ui.navigate(to: .hashtag(id: hashtagID, title: "话题精选"))
+            return
+        }
+
         showToast("无法解析该分享口令或链接")
     }
 
@@ -856,29 +1104,62 @@ final class QipaoCatalogController: ObservableObject {
                 cloudPlaylists[idx].urlCover = QipaoURLInfo(urls: [localCoverPreviewURL.absoluteString])
             }
         }
-        try? await playlistService.updatePlaylist(
-            playlistID: playlistID,
-            name: trimmed,
-            description: description,
-            isPrivate: isPrivate,
-            coverURI: coverURI
-        )
-        if let updated = try? await playlistService.getMyPlaylists(count: 60) {
-            cloudPlaylists = updated
+        do {
+            try await playlistService.updatePlaylist(
+                playlistID: playlistID,
+                name: trimmed,
+                description: description,
+                isPrivate: isPrivate,
+                coverURI: coverURI
+            )
+            if let updated = try? await playlistService.getMyPlaylists(count: 60) {
+                cloudPlaylists = updated
+            }
+            showToast("歌单资料已更新")
+        } catch {
+            showToast("更新歌单失败，请稍后重试")
         }
-        showToast("歌单资料已更新")
+    }
+
+    func toggleCloudPlaylistPrivacy(_ playlist: QipaoPlaylist) async -> Bool {
+        let nextPrivate = !(playlist.isPrivate ?? false)
+        if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlist.id }) {
+            cloudPlaylists[idx].isPrivate = nextPrivate
+        }
+        do {
+            try await playlistService.updatePlaylist(
+                playlistID: playlist.id,
+                name: playlist.title,
+                description: playlist.desc,
+                isPrivate: nextPrivate
+            )
+            if let updated = try? await playlistService.getMyPlaylists(count: 60) {
+                cloudPlaylists = updated
+            }
+            showToast(nextPrivate ? "已设为隐私歌单（仅自己可见）" : "已设为公开歌单")
+            return nextPrivate
+        } catch {
+            if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlist.id }) {
+                cloudPlaylists[idx].isPrivate = !nextPrivate
+            }
+            showToast("切换歌单可见性失败，请稍后重试")
+            return !nextPrivate
+        }
     }
 
     func appendTracksBatch(_ tracks: [any Playable], toCloudPlaylist playlistID: String) async {
-        let remoteTracks = tracks.filter { !$0.uniqueId.hasPrefix("local:") }
+        let remoteTracks = tracks.filter { !$0.uniqueId.hasPrefix("local:") && !$0.uniqueId.hasPrefix("aicreate_") }
         guard !remoteTracks.isEmpty else { return }
         let targetTitle = cloudPlaylists.first(where: { $0.id == playlistID })?.localizedTitle ?? tr("歌单")
+        let grouped = Dictionary(grouping: remoteTracks) { QipaoCatalogService.wireMediaType($0.qipaoMediaType) }
         do {
-            try await playlistService.appendTracks(
-                playlistID: playlistID,
-                trackIDs: remoteTracks.map(\.uniqueId),
-                mediaType: "track"
-            )
+            for (wireType, groupItems) in grouped {
+                try await playlistService.appendTracks(
+                    playlistID: playlistID,
+                    trackIDs: groupItems.map(\.uniqueId),
+                    mediaType: wireType
+                )
+            }
             if let updated = try? await playlistService.getMyPlaylists(count: 60) {
                 cloudPlaylists = updated
             }
@@ -890,11 +1171,593 @@ final class QipaoCatalogController: ObservableObject {
 
     func setAccountBlocked(id: String, itemType: String = "user", name: String, blocked: Bool) async {
         guard !id.isEmpty else { return }
+        if blocked {
+            blockedEntityIDs.insert(id)
+            feedTracks = filterUnblockedTracks(feedTracks)
+            streamTracks = filterUnblockedTracks(streamTracks)
+            listenDouyinTracks = filterUnblockedTracks(listenDouyinTracks)
+            videoFeedTracks = filterUnblockedTracks(videoFeedTracks)
+        } else {
+            blockedEntityIDs.remove(id)
+        }
         do {
             try await accountService.setBlocked(id: id, itemType: itemType, blocked: blocked)
             showToast(blocked ? "已将「\(name)」加入黑名单" : "已将「\(name)」移出黑名单")
         } catch {
+            if blocked {
+                blockedEntityIDs.remove(id)
+            } else {
+                blockedEntityIDs.insert(id)
+            }
             showToast("操作失败，请稍后重试")
+        }
+    }
+
+    // MARK: - Douyin Video Compilation / Series Episodes (`合集 · 选集`)
+
+    func resolveVideoMixIfNeeded(for track: QipaoTrack) async -> QipaoDouyinMixInfo? {
+        guard track.isVideoEntity, !track.id.isEmpty, !track.id.hasPrefix("local:") else { return nil }
+        if let cached = videoMixByID[track.id] {
+            return cached
+        }
+        guard let info = await QipaoDouyinMixService.shared.resolveMixInfo(videoID: track.id) else {
+            return nil
+        }
+        videoMixByID[track.id] = info
+        return info
+    }
+
+    func fetchVideoMixEpisodes(
+        mixInfo: QipaoDouyinMixInfo,
+        cursor: Int,
+        count: Int = 30,
+        library: Library
+    ) async -> QipaoDouyinMixPage {
+        guard let page = try? await QipaoDouyinMixService.shared.fetchEpisodes(
+            mixInfo: mixInfo,
+            cursor: cursor,
+            count: count
+        ) else {
+            return QipaoDouyinMixPage(episodes: [], nextCursor: cursor, hasMore: false)
+        }
+        let episodeTracks = page.episodes.map(\.track)
+        if !episodeTracks.isEmpty {
+            library.upsertQipaoTracks(episodeTracks)
+            prefetchVideoThumbnails(episodeTracks)
+            for ep in page.episodes {
+                videoMixByID[ep.track.id] = QipaoDouyinMixInfo(
+                    mixID: mixInfo.mixID,
+                    mixName: mixInfo.mixName,
+                    desc: mixInfo.desc,
+                    coverURL: mixInfo.coverURL,
+                    currentEpisode: ep.episodeNumber,
+                    totalEpisodes: max(mixInfo.totalEpisodes, ep.totalEpisodes)
+                )
+            }
+        }
+        return page
+    }
+
+    func isEntityBlocked(_ id: String) -> Bool {
+        !id.isEmpty && blockedEntityIDs.contains(id)
+    }
+
+    func filterUnblockedTracks(_ tracks: [QipaoTrack]) -> [QipaoTrack] {
+        guard !blockedEntityIDs.isEmpty else { return tracks }
+        return tracks.filter { track in
+            let artistBlocked = (track.artists ?? []).contains { art in
+                blockedEntityIDs.contains(art.id) || (art.userInfo.map { blockedEntityIDs.contains($0.id) } ?? false)
+            }
+            return !artistBlocked
+        }
+    }
+
+    // MARK: - #1 Listen-Video V2 Filter & Category Streams (`全部` / `长视频 10p+` / `MV 单曲` / Official Categories)
+
+    /// Filter values: `nil` = All, `-1` = Long-form (`>= 10 min`), `-2` = Short MVs (`< 10 min`), `> 0` = Qishui Category ID.
+    func displayedListenVideoTracks() -> [QipaoTrack] {
+        switch selectedListenVideoFilter {
+        case nil:
+            return videoFeedTracks
+        case -1:
+            let longs = videoFeedTracks.filter(\.isLongFormVideo)
+            return longs.isEmpty ? (categoryVideoTracks[-1] ?? []) : longs
+        case -2:
+            return videoFeedTracks.filter { !$0.isLongFormVideo }
+        case let catID?:
+            return categoryVideoTracks[catID] ?? []
+        }
+    }
+
+    func selectListenVideoFilter(_ filterID: Int64?, library: Library) async {
+        selectedListenVideoFilter = filterID
+        guard let filterID else { return }
+
+        if filterID == -1 {
+            if videoFeedTracks.filter(\.isLongFormVideo).count >= 4 { return }
+            isLoadingVideoFeed = true
+            defer { isLoadingVideoFeed = false }
+            if let fetched = try? await feedService.fetchListenVideoCategoryFeed(
+                categoryID: nil,
+                count: 18,
+                playedMedia: sessionPlayedMedia
+            ) {
+                let longs = fetched.filter(\.isLongFormVideo)
+                let mergedLongs = longs.isEmpty ? fetched.sorted { ($0.durationMs ?? 0) > ($1.durationMs ?? 0) } : longs
+                categoryVideoTracks[-1] = mergedLongs
+                var seen = Set(videoFeedTracks.map(\.id))
+                for v in mergedLongs where seen.insert(v.id).inserted {
+                    videoFeedTracks.append(v)
+                }
+                library.upsertQipaoTracks(mergedLongs)
+            }
+            return
+        }
+
+        guard filterID > 0 else { return }
+        if let cached = categoryVideoTracks[filterID], !cached.isEmpty { return }
+        isLoadingVideoFeed = true
+        defer { isLoadingVideoFeed = false }
+        if let fetched = try? await feedService.fetchListenVideoCategoryFeed(
+            categoryID: filterID,
+            count: 14,
+            playedMedia: sessionPlayedMedia
+        ), !fetched.isEmpty {
+            categoryVideoTracks[filterID] = fetched
+            library.upsertQipaoTracks(fetched)
+        }
+    }
+
+    func refreshActiveListenVideoSection(into library: Library) async {
+        if let catID = selectedListenVideoFilter, catID > 0 {
+            guard !isLoadingVideoFeed else { return }
+            isLoadingVideoFeed = true
+            defer { isLoadingVideoFeed = false }
+            if let fetched = try? await feedService.fetchListenVideoCategoryFeed(
+                categoryID: catID,
+                count: 14,
+                playedMedia: sessionPlayedMedia
+            ), !fetched.isEmpty {
+                categoryVideoTracks[catID] = fetched
+                library.upsertQipaoTracks(fetched)
+                prefetchVideoThumbnails(fetched)
+                showToast("已为你换一批视频内容")
+            }
+            return
+        }
+        await refreshVideoFeed(into: library)
+    }
+
+    // MARK: - Dedicated `听抖音` ("Listen Douyin") Sidebar Tab
+
+    func displayedListenDouyinTracks() -> [QipaoTrack] {
+        switch selectedDouyinCategoryID {
+        case nil:
+            return listenDouyinTracks.isEmpty ? videoFeedTracks : listenDouyinTracks
+        case -1:
+            if let cached = douyinCategoryCache[-1], !cached.isEmpty { return cached }
+            return (listenDouyinTracks + videoFeedTracks).filter(\.isLongFormVideo)
+        case -2:
+            if let cached = douyinCategoryCache[-2], !cached.isEmpty { return cached }
+            return (listenDouyinTracks + videoFeedTracks).filter { !$0.isLongFormVideo }
+        case let catID?:
+            return douyinCategoryCache[catID] ?? []
+        }
+    }
+
+    func ensureListenDouyinReady(library: Library) async {
+        if listenVideoCategories.isEmpty || listenVideoModules.isEmpty {
+            if let mod = try? await feedService.fetchListenVideoModules() {
+                if !mod.categories.isEmpty {
+                    listenVideoCategories = mod.categories
+                }
+                if !mod.modules.isEmpty {
+                    listenVideoModules = mod.modules
+                }
+            }
+        }
+        guard listenDouyinTracks.isEmpty, !isLoadingListenDouyin else { return }
+        isLoadingListenDouyin = true
+        defer { isLoadingListenDouyin = false }
+        if let fetched = try? await feedService.fetchListenDouyinFeed(
+            count: 20,
+            playedMedia: sessionPlayedMedia
+        ), !fetched.isEmpty {
+            let clean = filterUnblockedTracks(fetched)
+            listenDouyinTracks = clean
+            library.upsertQipaoTracks(clean)
+            prefetchVideoThumbnails(clean, includeHero: true)
+        }
+    }
+
+    func selectDouyinCategory(_ categoryID: Int64?, library: Library) async {
+        selectedDouyinCategoryID = categoryID
+        guard let categoryID else {
+            if listenDouyinTracks.isEmpty {
+                await ensureListenDouyinReady(library: library)
+            } else {
+                prefetchVideoThumbnails(listenDouyinTracks, includeHero: true)
+            }
+            return
+        }
+        if let cached = douyinCategoryCache[categoryID], !cached.isEmpty {
+            prefetchVideoThumbnails(cached, includeHero: true)
+            return
+        }
+        guard !isLoadingListenDouyin else { return }
+        isLoadingListenDouyin = true
+        defer { isLoadingListenDouyin = false }
+
+        let fetched: [QipaoTrack]
+        if categoryID == -1 {
+            let raw = (try? await feedService.fetchListenVideoCategoryFeed(
+                categoryID: nil,
+                count: 18,
+                playedMedia: sessionPlayedMedia
+            )) ?? []
+            let longs = raw.filter(\.isLongFormVideo)
+            fetched = longs.isEmpty ? raw.sorted { ($0.durationMs ?? 0) > ($1.durationMs ?? 0) } : longs
+        } else if categoryID == -2 {
+            fetched = (try? await feedService.fetchVideoPlaylistFeed(
+                count: 16,
+                playedMedia: sessionPlayedMedia
+            )) ?? []
+        } else {
+            fetched = (try? await feedService.fetchListenVideoCategoryFeed(
+                categoryID: categoryID,
+                count: 16,
+                playedMedia: sessionPlayedMedia
+            )) ?? []
+        }
+
+        let clean = filterUnblockedTracks(fetched)
+        if !clean.isEmpty {
+            douyinCategoryCache[categoryID] = clean
+            library.upsertQipaoTracks(clean)
+            prefetchVideoThumbnails(clean, includeHero: true)
+        }
+    }
+
+    func loadMoreListenDouyin(library: Library) async {
+        guard !isLoadingListenDouyin else { return }
+        isLoadingListenDouyin = true
+        defer { isLoadingListenDouyin = false }
+
+        let activeCat = selectedDouyinCategoryID
+        let currentVisible = displayedListenDouyinTracks()
+        var excluded: [(id: String, type: String)] = currentVisible.map {
+            (id: $0.id, type: $0.effectiveMediaType)
+        }
+        var excludedSet = Set(excluded.map(\.id))
+        for item in sessionPlayedMedia where excludedSet.insert(item.id).inserted {
+            excluded.append(item)
+        }
+
+        var fetched: [QipaoTrack] = []
+        if let activeCat {
+            if activeCat == -1 {
+                let raw = (try? await feedService.fetchListenVideoCategoryFeed(
+                    categoryID: nil,
+                    count: 14,
+                    playedMedia: excluded
+                )) ?? []
+                let longs = raw.filter(\.isLongFormVideo)
+                fetched = longs.isEmpty ? raw.sorted { ($0.durationMs ?? 0) > ($1.durationMs ?? 0) } : longs
+            } else if activeCat == -2 {
+                async let plTask = try? feedService.fetchVideoPlaylistFeed(count: 10, playedMedia: excluded)
+                async let dyTask = try? feedService.fetchDouyinVideoTabFeed(count: 10, playedMedia: excluded)
+                let (plVids, dyVids) = await (plTask, dyTask)
+                fetched = ((plVids ?? []) + (dyVids ?? [])).filter { !$0.isLongFormVideo }
+            } else {
+                fetched = (try? await feedService.fetchListenVideoCategoryFeed(
+                    categoryID: activeCat,
+                    count: 12,
+                    playedMedia: excluded
+                )) ?? []
+            }
+        } else {
+            fetched = (try? await feedService.fetchListenDouyinFeed(
+                count: 16,
+                playedMedia: excluded
+            )) ?? []
+        }
+
+        let clean = filterUnblockedTracks(fetched)
+        var baseList = currentVisible
+        var seen = Set(baseList.map(\.id))
+        var appendedCount = 0
+        for v in clean where !v.id.isEmpty && seen.insert(v.id).inserted {
+            baseList.append(v)
+            appendedCount += 1
+        }
+
+        guard appendedCount > 0 else {
+            showToast("已加载该分类当前全部推荐视频")
+            return
+        }
+
+        library.upsertQipaoTracks(clean)
+        prefetchVideoThumbnails(clean)
+        if let activeCat {
+            douyinCategoryCache[activeCat] = baseList
+        } else {
+            listenDouyinTracks = baseList
+        }
+    }
+
+    func refreshListenDouyin(library: Library) async {
+        guard !isLoadingListenDouyin else { return }
+        isLoadingListenDouyin = true
+        defer { isLoadingListenDouyin = false }
+
+        let activeCat = selectedDouyinCategoryID
+        let currentList = displayedListenDouyinTracks()
+        var requestHistory = sessionPlayedMedia
+        let histIDs = Set(requestHistory.map(\.id))
+        for item in currentList.prefix(24) where !histIDs.contains(item.id) {
+            requestHistory.append((id: item.id, type: item.effectiveMediaType))
+        }
+
+        let fetched: [QipaoTrack]
+        if let activeCat {
+            if activeCat == -1 {
+                fetched = (try? await feedService.fetchListenVideoCategoryFeed(
+                    categoryID: nil,
+                    count: 18,
+                    playedMedia: requestHistory
+                )) ?? []
+            } else if activeCat == -2 {
+                fetched = (try? await feedService.fetchVideoPlaylistFeed(
+                    count: 16,
+                    playedMedia: requestHistory
+                )) ?? []
+            } else {
+                fetched = (try? await feedService.fetchListenVideoCategoryFeed(
+                    categoryID: activeCat,
+                    count: 16,
+                    playedMedia: requestHistory
+                )) ?? []
+            }
+        } else {
+            fetched = (try? await feedService.fetchListenDouyinFeed(
+                count: 20,
+                playedMedia: requestHistory
+            )) ?? []
+        }
+
+        let clean = filterUnblockedTracks(fetched)
+        guard !clean.isEmpty else { return }
+        library.upsertQipaoTracks(clean)
+        prefetchVideoThumbnails(clean, includeHero: true)
+        if let activeCat {
+            douyinCategoryCache[activeCat] = clean
+        } else {
+            listenDouyinTracks = clean
+        }
+        showToast("已为你换一批抖音视频")
+    }
+
+    func recentVideoTracks(library: Library) -> [QipaoTrack] {
+        var seen = Set<String>()
+        var out: [QipaoTrack] = []
+        for t in cloudRecentTracks where t.isVideoEntity && seen.insert(t.id).inserted {
+            out.append(t)
+        }
+        for st in library.recentlyPlayed where st.isVideoMedia && seen.insert(st.uniqueId).inserted {
+            out.append(
+                QipaoTrack(
+                    id: st.uniqueId,
+                    name: st.displayTitle,
+                    mediaType: st.qipaoMediaType,
+                    durationMs: st.duration.map { $0 * 1000 },
+                    artists: [QipaoArtist(id: "", name: st.displayPerformer)],
+                    directCoverURL: st.coverUniqueId.map { QipaoURLInfo(urls: [$0]) }
+                )
+            )
+        }
+        return out
+    }
+
+    func resolveListenDouyinModule(
+        _ module: QipaoListenVideoModule,
+        library: Library
+    ) async -> (playlist: QipaoPlaylist?, tracks: [QipaoTrack]) {
+        var fetchedPlaylist: QipaoPlaylist?
+        var remoteTracks: [QipaoTrack] = []
+        if let pid = module.playlistID, !pid.isEmpty {
+            if let detail = try? await playlistService.getPlaylistDetail(playlistID: pid, count: 60) {
+                fetchedPlaylist = detail.playlist
+                if let pl = detail.playlist {
+                    douyinModulePlaylists[pid] = pl
+                }
+                remoteTracks = detail.tracks
+            }
+        }
+
+        var seen = Set<String>()
+        var combined: [QipaoTrack] = []
+        for t in remoteTracks where !t.id.isEmpty && seen.insert(t.id).inserted {
+            combined.append(t)
+        }
+
+        if module.type == "listen_video_recent_play" {
+            for t in recentVideoTracks(library: library) where seen.insert(t.id).inserted {
+                combined.append(t)
+            }
+        } else if module.type == "listen_video_my_favourite" {
+            for t in savedVideoTracks(library: library) where seen.insert(t.id).inserted {
+                combined.append(t)
+            }
+        } else if module.type == "listen_video_aweme_collect" {
+            for t in myPublishedVideos where seen.insert(t.id).inserted {
+                combined.append(t)
+            }
+            for t in savedVideoTracks(library: library) where seen.insert(t.id).inserted {
+                combined.append(t)
+            }
+        }
+
+        if !combined.isEmpty {
+            library.upsertQipaoTracks(combined)
+            prefetchVideoThumbnails(combined)
+        }
+        return (fetchedPlaylist, combined)
+    }
+
+    // MARK: - #2 Qishui Cloud AI Song Creation Studio
+
+    func refreshAICreations(authorName: String = "汽水 AI 创作") async {
+        guard !isLoadingAICreations else { return }
+        isLoadingAICreations = true
+        defer { isLoadingAICreations = false }
+        if let list = try? await aiCreationService.listCreations(count: 30, authorName: authorName) {
+            aiCreations = list.items
+        }
+    }
+
+    func renameAICreation(creationID: String, newTitle: String, authorName: String = "汽水 AI 创作") async {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !creationID.isEmpty, !trimmed.isEmpty else { return }
+        if let idx = aiCreations.firstIndex(where: { $0.creationID == creationID }) {
+            aiCreations[idx].displayTitle = trimmed
+            aiCreations[idx].audioCreation?.title = trimmed
+        }
+        try? await aiCreationService.renameCreation(creationID: creationID, title: trimmed)
+        aiCreationService.registerStreams(for: aiCreations, authorName: authorName)
+        showToast("已更新 AI 作品名称")
+    }
+
+    func publishAICreation(creationID: String, authorName: String = "汽水 AI 创作") async {
+        guard !creationID.isEmpty else { return }
+        do {
+            try await aiCreationService.publishCreation(creationID: creationID)
+            showToast("已提交发布至汽水音乐个人主页")
+            await refreshAICreations(authorName: authorName)
+        } catch {
+            showToast("发布提交失败，请稍后重试")
+        }
+    }
+
+    func deleteAICreation(creationID: String) async {
+        guard !creationID.isEmpty else { return }
+        aiCreations.removeAll { $0.creationID == creationID }
+        try? await aiCreationService.deleteCreations(creationIDs: [creationID])
+        showToast("已删除该 AI 作品")
+    }
+
+    // MARK: - #3 Saved Videos (`视频收藏`), Creator Routing & `#话题` Navigation
+
+    func savedVideoTracks(library: Library) -> [QipaoTrack] {
+        var seen = Set<String>()
+        var result: [QipaoTrack] = []
+        for t in likedTracks where t.isVideoEntity && seen.insert(t.id).inserted {
+            result.append(t)
+        }
+        for fav in library.favorites where fav.track.isVideoMedia && seen.insert(fav.track.uniqueId).inserted {
+            guard likedTracks.isEmpty || fav.track.uniqueId.hasPrefix("local:") else { continue }
+            let st = fav.track
+            result.append(QipaoTrack(
+                id: st.uniqueId,
+                name: st.displayTitle,
+                mediaType: st.qipaoMediaType,
+                durationMs: st.duration.map { $0 * 1000 },
+                artists: [QipaoArtist(id: "", name: st.displayPerformer)],
+                directCoverURL: st.coverUniqueId.map { QipaoURLInfo(urls: [$0]) }
+            ))
+        }
+        return result
+    }
+
+    /// Collects all discovered videos authored by a given creator/user across feeds, history, and collections.
+    func discoveredVideos(forUserID userID: String, nickname: String) -> [QipaoTrack] {
+        let pools = videoFeedTracks + feedTracks + streamTracks + likedTracks + cloudRecentTracks + myPublishedVideos
+        var seen = Set<String>()
+        var matched: [QipaoTrack] = []
+        for item in pools where item.isVideoEntity && seen.insert(item.id).inserted {
+            let matchesUser = (item.artists ?? []).contains { art in
+                (!userID.isEmpty && (art.userInfo?.id == userID || art.id == userID))
+                    || (!nickname.isEmpty && art.name == nickname)
+            }
+            if matchesUser {
+                matched.append(item)
+            }
+        }
+        return matched
+    }
+
+    func navigateToArtistOrCreator(_ artist: QipaoArtist, ui: DesktopUIState) {
+        withAnimation(DesktopPlayerMotion.nowPlayingPresentation) {
+            ui.isNowPlayingPresented = false
+        }
+        if artist.isPureUserCreator {
+            ui.navigate(to: .user(artist.asUserProfile()))
+        } else if !artist.id.isEmpty {
+            ui.navigate(to: .artist(artist))
+        }
+    }
+
+    func openHashtagTopic(_ rawTag: String, knownID: String? = nil, ui: DesktopUIState) {
+        let clean = rawTag
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#").union(.whitespacesAndNewlines))
+        guard !clean.isEmpty else { return }
+        let matchedID = knownID ?? recommendedHashtags.first(where: {
+            $0.text.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains($0.text)
+        })?.id
+        withAnimation(DesktopPlayerMotion.nowPlayingPresentation) {
+            ui.isNowPlayingPresented = false
+        }
+        ui.navigate(to: .hashtag(id: matchedID, title: clean))
+    }
+
+    func ensureRecommendedHashtagsLoaded() async {
+        guard recommendedHashtags.isEmpty else { return }
+        if let recs = try? await feedService.fetchRecommendedHashtags(), !recs.isEmpty {
+            recommendedHashtags = recs
+        }
+    }
+
+    // MARK: - #4 2-Way Cloud Playlist Drag-and-Drop / Smart Sorting
+
+    func reorderCloudPlaylistTracks(playlistID: String, orderedTracks: [QipaoTrack]) async {
+        guard !playlistID.isEmpty, orderedTracks.count >= 2 else { return }
+        let payload = orderedTracks.map { (id: $0.id, mediaType: $0.effectiveMediaType) }
+        do {
+            let updatedPL = try await playlistService.sortTracks(playlistID: playlistID, items: payload)
+            if let idx = cloudPlaylists.firstIndex(where: { $0.id == playlistID }) {
+                if let updatedPL {
+                    cloudPlaylists[idx] = updatedPL
+                } else if let firstCover = orderedTracks.first?.directCoverURL ?? orderedTracks.first?.album?.urlCover {
+                    cloudPlaylists[idx].urlCover = firstCover
+                }
+            }
+            showToast("歌单顺序已同步至汽水音乐云端")
+        } catch {
+            showToast("保存歌单排序失败，请稍后重试")
+        }
+    }
+
+    // MARK: - #5 VIP Entitlements & Free Daily VIP Claim
+
+    func refreshVIPBenefits() async {
+        async let statusTask = try? accountService.fetchFreeVIPStatus()
+        async let privTask = try? accountService.fetchVIPPrivileges()
+        let (st, privs) = await (statusTask, privTask)
+        if let st { freeVIPStatus = st }
+        if let privs, !privs.isEmpty { vipPrivileges = privs }
+    }
+
+    func claimFreeDailyVIP(session: QipaoSession) async {
+        do {
+            let outcome = try await accountService.claimFreeDailyVIP()
+            if let updated = outcome.updatedStatus {
+                freeVIPStatus = updated
+            }
+            showToast(outcome.message)
+            if outcome.succeeded {
+                await session.verifySessionAndLoadProfile()
+            }
+        } catch {
+            showToast("领取失败，请稍后重试")
         }
     }
 
@@ -954,6 +1817,11 @@ final class QipaoCatalogController: ObservableObject {
         let authorIDs = (track as? QipaoTrack)?.artists?.map(\.id).filter { !$0.isEmpty } ?? []
         feedTracks.removeAll { $0.id == track.uniqueId }
         streamTracks.removeAll { $0.id == track.uniqueId }
+        listenDouyinTracks.removeAll { $0.id == track.uniqueId }
+        videoFeedTracks.removeAll { $0.id == track.uniqueId }
+        for key in Array(douyinCategoryCache.keys) {
+            douyinCategoryCache[key]?.removeAll { $0.id == track.uniqueId }
+        }
         if player.current?.uniqueId == track.uniqueId {
             player.next()
         }
@@ -1014,6 +1882,22 @@ final class QipaoCatalogController: ObservableObject {
         cloudHistoryListenSeconds = 0
         commentCountCache = [:]
         danmakuCommentsCache = [:]
+        listenVideoCategories = []
+        listenVideoModules = []
+        listenDouyinTracks = []
+        isLoadingListenDouyin = false
+        selectedDouyinCategoryID = nil
+        douyinCategoryCache = [:]
+        douyinModulePlaylists = [:]
+        selectedListenVideoFilter = nil
+        categoryVideoTracks = [:]
+        recommendedHashtags = []
+        myPublishedVideos = []
+        aiCreations = []
+        isLoadingAICreations = false
+        blockedEntityIDs = []
+        freeVIPStatus = nil
+        vipPrivileges = []
         modeToastMessage = nil
         isReading = false
         statusLine = nil

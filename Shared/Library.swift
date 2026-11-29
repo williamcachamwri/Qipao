@@ -39,8 +39,8 @@ final class Library: ObservableObject {
     private static let calibratedAnchorDefaultsKey = "qipao.listenSeconds.calibratedAnchorLive"
     private let filename: String
 
-    /// Optional hook wired by `QipaoCatalogController` so heart toggles sync straight to Qipao Cloud!
-    var onCloudFavoriteChanged: ((String, Bool) -> Void)?
+    /// Optional hook wired by `QipaoCatalogController` so heart toggles sync straight to Qipao Cloud (tracks & videos)!
+    var onCloudFavoriteChanged: ((any Playable, Bool) -> Void)?
 
     init(filename: String = "library.db") {
         self.filename = filename
@@ -126,10 +126,42 @@ final class Library: ObservableObject {
                 refreshFavorites()
             }
         } else {
-            // Write metadata cache off the main thread so browsing/opening playlists & artists never stalls 60fps UI!
-            Task.detached(priority: .utility) {
+            // Write metadata cache off the main thread at userInitiated QoS to avoid SQLite NSLock priority inversion!
+            Task.detached(priority: .userInitiated) {
                 db.appendTracks(rows)
             }
+        }
+    }
+
+    /// Reconciles local SQLite favorites with the authoritative Qishui Cloud `我喜欢的音乐` list,
+    /// preserving any imported local files (`local:*`) while pruning cloud items unliked on Mobile.
+    func reconcileCloudFavorites(_ cloudLiked: [QipaoTrack]) {
+        guard !cloudLiked.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970)
+        let rows = cloudLiked.enumerated().map { idx, item in
+            item.toStoreTrack(date: now - Int64(idx))
+        }
+        let db = store
+        db.appendTracks(rows)
+        let cloudSet = Set(cloudLiked.map(\.id))
+        var didChange = false
+
+        for existing in favorites {
+            let uid = existing.track.uniqueId
+            guard !uid.hasPrefix("local:") else { continue }
+            if !cloudSet.contains(uid), db.isFavorite(uid) {
+                _ = db.toggleFavorite(uniqueId: uid, segment: nil, at: now)
+                didChange = true
+            }
+        }
+        for (idx, item) in cloudLiked.enumerated() where !cloudSet.isEmpty {
+            if !db.isFavorite(item.id) {
+                _ = db.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
+                didChange = true
+            }
+        }
+        if didChange || favorites.count != cloudSet.count {
+            refreshFavorites()
         }
     }
 
@@ -231,10 +263,37 @@ final class Library: ObservableObject {
     }
 
     func toggleFavorite(_ track: any Playable) {
-        rememberTrack(track)
-        let nowFav = store.toggleFavorite(uniqueId: track.uniqueId, segment: nil)
-        refreshFavorites()
-        onCloudFavoriteChanged?(track.uniqueId, nowFav)
+        let id = track.uniqueId
+        guard !id.isEmpty else { return }
+        let mediaType = track.qipaoMediaType
+        let nowFav: Bool
+        if favoriteIDs.contains(id) {
+            favoriteIDs.remove(id)
+            favorites.removeAll { $0.track.uniqueId == id }
+            nowFav = false
+        } else {
+            favoriteIDs.insert(id)
+            nowFav = true
+        }
+        onCloudFavoriteChanged?(track, nowFav)
+
+        let row = StoreTrack(track)
+        let db = store
+        Task.detached(priority: .userInitiated) { [weak self] in
+            db.appendTracks([row])
+            let committed = db.toggleFavorite(uniqueId: id, segment: nil)
+            if committed != nowFav {
+                _ = db.toggleFavorite(uniqueId: id, segment: nil)
+            }
+            let favs = db.favorites()
+            let ids = Set(favs.map(\.track.uniqueId))
+            await MainActor.run {
+                guard let self else { return }
+                self.storeFailure = db.failure
+                self.favorites = favs
+                self.favoriteIDs = ids
+            }
+        }
     }
 
     // MARK: Local Playlists

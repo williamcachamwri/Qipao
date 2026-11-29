@@ -24,6 +24,7 @@ final class DesktopAppModel {
     @ObservationIgnored private var hasBootstrapped = false
 
     init() {
+        catalog.bindFavoriteSync(library: library)
         player.onTrackStarted = { [weak self] track in
             guard let self else { return }
             self.catalog.noteMediaExposed(track)
@@ -52,7 +53,11 @@ final class DesktopAppModel {
     }
 
     func sessionDidBecomeAuthorized() {
-        catalog.syncAll(into: library)
+        catalog.syncAll(
+            into: library,
+            player: player,
+            authorName: session.profile?.displayName ?? "汽水 AI 创作"
+        )
         floatingLyrics.syncVisibility()
     }
 
