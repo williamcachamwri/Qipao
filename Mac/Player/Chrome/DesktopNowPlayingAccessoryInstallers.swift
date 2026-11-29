@@ -31,6 +31,7 @@ final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
 /// so opening/closing Now Playing never mutates `NSTitlebar` height while receiving 100% reliable clicks.
 struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
+    let isFullScreen: Bool
     let catalog: QipaoCatalogController
     let player: Player
     let library: Library
@@ -47,6 +48,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         }
         context.coordinator.update(
             isPresented: isPresented,
+            isFullScreen: isFullScreen,
             catalog: catalog,
             player: player,
             library: library,
@@ -58,12 +60,16 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     func updateNSView(_ nsView: DesktopNowPlayingAccessoryProbe, context: Context) {
         context.coordinator.update(
             isPresented: isPresented,
+            isFullScreen: isFullScreen,
             catalog: catalog,
             player: player,
             library: library,
             close: close
         )
-        context.coordinator.attach(to: nsView.window)
+        if !context.coordinator.hasInstalledWindow,
+           let liveWindow = DesktopWindowLifetime.liveWindow(nsView.window) {
+            context.coordinator.attach(to: liveWindow)
+        }
     }
 
     static func dismantleNSView(_ nsView: DesktopNowPlayingAccessoryProbe,
@@ -75,7 +81,10 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         private weak var installedWindow: NSWindow?
+        var hasInstalledWindow: Bool { installedWindow != nil }
+        private var windowCloseObserver: NSObjectProtocol?
         private var isPresented = false
+        private var isFullScreen = false
         private var lastRenderedIsPresented: Bool?
         private var lastRenderedModeID: String??
         private var lastRenderedChorusMode: Bool?
@@ -117,6 +126,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                           let close = self.lastClose else { return }
                     self.update(
                         isPresented: self.isPresented,
+                        isFullScreen: self.isFullScreen,
                         catalog: catalog,
                         player: player,
                         library: library,
@@ -134,6 +144,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 
         func update(
             isPresented: Bool,
+            isFullScreen: Bool,
             catalog: QipaoCatalogController,
             player: Player,
             library: Library,
@@ -143,12 +154,14 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             self.lastPlayer = player
             self.lastLibrary = library
             self.lastClose = close
-            if !isPresented {
+            self.isFullScreen = isFullScreen
+            let effectivePresented = isPresented && !isFullScreen
+            if !effectivePresented {
                 if modePopover.isShown { modePopover.performClose(nil) }
                 if singPopover.isShown { singPopover.performClose(nil) }
                 if eqPopover.isShown { eqPopover.performClose(nil) }
             }
-            self.isPresented = isPresented
+            self.isPresented = effectivePresented
 
             let currentModeID = catalog.activeSceneModeID
             let currentChorus = player.isChorusPreviewMode
@@ -158,8 +171,10 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             let currentEQ = player.customEQProfile.isEnabled || player.audioEffect != .off
             let currentIsVideo = (player.activeVideoPlayer != nil || player.current?.isVideoMedia == true)
             let currentLanguage = AppLocalization.shared.language
+            let activeWidth: CGFloat = currentIsVideo ? 360 : 468
+            let targetWidth: CGFloat = effectivePresented ? activeWidth : 1
             if let hostingView,
-               lastRenderedIsPresented == isPresented,
+               lastRenderedIsPresented == effectivePresented,
                lastRenderedModeID == .some(currentModeID),
                lastRenderedChorusMode == currentChorus,
                lastRenderedTurntable == currentTurntable,
@@ -168,11 +183,14 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                lastRenderedEQ == currentEQ,
                lastRenderedIsVideo == currentIsVideo,
                lastRenderedLanguage == currentLanguage {
-                hostingView.isInteractive = isPresented
+                hostingView.isInteractive = effectivePresented
+                if abs(hostingView.frame.width - targetWidth) > 0.5 {
+                    hostingView.frame.size = NSSize(width: targetWidth, height: 38)
+                }
                 ensureInstalled()
                 return
             }
-            lastRenderedIsPresented = isPresented
+            lastRenderedIsPresented = effectivePresented
             lastRenderedModeID = .some(currentModeID)
             lastRenderedChorusMode = currentChorus
             lastRenderedTurntable = currentTurntable
@@ -183,7 +201,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             lastRenderedLanguage = currentLanguage
 
             let root = DesktopNowPlayingLeadingBarView(
-                isPresented: isPresented,
+                isPresented: effectivePresented,
                 catalog: catalog,
                 player: player,
                 close: close,
@@ -206,20 +224,16 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             .eraseToAnyView()
 
             if let hostingView {
-                hostingView.isInteractive = isPresented
+                hostingView.isInteractive = effectivePresented
                 hostingView.rootView = root
-                hostingView.layoutSubtreeIfNeeded()
-                let fitting = hostingView.fittingSize
-                let targetWidth = max(fitting.width + 6, 240)
-                if abs(hostingView.frame.width - targetWidth) > 1 {
+                if abs(hostingView.frame.width - targetWidth) > 0.5 {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 38)
                 }
             } else {
                 let created = DesktopTitlebarHostingView(rootView: root)
-                created.isInteractive = isPresented
-                created.layoutSubtreeIfNeeded()
-                let fitting = created.fittingSize
-                created.frame = NSRect(x: 0, y: 0, width: max(fitting.width + 6, 240), height: 38)
+                created.sizingOptions = []
+                created.isInteractive = effectivePresented
+                created.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 38)
                 self.hostingView = created
             }
 
@@ -227,19 +241,34 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
         }
 
         func attach(to window: NSWindow?) {
-            guard installedWindow !== window else {
+            let validWindow = DesktopWindowLifetime.liveWindow(window)
+            guard installedWindow !== validWindow else {
                 ensureInstalled()
                 return
             }
             detach()
-            installedWindow = window
+            guard let validWindow else { return }
+            installedWindow = validWindow
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: validWindow,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detach()
+                }
+            }
             ensureInstalled()
         }
 
         func detach() {
-            if modePopover.isShown {
-                modePopover.performClose(nil)
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
             }
+            windowCloseObserver = nil
+            if modePopover.isShown { modePopover.performClose(nil) }
+            if singPopover.isShown { singPopover.performClose(nil) }
+            if eqPopover.isShown { eqPopover.performClose(nil) }
             accessoryController?.removeFromParent()
             accessoryController = nil
             installedWindow = nil
@@ -279,7 +308,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                 }
             )
             let vc = NSHostingController(rootView: popoverView)
-            modePopover.contentSize = NSSize(width: 312, height: 340)
+            modePopover.contentSize = NSSize(width: 352, height: 340)
             modePopover.contentViewController = vc
             let anchorRect = NSRect(
                 x: min(46, hostingView.bounds.width * 0.5),
@@ -581,13 +610,28 @@ struct DesktopNowPlayingModePopoverView: View {
 
                 Spacer()
 
-                Toggle(tr("副歌巡航"), isOn: Binding(
-                    get: { player.isChorusPreviewMode },
-                    set: { player.isChorusPreviewMode = $0 }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.system(size: 11.5))
+                HStack(spacing: 10) {
+                    Toggle(tr("视频混排"), isOn: Binding(
+                        get: { catalog.feedContentMode == .mix },
+                        set: { enabled in
+                            let target: QipaoFeedContentMode = enabled ? .mix : .track
+                            Task {
+                                await catalog.setFeedContentMode(target, player: player, library: library)
+                            }
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.system(size: 11.5))
+
+                    Toggle(tr("副歌巡航"), isOn: Binding(
+                        get: { player.isChorusPreviewMode },
+                        set: { player.isChorusPreviewMode = $0 }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.system(size: 11.5))
+                }
             }
 
             Divider()
@@ -621,7 +665,7 @@ struct DesktopNowPlayingModePopoverView: View {
             .frame(maxHeight: 276)
         }
         .padding(14)
-        .frame(width: 312)
+        .frame(width: 352)
     }
 
     private func modeCell(
@@ -671,6 +715,7 @@ struct DesktopNowPlayingModePopoverView: View {
 /// The volume capsule in the titlebar's right slot, also kept permanently attached so `NSTitlebar` height never jumps.
 struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
+    let isFullScreen: Bool
     let player: Player
 
     func makeCoordinator() -> Coordinator {
@@ -682,13 +727,16 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
         probe.windowDidChange = { [weak coordinator = context.coordinator] window in
             coordinator?.attach(to: window)
         }
-        context.coordinator.update(isPresented: isPresented, player: player)
+        context.coordinator.update(isPresented: isPresented, isFullScreen: isFullScreen, player: player)
         return probe
     }
 
     func updateNSView(_ nsView: DesktopNowPlayingAccessoryProbe, context: Context) {
-        context.coordinator.update(isPresented: isPresented, player: player)
-        context.coordinator.attach(to: nsView.window)
+        context.coordinator.update(isPresented: isPresented, isFullScreen: isFullScreen, player: player)
+        if !context.coordinator.hasInstalledWindow,
+           let liveWindow = DesktopWindowLifetime.liveWindow(nsView.window) {
+            context.coordinator.attach(to: liveWindow)
+        }
     }
 
     static func dismantleNSView(_ nsView: DesktopNowPlayingAccessoryProbe,
@@ -700,45 +748,71 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private weak var installedWindow: NSWindow?
+        var hasInstalledWindow: Bool { installedWindow != nil }
+        private var windowCloseObserver: NSObjectProtocol?
         private var isPresented = false
+        private var isFullScreen = false
         private var lastRenderedIsPresented: Bool?
         private var accessoryController: NSTitlebarAccessoryViewController?
         private var hostingView: DesktopTitlebarHostingView<AnyView>?
 
-        func update(isPresented: Bool, player: Player) {
-            self.isPresented = isPresented
-            if let hostingView, lastRenderedIsPresented == isPresented {
-                hostingView.isInteractive = isPresented
+        func update(isPresented: Bool, isFullScreen: Bool, player: Player) {
+            self.isFullScreen = isFullScreen
+            let effectivePresented = isPresented && !isFullScreen
+            self.isPresented = effectivePresented
+            let targetWidth: CGFloat = effectivePresented ? 196 : 1
+            if let hostingView, lastRenderedIsPresented == effectivePresented {
+                hostingView.isInteractive = effectivePresented
+                if abs(hostingView.frame.width - targetWidth) > 0.5 {
+                    hostingView.frame.size = NSSize(width: targetWidth, height: 38)
+                }
                 ensureInstalled()
                 return
             }
-            lastRenderedIsPresented = isPresented
-            let root = content(player: player, isPresented: isPresented).eraseToAnyView()
+            lastRenderedIsPresented = effectivePresented
+            let root = content(player: player, isPresented: effectivePresented).eraseToAnyView()
             if let hostingView {
-                hostingView.isInteractive = isPresented
+                hostingView.isInteractive = effectivePresented
                 hostingView.rootView = root
+                if abs(hostingView.frame.width - targetWidth) > 0.5 {
+                    hostingView.frame.size = NSSize(width: targetWidth, height: 38)
+                }
             } else {
                 let view = DesktopTitlebarHostingView(rootView: root)
-                view.isInteractive = isPresented
-                view.layoutSubtreeIfNeeded()
-                let fitting = view.fittingSize
-                view.frame = NSRect(x: 0, y: 0, width: max(fitting.width, 192), height: 38)
+                view.sizingOptions = []
+                view.isInteractive = effectivePresented
+                view.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 38)
                 hostingView = view
             }
             ensureInstalled()
         }
 
         func attach(to window: NSWindow?) {
-            guard installedWindow !== window else {
+            let validWindow = DesktopWindowLifetime.liveWindow(window)
+            guard installedWindow !== validWindow else {
                 ensureInstalled()
                 return
             }
             detach()
-            installedWindow = window
+            guard let validWindow else { return }
+            installedWindow = validWindow
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: validWindow,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detach()
+                }
+            }
             ensureInstalled()
         }
 
         func detach() {
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
+            }
+            windowCloseObserver = nil
             accessoryController?.removeFromParent()
             accessoryController = nil
             hostingView = nil
@@ -778,9 +852,16 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
 final class DesktopNowPlayingAccessoryProbe: NSView {
     var windowDidChange: ((NSWindow?) -> Void)?
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            windowDidChange?(nil)
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        windowDidChange?(window)
+        windowDidChange?(DesktopWindowLifetime.liveWindow(window))
     }
 }
 

@@ -1,26 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Keeps the native sidebar-backed `TabView` permanently visible.
-///
-/// SwiftUI can remove its standard toolbar item, but it does not expose the
-/// AppKit flags that prevent a macOS sidebar from being collapsed by dragging
-/// its divider or by resizing the window. This probe also reports the native
-/// sidebar frame so SwiftUI can align fixed content with the resizable column.
-/// The sidebar content itself remains fully SwiftUI-owned.
+/// Coordinates the native sidebar-backed `TabView` split column:
+/// - Permanently removes all auto-injected sidebar-toggle & overflow buttons across tabs and navigation pushes
+/// - Locks the sidebar open (`isCollapsed = false`, `canCollapse = false`, `minimumThickness = 200`)
+/// - Reports live sidebar frame so the account footer and titlebar controls align 1:1.
 struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     @Binding private var sidebarFrame: CGRect
+    @Binding private var isSidebarCollapsed: Bool
+    let navigationStamp: String
     let reservedBottomInset: CGFloat
     let isProfileActive: Bool
     let onSidebarListClicked: () -> Void
 
     init(
         sidebarFrame: Binding<CGRect>,
+        isSidebarCollapsed: Binding<Bool> = .constant(false),
+        navigationStamp: String = "",
         reservedBottomInset: CGFloat = 0,
         isProfileActive: Bool = false,
         onSidebarListClicked: @escaping () -> Void = {}
     ) {
         _sidebarFrame = sidebarFrame
+        _isSidebarCollapsed = isSidebarCollapsed
+        self.navigationStamp = navigationStamp
         self.reservedBottomInset = reservedBottomInset
         self.isProfileActive = isProfileActive
         self.onSidebarListClicked = onSidebarListClicked
@@ -29,6 +32,8 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             sidebarFrame: $sidebarFrame,
+            isSidebarCollapsed: $isSidebarCollapsed,
+            navigationStamp: navigationStamp,
             reservedBottomInset: reservedBottomInset,
             isProfileActive: isProfileActive,
             onSidebarListClicked: onSidebarListClicked
@@ -40,10 +45,15 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         context: Context
     ) {
         context.coordinator.sidebarFrame = $sidebarFrame
+        context.coordinator.isSidebarCollapsed = $isSidebarCollapsed
         context.coordinator.reservedBottomInset = reservedBottomInset
         context.coordinator.isProfileActive = isProfileActive
         context.coordinator.onSidebarListClicked = onSidebarListClicked
-        context.coordinator.attach(to: nsView.window)
+        if context.coordinator.hasInstalledWindow {
+            context.coordinator.refreshIfAttached(navigationStamp: navigationStamp)
+        } else if let liveWindow = DesktopWindowLifetime.liveWindow(nsView.window) {
+            context.coordinator.attach(to: liveWindow)
+        }
     }
 
     func makeNSView(context: Context) -> DesktopSidebarVisibilityProbe {
@@ -65,42 +75,71 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private weak var installedWindow: NSWindow?
+        var hasInstalledWindow: Bool { installedWindow != nil }
         private weak var installedSidebarItem: NSSplitViewItem?
+        private weak var installedSplitView: NSSplitView?
         private weak var installedSidebarScrollView: NSScrollView?
         private var windowUpdateObserver: NSObjectProtocol?
+        private var toolbarAddItemObserver: NSObjectProtocol?
+        private var splitResizeObserver: NSObjectProtocol?
+        private var windowCloseObserver: NSObjectProtocol?
         private var mouseMonitor: Any?
         private var deferredConfigurationTask: Task<Void, Never>?
         private var frameReportingTask: Task<Void, Never>?
         private var reportedSidebarFrame: CGRect?
         private var originalBottomContentInset: CGFloat?
+        private var lastNavigationStamp: String
         var sidebarFrame: Binding<CGRect>
+        var isSidebarCollapsed: Binding<Bool>
         var reservedBottomInset: CGFloat
         var isProfileActive: Bool
         var onSidebarListClicked: () -> Void
 
         init(
             sidebarFrame: Binding<CGRect>,
+            isSidebarCollapsed: Binding<Bool>,
+            navigationStamp: String,
             reservedBottomInset: CGFloat,
             isProfileActive: Bool,
             onSidebarListClicked: @escaping () -> Void
         ) {
             self.sidebarFrame = sidebarFrame
+            self.isSidebarCollapsed = isSidebarCollapsed
+            self.lastNavigationStamp = navigationStamp
             self.reservedBottomInset = reservedBottomInset
             self.isProfileActive = isProfileActive
             self.onSidebarListClicked = onSidebarListClicked
         }
 
+        func refreshIfAttached(navigationStamp: String) {
+            configureWindow()
+            if navigationStamp != lastNavigationStamp {
+                lastNavigationStamp = navigationStamp
+                scheduleDeferredSweep()
+            }
+        }
+
         func attach(to window: NSWindow?) {
-            guard installedWindow !== window else {
+            let validWindow = DesktopWindowLifetime.liveWindow(window)
+            guard installedWindow !== validWindow else {
                 configureWindow()
                 return
             }
 
             detach()
+            guard let window = validWindow else { return }
             installedWindow = window
 
-            guard let window else { return }
-            // Observe structural window layout transitions instead of 60fps `NSWindow.didUpdateNotification`!
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detach()
+                }
+            }
+
             windowUpdateObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResizeNotification,
                 object: window,
@@ -108,6 +147,22 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.configureWindow()
+                }
+            }
+
+            toolbarAddItemObserver = NotificationCenter.default.addObserver(
+                forName: NSToolbar.willAddItemNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                nonisolated(unsafe) let carried = notification
+                MainActor.assumeIsolated {
+                    guard let self,
+                          let toolbar = carried.object as? NSToolbar,
+                          toolbar === self.installedWindow?.toolbar else {
+                        return
+                    }
+                    self.scheduleDeferredSweep()
                 }
             }
 
@@ -134,8 +189,16 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             }
 
             configureWindow()
+            scheduleDeferredSweep()
+        }
+
+        private func scheduleDeferredSweep() {
+            deferredConfigurationTask?.cancel()
             deferredConfigurationTask = Task { @MainActor [weak self] in
                 await Task.yield()
+                guard !Task.isCancelled else { return }
+                self?.configureWindow()
+                try? await Task.sleep(for: .milliseconds(45))
                 guard !Task.isCancelled else { return }
                 self?.configureWindow()
             }
@@ -147,16 +210,29 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             frameReportingTask?.cancel()
             frameReportingTask = nil
 
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
+            }
+            windowCloseObserver = nil
             if let windowUpdateObserver {
                 NotificationCenter.default.removeObserver(windowUpdateObserver)
             }
             windowUpdateObserver = nil
+            if let toolbarAddItemObserver {
+                NotificationCenter.default.removeObserver(toolbarAddItemObserver)
+            }
+            toolbarAddItemObserver = nil
+            if let splitResizeObserver {
+                NotificationCenter.default.removeObserver(splitResizeObserver)
+            }
+            splitResizeObserver = nil
             if let mouseMonitor {
                 NSEvent.removeMonitor(mouseMonitor)
             }
             mouseMonitor = nil
             restoreOriginalBottomContentInset()
             installedSidebarItem = nil
+            installedSplitView = nil
             installedSidebarScrollView = nil
             installedWindow = nil
             reportedSidebarFrame = nil
@@ -165,11 +241,15 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
 
         private func configureWindow() {
             guard let window = installedWindow else { return }
+            window.toolbar?.allowsUserCustomization = false
             removeSidebarToggle(from: window.toolbar)
+            if let themeFrame = window.contentView?.superview {
+                suppressSidebarAndOverflowControls(below: themeFrame)
+            }
 
             if let installedSidebarItem,
                installedSidebarItem.viewController.view.window === window {
-                lock(installedSidebarItem)
+                configureSidebarItem(installedSidebarItem)
                 return
             }
             installedSidebarItem = nil
@@ -193,18 +273,68 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             guard let toolbar else { return }
 
             let indexes = toolbar.items.indices.filter { index in
-                let identifier = toolbar.items[index].itemIdentifier
+                let item = toolbar.items[index]
+                let identifier = item.itemIdentifier
                 if identifier == .toggleSidebar {
                     return true
                 }
-
                 let rawIdentifier = identifier.rawValue.lowercased()
-                return rawIdentifier.contains("sidebar")
-                    && rawIdentifier.contains("toggle")
+                if rawIdentifier.contains("sidebar") && rawIdentifier.contains("toggle") {
+                    return true
+                }
+                if let action = item.action, NSStringFromSelector(action).lowercased().contains("sidebar") {
+                    return true
+                }
+                if let btn = item.view as? NSButton,
+                   let action = btn.action,
+                   NSStringFromSelector(action).lowercased().contains("sidebar") {
+                    return true
+                }
+                return false
             }
 
             for index in indexes.reversed() {
                 toolbar.removeItem(at: index)
+            }
+        }
+
+        private func suppressSidebarAndOverflowControls(below view: NSView) {
+            let cls = NSStringFromClass(type(of: view))
+            if cls.contains("ClippedItems") || cls.contains("ToolbarOverflow") {
+                if view.alphaValue > 0.001 {
+                    view.alphaValue = 0
+                }
+                if let control = view as? NSControl, control.isEnabled {
+                    control.isEnabled = false
+                }
+                return
+            }
+
+            if let button = view as? NSButton {
+                let actionName = button.action.map { NSStringFromSelector($0).lowercased() } ?? ""
+                let imageDesc = button.image?.description.lowercased() ?? ""
+                let isSidebarButton = actionName.contains("togglesidebar")
+                    || actionName.contains("togglefirstsidebar")
+                    || imageDesc.contains("sidebar.left")
+                    || imageDesc.contains("sidebar.leading")
+                    || imageDesc.contains("sidebar.squares")
+                if isSidebarButton {
+                    if button.alphaValue > 0.001 {
+                        button.alphaValue = 0
+                    }
+                    if button.isEnabled {
+                        button.isEnabled = false
+                    }
+                    return
+                }
+            }
+
+            // Do not recurse into the main splitView content hierarchy (`NSSplitView`), only titlebar & toolbar chrome!
+            if view is NSSplitView {
+                return
+            }
+            for subview in view.subviews {
+                suppressSidebarAndOverflowControls(below: subview)
             }
         }
 
@@ -257,14 +387,38 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 return
             }
 
+            observeSplitViewIfNeeded(splitViewController.splitView)
+
             for item in splitViewController.splitViewItems
             where item.behavior == .sidebar {
                 installedSidebarItem = item
-                lock(item)
+                configureSidebarItem(item)
             }
         }
 
-        private func lock(_ item: NSSplitViewItem) {
+        private func observeSplitViewIfNeeded(_ splitView: NSSplitView) {
+            guard installedSplitView !== splitView else { return }
+            if let splitResizeObserver {
+                NotificationCenter.default.removeObserver(splitResizeObserver)
+                self.splitResizeObserver = nil
+            }
+            installedSplitView = splitView
+            splitResizeObserver = NotificationCenter.default.addObserver(
+                forName: NSSplitView.didResizeSubviewsNotification,
+                object: splitView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.removeSidebarToggle(from: self.installedWindow?.toolbar)
+                    if let item = self.installedSidebarItem {
+                        self.syncSidebarState(of: item)
+                    }
+                }
+            }
+        }
+
+        private func configureSidebarItem(_ item: NSSplitViewItem) {
             if item.isCollapsed {
                 item.isCollapsed = false
             }
@@ -277,6 +431,9 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             if item.isSpringLoaded {
                 item.isSpringLoaded = false
             }
+            if item.minimumThickness < 200 {
+                item.minimumThickness = 200
+            }
 
             reserveFooterSpace(below: item.viewController.view)
             if isProfileActive,
@@ -284,7 +441,17 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                table.selectedRow >= 0 {
                 table.deselectAll(nil)
             }
-            reportFrame(of: item)
+            syncSidebarState(of: item)
+        }
+
+        private func syncSidebarState(of item: NSSplitViewItem) {
+            let collapsed = item.isCollapsed
+            if isSidebarCollapsed.wrappedValue != collapsed {
+                isSidebarCollapsed.wrappedValue = collapsed
+            }
+            if !collapsed {
+                reportFrame(of: item)
+            }
         }
 
         private func reserveFooterSpace(below view: NSView) {
@@ -358,8 +525,15 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
 final class DesktopSidebarVisibilityProbe: NSView {
     var windowDidChange: ((NSWindow?) -> Void)?
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            windowDidChange?(nil)
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        windowDidChange?(window)
+        windowDidChange?(DesktopWindowLifetime.liveWindow(window))
     }
 }

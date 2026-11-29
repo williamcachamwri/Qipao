@@ -6,6 +6,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     case search
     case home
     case stream
+    case listenDouyin
     case discover
     case liked
     case playlists
@@ -19,6 +20,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .search: tr("搜索")
         case .home: tr("推荐")
         case .stream: tr("漫游")
+        case .listenDouyin: tr("听抖音")
         case .discover: tr("发现")
         case .liked: tr("我喜欢的音乐")
         case .playlists: tr("歌单")
@@ -32,6 +34,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .search: "magnifyingglass"
         case .home: "house"
         case .stream: "waveform"
+        case .listenDouyin: "play.tv"
         case .discover: "sparkles.rectangle.stack"
         case .liked: "heart"
         case .playlists: "music.note.list"
@@ -42,7 +45,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
     var alwaysVisible: Bool {
         switch self {
-        case .search, .home, .stream, .discover, .liked, .playlists, .downloaded: true
+        case .search, .home, .stream, .listenDouyin, .discover, .liked, .playlists, .downloaded: true
         case .recent: false
         }
     }
@@ -55,6 +58,7 @@ enum DesktopRoute: Hashable {
     case artist(QipaoArtist)
     case user(QipaoUserProfile)
     case chart(id: String, title: String, subtitle: String?, tracks: [QipaoTrack])
+    case hashtag(id: String?, title: String)
 }
 
 struct DesktopPlaylistTarget: Identifiable, Equatable {
@@ -135,6 +139,7 @@ final class DesktopUIState {
     var sheet: DesktopSheet?
     var showsOpenLinkSheet = false
     var showsAIAssistantSheet = false
+    var showsAICreationStudioSheet = false
     var showsSongRecognizerSheet = false
     var showsListeningReportSheet = false
     var playlistTarget: DesktopPlaylistTarget?
@@ -142,6 +147,8 @@ final class DesktopUIState {
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var isNowPlayingPresented = false
     var isMainWindowOccluded = false
+    var isWindowFullScreen = false
+    var isSidebarCollapsed = false
     private(set) var tabLeadingInset: CGFloat = 0
 
     func openLyricPoster(for track: any Playable) {

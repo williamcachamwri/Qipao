@@ -181,6 +181,8 @@ private struct DesktopNavigationCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command)
             Button(tr("发现")) { model.ui.selection = .discover }
                 .keyboardShortcut("2", modifiers: .command)
+            Button(tr("听抖音")) { model.ui.selection = .listenDouyin }
+                .keyboardShortcut("5", modifiers: .command)
 
             Divider()
 
@@ -212,6 +214,11 @@ private struct DesktopNavigationCommands: Commands {
                 model.ui.showsSongRecognizerSheet = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
+
+            Button(tr("AI 创作音乐…")) {
+                model.ui.showsAICreationStudioSheet = true
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
 
             Divider()
 

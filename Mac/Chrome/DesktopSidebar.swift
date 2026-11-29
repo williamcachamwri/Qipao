@@ -11,12 +11,13 @@ struct DesktopSidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sidebarFrame = CGRect(x: 8, y: 8, width: 199, height: 0)
 
-    private let primarySections: [DesktopSection] = [.search, .home, .stream, .discover]
+    private let primarySections: [DesktopSection] = [.search, .home, .stream, .listenDouyin, .discover]
     private let librarySections: [DesktopSection] = [
         .liked, .playlists, .downloaded, .recent
     ]
 
     var body: some View {
+        @Bindable var ui = model.ui
         let selectionBinding = Binding<DesktopSection>(
             get: { model.ui.selection },
             set: { next in
@@ -56,6 +57,7 @@ struct DesktopSidebar: View {
         .background {
             DesktopSidebarVisibilityLock(
                 sidebarFrame: $sidebarFrame,
+                navigationStamp: "\(model.ui.selection.rawValue)|\(model.ui.path.count)|\(model.ui.profilePath.count)|\(model.ui.isProfilePresented)|\(model.ui.isSettingsPresented)",
                 reservedBottomInset: pinnedFooterHeight,
                 isProfileActive: model.ui.isProfilePresented || model.ui.isSettingsPresented,
                 onSidebarListClicked: {
