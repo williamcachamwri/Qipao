@@ -1,6 +1,8 @@
 import AppKit
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Official Qipao (`汽水音乐`) + Douyin (`抖音`) native sticker/emoji definition from `emoji-manifest.json`.
 public struct QipaoEmojiItem: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -153,6 +155,45 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         refreshDynamicDouyinEmojisIfNeeded()
     }
 
+    /// Canonical Douyin live-room, e-commerce, and legacy comment `[...]` aliases mapped to bundled Douyin/Qipao stickers.
+    private static let canonicalAliases: [String: String] = [
+        "助威": "打call",
+        "应援": "打call",
+        "种草": "星星眼",
+        "好想要": "星星眼",
+        "期待": "星星眼",
+        "求链接": "来看我",
+        "上链接": "给力",
+        "冲": "给力",
+        "买买买": "红包",
+        "yes": "耶",
+        "YES": "耶",
+        "Yes": "耶",
+        "手花": "送花",
+        "鲜花": "送花",
+        "花": "玫瑰",
+        "喜欢": "爱慕",
+        "抱抱": "拥抱",
+        "哭": "流泪",
+        "大哭一场": "大哭",
+        "狗头": "柴犬",
+        "旺柴": "柴犬",
+        "吃瓜": "吃瓜群众",
+        "破涕为笑": "笑哭",
+        "笑死": "笑哭",
+        "捂脸哭": "泣不成声",
+        "棒": "强",
+        "大拇指": "赞",
+        "合十": "祈祷",
+        "双手合十": "祈祷",
+        "爱心比心": "爱心手",
+        "干饭": "干饭人",
+        "开心": "好开心",
+        "哇": "惊喜",
+        "牛": "666",
+        "牛逼": "666"
+    ]
+
     private static func buildIndexes(from items: [QipaoEmojiItem]) -> (
         byName: [String: QipaoEmojiItem],
         keyboard: [QipaoEmojiItem],
@@ -168,6 +209,10 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
             if map[item.name] == nil || item.showInKeyboard {
                 map[item.name] = item
             }
+            let lower = item.name.lowercased()
+            if map[lower] == nil {
+                map[lower] = item
+            }
             if item.showInKeyboard, seenKeyboard.insert(item.name).inserted {
                 keyboard.append(item)
                 seenAll.insert(item.name)
@@ -178,6 +223,19 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
                 hiddenUnique.append(item)
             }
         }
+        for (alias, targetName) in canonicalAliases {
+            if map[alias] == nil, let target = map[targetName] {
+                let aliased = QipaoEmojiItem(
+                    name: alias,
+                    resourceName: target.resourceName,
+                    ext: target.ext,
+                    aspectRatio: target.aspectRatio,
+                    showInKeyboard: false
+                )
+                map[alias] = aliased
+                map[alias.lowercased()] = aliased
+            }
+        }
         return (map, keyboard, keyboard + hiddenUnique)
     }
 
@@ -185,7 +243,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         let clean = Self.stripBrackets(name)
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return byName[clean]
+        return byName[clean] ?? byName[clean.lowercased()]
     }
 
     public func search(_ query: String, includeHidden: Bool = true) -> [QipaoEmojiItem] {
@@ -204,6 +262,74 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         return image(forResourceName: matched.resourceName)
     }
 
+    /// Decodes Frame 0 of any PNG/WebP file into an eager 32-bit premultiplied sRGB `NSImage` so Metal/SwiftUI
+    /// never drops indexed-palette or multi-frame WebP textures inside `NSPopover` grids or `Text` attachments.
+    private static func decodeEagerRGBAImage(from fileURL: URL) -> NSImage? {
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let src = CGImageSourceCreateWithURL(fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let rawCG = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+            return nil
+        }
+        let w = max(rawCG.width, 1)
+        let h = max(rawCG.height, 1)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            let fallback = NSImage(cgImage: rawCG, size: NSSize(width: w, height: h))
+            fallback.isTemplate = false
+            return fallback
+        }
+        ctx.interpolationQuality = .high
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(rawCG, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let decodedCG = ctx.makeImage() else { return nil }
+        let rep = NSBitmapImageRep(cgImage: decodedCG)
+        rep.size = NSSize(width: w, height: h)
+        let img = NSImage(size: NSSize(width: w, height: h))
+        img.addRepresentation(rep)
+        img.isTemplate = false
+        return img
+    }
+
+    private static func normalizeImageDataToRGBAPNG(_ data: Data, to destURL: URL) -> Double? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            return nil
+        }
+        let w = max(cgImg.width, 1)
+        let h = max(cgImg.height, 1)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let outCG = ctx.makeImage(),
+              let dest = CGImageDestinationCreateWithURL(destURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, outCG, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        let r = Double(w) / Double(h)
+        return (r > 0.2 && r < 5.0) ? (r * 1000).rounded() / 1000 : 1.0
+    }
+
     public func image(forResourceName resourceName: String) -> NSImage? {
         cacheLock.lock()
         if let cached = rawImageCache[resourceName] {
@@ -215,11 +341,11 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         var loaded: NSImage?
         if let dir = emojiDirectory {
             let bundledURL = dir.appendingPathComponent("\(resourceName).png")
-            loaded = NSImage(contentsOf: bundledURL)
+            loaded = Self.decodeEagerRGBAImage(from: bundledURL)
         }
         if loaded == nil {
             let dynURL = dynamicEmojiDirectory.appendingPathComponent("\(resourceName).png")
-            loaded = NSImage(contentsOf: dynURL)
+            loaded = Self.decodeEagerRGBAImage(from: dynURL)
         }
         guard let loaded else { return nil }
 
@@ -271,17 +397,18 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
                 let resName = "dy_dyn_\(hashHex)"
                 let destFile = dynDir.appendingPathComponent("\(resName).png")
 
+                var computedRatio: Double?
                 if !FileManager.default.fileExists(atPath: destFile.path) {
                     guard let (imgData, _) = try? await URLSession.shared.data(from: imgURL),
                           !imgData.isEmpty,
-                          NSImage(data: imgData) != nil else {
+                          let normalizedRatio = Self.normalizeImageDataToRGBAPNG(imgData, to: destFile) else {
                         continue
                     }
-                    try? imgData.write(to: destFile, options: .atomic)
+                    computedRatio = normalizedRatio
                 }
 
-                let ratio: Double = {
-                    if let nsImg = NSImage(contentsOf: destFile), nsImg.size.height > 0 {
+                let ratio: Double = computedRatio ?? {
+                    if let nsImg = Self.decodeEagerRGBAImage(from: destFile), nsImg.size.height > 0 {
                         let r = Double(nsImg.size.width / nsImg.size.height)
                         return (r > 0.2 && r < 5.0) ? (r * 1000).rounded() / 1000 : 1.0
                     }
@@ -434,7 +561,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
                 if let closeIdx, closeIdx > i + 1 {
                     let nameUnits = Array(utf16[(i + 1)..<closeIdx])
                     let candidate = String(utf16CodeUnits: nameUnits, count: nameUnits.count)
-                    if let matched = lookup[candidate] {
+                    if let matched = lookup[candidate] ?? lookup[candidate.lowercased()] {
                         flushBuffer()
                         segments.append(
                             .emoji(
