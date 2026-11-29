@@ -1,25 +1,34 @@
 import Foundation
+import OSLog
 
 /// Notification posted whenever Qipao returns `status_code == 1000016` (session invalidated remotely).
 public extension Notification.Name {
     static let qipaoSessionDidExpire = Notification.Name("local.qipao.sessionDidExpire")
 }
 
-/// Native Swift 6 GoAPI HTTP client for `https://api.qishui.com` signing requests with `libMetaSecML.dylib`.
+/// 原生 Swift 6 GoAPI HTTP 客户端（`https://api.qishui.com`）。
+///
+/// 应用签名通过注入的 `QipaoSignatureProvider` 完成（默认 `QipaoSignatureBackendSelector.shared` →
+/// `NativeMetaSecProvider` → `libMetaSecML.dylib`），客户端本身不依赖任何具体签名实现。
 public final class QipaoHTTPClient: Sendable {
     public static let shared = QipaoHTTPClient()
 
+    private static let signingLog = Logger(subsystem: "local.qipao", category: "signing")
+
     public let cookieJar: QipaoCookieJar
     public let identity: QipaoDeviceIdentity
+    public let signatureProvider: any QipaoSignatureProvider
     private let urlSession: URLSession
 
     public init(
         cookieJar: QipaoCookieJar = .shared,
         identity: QipaoDeviceIdentity = .current(),
-        urlSession: URLSession? = nil
+        urlSession: URLSession? = nil,
+        signatureProvider: any QipaoSignatureProvider = QipaoSignatureBackendSelector.shared
     ) {
         self.cookieJar = cookieJar
         self.identity = identity
+        self.signatureProvider = signatureProvider
         if let urlSession {
             self.urlSession = urlSession
         } else {
@@ -30,7 +39,8 @@ public final class QipaoHTTPClient: Sendable {
             config.httpCookieAcceptPolicy = .never
             self.urlSession = URLSession(configuration: config)
         }
-        MetaSecSigner.shared.ensureInitialized(deviceID: identity.deviceID)
+        // 预热：与历史行为一致，在构造时完成签名后端初始化与校验；失败原因在首次签名时显式抛出。
+        try? signatureProvider.prepare(deviceID: identity.deviceID)
     }
 
     /// Performs a signed `GET` request to `/luna/pc/...` and decodes JSON into `T`.
@@ -113,13 +123,14 @@ public final class QipaoHTTPClient: Sendable {
 
         if method != "GET", let jsonBody {
             headers["Content-Type"] = "application/json; charset=utf-8"
-            headers["X-SS-STUB"] = MetaSecSigner.ssStub(for: jsonBody)
+            headers["X-SS-STUB"] = QipaoRequestDigest.ssStub(for: jsonBody)
         }
 
-        let signatureHeaders = MetaSecSigner.shared.signHeaders(
-            for: url,
-            existingHeaders: headers,
-            deviceID: identity.deviceID
+        let signatureHeaders = try await applicationSignature(
+            url: url,
+            method: method,
+            path: components.path,
+            headers: headers
         )
 
         let activeSID = cookieJar.allCookies["sessionid"] ?? cookieJar.allCookies["sessionid_ss"] ?? ""
@@ -174,6 +185,35 @@ public final class QipaoHTTPClient: Sendable {
         }
 
         return data
+    }
+
+    /// 按端点策略获取应用签名头。
+    ///
+    /// - `.required` 端点：任何签名错误都以 `QipaoAPIError.signingUnavailable` 抛出，绝不发送未签名请求。
+    /// - `.bestEffort` 端点：签名失败时保持历史行为（不带签名头继续），仅记录错误类别（不含签名材料）。
+    /// - 任务取消始终向上抛出 `CancellationError`。
+    func applicationSignature(
+        url: URL,
+        method: String,
+        path: String,
+        headers: [String: String]
+    ) async throws -> [String: String] {
+        let request = QipaoSignatureRequest(url: url, method: method, headers: headers, deviceID: identity.deviceID)
+        do {
+            return try await signatureProvider.sign(request).headers
+        } catch {
+            if error == .cancelled || Task.isCancelled {
+                throw CancellationError()
+            }
+            switch QipaoSigningPolicy.requirement(forPath: path) {
+            case .required:
+                Self.signingLog.error("必须签名的端点签名失败，已中止请求: \(path, privacy: .public) [\(error.localizedDescription, privacy: .public)]")
+                throw QipaoAPIError.signingUnavailable(error)
+            case .bestEffort:
+                Self.signingLog.notice("尽力签名端点签名失败，按历史行为继续: \(path, privacy: .public) [\(error.localizedDescription, privacy: .public)]")
+                return [:]
+            }
+        }
     }
 
     private func commonQueryParameters() -> [String: String] {

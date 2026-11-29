@@ -1430,6 +1430,7 @@ public enum QipaoL10n {
         "登录状态无效或已过期，请重新扫码登录": ("登入狀態無效或已過期，請重新掃碼登入", "Session invalid or expired — please sign in again"),
         "需要完成安全验证，请稍后重试": ("需要完成安全驗證，請稍後重試", "Security verification required, please try again"),
         "服务器返回数据为空": ("伺服器回傳資料為空", "Empty response from server"),
+        "请求签名组件不可用，请重新安装应用后重试": ("請求簽章元件不可用，請重新安裝應用程式後重試", "Request signing component unavailable. Please reinstall the app and try again."),
         "当前歌曲暂无可播放音源": ("目前歌曲暫無可播放音源", "No playable audio stream available for this track"),
         "无法加载汽水音乐数据，请检查网络连接": ("無法載入汽水音樂資料，請檢查網路連線", "Unable to load Qipao data. Check your internet connection."),
         "验证请求无法解析": ("驗證請求無法解析", "Malformed verification request"),

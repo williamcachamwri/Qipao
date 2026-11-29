@@ -12,6 +12,8 @@ public enum QipaoAPIError: Error, LocalizedError, Equatable, Sendable {
     case noPlayableStream
     case streamDownloadFailed(String)
     case decryptionFailed(String)
+    /// 必须签名的端点无法获得合法应用签名（保留签名层原始错误用于诊断）。
+    case signingUnavailable(QipaoSignatureError)
 
     public var errorDescription: String? {
         switch self {
@@ -35,6 +37,8 @@ public enum QipaoAPIError: Error, LocalizedError, Equatable, Sendable {
             return QipaoL10n.s("音频流加载失败：\(reason)")
         case .decryptionFailed(let reason):
             return QipaoL10n.s("音频解密失败：\(reason)")
+        case .signingUnavailable:
+            return QipaoL10n.s("请求签名组件不可用，请重新安装应用后重试")
         }
     }
 }
