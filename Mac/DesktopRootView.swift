@@ -563,19 +563,9 @@ struct DesktopSectionContentView: View {
 struct DesktopRouteView: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var isBackHovered = false
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let route: DesktopRoute
-
-    private var routeHorizontalInset: CGFloat {
-        switch route {
-        case .cloudPlaylist, .localPlaylist, .album, .artist:
-            return 42
-        case .user:
-            return 36
-        case .chart:
-            return 34
-        }
-    }
 
     private func popRoute() {
         if model.ui.isProfilePresented {
@@ -592,60 +582,263 @@ struct DesktopRouteView: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Button(action: popRoute) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text(tr("返回"))
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundStyle(isBackHovered ? Color.primary : Color.secondary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 28)
-                    .background(
-                        Color.primary.opacity(isBackHovered ? 0.085 : 0.045),
-                        in: .capsule
-                    )
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                    }
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("[", modifiers: .command)
-                .onHover { isBackHovered = $0 }
-                .help(tr("返回（⌘[）"))
-
-                Spacer(minLength: 0)
+        Group {
+            switch route {
+            case let .cloudPlaylist(playlist):
+                DesktopCloudPlaylistDetail(playlist: playlist)
+            case let .localPlaylist(id):
+                DesktopPlaylistDetail(id: id)
+            case let .album(album):
+                DesktopAlbumDetail(album: album)
+            case let .artist(artist):
+                DesktopArtistDetail(artist: artist)
+            case let .user(profile):
+                DesktopUserDetail(initialProfile: profile)
+            case let .chart(_, title, subtitle, tracks):
+                DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
             }
-            .padding(.horizontal, routeHorizontalInset)
-            .padding(.top, 16)
-            .padding(.bottom, 2)
-
-            Group {
-                switch route {
-                case let .cloudPlaylist(playlist):
-                    DesktopCloudPlaylistDetail(playlist: playlist)
-                case let .localPlaylist(id):
-                    DesktopPlaylistDetail(id: id)
-                case let .album(album):
-                    DesktopAlbumDetail(album: album)
-                case let .artist(artist):
-                    DesktopArtistDetail(artist: artist)
-                case let .user(profile):
-                    DesktopUserDetail(initialProfile: profile)
-                case let .chart(_, title, subtitle, tracks):
-                    DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .topLeading) {
+            DesktopHIGGlassBackButton(
+                isBlockedByOverlay: model.ui.isNowPlayingPresented,
+                appearsActive: appearsActive,
+                reduceMotion: reduceMotion,
+                action: popRoute
+            )
+            .padding(.leading, 12)
+            .padding(.top, 10)
+            .ignoresSafeArea(.container, edges: .top)
+        }
         .navigationBarBackButtonHidden(true)
+    }
+}
+
+/// Apple HIG Unified-Toolbar Leading Navigation Control:
+/// Icon-only `chevron.backward` floating on native Liquid Glass in the top-left corner right beside the sidebar split.
+/// Uses `DesktopTitlebarButtonEventBridge` because AppKit's `NSTitlebarContainerView` sits above `window.contentView`
+/// in the top `0..52pt` strip and would otherwise swallow `mouseDown` for window-dragging.
+private struct DesktopHIGGlassBackButton: View {
+    let isBlockedByOverlay: Bool
+    let appearsActive: Bool
+    let reduceMotion: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var isPressed = false
+
+    var body: some View {
+        chevronGlyph
+            .scaleEffect(isPressed ? 0.89 : (isHovered && !reduceMotion ? 1.04 : 1.0))
+            .animation(reduceMotion ? nil : .spring(duration: 0.14, bounce: 0.12), value: isPressed)
+            .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.0), value: isHovered)
+            .overlay {
+                DesktopTitlebarButtonEventBridge(
+                    isEnabled: !isBlockedByOverlay,
+                    isHovered: $isHovered,
+                    isPressed: $isPressed,
+                    helpText: tr("返回（⌘[）"),
+                    action: action
+                )
+            }
+            .background {
+                // Hidden SwiftUI shortcut responder for `⌘[`
+                Button("", action: action)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tr("返回"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+            .opacity(appearsActive ? 1.0 : 0.65)
+    }
+
+    @ViewBuilder
+    private var chevronGlyph: some View {
+        let icon = Image(systemName: "chevron.backward")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(isHovered ? Color.primary : Color.primary.opacity(0.86))
+            .offset(x: isHovered && !reduceMotion ? -0.9 : 0)
+            .frame(width: 30, height: 30)
+            .contentShape(.circle)
+
+        if #available(macOS 26.0, *) {
+            icon
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            icon
+                .background(.ultraThinMaterial, in: .circle)
+                .overlay {
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(isHovered ? 0.36 : 0.22),
+                                    Color.white.opacity(0.06)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.65
+                        )
+                }
+                .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
+        }
+    }
+}
+
+/// Intercepts pointer hover and click events in the `0..52pt` unified titlebar region before `NSTitlebarView`
+/// can consume `leftMouseDown` as a window-drag gesture.
+private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
+    let isEnabled: Bool
+    @Binding var isHovered: Bool
+    @Binding var isPressed: Bool
+    let helpText: String
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isHovered: $isHovered, isPressed: $isPressed, action: action)
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.toolTip = helpText
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.attach(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: ProbeView, context: Context) {
+        nsView.toolTip = helpText
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.isHovered = $isHovered
+        context.coordinator.isPressed = $isPressed
+        context.coordinator.action = action
+        context.coordinator.attach(to: nsView)
+    }
+
+    static func dismantleNSView(_ nsView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class ProbeView: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var probeView: ProbeView?
+        var isEnabled = true
+        var isHovered: Binding<Bool>
+        var isPressed: Binding<Bool>
+        var action: () -> Void
+        private var eventMonitor: Any?
+        private var trackingMouseDownInside = false
+
+        init(isHovered: Binding<Bool>, isPressed: Binding<Bool>, action: @escaping () -> Void) {
+            self.isHovered = isHovered
+            self.isPressed = isPressed
+            self.action = action
+        }
+
+        func attach(to view: ProbeView) {
+            probeView = view
+            guard eventMonitor == nil else { return }
+
+            let mask: NSEvent.EventTypeMask = [
+                .mouseMoved,
+                .leftMouseDown,
+                .leftMouseDragged,
+                .leftMouseUp
+            ]
+            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                nonisolated(unsafe) let carried = event
+                var shouldConsume = false
+                MainActor.assumeIsolated {
+                    shouldConsume = self?.handleShouldConsume(carried) ?? false
+                }
+                return shouldConsume ? nil : event
+            }
+        }
+
+        func detach() {
+            if let eventMonitor {
+                NSEvent.removeMonitor(eventMonitor)
+                self.eventMonitor = nil
+            }
+            trackingMouseDownInside = false
+        }
+
+        /// Returns `true` when the event is consumed by the back button (blocking `NSTitlebarView` window-dragging).
+        private func handleShouldConsume(_ event: NSEvent) -> Bool {
+            guard isEnabled,
+                  let view = probeView,
+                  let win = view.window,
+                  !view.isHiddenOrHasHiddenAncestor,
+                  win.attachedSheet == nil,
+                  event.window === win else {
+                if isHovered.wrappedValue { isHovered.wrappedValue = false }
+                if isPressed.wrappedValue { isPressed.wrappedValue = false }
+                trackingMouseDownInside = false
+                return false
+            }
+
+            let local = view.convert(event.locationInWindow, from: nil)
+            let hitBounds = view.bounds.insetBy(dx: -2, dy: -2)
+            let inside = hitBounds.contains(local)
+
+            switch event.type {
+            case .mouseMoved:
+                if isHovered.wrappedValue != inside {
+                    isHovered.wrappedValue = inside
+                }
+                return false
+
+            case .leftMouseDown:
+                if inside {
+                    trackingMouseDownInside = true
+                    isHovered.wrappedValue = true
+                    isPressed.wrappedValue = true
+                    return true
+                }
+                return false
+
+            case .leftMouseDragged:
+                if trackingMouseDownInside {
+                    let releaseBounds = view.bounds.insetBy(dx: -8, dy: -8)
+                    let stillInside = releaseBounds.contains(local)
+                    if isPressed.wrappedValue != stillInside {
+                        isPressed.wrappedValue = stillInside
+                    }
+                    if isHovered.wrappedValue != stillInside {
+                        isHovered.wrappedValue = stillInside
+                    }
+                    return true
+                }
+                return false
+
+            case .leftMouseUp:
+                if trackingMouseDownInside {
+                    trackingMouseDownInside = false
+                    isPressed.wrappedValue = false
+                    let releaseBounds = view.bounds.insetBy(dx: -8, dy: -8)
+                    let shouldFire = releaseBounds.contains(local)
+                    isHovered.wrappedValue = hitBounds.contains(local)
+                    if shouldFire {
+                        action()
+                    }
+                    return true
+                }
+                return false
+
+            default:
+                return false
+            }
+        }
     }
 }
 

@@ -133,22 +133,44 @@ public enum DockSpacerLayoutPlanner {
         }
 
         if restorePinnedQipaoTile {
-            let pinEntry: [String: Any] = [
-                "tile-type": "file-tile",
-                "tile-data": [
-                    "bundle-identifier": bundleID,
-                    "file-label": "气泡音",
-                    "file-type": 41,
-                    "file-data": [
-                        "_CFURLString": appURLString,
-                        "_CFURLStringType": 15
-                    ]
-                ] as [String: Any]
-            ]
+            let pinEntry = makeQipaoFileTile(bundleID: bundleID, appURLString: appURLString)
             cleaned.insert(pinEntry, at: min(removedAt, cleaned.count))
         }
 
         return cleaned
+    }
+
+    /// Used when Qipao terminates while Dock Mini-Player is enabled:
+    /// Atomically collapses all Qipao `spacer-tile` items back into a single normal `气泡音` `file-tile`
+    /// so the Dock NEVER shows an empty hole while the app is closed and always keeps `气泡音`'s normal icon ready to click!
+    public static func planExitRestoreIcon(
+        existing: [[String: Any]],
+        knownSpacerStartIndex: Int?,
+        bundleID: String,
+        appURLString: String
+    ) -> [[String: Any]]? {
+        return planRemoval(
+            existing: existing,
+            knownSpacerStartIndex: knownSpacerStartIndex,
+            restorePinnedQipaoTile: true,
+            bundleID: bundleID,
+            appURLString: appURLString
+        )
+    }
+
+    private static func makeQipaoFileTile(bundleID: String, appURLString: String) -> [String: Any] {
+        [
+            "tile-type": "file-tile",
+            "tile-data": [
+                "bundle-identifier": bundleID,
+                "file-label": "气泡音",
+                "file-type": 41,
+                "file-data": [
+                    "_CFURLString": appURLString,
+                    "_CFURLStringType": 15
+                ]
+            ] as [String: Any]
+        ]
     }
 
     /// Strips any duplicate `气泡音` entries from `recent-apps` while Dock Mini-Player is active.

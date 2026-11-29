@@ -4,14 +4,12 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Embedded macOS Dock Mini-Player with three cohesive, progressive-disclosure layouts:
-/// - **Compact (`2` tiles = `76 × 38 pt`)**: Full-bleed blurred album aura, seamless feathered left cover,
-///   and crisp `2 × 2` white matrix (`⏸/▶`, `⏭`, `♥`, circular cutout `气泡音` badge).
-/// - **Standard (`3` tiles = `118 × 38 pt`)**: Seamless feathered left cover + single-line track title on top +
-///   tightly balanced `⏮  ⏸  ⏭  ♥` white transport row on bottom (zero stretched `2 × 2` gap).
-/// - **Wide (`4` tiles = `160 × 38 pt`)**: Seamless feathered left cover + track title & live `mm:ss` clock on top +
-///   `⏮  ⏸  ⏭` on bottom-left + crisp white `♥` · `词` (Desktop Lyrics) · `气泡音` cutout badge on bottom-right,
-///   paired with a subtle luminous bottom progress hairline.
+/// Embedded macOS Dock Liquid Glass Mini-Player engineered with anti-AI-slop motion & optical physics:
+/// - **Track-Change Choreography**: Critically-damped directional optical lens swap on album art + smooth pigment
+///   cross-dissolve on the blurred backdrop + directional masked slide on song titles, while keeping transport
+///   buttons 100% stationary under the cursor so rapid skipping never misses a click.
+/// - **Refractive Pointer Hover**: Spring-interpolated cursor-tracked specular glass rim & whisper-soft internal
+///   caustic light (pure optical white, zero synthetic neon), paired with tactile frosted micro-capsules on controls.
 struct DesktopDockMiniPlayerView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -24,13 +22,23 @@ struct DesktopDockMiniPlayerView: View {
     let onDisableDockMode: () -> Void
 
     @State private var isHoveringCard = false
+    @State private var specularFocus: UnitPoint = .top
+    @State private var lastTrackIndex: Int = 0
+    @State private var lastTrackID: String = ""
+    /// `+1` for forward/next track advance, `-1` for previous track
+    @State private var transitionDirection: CGFloat = 1.0
 
     private var cardRadius: CGFloat {
-        max(7.5, pillSize.height * 0.225)
+        max(6.0, pillSize.height * 0.225)
     }
 
     private var isFavorite: Bool {
         player.current.map { library.isFavorite($0.uniqueId) } == true
+    }
+
+    private var trackIdentity: String {
+        guard let current = player.current else { return "idle" }
+        return "\(current.uniqueId):\(current.coverUniqueId ?? "")"
     }
 
     private var displayTitle: String {
@@ -45,16 +53,29 @@ struct DesktopDockMiniPlayerView: View {
         return raw
     }
 
+    private func triggerPrevious() {
+        transitionDirection = -1.0
+        player.previous()
+    }
+
+    private func triggerNext() {
+        transitionDirection = 1.0
+        player.next()
+    }
+
     var body: some View {
         let prefs = model.dockPlayerPrefs
 
         ZStack {
-            // 1. Full-Bleed Blurred & Saturated Album Artwork Backdrop
+            // 1. Full-Bleed Blurred & Saturated Album Artwork Backdrop (Smooth 0.50s Pigment Melt)
             DockBlurredArtworkBackdrop(
                 track: player.current,
-                size: pillSize
+                trackIdentity: trackIdentity,
+                size: pillSize,
+                reduceMotion: reduceMotion
             )
 
+            // 2. Layout Content (Compact 2-Tile / Standard 3-Tile / Wide 4-Tile)
             switch prefs.widthPreset {
             case .compact:
                 compactArtworkGridLayout(prefs: prefs)
@@ -63,39 +84,105 @@ struct DesktopDockMiniPlayerView: View {
             case .wide:
                 wideFullSuiteLayout(prefs: prefs)
             }
+
+            // 3. Whisper-Soft Pointer-Tracked Optical Glass Caustic (Pure Achromatic White Light)
+            if isHoveringCard && !reduceMotion {
+                RadialGradient(
+                    colors: [
+                        Color.white.opacity(0.095),
+                        Color.white.opacity(0.025),
+                        Color.clear
+                    ],
+                    center: specularFocus,
+                    startRadius: 2,
+                    endRadius: max(pillSize.width * 0.62, 48)
+                )
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
         }
         .frame(width: pillSize.width, height: pillSize.height)
         .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
         .overlay {
+            // 4. Refractive Specular Rim Brightest Near Cursor Position (macOS Tahoe Liquid Glass Physics)
             RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                 .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(isHoveringCard ? 0.42 : 0.28),
-                            Color.white.opacity(0.11)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.75
+                    isHoveringCard && !reduceMotion
+                        ? AnyShapeStyle(
+                            RadialGradient(
+                                colors: [
+                                    Color.white.opacity(0.56),
+                                    Color.white.opacity(0.24),
+                                    Color.white.opacity(0.10)
+                                ],
+                                center: specularFocus,
+                                startRadius: 4,
+                                endRadius: max(pillSize.width * 0.85, 64)
+                            )
+                        )
+                        : AnyShapeStyle(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.28),
+                                    Color.white.opacity(0.10)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        ),
+                    lineWidth: 0.8
                 )
+                .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.24), radius: 3, x: 0, y: 1.5)
-        .onHover { isHoveringCard = $0 }
+        .scaleEffect(isHoveringCard && !reduceMotion ? 1.014 : 1.0)
+        .shadow(
+            color: .black.opacity(isHoveringCard ? 0.30 : 0.22),
+            radius: isHoveringCard ? 4.5 : 3.0,
+            x: 0,
+            y: isHoveringCard ? 2.0 : 1.5
+        )
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0), value: isHoveringCard)
+        .onContinuousHover { phase in
+            switch phase {
+            case let .active(loc):
+                if !isHoveringCard {
+                    isHoveringCard = true
+                }
+                let ux = min(max(loc.x / max(pillSize.width, 1), 0), 1)
+                let uy = min(max(loc.y / max(pillSize.height, 1), 0), 1)
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
+                    specularFocus = UnitPoint(x: ux, y: uy)
+                }
+            case .ended:
+                isHoveringCard = false
+            }
+        }
+        .onChange(of: trackIdentity) { _, newID in
+            guard newID != lastTrackID else { return }
+            if !lastTrackID.isEmpty && player.index != lastTrackIndex {
+                transitionDirection = player.index >= lastTrackIndex ? 1.0 : -1.0
+            }
+            lastTrackIndex = player.index
+            lastTrackID = newID
+        }
+        .onAppear {
+            lastTrackIndex = player.index
+            lastTrackID = trackIdentity
+        }
         .contextMenu {
             dockContextMenu(prefs: prefs)
         }
     }
 
-    // MARK: - 1. Compact (`2` Tiles = `76 × 38 pt`): 1:1 Reference `2 × 2` Matrix
+    // MARK: - 1. Compact (`2` Tiles): Feathered Cover + `2 × 2` Crisp White Matrix
 
     @ViewBuilder
     private func compactArtworkGridLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
         let artWidth = min(pillSize.width * 0.56, pillSize.height * 1.12)
-        let iconSize = max(8.5, min(pillSize.height * 0.235, 11.5))
-        let badgeSide = max(9.0, min(pillSize.height * 0.245, 12.0))
-        let cellWidth = max(13.0, (pillSize.width - artWidth * 0.84) * 0.44)
-        let cellHeight = max(12.0, pillSize.height * 0.38)
+        let iconSize = max(7.0, min(pillSize.height * 0.235, 15.0))
+        let badgeSide = max(7.5, min(pillSize.height * 0.245, 16.0))
+        let cellWidth = max(11.0, (pillSize.width - artWidth * 0.84) * 0.44)
+        let cellHeight = max(10.0, pillSize.height * 0.39)
 
         ZStack(alignment: .leading) {
             featheredLeadingCover(prefs: prefs, artWidth: artWidth)
@@ -105,8 +192,8 @@ struct DesktopDockMiniPlayerView: View {
             HStack(spacing: 0) {
                 Spacer(minLength: artWidth * 0.82)
 
-                VStack(spacing: max(1.5, pillSize.height * 0.05)) {
-                    HStack(spacing: max(3.0, pillSize.width * 0.04)) {
+                VStack(spacing: max(1.0, pillSize.height * 0.04)) {
+                    HStack(spacing: max(2.0, pillSize.width * 0.032)) {
                         DockGridIconButton(
                             symbol: player.isPlaying ? "pause.fill" : "play.fill",
                             pointSize: iconSize,
@@ -124,15 +211,14 @@ struct DesktopDockMiniPlayerView: View {
                             opacity: 0.98,
                             cellSize: CGSize(width: cellWidth, height: cellHeight),
                             enabled: player.hasNext || player.current != nil,
-                            helpText: tr("下一首")
-                        ) {
-                            player.next()
-                        }
+                            helpText: tr("下一首"),
+                            action: triggerNext
+                        )
                     }
 
-                    HStack(spacing: max(3.0, pillSize.width * 0.04)) {
-                        DockGridIconButton(
-                            symbol: isFavorite ? "heart.fill" : "heart",
+                    HStack(spacing: max(2.0, pillSize.width * 0.032)) {
+                        DockFavoriteHeartButton(
+                            isFavorite: isFavorite,
                             pointSize: iconSize * 0.96,
                             opacity: isFavorite ? 1.0 : 0.86,
                             cellSize: CGSize(width: cellWidth, height: cellHeight),
@@ -152,18 +238,21 @@ struct DesktopDockMiniPlayerView: View {
                         )
                     }
                 }
-                .padding(.trailing, max(4.5, pillSize.width * 0.065))
+                .padding(.trailing, max(3.5, pillSize.width * 0.058))
             }
         }
     }
 
-    // MARK: - 2. Standard (`3` Tiles = `118 × 38 pt`): Seamless Cover + Song Title + `⏮ ⏸ ⏭ ♥`
+    // MARK: - 2. Standard (`3` Tiles): Seamless Cover + Animated Title + `⏮ ⏸ ⏭ ♥`
 
     @ViewBuilder
     private func standardTitleTransportLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
         let artWidth = pillSize.height * 1.05
-        let iconSize = max(9.0, min(pillSize.height * 0.24, 11.0))
-        let cell = CGSize(width: 15.5, height: max(12.5, pillSize.height * 0.36))
+        let iconSize = max(7.5, min(pillSize.height * 0.24, 14.5))
+        let cell = CGSize(
+            width: max(13.0, min(pillSize.height * 0.42, 22.0)),
+            height: max(11.0, pillSize.height * 0.37)
+        )
 
         ZStack(alignment: .leading) {
             featheredLeadingCover(prefs: prefs, artWidth: artWidth)
@@ -173,26 +262,21 @@ struct DesktopDockMiniPlayerView: View {
             HStack(spacing: 0) {
                 Spacer(minLength: artWidth * 0.86)
 
-                VStack(alignment: .leading, spacing: max(1.5, pillSize.height * 0.045)) {
-                    Text(displayTitle)
-                        .font(.system(size: max(10.5, min(pillSize.height * 0.285, 12.0)), weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.97))
-                        .shadow(color: .black.opacity(0.32), radius: 1.2, x: 0, y: 0.5)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                        .onTapGesture(perform: onOpenMainWindow)
+                VStack(alignment: .leading, spacing: max(1.0, pillSize.height * 0.04)) {
+                    directionalAnimatedTitle(
+                        fontSize: max(9.5, min(pillSize.height * 0.285, 14.5))
+                    )
 
-                    HStack(spacing: 3.5) {
+                    HStack(spacing: max(2.0, pillSize.width * 0.025)) {
                         DockGridIconButton(
                             symbol: "backward.end.fill",
                             pointSize: iconSize * 0.94,
                             opacity: 0.95,
                             cellSize: cell,
                             enabled: player.hasPrevious || player.current != nil,
-                            helpText: tr("上一首")
-                        ) { player.previous() }
+                            helpText: tr("上一首"),
+                            action: triggerPrevious
+                        )
 
                         DockGridIconButton(
                             symbol: player.isPlaying ? "pause.fill" : "play.fill",
@@ -209,13 +293,14 @@ struct DesktopDockMiniPlayerView: View {
                             opacity: 0.95,
                             cellSize: cell,
                             enabled: player.hasNext || player.current != nil,
-                            helpText: tr("下一首")
-                        ) { player.next() }
+                            helpText: tr("下一首"),
+                            action: triggerNext
+                        )
 
                         Spacer(minLength: 2)
 
-                        DockGridIconButton(
-                            symbol: isFavorite ? "heart.fill" : "heart",
+                        DockFavoriteHeartButton(
+                            isFavorite: isFavorite,
                             pointSize: iconSize * 0.95,
                             opacity: isFavorite ? 1.0 : 0.82,
                             cellSize: cell,
@@ -228,10 +313,9 @@ struct DesktopDockMiniPlayerView: View {
                         }
                     }
                 }
-                .padding(.trailing, 7.5)
+                .padding(.trailing, max(5.5, pillSize.width * 0.06))
             }
 
-            // Subtle bottom luminous progress hairline
             VStack {
                 Spacer(minLength: 0)
                 DockMiniProgressHairline(clock: player.clock, duration: player.duration)
@@ -242,14 +326,18 @@ struct DesktopDockMiniPlayerView: View {
         }
     }
 
-    // MARK: - 3. Wide (`4` Tiles = `160 × 38 pt`): Title + Live Clock + `⏮ ⏸ ⏭` + `♥ · 词 · 气泡音`
+    // MARK: - 3. Wide (`4` Tiles): Animated Title + Live Clock + `⏮ ⏸ ⏭` + `♥ · 词 · 气泡音`
 
     @ViewBuilder
     private func wideFullSuiteLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
         let artWidth = pillSize.height * 1.08
-        let iconSize = max(9.2, min(pillSize.height * 0.245, 11.2))
-        let badgeSide = max(9.2, min(pillSize.height * 0.245, 11.5))
-        let cell = CGSize(width: 15.5, height: max(12.5, pillSize.height * 0.36))
+        let iconSize = max(7.8, min(pillSize.height * 0.245, 15.0))
+        let badgeSide = max(8.0, min(pillSize.height * 0.245, 15.0))
+        let cell = CGSize(
+            width: max(13.5, min(pillSize.height * 0.42, 22.0)),
+            height: max(11.0, pillSize.height * 0.37)
+        )
+        let actionCell = CGSize(width: max(12.5, cell.width * 0.93), height: cell.height)
 
         ZStack(alignment: .leading) {
             featheredLeadingCover(prefs: prefs, artWidth: artWidth)
@@ -259,38 +347,32 @@ struct DesktopDockMiniPlayerView: View {
             HStack(spacing: 0) {
                 Spacer(minLength: artWidth * 0.86)
 
-                VStack(alignment: .leading, spacing: max(1.5, pillSize.height * 0.045)) {
-                    // Top Row: Song Title on left + Crisp Monospaced Elapsed Timestamp on right
+                VStack(alignment: .leading, spacing: max(1.0, pillSize.height * 0.04)) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(displayTitle)
-                            .font(.system(size: max(10.8, min(pillSize.height * 0.29, 12.2)), weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.97))
-                            .shadow(color: .black.opacity(0.32), radius: 1.2, x: 0, y: 0.5)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
-                            .onTapGesture(perform: onOpenMainWindow)
+                        directionalAnimatedTitle(
+                            fontSize: max(9.8, min(pillSize.height * 0.29, 15.0))
+                        )
 
                         if player.current != nil {
                             DockElapsedTimestampLabel(
                                 clock: player.clock,
-                                fontSize: max(9.0, min(pillSize.height * 0.23, 10.2))
+                                fontSize: max(8.2, min(pillSize.height * 0.23, 12.0)),
+                                reduceMotion: reduceMotion
                             )
                         }
                     }
 
-                    // Bottom Row: Sleek `⏮ ⏸ ⏭` on left + Crisp White `♥ · 词 · 气泡音` Action Suite on right
                     HStack(spacing: 0) {
-                        HStack(spacing: 4.5) {
+                        HStack(spacing: max(2.5, pillSize.width * 0.024)) {
                             DockGridIconButton(
                                 symbol: "backward.end.fill",
                                 pointSize: iconSize * 0.94,
                                 opacity: 0.95,
                                 cellSize: cell,
                                 enabled: player.hasPrevious || player.current != nil,
-                                helpText: tr("上一首")
-                            ) { player.previous() }
+                                helpText: tr("上一首"),
+                                action: triggerPrevious
+                            )
 
                             DockGridIconButton(
                                 symbol: player.isPlaying ? "pause.fill" : "play.fill",
@@ -307,18 +389,19 @@ struct DesktopDockMiniPlayerView: View {
                                 opacity: 0.95,
                                 cellSize: cell,
                                 enabled: player.hasNext || player.current != nil,
-                                helpText: tr("下一首")
-                            ) { player.next() }
+                                helpText: tr("下一首"),
+                                action: triggerNext
+                            )
                         }
 
-                        Spacer(minLength: 6)
+                        Spacer(minLength: 4)
 
-                        HStack(spacing: 3.5) {
-                            DockGridIconButton(
-                                symbol: isFavorite ? "heart.fill" : "heart",
+                        HStack(spacing: max(2.0, pillSize.width * 0.018)) {
+                            DockFavoriteHeartButton(
+                                isFavorite: isFavorite,
                                 pointSize: iconSize * 0.94,
                                 opacity: isFavorite ? 1.0 : 0.80,
-                                cellSize: CGSize(width: 14.5, height: cell.height),
+                                cellSize: actionCell,
                                 enabled: player.current != nil,
                                 helpText: tr(isFavorite ? "取消喜欢" : "喜欢")
                             ) {
@@ -331,7 +414,7 @@ struct DesktopDockMiniPlayerView: View {
                                 symbol: lyricsPrefs.desktopLyricsEnabled ? "captions.bubble.fill" : "captions.bubble",
                                 pointSize: iconSize * 0.93,
                                 opacity: lyricsPrefs.desktopLyricsEnabled ? 1.0 : 0.78,
-                                cellSize: CGSize(width: 14.5, height: cell.height),
+                                cellSize: actionCell,
                                 enabled: true,
                                 helpText: tr("开启 / 关闭桌面歌词")
                             ) {
@@ -340,17 +423,16 @@ struct DesktopDockMiniPlayerView: View {
 
                             DockQipaoCutoutBadgeButton(
                                 badgeSide: badgeSide,
-                                cellSize: CGSize(width: 14.5, height: cell.height),
+                                cellSize: actionCell,
                                 helpText: tr("打开气泡音主窗口"),
                                 action: onOpenMainWindow
                             )
                         }
                     }
                 }
-                .padding(.trailing, 8.5)
+                .padding(.trailing, max(6.5, pillSize.width * 0.052))
             }
 
-            // Subtle bottom luminous progress hairline
             VStack {
                 Spacer(minLength: 0)
                 DockMiniProgressHairline(clock: player.clock, duration: player.duration)
@@ -361,14 +443,28 @@ struct DesktopDockMiniPlayerView: View {
         }
     }
 
-    // MARK: - Shared Leading Cover & Readability Veil
+    // MARK: - Directional Optical Cover Swap & Masked Title Slide
 
     @ViewBuilder
     private func featheredLeadingCover(prefs: DesktopDockMiniPlayerPreferences, artWidth: CGFloat) -> some View {
+        let dir = transitionDirection
         Button(action: onOpenMainWindow) {
-            Group {
+            ZStack {
                 if prefs.iconStyle == .albumArtwork, let track = player.current {
                     DockRawTrackCoverImage(track: track, side: max(artWidth, pillSize.height))
+                        .id(trackIdentity)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .opacity
+                                        .combined(with: .scale(scale: 1.09))
+                                        .combined(with: .offset(x: dir * 6.5)),
+                                    removal: .opacity
+                                        .combined(with: .scale(scale: 0.93))
+                                        .combined(with: .offset(x: -dir * 6.5))
+                                )
+                        )
                 } else {
                     Image("QipaoMark")
                         .resizable()
@@ -376,6 +472,7 @@ struct DesktopDockMiniPlayerView: View {
                         .scaledToFill()
                 }
             }
+            .animation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.0), value: trackIdentity)
             .frame(width: artWidth, height: pillSize.height)
             .clipped()
             .mask {
@@ -390,8 +487,35 @@ struct DesktopDockMiniPlayerView: View {
                 )
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DockCoverPressStyle(reduceMotion: reduceMotion))
         .help(displayTitle + " — " + tr("打开气泡音主窗口"))
+    }
+
+    @ViewBuilder
+    private func directionalAnimatedTitle(fontSize: CGFloat) -> some View {
+        let dir = transitionDirection
+        ZStack(alignment: .leading) {
+            Text(displayTitle)
+                .id(trackIdentity)
+                .font(.system(size: fontSize, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.97))
+                .shadow(color: .black.opacity(0.32), radius: 1.2, x: 0, y: 0.5)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(x: dir * 8.0)),
+                            removal: .opacity.combined(with: .offset(x: -dir * 8.0))
+                        )
+                )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.0), value: trackIdentity)
+        .contentShape(.rect)
+        .onTapGesture(perform: onOpenMainWindow)
     }
 
     private func rightReadabilityVeil(clearUntil: CGFloat) -> some View {
@@ -419,12 +543,8 @@ struct DesktopDockMiniPlayerView: View {
             Button(tr(player.isPlaying ? "暂停" : "播放")) {
                 player.toggle()
             }
-            Button(tr("上一首")) {
-                player.previous()
-            }
-            Button(tr("下一首")) {
-                player.next()
-            }
+            Button(tr("上一首"), action: triggerPrevious)
+            Button(tr("下一首"), action: triggerNext)
             Button(tr(isFavorite ? "取消喜欢" : "喜欢")) {
                 library.toggleFavorite(track)
             }
@@ -480,6 +600,7 @@ struct DesktopDockMiniPlayerView: View {
 private struct DockElapsedTimestampLabel: View {
     let clock: PlayerProgressClock
     let fontSize: CGFloat
+    let reduceMotion: Bool
 
     var body: some View {
         let totalSeconds = max(0, Int(clock.elapsed.rounded(.down)))
@@ -489,6 +610,8 @@ private struct DockElapsedTimestampLabel: View {
             .font(.system(size: fontSize, weight: .medium).monospacedDigit())
             .foregroundStyle(Color.white.opacity(0.72))
             .shadow(color: .black.opacity(0.28), radius: 1, x: 0, y: 0.5)
+            .contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0), value: totalSeconds)
             .fixedSize()
     }
 }
@@ -509,7 +632,7 @@ private struct DockMiniProgressHairline: View {
 
                 if progress > 0.005 {
                     Capsule(style: .continuous)
-                        .fill(Color.white.opacity(0.78))
+                        .fill(Color.white.opacity(0.80))
                         .frame(width: max(2.0, geo.size.width * progress), height: 1.4)
                 }
             }
@@ -518,18 +641,20 @@ private struct DockMiniProgressHairline: View {
     }
 }
 
-// MARK: - Full-Card Blurred Album Aura & Sharp Track Cover Loader
+// MARK: - Full-Card Blurred Album Aura (Smooth Pigment Melt) & Sharp Track Cover Loader
 
 private struct DockBlurredArtworkBackdrop: View {
     let track: (any Playable)?
+    let trackIdentity: String
     let size: CGSize
+    let reduceMotion: Bool
 
     var body: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.22, green: 0.18, blue: 0.42),
-                    Color(red: 0.13, green: 0.11, blue: 0.26)
+                    Color(red: 0.20, green: 0.17, blue: 0.38),
+                    Color(red: 0.12, green: 0.10, blue: 0.24)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -537,12 +662,15 @@ private struct DockBlurredArtworkBackdrop: View {
 
             if let track {
                 DockRawTrackCoverImage(track: track, side: max(size.width, size.height))
+                    .id(trackIdentity)
                     .frame(width: size.width, height: size.height)
-                    .scaleEffect(1.35)
+                    .scaleEffect(1.38)
                     .saturation(1.25)
                     .blur(radius: 13)
+                    .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.50), value: trackIdentity)
         .frame(width: size.width, height: size.height)
         .clipped()
     }
@@ -572,15 +700,15 @@ private struct DockRawTrackCoverImage: View {
             } else {
                 LinearGradient(
                     colors: [
-                        Color(red: 0.28, green: 0.22, blue: 0.52),
-                        Color(red: 0.16, green: 0.13, blue: 0.32)
+                        Color(red: 0.26, green: 0.21, blue: 0.48),
+                        Color(red: 0.15, green: 0.12, blue: 0.29)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .overlay {
                     Image(systemName: "music.note")
-                        .font(.system(size: max(12, side * 0.32), weight: .semibold))
+                        .font(.system(size: max(11, side * 0.30), weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.65))
                 }
             }
@@ -600,7 +728,7 @@ private struct DockRawTrackCoverImage: View {
     }
 }
 
-// MARK: - Crisp Matrix Buttons & Authentic Cutout Qipao Circle Glyph
+// MARK: - Tactile Frosted Micro-Capsule Controls & SF Symbol Physics
 
 private struct DockGridIconButton: View {
     let symbol: String
@@ -617,14 +745,58 @@ private struct DockGridIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: pointSize, weight: .bold))
-                .foregroundStyle(tint.opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
-                .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
-                .frame(width: cellSize.width, height: cellSize.height)
-                .contentShape(.rect)
-                .scaleEffect(isHovered && enabled ? 1.10 : 1.0)
-                .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.75), value: isHovered)
+            ZStack {
+                // Subtle frosted glass micro-pill on hover (zero neon, pure optical feedback)
+                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
+                    .fill(Color.white.opacity(isHovered && enabled ? 0.16 : 0.0))
+
+                Image(systemName: symbol)
+                    .font(.system(size: pointSize, weight: .bold))
+                    .foregroundStyle(tint.opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
+                    .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
+            }
+            .frame(width: cellSize.width, height: cellSize.height)
+            .contentShape(.rect)
+            .scaleEffect(isHovered && enabled && !reduceMotion ? 1.05 : 1.0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.16, bounce: 0.0), value: isHovered)
+        }
+        .buttonStyle(DockPressScaleButtonStyle(reduceMotion: reduceMotion))
+        .disabled(!enabled)
+        .onHover { isHovered = $0 }
+        .help(helpText)
+    }
+}
+
+private struct DockFavoriteHeartButton: View {
+    let isFavorite: Bool
+    let pointSize: CGFloat
+    let opacity: Double
+    let cellSize: CGSize
+    let enabled: Bool
+    let helpText: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
+                    .fill(Color.white.opacity(isHovered && enabled ? 0.16 : 0.0))
+
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(.system(size: pointSize, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .symbolEffect(.bounce.up.byLayer, options: .speed(1.4), value: isFavorite)
+                    .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
+            }
+            .frame(width: cellSize.width, height: cellSize.height)
+            .contentShape(.rect)
+            .scaleEffect(isHovered && enabled && !reduceMotion ? 1.05 : 1.0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.16, bounce: 0.0), value: isHovered)
         }
         .buttonStyle(DockPressScaleButtonStyle(reduceMotion: reduceMotion))
         .disabled(!enabled)
@@ -644,25 +816,30 @@ private struct DockQipaoCutoutBadgeButton: View {
 
     var body: some View {
         Button(action: action) {
-            Color.white
-                .opacity(isHovered ? 1.0 : 0.95)
-                .frame(width: badgeSide, height: badgeSide)
-                .mask {
-                    Image("QipaoMark")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFill()
-                        .scaleEffect(1.16)
-                        .frame(width: badgeSide, height: badgeSide)
-                        .clipShape(Circle())
-                        .luminanceToAlpha()
-                }
-                .clipShape(Circle())
-                .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
-                .frame(width: cellSize.width, height: cellSize.height)
-                .contentShape(.rect)
-                .scaleEffect(isHovered ? 1.10 : 1.0)
-                .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.75), value: isHovered)
+            ZStack {
+                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.16 : 0.0))
+
+                Color.white
+                    .opacity(isHovered ? 1.0 : 0.95)
+                    .frame(width: badgeSide, height: badgeSide)
+                    .mask {
+                        Image("QipaoMark")
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                            .scaleEffect(1.16)
+                            .frame(width: badgeSide, height: badgeSide)
+                            .clipShape(Circle())
+                            .luminanceToAlpha()
+                    }
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
+            }
+            .frame(width: cellSize.width, height: cellSize.height)
+            .contentShape(.rect)
+            .scaleEffect(isHovered && !reduceMotion ? 1.06 : 1.0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.16, bounce: 0.0), value: isHovered)
         }
         .buttonStyle(DockPressScaleButtonStyle(reduceMotion: reduceMotion))
         .onHover { isHovered = $0 }
@@ -675,7 +852,17 @@ private struct DockPressScaleButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.85 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: 0.15, dampingFraction: 0.72), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.87 : 1.0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.13, bounce: 0.14), value: configuration.isPressed)
+    }
+}
+
+private struct DockCoverPressStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? -0.06 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

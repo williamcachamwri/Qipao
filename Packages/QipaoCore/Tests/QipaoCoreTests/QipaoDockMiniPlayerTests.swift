@@ -108,4 +108,29 @@ struct QipaoDockMiniPlayerTests {
         #expect(restored.count == 3)
         #expect(DockSpacerLayoutPlanner.findQipaoIndex(in: restored, bundleID: bundleID, appURLString: appURL) == 1)
     }
+
+    @Test("Collapses pure Dock spacers back into a single normal Qipao app icon upon app exit with zero empty gap")
+    func verifyExitRestoresNormalAppIconWithoutEmptyGap() {
+        let dockWithSpacers: [[String: Any]] = [
+            ["tile-type": "file-tile", "tile-data": ["bundle-identifier": "com.apple.Safari"] as [String: Any]],
+            ["tile-type": "spacer-tile", "tile-data": ["file-label": ""] as [String: Any]],
+            ["tile-type": "spacer-tile", "tile-data": ["file-label": ""] as [String: Any]],
+            ["tile-type": "spacer-tile", "tile-data": ["file-label": ""] as [String: Any]]
+        ]
+
+        guard let exitRestored = DockSpacerLayoutPlanner.planExitRestoreIcon(
+            existing: dockWithSpacers,
+            knownSpacerStartIndex: 1,
+            bundleID: bundleID,
+            appURLString: appURL
+        ) else {
+            Issue.record("Expected 3 spacers to collapse into 1 normal Qipao file-tile on app exit")
+            return
+        }
+
+        // Safari(0) + Qipao(1) = 2 items total, ZERO spacer-tiles left behind!
+        #expect(exitRestored.count == 2)
+        #expect(DockSpacerLayoutPlanner.findQipaoIndex(in: exitRestored, bundleID: bundleID, appURLString: appURL) == 1)
+        #expect(exitRestored.contains(where: { DockSpacerLayoutPlanner.isAnySpacerTile($0) }) == false)
+    }
 }

@@ -4,7 +4,8 @@ import Foundation
 import Support
 
 /// Safely manages Qipao's pure `spacer-tile` slot inside `com.apple.dock` (`persistent-apps`)
-/// so `Dock.app` reserves exact horizontal space with ZERO running-indicator dot (`•`).
+/// across all macOS displays, Retina scales, Dock sizes (`16pt–128pt`), Magnification, Auto-Hide,
+/// and Bottom / Left / Right Dock orientations with ZERO running-indicator dot (`•`).
 @MainActor
 enum DesktopDockSpacerManager {
     private static var dockDomain: CFString { "com.apple.dock" as CFString }
@@ -12,7 +13,22 @@ enum DesktopDockSpacerManager {
     private static var recentAppsKey: CFString { "recent-apps" as CFString }
     private static let didAutoPinDefaultsKey = "qipao.dockMiniPlayer.didAutoPin"
     private static let userHadPinnedDefaultsKey = "qipao.dockMiniPlayer.userHadPinned"
+    private static let exitRestoredPinDefaultsKey = "qipao.dockMiniPlayer.exitRestoredPin"
     private static let spacerStartIndexDefaultsKey = "qipao.dockMiniPlayer.spacerStartIndex"
+
+    static var currentDockOrientation: String {
+        UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") ?? "bottom"
+    }
+
+    /// On vertical Left/Right Docks, only `2` compact vertical tiles (or `2` minimum) are needed so the vertical
+    /// Dock doesn't stretch unnecessarily tall; on horizontal Bottom Docks, uses the user's chosen `2 / 3 / 4` tiles.
+    static func effectiveSlotTiles(for preset: DockMiniPlayerWidthPreset, orientation: String? = nil) -> Int {
+        let orient = orientation ?? currentDockOrientation
+        if orient == "left" || orient == "right" {
+            return 2
+        }
+        return preset.totalSlotTiles
+    }
 
     static var savedSpacerStartIndex: Int? {
         guard UserDefaults.standard.object(forKey: spacerStartIndexDefaultsKey) != nil else {
@@ -33,6 +49,7 @@ enum DesktopDockSpacerManager {
         let bundleID = Bundle.main.bundleIdentifier ?? "local.qipao.desktop"
         let appURLString = Bundle.main.bundleURL.absoluteString
         let wasAutoPinned = UserDefaults.standard.bool(forKey: didAutoPinDefaultsKey)
+            || UserDefaults.standard.bool(forKey: exitRestoredPinDefaultsKey)
         var needsDockReload = false
 
         if let result = DockSpacerLayoutPlanner.planInstall(
@@ -48,6 +65,7 @@ enum DesktopDockSpacerManager {
                 UserDefaults.standard.set(true, forKey: userHadPinnedDefaultsKey)
             }
             UserDefaults.standard.set(false, forKey: didAutoPinDefaultsKey)
+            UserDefaults.standard.set(false, forKey: exitRestoredPinDefaultsKey)
             CFPreferencesSetAppValue(persistentAppsKey, result.updatedApps as CFArray, dockDomain)
             needsDockReload = true
         } else if savedSpacerStartIndex == nil,
@@ -101,7 +119,45 @@ enum DesktopDockSpacerManager {
         UserDefaults.standard.removeObject(forKey: spacerStartIndexDefaultsKey)
         UserDefaults.standard.set(false, forKey: userHadPinnedDefaultsKey)
         UserDefaults.standard.set(false, forKey: didAutoPinDefaultsKey)
+        UserDefaults.standard.set(false, forKey: exitRestoredPinDefaultsKey)
         CFPreferencesSetAppValue(persistentAppsKey, cleaned as CFArray, dockDomain)
+        CFPreferencesAppSynchronize(dockDomain)
+        reloadDockProcess()
+        return true
+    }
+
+    /// Collapses Qipao's `spacer-tile` cavity back into a single normal `气泡音` app icon upon app exit (`⌘Q` / `SIGTERM`),
+    /// eliminating any empty Dock gap while keeping `气泡音` ready in the Dock for the next launch.
+    @discardableResult
+    static func restoreNormalAppIconOnAppExit() -> Bool {
+        CFPreferencesAppSynchronize(dockDomain)
+        guard let rawArray = CFPreferencesCopyAppValue(persistentAppsKey, dockDomain) as? [[String: Any]] else {
+            return false
+        }
+
+        let bundleID = Bundle.main.bundleIdentifier ?? "local.qipao.desktop"
+        let preferredURL: URL = {
+            let currentBundle = Bundle.main.bundleURL
+            if FileManager.default.fileExists(atPath: currentBundle.path) {
+                return currentBundle
+            }
+            return URL(fileURLWithPath: "/Applications/气泡音.app")
+        }()
+
+        guard let restored = DockSpacerLayoutPlanner.planExitRestoreIcon(
+            existing: rawArray,
+            knownSpacerStartIndex: savedSpacerStartIndex,
+            bundleID: bundleID,
+            appURLString: preferredURL.absoluteString
+        ) else {
+            return false
+        }
+
+        if !UserDefaults.standard.bool(forKey: userHadPinnedDefaultsKey) {
+            UserDefaults.standard.set(true, forKey: exitRestoredPinDefaultsKey)
+        }
+        UserDefaults.standard.removeObject(forKey: spacerStartIndexDefaultsKey)
+        CFPreferencesSetAppValue(persistentAppsKey, restored as CFArray, dockDomain)
         CFPreferencesAppSynchronize(dockDomain)
         reloadDockProcess()
         return true
@@ -124,13 +180,54 @@ enum DesktopDockSpacerManager {
         return max(0, apps.count - totalSlotTiles)
     }
 
+    /// Identifies which connected `NSScreen` currently hosts the macOS Dock (even on multi-monitor setups
+    /// where `NSScreen.main` is a secondary display without the Dock!).
+    static func resolveDockHostScreen(orientation: String, autohide: Bool) -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        if screens.count == 1 { return screens[0] }
+
+        if !autohide {
+            switch orientation {
+            case "left":
+                if let match = screens.max(by: { ($0.visibleFrame.minX - $0.frame.minX) < ($1.visibleFrame.minX - $1.frame.minX) }),
+                   (match.visibleFrame.minX - match.frame.minX) > 8 {
+                    return match
+                }
+            case "right":
+                if let match = screens.max(by: { ($0.frame.maxX - $0.visibleFrame.maxX) < ($1.frame.maxX - $1.visibleFrame.maxX) }),
+                   (match.frame.maxX - match.visibleFrame.maxX) > 8 {
+                    return match
+                }
+            default:
+                if let match = screens.max(by: { ($0.visibleFrame.minY - $0.frame.minY) < ($1.visibleFrame.minY - $1.frame.minY) }),
+                   (match.visibleFrame.minY - match.frame.minY) > 8 {
+                    return match
+                }
+            }
+        }
+
+        // When auto-hide is ON, macOS Dock can summon onto whichever bottom display the cursor dwells on
+        let mouse = NSEvent.mouseLocation
+        if let cursorScreen = screens.first(where: { $0.frame.insetBy(dx: -2, dy: -2).contains(mouse) }) {
+            return cursorScreen
+        }
+        return screens.first
+    }
+
     /// Exact fallback Dock Card rect (in AppKit screen coordinates) computed from `com.apple.dock` + `NSWorkspace`
-    /// when Accessibility (`AXIsProcessTrusted`) has not been granted yet.
-    static func fallbackAppKitSlotRect(totalSlotTiles: Int) -> NSRect? {
-        guard let screen = NSScreen.main else { return nil }
+    /// when Accessibility (`AXIsProcessTrusted`) has not been granted yet. Supports all `tilesize` (`16pt–128pt`),
+    /// multi-monitor coordinates, and Bottom / Left / Right orientations.
+    static func fallbackAppKitSlotRect(totalSlotTiles: Int, preferredPreset: DockMiniPlayerWidthPreset = .compact) -> NSRect? {
         let dockDefaults = UserDefaults(suiteName: "com.apple.dock")
         let orientation = dockDefaults?.string(forKey: "orientation") ?? "bottom"
-        let tileSize = CGFloat(max(32.0, min(dockDefaults?.double(forKey: "tilesize") ?? 48.0, 96.0)))
+        let autohide = dockDefaults?.bool(forKey: "autohide") ?? false
+        guard let screen = resolveDockHostScreen(orientation: orientation, autohide: autohide) else { return nil }
+
+        let rawTileSize = dockDefaults?.object(forKey: "tilesize") != nil
+            ? dockDefaults!.double(forKey: "tilesize")
+            : 48.0
+        let tileSize = CGFloat(max(16.0, min(rawTileSize, 128.0)))
         let apps = (dockDefaults?.array(forKey: "persistent-apps") as? [[String: Any]]) ?? []
         let recents = (dockDefaults?.array(forKey: "recent-apps") as? [[String: Any]]) ?? []
         let others = (dockDefaults?.array(forKey: "persistent-others") as? [[String: Any]]) ?? []
@@ -215,29 +312,60 @@ enum DesktopDockSpacerManager {
         let separatorCount: CGFloat = middleCount > 0 ? 2.0 : 1.0
         let separatorWidth = tileSize * 0.4725
         let dockEndCapPadding: CGFloat = 6.2
-        let totalBarWidth = totalTiles * pitch + separatorCount * separatorWidth + dockEndCapPadding
+        let rawBarLength = totalTiles * pitch + separatorCount * separatorWidth + dockEndCapPadding
 
         if orientation == "bottom" {
-            let barStartX = screen.frame.midX - totalBarWidth / 2.0
-            let slotX = barStartX + 3.1 + CGFloat(slotStartIdx + 1) * pitch
-            let outerTileInset = max(3.5, (pitch - tileSize * 0.85) / 2.0)
-            let cardWidth = CGFloat(totalSlotTiles) * pitch - outerTileInset * 2.0
-            let glassHeight = tileSize + 13.0
+            // If Dock has so many icons it fills the screen width, macOS scales pitch down proportionally to fit
+            let maxBarWidth = screen.frame.width - 16.0
+            let scaleFactor = rawBarLength > maxBarWidth ? (maxBarWidth / rawBarLength) : 1.0
+            let effectivePitch = pitch * scaleFactor
+            let effectiveTileSize = tileSize * scaleFactor
+            let effectiveBarWidth = min(rawBarLength, maxBarWidth)
+
+            let barStartX = screen.frame.midX - effectiveBarWidth / 2.0
+            let slotX = barStartX + 3.1 * scaleFactor + CGFloat(slotStartIdx + 1) * effectivePitch
+            let outerTileInset = max(2.5, (effectivePitch - effectiveTileSize * 0.85) / 2.0)
+            let cardWidth = max(56.0, CGFloat(totalSlotTiles) * effectivePitch - outerTileInset * 2.0)
+            let glassHeight = effectiveTileSize + max(9.0, effectiveTileSize * 0.325)
             let glassCenterY = screen.frame.minY + 5.5 + glassHeight / 2.0
-            let cardHeight = (glassHeight * 0.717).rounded(.toNearestOrEven)
+            let cardHeight = max(26.0, (glassHeight * 0.717).rounded(.toNearestOrEven))
             let cardY = glassCenterY - cardHeight / 2.0
+            let clampedX = min(max(screen.frame.minX + 6.0, slotX + outerTileInset), screen.frame.maxX - cardWidth - 6.0)
             return NSRect(
-                x: (slotX + outerTileInset).rounded(.toNearestOrEven),
+                x: clampedX.rounded(.toNearestOrEven),
                 y: cardY.rounded(.toNearestOrEven),
                 width: cardWidth.rounded(.toNearestOrEven),
                 height: cardHeight
             )
-        } else if orientation == "left" {
-            let barX = max(68.0, screen.visibleFrame.minX - screen.frame.minX + 8.0)
-            return NSRect(x: screen.frame.minX + barX, y: screen.frame.midY - 20.0, width: 84.0, height: 42.0)
         } else {
-            let rightInset = max(68.0, screen.frame.maxX - screen.visibleFrame.maxX + 8.0)
-            return NSRect(x: screen.frame.maxX - rightInset - 84.0, y: screen.frame.midY - 20.0, width: 84.0, height: 42.0)
+            // Vertical Left or Right Dock: compute exact vertical Y of the reserved slot & dock sleek card right beside it
+            let maxBarHeight = screen.frame.height - 48.0
+            let scaleFactor = rawBarLength > maxBarHeight ? (maxBarHeight / rawBarLength) : 1.0
+            let effectivePitch = pitch * scaleFactor
+            let barTopY = screen.frame.midY + min(rawBarLength, maxBarHeight) / 2.0
+            let slotCenterY = barTopY - 3.1 * scaleFactor - (CGFloat(slotStartIdx + 1) + CGFloat(totalSlotTiles) * 0.5) * effectivePitch
+
+            let cardHeight: CGFloat = max(36.0, min(tileSize * 0.95, 44.0))
+            let cardWidth: CGFloat = {
+                switch preferredPreset {
+                case .compact: return cardHeight * 2.0
+                case .standard: return cardHeight * 3.1
+                case .wide: return cardHeight * 4.2
+                }
+            }()
+            let dockThickness = max(tileSize + 16.0, orientation == "left"
+                ? (screen.visibleFrame.minX - screen.frame.minX)
+                : (screen.frame.maxX - screen.visibleFrame.maxX))
+            let cardX = orientation == "left"
+                ? (screen.frame.minX + dockThickness + 6.0)
+                : (screen.frame.maxX - dockThickness - cardWidth - 6.0)
+            let clampedY = min(max(screen.frame.minY + 12.0, slotCenterY - cardHeight / 2.0), screen.frame.maxY - cardHeight - 36.0)
+            return NSRect(
+                x: cardX.rounded(.toNearestOrEven),
+                y: clampedY.rounded(.toNearestOrEven),
+                width: cardWidth.rounded(.toNearestOrEven),
+                height: cardHeight.rounded(.toNearestOrEven)
+            )
         }
     }
 
