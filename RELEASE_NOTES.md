@@ -1,6 +1,7 @@
 # 气泡音 (Qipao) v0.2.2 更新日志
 
 ### 新功能 (Features)
+- **native-bridge**: 新增 MetaSec 初始化结构化状态码与只读初始化探测接口 (`dccc6f8`)
 - **now-playing**: 新增移动端同款合集选集面板与倍速、关画面、少推荐、作者快捷操作栏 (`744e80f`)
 - **search-cards**: 新增搜索页 #话题检索与视频曲目角标、创作者主页跳转菜单 (`6850814`)
 - **playlist-ui**: 支持歌单公开与隐私一键切换、分享数与评论抽屉、全量分页及歌手拉黑 (`5597bcc`)
@@ -15,6 +16,11 @@
 - **security**: 新增 ByteDance 零信任 bd-ticket-guard P-256 签名器与真实设备标识同步 (`933ac91`)
 
 ### 问题修复 (Bug Fixes)
+- **ci**: 拆分复杂可选链表达式并补齐 Liquid Glass 编译器版本守卫以修复 CI 构建 (`151e2c0`)
+- **ticket-guard**: 对齐 bdticket 签名路径末尾斜杠规范化与全量受保护路由 (`71b5b36`)
+- **ticket-guard**: 从 Set-Cookie 读取 bd_ticket_guard_server_data 并兼容 tickets 数组结构 (`66a8b9e`)
+- **cenc**: 限制 stsz 声明样本数上限并拒绝 senc 记录不足的加密表 (`2e0ee76`)
+- **native-bridge**: 以线程安全的静态初始化替换 Spade Base64 解码表的非原子懒加载 (`695007f`)
 - **lyric-poster**: 移除歌词海报背景对比度压暗滤镜，改为纯正 sRGB 自然高斯模糊背景 (`54dd951`)
 - **comments-ui**: 重构 7 列确定性原生表情选择面板并接入评论点赞与图片回复 (`3a996e2`)
 - **danmaku-mate**: 修复弹幕评论精准点赞透传并接入好友一起听云端房间同步 (`5c99a3e`)
@@ -35,8 +41,18 @@
 - **artwork**: 优化图片 CDN 并发上限与内存解码缓存，修复切页视频缩略图闪烁丢失 (`e629ca4`)
 - **crypto**: 复用单次 AES-128-CTR 密钥流上下文并消除无损音视频解密堆分配 (`ffaffb4`)
 
+### 重构与视觉优化 (Refactor & Style)
+- **http**: QipaoHTTPClient 注入签名提供者并按端点策略处理签名失败 (`c32c872`)
+- **signing**: 新增 SignatureProvider 协议、NativeMetaSecProvider 与确定性后端选择器 (`31d24a2`)
+
 ### 构建、测试与文档 (Build, CI & Docs)
+- **ticket-guard**: 补充服务端数据 Cookie/响应头两种来源的解析与会话绑定测试 (`d0d1463`)
+- **bench**: 新增可复现的原生 MetaSec 签名基准（默认跳过） (`25a89a7`)
+- **signing**: 新增请求签名分层架构文档并更新过时的扫码登录与协议说明 (`ac8d035`)
+- **cenc**: 新增合成 CENC 文件解密往返、senc 截断与超大 stsz 声明的防御性回归测试 (`59456a5`)
+- **signing**: 补充签名抽象层、原生 MetaSec 后端与 HTTP 客户端签名策略回归测试 (`275c189`)
 - **core**: 新增原生表情全量解码、歌单真实曲目数、零信任签名、混合流与合集选集测试套件 (`40b9716`)
+- **appcast**: 同步 v0.2.1 自动更新源 [skip ci] (`135621e`)
 
 ### 自动更新与首次安装说明
 - **已安装 v0.1.4+ 用户**：直接在菜单栏点击 **`气泡音 → 检查更新…`**，通过原生 **Sparkle 2** 弹窗一键下载并自动重启更新（100% 保留系统「隐私与安全性」权限）。
