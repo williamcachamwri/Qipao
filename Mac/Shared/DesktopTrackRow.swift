@@ -18,6 +18,7 @@ struct DesktopTrackRow: View {
     var isSelected = false
     var onToggleSelect: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
+    var onMoveToTop: (() -> Void)?
     var removeLabel: String = "从歌单移除"
 
     @State private var isHovered = false
@@ -252,10 +253,46 @@ struct DesktopTrackRow: View {
                     model.ui.navigate(to: .album(album))
                 }
             }
-            if let firstArtist = qTrack.artists?.first, !firstArtist.id.isEmpty {
-                Button(tr("查看歌手「\(firstArtist.name)」"), systemImage: "music.mic") {
-                    model.ui.navigate(to: .artist(firstArtist))
+            if let firstArtist = qTrack.artists?.first,
+               (!firstArtist.id.isEmpty || firstArtist.isPureUserCreator) {
+                let targetLabel = firstArtist.isPureUserCreator
+                    ? tr("查看创作者「\(firstArtist.displayName)」")
+                    : tr("查看歌手「\(firstArtist.displayName)」")
+                Button(targetLabel, systemImage: firstArtist.isPureUserCreator ? "person.crop.circle" : "music.mic") {
+                    model.catalog.navigateToArtistOrCreator(firstArtist, ui: model.ui)
                 }
+            }
+            ForEach(Array(qTrack.extractedHashtags.prefix(2)), id: \.self) { tag in
+                Button("#\(tag)", systemImage: "number") {
+                    model.catalog.openHashtagTopic(tag, ui: model.ui)
+                }
+            }
+            if let firstArt = qTrack.artists?.first {
+                let targetID = firstArt.isPureUserCreator ? (firstArt.userInfo?.id ?? firstArt.id) : firstArt.id
+                let targetType = firstArt.isPureUserCreator ? "user" : "artist"
+                if !targetID.isEmpty {
+                    let blocked = model.catalog.isEntityBlocked(targetID)
+                    Button(
+                        tr(blocked ? "移出黑名单" : (firstArt.isPureUserCreator ? "拉黑该创作者" : "拉黑该歌手")),
+                        systemImage: blocked ? "hand.raised.slash" : "hand.raised"
+                    ) {
+                        let name = firstArt.displayName.isEmpty ? track.displayPerformer : firstArt.displayName
+                        Task {
+                            await model.catalog.setAccountBlocked(
+                                id: targetID,
+                                itemType: targetType,
+                                name: name,
+                                blocked: !blocked
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if let onMoveToTop {
+            Button(tr("置顶至歌单首位"), systemImage: "arrow.up.to.line") {
+                onMoveToTop()
             }
         }
 

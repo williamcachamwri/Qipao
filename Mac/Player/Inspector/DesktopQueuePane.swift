@@ -232,9 +232,23 @@ struct DesktopQueueRow: View {
                         .frame(width: metrics.artworkSize, height: metrics.artworkSize)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(track.displayTitle)
-                            .font(metrics.rowTitleFont)
-                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(track.displayTitle)
+                                .font(metrics.rowTitleFont)
+                                .lineLimit(1)
+
+                            if track.isVideoMedia {
+                                Text(track.qipaoMediaType == "mv" ? "MV" : tr("视频"))
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4.5)
+                                    .padding(.vertical, 1)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.24), lineWidth: 0.75)
+                                    }
+                            }
+                        }
                         Text(track.displayPerformer)
                             .font(metrics.rowSubtitleFont)
                             .foregroundStyle(.secondary)

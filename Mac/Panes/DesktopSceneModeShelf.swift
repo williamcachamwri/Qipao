@@ -501,7 +501,11 @@ struct QipaoSoundQualityPopover: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(QipaoBrandTokens.sodaMint)
 
-                    Text(player.activeQuality?.displayTitle ?? tr("本地原盘音频"))
+                    Text(
+                        player.current?.isVideoMedia == true
+                            ? tr("高清视频原声")
+                            : (player.activeQuality?.displayTitle ?? tr("本地原盘音频"))
+                    )
                         .font(.system(size: 13, weight: .bold))
 
                     Spacer()

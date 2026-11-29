@@ -22,6 +22,13 @@ struct DesktopMediaCard: View {
 
     @State private var isHovered = false
 
+    private var isVideoTrackCard: Bool {
+        if case let .track(track) = artwork {
+            return track.isVideoMedia
+        }
+        return false
+    }
+
     var body: some View {
         VStack(alignment: isCircular ? .center : .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
@@ -29,6 +36,25 @@ struct DesktopMediaCard: View {
                     surface
                         .aspectRatio(1, contentMode: .fit)
                         .frame(maxWidth: .infinity)
+                        .overlay(alignment: .topLeading) {
+                            if isVideoTrackCard && !isCircular {
+                                HStack(spacing: 3.5) {
+                                    Image(systemName: "play.tv.fill")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                    Text(tr("视频"))
+                                        .font(.system(size: 9.5, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 3)
+                                .background(.black.opacity(0.62), in: .capsule)
+                                .overlay {
+                                    Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+                                }
+                                .padding(8)
+                                .allowsHitTesting(false)
+                            }
+                        }
                         .scaleEffect(isHovered ? 1.018 : 1)
                         .shadow(
                             color: .black.opacity(isHovered ? 0.20 : 0.08),

@@ -27,6 +27,7 @@ struct DesktopSearchPane: View {
     @State private var playlists: [QipaoPlaylist] = []
     @State private var albums: [QipaoAlbum] = []
     @State private var artists: [QipaoArtist] = []
+    @State private var hashtags: [QipaoHashtagSearchResult] = []
     @State private var nextCursor: String?
     @State private var hasMore = false
     @State private var isSearching = false
@@ -70,6 +71,11 @@ struct DesktopSearchPane: View {
             DispatchQueue.main.async {
                 isSearchFieldFocused = true
             }
+            if catalog.recommendedHashtags.isEmpty {
+                Task {
+                    await catalog.ensureRecommendedHashtagsLoaded()
+                }
+            }
         }
         .task(id: trimmedQuery) {
             await runFastSuggestionLookup()
@@ -91,7 +97,7 @@ struct DesktopSearchPane: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
 
-                TextField(tr("搜索歌曲、歌手、专辑、歌单"), text: $query)
+                TextField(tr("搜索歌曲、歌手、专辑、歌单、#话题"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5))
                     .focused($isSearchFieldFocused)
@@ -337,6 +343,45 @@ struct DesktopSearchPane: View {
         return out
     }
 
+    private var browseHashtags: [QipaoHashtagSearchResult] {
+        var seen = Set<String>()
+        var out: [QipaoHashtagSearchResult] = []
+        for info in catalog.recommendedHashtags where !info.text.isEmpty {
+            let clean = QipaoSearchService.cleanHashtagToken(info.text)
+            guard !clean.isEmpty, seen.insert(clean.lowercased()).inserted else { continue }
+            out.append(
+                QipaoHashtagSearchResult(
+                    hashtagID: info.id,
+                    cleanTitle: clean,
+                    subtitle: info.description ?? info.prompt,
+                    viewCount: info.viewCount ?? 0,
+                    actCount: info.actCount ?? 0,
+                    isOfficialTopic: true
+                )
+            )
+        }
+        let videoPool = catalog.listenDouyinTracks + catalog.videoFeedTracks + catalog.feedTracks
+        for v in videoPool {
+            for rawTag in v.extractedHashtags {
+                let clean = QipaoSearchService.cleanHashtagToken(rawTag)
+                guard !clean.isEmpty, seen.insert(clean.lowercased()).inserted else { continue }
+                out.append(
+                    QipaoHashtagSearchResult(
+                        hashtagID: nil,
+                        cleanTitle: clean,
+                        subtitle: v.name,
+                        coverURL: v.coverURL(sidePixels: 320),
+                        matchCount: 1,
+                        isOfficialTopic: false
+                    )
+                )
+                if out.count >= 30 { break }
+            }
+            if out.count >= 30 { break }
+        }
+        return out
+    }
+
     @ViewBuilder private var discoveryByScopeContent: some View {
         let pool = DesktopPanes.all(model)
         switch scope {
@@ -344,6 +389,10 @@ struct DesktopSearchPane: View {
             VStack(alignment: .leading, spacing: 28) {
                 if !recentQueries.isEmpty {
                     recentSearchHistorySection
+                }
+
+                if !browseHashtags.isEmpty {
+                    trendingHashtagsStrip(Array(browseHashtags.prefix(12)))
                 }
 
                 if !pool.isEmpty {
@@ -440,6 +489,27 @@ struct DesktopSearchPane: View {
                     }
                 }
             }
+
+        case .hashtag:
+            if browseHashtags.isEmpty {
+                ContentUnavailableView(tr("暂无相关话题内容"), systemImage: "number")
+                    .padding(.top, 50)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(tr("热门话题"))
+                        .font(.system(size: 17, weight: .bold))
+
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 14)],
+                        alignment: .leading,
+                        spacing: 14
+                    ) {
+                        ForEach(browseHashtags) { item in
+                            hashtagResultCard(item)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -448,7 +518,7 @@ struct DesktopSearchPane: View {
     private var isCurrentScopeEmpty: Bool {
         switch scope {
         case .all:
-            tracks.isEmpty && playlists.isEmpty && albums.isEmpty && artists.isEmpty
+            tracks.isEmpty && playlists.isEmpty && albums.isEmpty && artists.isEmpty && hashtags.isEmpty
         case .track:
             tracks.isEmpty
         case .playlist:
@@ -457,6 +527,8 @@ struct DesktopSearchPane: View {
             albums.isEmpty
         case .artist:
             artists.isEmpty
+        case .hashtag:
+            hashtags.isEmpty && tracks.isEmpty && playlists.isEmpty
         }
     }
 
@@ -467,6 +539,28 @@ struct DesktopSearchPane: View {
                 emptyResultView
             } else {
                 VStack(alignment: .leading, spacing: 28) {
+                    if !hashtags.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(tr("相关话题"))
+                                    .font(.system(size: 16, weight: .semibold))
+                                Spacer()
+                                Button(tr("查看全部")) { scope = .hashtag }
+                                    .buttonStyle(.link)
+                                    .controlSize(.small)
+                            }
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 12)],
+                                alignment: .leading,
+                                spacing: 12
+                            ) {
+                                ForEach(hashtags.prefix(trimmedQuery.hasPrefix("#") ? 6 : 3)) { item in
+                                    hashtagResultCard(item)
+                                }
+                            }
+                        }
+                    }
+
                     if !artists.isEmpty {
                         DesktopShelf(
                             title: tr("歌手"),
@@ -578,6 +672,50 @@ struct DesktopSearchPane: View {
                     loadMoreFooter
                 }
             }
+
+        case .hashtag:
+            if hashtags.isEmpty && tracks.isEmpty && playlists.isEmpty {
+                emptyResultView
+            } else {
+                VStack(alignment: .leading, spacing: 26) {
+                    if !hashtags.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(tr("相关话题"))
+                                .font(.system(size: 16, weight: .semibold))
+
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 14)],
+                                alignment: .leading,
+                                spacing: 14
+                            ) {
+                                ForEach(hashtags) { item in
+                                    hashtagResultCard(item)
+                                }
+                            }
+                        }
+                    }
+
+                    if !tracks.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(tr("单曲"))
+                                .font(.system(size: 16, weight: .semibold))
+                            LazyVStack(spacing: 2) {
+                                ForEach(Array(tracks.prefix(24).enumerated()), id: \.element.id) { idx, track in
+                                    DesktopTrackRow(track: track, index: idx, tracks: tracks, showsArtwork: true)
+                                }
+                            }
+                        }
+                    }
+
+                    if !playlists.isEmpty {
+                        DesktopShelf(title: tr("歌单")) {
+                            ForEach(playlists.prefix(12)) { pl in
+                                playlistCard(pl)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -641,6 +779,119 @@ struct DesktopSearchPane: View {
         }
     }
 
+    private func trendingHashtagsStrip(_ items: [QipaoHashtagSearchResult]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(tr("热门话题"))
+                    .font(.system(size: 15.5, weight: .semibold))
+                Spacer()
+                Button(tr("查看全部")) { scope = .hashtag }
+                    .buttonStyle(.link)
+                    .controlSize(.small)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(items) { item in
+                        Button {
+                            catalog.openHashtagTopic(item.cleanTitle, knownID: item.hashtagID, ui: model.ui)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("#")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(MusicTint.accent)
+                                Text(QipaoL10n.currentLanguage() == .zhHant ? QipaoL10n.toTraditionalChinese(item.cleanTitle) : item.cleanTitle)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(0.055), in: .capsule)
+                            .overlay {
+                                Capsule().strokeBorder(Color.primary.opacity(0.075), lineWidth: 0.5)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func hashtagResultCard(_ item: QipaoHashtagSearchResult) -> some View {
+        let displayTitle = QipaoL10n.currentLanguage() == .zhHant
+            ? QipaoL10n.toTraditionalChinese(item.cleanTitle)
+            : item.cleanTitle
+        let displaySubtitle: String? = item.subtitle.map { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return QipaoL10n.currentLanguage() == .zhHant ? QipaoL10n.toTraditionalChinese(trimmed) : trimmed
+        }
+
+        return Button {
+            recordHistory(item.displayTag)
+            catalog.openHashtagTopic(item.cleanTitle, knownID: item.hashtagID, ui: model.ui)
+        } label: {
+            HStack(spacing: 12) {
+                if let coverURL = item.coverURL {
+                    DesktopArtworkView(url: coverURL, side: 44, cornerRadius: 9)
+                        .frame(width: 44, height: 44)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(MusicTint.accent.opacity(0.11))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "number")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(MusicTint.accent)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("#\(displayTitle)")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        Text(tr(item.isOfficialTopic ? "官方话题" : "抖音话题"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 4, style: .continuous))
+                    }
+
+                    if let displaySubtitle, !displaySubtitle.isEmpty {
+                        Text(displaySubtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if item.matchCount > 0 {
+                        Text(tr("\(item.matchCount) 条内容"))
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 11, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.075), lineWidth: 0.5)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var emptyResultView: some View {
         ContentUnavailableView.search(text: trimmedQuery)
             .padding(.top, 50)
@@ -663,7 +914,8 @@ struct DesktopSearchPane: View {
 
     private func applySuggestedItem(_ item: QipaoSugItem) {
         if let ct = item.contentType?.lowercased() {
-            if ct.contains("artist") { scope = .artist }
+            if ct.contains("hashtag") || ct.contains("topic") { scope = .hashtag }
+            else if ct.contains("artist") { scope = .artist }
             else if ct.contains("album") { scope = .album }
             else if ct.contains("playlist") { scope = .playlist }
             else if ct.contains("track") || ct.contains("song") { scope = .track }
@@ -676,6 +928,7 @@ struct DesktopSearchPane: View {
 
     private static func sugSymbol(for contentType: String?) -> String {
         guard let ct = contentType?.lowercased() else { return "magnifyingglass" }
+        if ct.contains("hashtag") || ct.contains("topic") { return "number" }
         if ct.contains("artist") { return "music.mic" }
         if ct.contains("album") { return "square.stack" }
         if ct.contains("playlist") { return "music.note.list" }
@@ -685,6 +938,7 @@ struct DesktopSearchPane: View {
 
     private static func sugBadge(for contentType: String?) -> String? {
         guard let ct = contentType?.lowercased() else { return nil }
+        if ct.contains("hashtag") || ct.contains("topic") { return tr("话题") }
         if ct.contains("artist") { return tr("歌手") }
         if ct.contains("album") { return tr("专辑") }
         if ct.contains("playlist") { return tr("歌单") }
@@ -726,6 +980,7 @@ struct DesktopSearchPane: View {
             playlists = []
             albums = []
             artists = []
+            hashtags = []
             nextCursor = nil
             hasMore = false
             return
@@ -744,6 +999,32 @@ struct DesktopSearchPane: View {
         isSearching = true
         defer { isSearching = false }
 
+        let videoPool = catalog.listenDouyinTracks + catalog.videoFeedTracks
+        let recommendedSnapshot = catalog.recommendedHashtags
+
+        if scope == .hashtag {
+            async let sugTask = try? catalog.searchService.suggest(query: currentQuery)
+            async let tagSearchTask = try? catalog.searchService.searchHashtags(
+                query: currentQuery,
+                recommended: recommendedSnapshot,
+                extraVideoPool: videoPool,
+                searchID: activeSearchSessionID
+            )
+            let (sugs, tagRes) = await (sugTask, tagSearchTask)
+            guard !Task.isCancelled else { return }
+            suggestions = sugs ?? []
+            hashtags = tagRes?.hashtags ?? []
+            tracks = tagRes?.tracks ?? []
+            playlists = tagRes?.playlists ?? []
+            nextCursor = nil
+            hasMore = false
+            if !tracks.isEmpty {
+                library.upsertQipaoTracks(tracks)
+            }
+            return
+        }
+
+        let shouldAlsoSearchHashtags = (scope == .all)
         async let sugTask = try? catalog.searchService.suggest(query: currentQuery)
         async let searchTask = try? catalog.searchService.search(
             query: currentQuery,
@@ -751,10 +1032,24 @@ struct DesktopSearchPane: View {
             cursor: "0",
             searchID: activeSearchSessionID
         )
-        let (sugs, resp) = await (sugTask, searchTask)
+        async let hashtagTask: (hashtags: [QipaoHashtagSearchResult], tracks: [QipaoTrack], playlists: [QipaoPlaylist])? = shouldAlsoSearchHashtags
+            ? (try? await catalog.searchService.searchHashtags(
+                query: currentQuery,
+                recommended: recommendedSnapshot,
+                extraVideoPool: videoPool,
+                searchID: activeSearchSessionID
+            ))
+            : nil
+
+        let (sugs, resp, tagBundle) = await (sugTask, searchTask, hashtagTask)
         guard !Task.isCancelled else { return }
 
         suggestions = sugs ?? []
+        if let tagBundle {
+            hashtags = tagBundle.hashtags
+        } else {
+            hashtags = []
+        }
         guard let resp else { return }
 
         nextCursor = resp.nextCursor
@@ -778,10 +1073,13 @@ struct DesktopSearchPane: View {
             albums = resp.albums
         case .artist:
             artists = resp.artists
+        case .hashtag:
+            break
         }
     }
 
     private func loadMoreResults() async {
+        guard scope != .hashtag else { return }
         guard !isLoadingMore, let cursor = nextCursor, !cursor.isEmpty else { return }
         let currentQuery = trimmedQuery
         guard !currentQuery.isEmpty else { return }
@@ -800,7 +1098,7 @@ struct DesktopSearchPane: View {
         hasMore = resp.hasMore
 
         switch scope {
-        case .all:
+        case .all, .hashtag:
             break
         case .track:
             let existing = Set(tracks.map(\.id))
