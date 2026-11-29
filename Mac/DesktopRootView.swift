@@ -65,6 +65,14 @@ struct DesktopRootView: View {
                     .environmentObject(library)
                     .environmentObject(player)
             }
+            .sheet(isPresented: $ui.showsAICreationStudioSheet) {
+                DesktopAICreationStudioSheet()
+                    .environment(model)
+                    .environmentObject(session)
+                    .environmentObject(catalog)
+                    .environmentObject(library)
+                    .environmentObject(player)
+            }
             .sheet(isPresented: $ui.showsSongRecognizerSheet) {
                 DesktopSongRecognizerSheet()
                     .environmentObject(catalog)
@@ -148,20 +156,20 @@ struct DesktopRootView: View {
                 .zIndex(0.5)
 
             // Unified Native Now Playing & Streaming Feed Stage (`漫游`).
-            // Mounted on demand with GPU composite `.move(edge: .bottom)` + `.scale` transition so zero
+            // Mounted on demand with composite `.move(edge: .bottom)` + `.opacity` transition so zero
             // NowPlaying / Turntable / Lyrics / Backdrop nodes exist in AttributeGraph while closed!
             if ui.isNowPlayingPresented {
                 nowPlayingLayer(
                     isPresented: ui.isNowPlayingPresented,
-                    isRenderingActive: isNowPlayingRenderingActive && !ui.isMainWindowOccluded
+                    isRenderingActive: ui.isNowPlayingPresented && isNowPlayingRenderingActive && !ui.isMainWindowOccluded
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .allowsHitTesting(ui.isNowPlayingPresented)
                 .transition(
                     reduceMotion
                         ? .opacity
-                        : .move(edge: .bottom)
-                            .combined(with: .scale(scale: 0.97, anchor: .bottom))
+                        : .move(edge: .bottom).combined(with: .opacity)
                 )
                 .zIndex(1)
             }
@@ -169,10 +177,6 @@ struct DesktopRootView: View {
         .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
                    value: ui.isNowPlayingPresented)
         .toolbar(removing: .sidebarToggle)
-        .toolbarVisibility(
-            ui.isNowPlayingPresented && isWindowFullScreen ? .hidden : .automatic,
-            for: .windowToolbar
-        )
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
             ZStack {
@@ -185,6 +189,7 @@ struct DesktopRootView: View {
 
                 DesktopNowPlayingLeadingAccessoryInstaller(
                     isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
+                    isFullScreen: isWindowFullScreen,
                     catalog: catalog,
                     player: player,
                     library: library,
@@ -197,6 +202,7 @@ struct DesktopRootView: View {
 
                 DesktopNowPlayingTrailingAccessoryInstaller(
                     isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
+                    isFullScreen: isWindowFullScreen,
                     player: player
                 )
             }
@@ -216,6 +222,9 @@ struct DesktopRootView: View {
         }
         .onChange(of: ui.isMainWindowOccluded, initial: true) { _, occluded in
             player.suppressesMainWindowProgressUpdates = occluded
+        }
+        .onChange(of: isWindowFullScreen, initial: true) { _, fullScreen in
+            ui.isWindowFullScreen = fullScreen
         }
     }
 
@@ -239,6 +248,19 @@ struct DesktopRootView: View {
                         },
                         openMiniPlayer: nil
                     )
+
+                    Button {
+                        DesktopPlayerToolbarController.requestCleanExitFullScreen()
+                    } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.90))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.circle)
+                            .modifier(DesktopNowPlayingGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("退出全屏"))
 
                     Button {
                         isModePopoverPresented.toggle()
@@ -395,6 +417,7 @@ struct DesktopRootView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 14)
+                .zIndex(20)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -407,7 +430,9 @@ struct DesktopRootView: View {
             commitNowPlayingRenderingActivity(true)
             return
         }
-        commitNowPlayingRenderingActivity(false)
+        if isNowPlayingRenderingActive {
+            isNowPlayingRenderingActive = false
+        }
     }
 
     private func waitForNowPlayingTransition() async -> Bool {
@@ -529,14 +554,12 @@ struct DesktopSectionContentView: View {
             DesktopSearchPane()
         case .home, .stream:
             DesktopHomePane()
+        case .listenDouyin:
+            DesktopListenDouyinPane()
         case .discover:
             DesktopDiscoverPane()
         case .liked:
-            DesktopTrackPane(
-                title: tr("我喜欢的音乐"),
-                tracks: DesktopPanes.favorites(model),
-                emptyPrompt: tr("暂无喜欢的音乐")
-            )
+            DesktopLikedMediaPane()
         case .playlists:
             DesktopPlaylistsPane()
         case .downloaded:
@@ -612,6 +635,8 @@ struct DesktopRouteView: View {
                 DesktopUserDetail(initialProfile: profile)
             case let .chart(_, title, subtitle, tracks):
                 DesktopTrackPane(title: title, subtitle: subtitle, tracks: tracks)
+            case let .hashtag(id, title):
+                DesktopHashtagDetailPane(hashtagID: id, title: title)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -684,7 +709,8 @@ private struct DesktopHIGGlassBackButton: View {
 
         if #available(macOS 26.0, *) {
             icon
-                .glassEffect(isHovered ? .regular.interactive() : .regular, in: .circle)
+                .background(Color.primary.opacity(isHovered ? 0.07 : 0.0), in: .circle)
+                .glassEffect(.regular, in: .circle)
         } else {
             icon
                 .background(.ultraThinMaterial, in: .circle)
@@ -762,7 +788,9 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
         }
 
         func attach(to view: ProbeView) {
-            probeView = view
+            if probeView !== view {
+                probeView = view
+            }
             guard eventMonitor == nil else { return }
 
             let mask: NSEvent.EventTypeMask = [
