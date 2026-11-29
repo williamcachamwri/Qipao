@@ -661,6 +661,8 @@ private actor StreamCoreActor {
                     if pos + 20 <= pos + boxSize {
                         let defSz = Int(IsoBmffReader.readUInt32BE(raw, at: pos + 12))
                         let cnt = Int(IsoBmffReader.readUInt32BE(raw, at: pos + 16))
+                        // 防御：拒绝声明超大样本数的损坏 `stsz`，避免一次性申请巨量内存。
+                        guard cnt <= IsoBmffReader.maxSampleEntries else { break }
                         if defSz != 0 {
                             state.sampleSizes = Array(repeating: defSz, count: cnt)
                         } else if pos + 20 + cnt * 4 <= pos + boxSize {

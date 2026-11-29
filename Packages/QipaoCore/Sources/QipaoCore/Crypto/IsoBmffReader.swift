@@ -21,6 +21,10 @@ struct IsoBmffCencLayout {
 
 /// Zero-copy ISO-BMFF box parser locating `enca`, `sinf/frma`, `tenc`, `stsz`, `stsc`, `stco`/`co64`, and `senc`.
 enum IsoBmffReader {
+    /// 单个 `stsz` 允许的最大样本条目数（与 `sodahub-org/libresoda` `MAX_SAMPLE_ENTRIES` 一致）。
+    /// 48 kHz AAC 每帧 1024 采样，数小时音频也只有数十万条，4M 足够宽裕。
+    static let maxSampleEntries = 4 * 1024 * 1024
+
     private static let containerBoxes: Set<String> = [
         "moov", "trak", "mdia", "minf", "stbl", "sinf", "schi"
     ]
@@ -90,10 +94,14 @@ enum IsoBmffReader {
                 if pos + 20 <= pos + boxSize {
                     let defaultSize = Int(readUInt32BE(raw, at: pos + 12))
                     let count = Int(readUInt32BE(raw, at: pos + 16))
-                    layout.sampleSizes.reserveCapacity(count)
+                    // 防御：`sample_count` 为 32 位字段，损坏/伪造文件可声明约 43 亿条，
+                    // 旧实现会先 `reserveCapacity` / `Array(repeating:)` 直接申请数十 GB 内存导致崩溃。
+                    // 超过上限时保持样本表为空，由解密器以 `malformedSampleTable` 显式报错。
+                    guard count <= maxSampleEntries else { break }
                     if defaultSize != 0 {
                         layout.sampleSizes = Array(repeating: defaultSize, count: count)
                     } else if pos + 20 + count * 4 <= pos + boxSize {
+                        layout.sampleSizes.reserveCapacity(count)
                         for idx in 0..<count {
                             layout.sampleSizes.append(Int(readUInt32BE(raw, at: pos + 20 + idx * 4)))
                         }

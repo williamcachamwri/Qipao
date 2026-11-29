@@ -93,8 +93,13 @@ public enum CencMp4Decryptor {
                 hasConstantIV = false
             }
 
+            // 每个加密样本都必须有一条 `senc` 记录；记录不足说明加密表被截断，
+            // 旧实现会把剩余样本的密文原样写出，播放时表现为噪声，这里改为显式报错。
+            guard sencCount >= sampleOffsets.count else {
+                throw Error.malformedSampleTable
+            }
             var cursor = sencOffset + 16
-            let totalSamples = min(sencCount, sampleOffsets.count)
+            let totalSamples = sampleOffsets.count
             var iv16: (UInt64, UInt64) = (0, 0)
 
             for idx in 0..<totalSamples {
