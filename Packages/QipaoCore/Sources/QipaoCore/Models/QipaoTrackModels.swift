@@ -82,6 +82,8 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var labelInfo: QipaoTrackLabelInfo?
     public var videoWidth: Int?
     public var videoHeight: Int?
+    /// Preserves raw multi-line video description for timestamped chapter & `#hashtag` extraction.
+    public var rawDescription: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -122,7 +124,8 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
         bitRates: [QipaoBitRateDescriptor]? = nil,
         labelInfo: QipaoTrackLabelInfo? = nil,
         videoWidth: Int? = nil,
-        videoHeight: Int? = nil
+        videoHeight: Int? = nil,
+        rawDescription: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -147,6 +150,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.labelInfo = labelInfo
         self.videoWidth = videoWidth
         self.videoHeight = videoHeight
+        self.rawDescription = rawDescription
     }
 
     public init(from decoder: Decoder) throws {
@@ -258,6 +262,26 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
             ?? artists?.first?.urlAvatar?.resolvedURL(sidePixels: sidePixels)
     }
 
+    /// Extracts clean `#hashtag` tokens (without leading `#`) from video subtitle / description.
+    public var extractedHashtags: [String] {
+        let combined = [subName, rawDescription].compactMap { $0 }.joined(separator: " ")
+        guard combined.contains("#") else { return [] }
+        let pattern = #"#([^\s#，。！？,.!?；;：:]{1,24})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = combined as NSString
+        let matches = regex.matches(in: combined, range: NSRange(location: 0, length: ns.length))
+        var seen = Set<String>()
+        var tags: [String] = []
+        for m in matches where m.numberOfRanges >= 2 {
+            let tag = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tag.isEmpty, seen.insert(tag).inserted {
+                tags.append(tag)
+            }
+            if tags.count >= 6 { break }
+        }
+        return tags
+    }
+
     /// Converts a live Qipao track or video into `StoreTrack` (`mimeType` encodes exact Qipao `media_type` and `chorus`).
     public func toStoreTrack(date: Int64 = Int64(Date().timeIntervalSince1970), localPath: String? = nil) -> StoreTrack {
         let maxSize = bitRates?.compactMap(\.size).max() ?? 0
@@ -297,27 +321,63 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Video highlight/chorus node (`video.nodes[]`, `type == 2` is CHORUS).
+/// Video highlight/chorus/chapter node (`video.nodes[]`, `type == 2` is CHORUS).
 public struct QipaoVideoNode: Codable, Equatable, Hashable, Sendable {
     public var type: Int?
     public var start: Int?
     public var duration: Int?
+    public var title: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case start
+        case duration
+        case title
+        case name
+        case desc
+    }
+
+    public init(type: Int? = nil, start: Int? = nil, duration: Int? = nil, title: String? = nil) {
+        self.type = type
+        self.start = start
+        self.duration = duration
+        self.title = title
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.type = QipaoFlexibleDecode.int(from: c, forKey: .type)
         self.start = QipaoFlexibleDecode.int(from: c, forKey: .start)
         self.duration = QipaoFlexibleDecode.int(from: c, forKey: .duration)
+        self.title = (try? c.decodeIfPresent(String.self, forKey: .title))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .name))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .desc))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(type, forKey: .type)
+        try c.encodeIfPresent(start, forKey: .start)
+        try c.encodeIfPresent(duration, forKey: .duration)
+        try c.encodeIfPresent(title, forKey: .title)
     }
 }
 
-/// Qipao MV / Douyin UGC music video entity (`entity.video`, `mvs[]`, `hot_mvs[]`).
+/// Qipao MV / Douyin UGC music video entity (`entity.video`, `entity.video_wrapper.video`, `mvs[]`, `hot_mvs[]`).
 public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public struct WarnInfo: Codable, Equatable, Hashable, Sendable {
+        public var title: String?
+        public var content: String?
+    }
+
     public var videoID: String
     public var type: String?
     public var title: String
+    public var desc: String?
     public var coverURLInfo: QipaoURLInfo?
+    public var shareCoverURLInfo: QipaoURLInfo?
     public var imageURLInfo: QipaoURLInfo?
+    public var landscapeBackgroundURLInfo: QipaoURLInfo?
     public var artists: [QipaoArtist]?
     public var owner: QipaoUserProfile?
     public var album: QipaoAlbum?
@@ -329,6 +389,9 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var state: QipaoTrackState?
     public var stats: QipaoTrackStats?
     public var labelInfo: QipaoTrackLabelInfo?
+    public var videoTypes: [String]?
+    public var warnInfo: WarnInfo?
+    public var playerInfos: [QipaoTrackPlayerPayload]?
 
     public var id: String { videoID }
 
@@ -339,8 +402,12 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         case mediaType = "media_type"
         case title
         case name
+        case description
+        case desc
         case coverURLInfo = "cover_url"
+        case shareCoverURLInfo = "share_cover_url"
         case imageURLInfo = "image_url"
+        case landscapeBackgroundURLInfo = "landscape_background_url"
         case artists
         case owner
         case author
@@ -354,6 +421,9 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         case state
         case stats
         case labelInfo = "label_info"
+        case videoTypes = "video_type"
+        case warnInfo = "warn_info"
+        case playerInfos = "player_infos"
     }
 
     public init(from decoder: Decoder) throws {
@@ -366,9 +436,16 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.type = typeA ?? typeB ?? "ugc_video"
         let titleA = try? c.decode(String.self, forKey: .title)
         let titleB = try? c.decode(String.self, forKey: .name)
-        self.title = titleA ?? titleB ?? ""
+        let descA = try? c.decodeIfPresent(String.self, forKey: .description)
+        let descB = try? c.decodeIfPresent(String.self, forKey: .desc)
+        let resolvedDesc = (descA?.isEmpty == false ? descA : nil) ?? (descB?.isEmpty == false ? descB : nil)
+        self.desc = resolvedDesc
+        let rawTitle = (titleA?.isEmpty == false ? titleA : nil) ?? (titleB?.isEmpty == false ? titleB : nil) ?? resolvedDesc ?? ""
+        self.title = rawTitle
         self.coverURLInfo = try? c.decode(QipaoURLInfo.self, forKey: .coverURLInfo)
+        self.shareCoverURLInfo = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .shareCoverURLInfo)
         self.imageURLInfo = try? c.decode(QipaoURLInfo.self, forKey: .imageURLInfo)
+        self.landscapeBackgroundURLInfo = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .landscapeBackgroundURLInfo)
         self.artists = try? c.decode([QipaoArtist].self, forKey: .artists)
         if let o = try? c.decode(QipaoUserProfile.self, forKey: .owner) {
             self.owner = o
@@ -386,6 +463,9 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.state = try? c.decodeIfPresent(QipaoTrackState.self, forKey: .state)
         self.stats = try? c.decodeIfPresent(QipaoTrackStats.self, forKey: .stats)
         self.labelInfo = try? c.decodeIfPresent(QipaoTrackLabelInfo.self, forKey: .labelInfo)
+        self.videoTypes = try? c.decodeIfPresent([String].self, forKey: .videoTypes)
+        self.warnInfo = try? c.decodeIfPresent(WarnInfo.self, forKey: .warnInfo)
+        self.playerInfos = try? c.decodeIfPresent([QipaoTrackPlayerPayload].self, forKey: .playerInfos)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -393,8 +473,11 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         try c.encode(videoID, forKey: .videoID)
         try c.encodeIfPresent(type, forKey: .type)
         try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(desc, forKey: .description)
         try c.encodeIfPresent(coverURLInfo, forKey: .coverURLInfo)
+        try c.encodeIfPresent(shareCoverURLInfo, forKey: .shareCoverURLInfo)
         try c.encodeIfPresent(imageURLInfo, forKey: .imageURLInfo)
+        try c.encodeIfPresent(landscapeBackgroundURLInfo, forKey: .landscapeBackgroundURLInfo)
         try c.encodeIfPresent(artists, forKey: .artists)
         try c.encodeIfPresent(owner, forKey: .owner)
         try c.encodeIfPresent(album, forKey: .album)
@@ -406,6 +489,23 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         try c.encodeIfPresent(state, forKey: .state)
         try c.encodeIfPresent(stats, forKey: .stats)
         try c.encodeIfPresent(labelInfo, forKey: .labelInfo)
+        try c.encodeIfPresent(videoTypes, forKey: .videoTypes)
+        try c.encodeIfPresent(warnInfo, forKey: .warnInfo)
+    }
+
+    /// Splits a Douyin/Qishui caption like `"你问我怎么回到2025年夏天. #音乐分享 #戴上耳机"` into clean `(title, hashtagSubtitle)`.
+    public static func cleanCaption(_ raw: String) -> (title: String, subtitle: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ("", nil) }
+        guard let hashIdx = trimmed.firstIndex(of: "#"), hashIdx > trimmed.startIndex else {
+            return (trimmed, nil)
+        }
+        let head = trimmed[..<hashIdx].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".。·")))
+        let tail = trimmed[hashIdx...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !head.isEmpty else {
+            return (trimmed, nil)
+        }
+        return (head, tail.isEmpty ? nil : tail)
     }
 
     /// Adapts a Qipao MV or Douyin `ugc_video` into `QipaoTrack` so queues, playlists, search, and `Player` handle it uniformly.
@@ -433,25 +533,48 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
             let effectiveD = rawD >= 5_000 ? rawD : 30_000
             return QipaoChorus(startTimeMs: s, durationMs: effectiveD)
         }
-        return QipaoTrack(
+        let cleaned = Self.cleanCaption(title.isEmpty ? (desc ?? "") : title)
+        var effectiveLabel = labelInfo
+        let warnMentionsAI = (warnInfo?.title?.localizedCaseInsensitiveContains("AI") == true)
+            || (warnInfo?.content?.localizedCaseInsensitiveContains("AI") == true)
+        if warnMentionsAI {
+            if effectiveLabel == nil {
+                effectiveLabel = QipaoTrackLabelInfo(isAISong: true)
+            } else {
+                effectiveLabel?.isAISong = true
+            }
+        }
+        let built = QipaoTrack(
             id: videoID,
-            name: title.isEmpty ? QipaoL10n.s("视频音乐") : title,
-            subName: nil,
+            name: cleaned.title.isEmpty ? QipaoL10n.s("视频音乐") : cleaned.title,
+            subName: cleaned.subtitle,
             mediaType: normalizedType,
             durationMs: durationMs,
             album: album,
             artists: resolvedArtists.isEmpty ? artists : resolvedArtists,
             vid: vid,
-            directCoverURL: coverURLInfo ?? imageURLInfo,
+            directCoverURL: shareCoverURLInfo ?? coverURLInfo ?? imageURLInfo ?? landscapeBackgroundURLInfo,
             state: state,
             stats: stats,
             chorus: videoChorus,
             nodes: nodes,
             bitRates: nil,
-            labelInfo: labelInfo,
+            labelInfo: effectiveLabel,
             videoWidth: width,
-            videoHeight: height
+            videoHeight: height,
+            rawDescription: desc
         )
+        if let playerInfos, !playerInfos.isEmpty {
+            QipaoDirectStreamRegistry.shared.register(
+                trackID: videoID,
+                previewURL: nil,
+                playerInfos: playerInfos,
+                plainLyrics: nil,
+                isVideo: true,
+                trackMetadata: built
+            )
+        }
+        return built
     }
 }
 
@@ -467,11 +590,43 @@ public struct QipaoTrackStats: Codable, Equatable, Hashable, Sendable {
     public var countCollected: Int?
     public var countComment: Int?
     public var countShared: Int?
+    public var countVisible: Int?
 
     enum CodingKeys: String, CodingKey {
         case countCollected = "count_collected"
         case countComment = "count_comment"
+        case countCommented = "count_commented"
         case countShared = "count_shared"
+        case countVisible = "count_visible"
+    }
+
+    public init(
+        countCollected: Int? = nil,
+        countComment: Int? = nil,
+        countShared: Int? = nil,
+        countVisible: Int? = nil
+    ) {
+        self.countCollected = countCollected
+        self.countComment = countComment
+        self.countShared = countShared
+        self.countVisible = countVisible
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.countCollected = QipaoFlexibleDecode.int(from: c, forKey: .countCollected)
+        self.countComment = QipaoFlexibleDecode.int(from: c, forKey: .countComment)
+            ?? QipaoFlexibleDecode.int(from: c, forKey: .countCommented)
+        self.countShared = QipaoFlexibleDecode.int(from: c, forKey: .countShared)
+        self.countVisible = QipaoFlexibleDecode.int(from: c, forKey: .countVisible)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(countCollected, forKey: .countCollected)
+        try c.encodeIfPresent(countComment, forKey: .countComment)
+        try c.encodeIfPresent(countShared, forKey: .countShared)
+        try c.encodeIfPresent(countVisible, forKey: .countVisible)
     }
 }
 
@@ -510,7 +665,7 @@ public struct QipaoBitRateDescriptor: Codable, Equatable, Hashable, Sendable {
     public var size: Int64?
 }
 
-/// Polymorphic wrapper used in Qipao feed, playlist `media_resources`, and recent media lists.
+/// Polymorphic wrapper matching iOS `STNetProto.FeedItem` / `DisplayEntityWrapper` (`track_wrapper`, `video`, `video_wrapper`, `ranked_track`, `featured_track`).
 public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
     public var id: String?
     public var type: String?
@@ -519,7 +674,10 @@ public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
     public struct Entity: Codable, Equatable, Sendable {
         public var track: QipaoTrack?
         public var trackWrapper: TrackWrapper?
+        public var featuredTrack: TrackWrapper?
+        public var rankedTrack: TrackWrapper?
         public var video: QipaoVideo?
+        public var videoWrapper: VideoWrapper?
         public var playlist: QipaoPlaylist?
         public var album: QipaoAlbum?
         public var artist: QipaoArtist?
@@ -527,7 +685,10 @@ public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
         enum CodingKeys: String, CodingKey {
             case track
             case trackWrapper = "track_wrapper"
+            case featuredTrack = "featured_track"
+            case rankedTrack = "ranked_track"
             case video
+            case videoWrapper = "video_wrapper"
             case playlist
             case album
             case artist
@@ -538,7 +699,16 @@ public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
         public var track: QipaoTrack?
     }
 
+    public struct VideoWrapper: Codable, Equatable, Sendable {
+        public var video: QipaoVideo?
+    }
+
     public var resolvedTrack: QipaoTrack? {
-        entity?.track ?? entity?.trackWrapper?.track ?? entity?.video?.asPlayableTrack()
+        entity?.track
+            ?? entity?.trackWrapper?.track
+            ?? entity?.featuredTrack?.track
+            ?? entity?.rankedTrack?.track
+            ?? entity?.video?.asPlayableTrack()
+            ?? entity?.videoWrapper?.video?.asPlayableTrack()
     }
 }

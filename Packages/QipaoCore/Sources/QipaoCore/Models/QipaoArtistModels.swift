@@ -3,26 +3,40 @@ import Foundation
 /// Embedded user uploader metadata on `ugc_video` / `ugc_clip` artist entries (`artist.user_info`).
 public struct QipaoArtistUserInfo: Codable, Equatable, Hashable, Sendable {
     public var id: String
+    public var artistID: String?
     public var nickname: String
     public var mediumAvatarURL: QipaoURLInfo?
+    public var thumbAvatarURL: QipaoURLInfo?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case artistID = "artist_id"
         case nickname
         case mediumAvatarURL = "medium_avatar_url"
+        case thumbAvatarURL = "thumb_avatar_url"
     }
 
-    public init(id: String = "", nickname: String = "", mediumAvatarURL: QipaoURLInfo? = nil) {
+    public init(
+        id: String = "",
+        artistID: String? = nil,
+        nickname: String = "",
+        mediumAvatarURL: QipaoURLInfo? = nil,
+        thumbAvatarURL: QipaoURLInfo? = nil
+    ) {
         self.id = id
+        self.artistID = artistID
         self.nickname = nickname
         self.mediumAvatarURL = mediumAvatarURL
+        self.thumbAvatarURL = thumbAvatarURL
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = QipaoFlexibleDecode.string(from: c, forKey: .id) ?? ""
+        self.artistID = QipaoFlexibleDecode.string(from: c, forKey: .artistID)
         self.nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
         self.mediumAvatarURL = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .mediumAvatarURL)
+        self.thumbAvatarURL = try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .thumbAvatarURL)
     }
 }
 
@@ -152,10 +166,13 @@ public struct QipaoArtist: Codable, Equatable, Hashable, Identifiable, Sendable 
         let decodedUser = try? c.decodeIfPresent(QipaoArtistUserInfo.self, forKey: .userInfo)
         self.userInfo = decodedUser
         let rawID = QipaoFlexibleDecode.string(from: c, forKey: .id) ?? ""
-        self.id = rawID.isEmpty ? (decodedUser?.id ?? "") : rawID
+        let fallbackArtistID = decodedUser?.artistID ?? ""
+        self.id = !rawID.isEmpty ? rawID : (!fallbackArtistID.isEmpty ? fallbackArtistID : (decodedUser?.id ?? ""))
         let rawName = (try? c.decodeIfPresent(String.self, forKey: .name))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.name = rawName.isEmpty ? (decodedUser?.nickname ?? "") : rawName
-        self.urlAvatar = (try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .urlAvatar)) ?? decodedUser?.mediumAvatarURL
+        self.urlAvatar = (try? c.decodeIfPresent(QipaoURLInfo.self, forKey: .urlAvatar))
+            ?? decodedUser?.mediumAvatarURL
+            ?? decodedUser?.thumbAvatarURL
         self.countTracks = QipaoFlexibleDecode.int(from: c, forKey: .countTracks)
         self.countAlbums = QipaoFlexibleDecode.int(from: c, forKey: .countAlbums)
         self.briefIntro = try? c.decodeIfPresent(String.self, forKey: .briefIntro)
@@ -183,6 +200,29 @@ public struct QipaoArtist: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public var followerCount: Int? {
         stats?.countCollected
+    }
+
+    public var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return userInfo?.nickname.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// True when this creator comes from a Douyin/Qishui UGC video user account without a dedicated music-artist catalog ID.
+    public var isPureUserCreator: Bool {
+        guard let u = userInfo, !u.id.isEmpty else { return false }
+        let hasArtistID = !(u.artistID ?? "").isEmpty || (id != u.id && !id.isEmpty)
+        return !hasArtistID && (countTracks ?? 0) == 0 && artistProfile == nil
+    }
+
+    public func asUserProfile() -> QipaoUserProfile {
+        let uid = (userInfo?.id.isEmpty == false) ? userInfo!.id : id
+        return QipaoUserProfile(
+            id: uid,
+            nickname: displayName,
+            mediumAvatarURL: userInfo?.mediumAvatarURL ?? urlAvatar,
+            thumbAvatarURL: userInfo?.thumbAvatarURL ?? urlAvatar
+        )
     }
 }
 

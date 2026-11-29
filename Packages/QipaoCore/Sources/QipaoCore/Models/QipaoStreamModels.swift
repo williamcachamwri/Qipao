@@ -399,7 +399,7 @@ public struct QipaoTrackV2Response: Codable, Sendable {
     }
 }
 
-public struct QipaoTrackPlayerPayload: Codable, Sendable {
+public struct QipaoTrackPlayerPayload: Codable, Equatable, Hashable, Sendable {
     public var mediaID: String?
     public var expireAt: Int64?
     public var videoModelType: Int?

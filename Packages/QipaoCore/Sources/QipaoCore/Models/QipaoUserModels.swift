@@ -721,6 +721,8 @@ public struct QipaoBlockListResponse: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case statusInfo = "status_info"
         case userArtistList = "user_artist_list"
+        case items
+        case blockList = "block_list"
         case hasMore = "has_more"
         case nextCursor = "next_cursor"
         case cursor
@@ -729,11 +731,16 @@ public struct QipaoBlockListResponse: Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.statusInfo = try? c.decodeIfPresent(QipaoStatusInfo.self, forKey: .statusInfo)
-        self.items = (try? c.decodeIfPresent([QipaoBlockItem].self, forKey: .userArtistList)) ?? []
-        self.hasMore = QipaoFlexibleDecode.bool(from: c, forKey: .hasMore) ?? false
-        self.nextCursor = QipaoFlexibleDecode.string(from: c, forKey: .nextCursor)
+        self.items = (try? c.decodeIfPresent([QipaoBlockItem].self, forKey: .userArtistList))
+            ?? (try? c.decodeIfPresent([QipaoBlockItem].self, forKey: .items))
+            ?? (try? c.decodeIfPresent([QipaoBlockItem].self, forKey: .blockList))
+            ?? []
+        let parsedCursor = QipaoFlexibleDecode.string(from: c, forKey: .nextCursor)
             ?? QipaoFlexibleDecode.string(from: c, forKey: .cursor)
             ?? ""
+        self.nextCursor = parsedCursor
+        self.hasMore = QipaoFlexibleDecode.bool(from: c, forKey: .hasMore)
+            ?? (!parsedCursor.isEmpty && !self.items.isEmpty)
     }
 
     public func encode(to encoder: Encoder) throws {

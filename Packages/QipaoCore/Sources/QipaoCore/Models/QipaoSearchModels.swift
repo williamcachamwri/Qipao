@@ -1,13 +1,14 @@
 import Foundation
 import Support
 
-/// Search category supported by `GET /luna/pc/search/{search_type}`.
+/// Search category supported by Qipao Search (`综合` / `单曲` / `歌单` / `专辑` / `歌手` / `#话题`).
 public enum QipaoSearchType: String, CaseIterable, Identifiable, Sendable {
     case all = "all"
     case track = "track"
     case playlist = "playlist"
     case album = "album"
     case artist = "artist"
+    case hashtag = "hashtag"
 
     public var id: String { rawValue }
 
@@ -18,7 +19,54 @@ public enum QipaoSearchType: String, CaseIterable, Identifiable, Sendable {
         case .playlist: return QipaoL10n.s("歌单")
         case .album: return QipaoL10n.s("专辑")
         case .artist: return QipaoL10n.s("歌手")
+        case .hashtag: return QipaoL10n.s("话题")
         }
+    }
+}
+
+/// Unified `#话题` search item combining official Qishui community topics (`/luna/hashtag/recommend`)
+/// and live Douyin/Qishui `#hashtag` music & video tags.
+public struct QipaoHashtagSearchResult: Equatable, Hashable, Identifiable, Sendable {
+    public let hashtagID: String?
+    public let cleanTitle: String
+    public let subtitle: String?
+    public let coverURL: URL?
+    public let viewCount: Int
+    public let actCount: Int
+    public let matchCount: Int
+    public let isOfficialTopic: Bool
+
+    public var id: String {
+        if let hid = hashtagID, !hid.isEmpty {
+            return "official:\(hid)"
+        }
+        return "tag:\(cleanTitle.lowercased())"
+    }
+
+    public var displayTag: String {
+        "#\(cleanTitle)"
+    }
+
+    public init(
+        hashtagID: String? = nil,
+        cleanTitle: String,
+        subtitle: String? = nil,
+        coverURL: URL? = nil,
+        viewCount: Int = 0,
+        actCount: Int = 0,
+        matchCount: Int = 0,
+        isOfficialTopic: Bool = false
+    ) {
+        self.hashtagID = hashtagID
+        self.cleanTitle = cleanTitle.trimmingCharacters(
+            in: CharacterSet(charactersIn: "#＃").union(.whitespacesAndNewlines)
+        )
+        self.subtitle = subtitle
+        self.coverURL = coverURL
+        self.viewCount = viewCount
+        self.actCount = actCount
+        self.matchCount = matchCount
+        self.isOfficialTopic = isOfficialTopic
     }
 }
 

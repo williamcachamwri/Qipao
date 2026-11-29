@@ -178,6 +178,12 @@ public struct QipaoDiscoverResource: Codable, Sendable {
     }
 }
 
+/// Feed content mode matching iPhone `STNetProto.FeedMode` (`mix` = mixed music videos + tracks, `track` = audio tracks only).
+public enum QipaoFeedContentMode: String, Codable, CaseIterable, Equatable, Sendable {
+    case mix = "mix"
+    case track = "track"
+}
+
 /// Response from `POST /luna/pc/feed/song-tab` (`FeedSongTab`) and `POST /luna/pc/feed/radio/tracks`.
 public struct QipaoFeedSongTabResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
@@ -192,6 +198,25 @@ public struct QipaoFeedSongTabResponse: Codable, Sendable {
 
     public var tracks: [QipaoTrack] {
         (items ?? []).compactMap(\.resolvedTrack)
+    }
+}
+
+/// Response from iPhone `POST /luna/feed/video_playlist` (`STNetProto.FeedVideoPlaylistResponseInfo`),
+/// returning `video_track_mix` (`music_video`) items in `videos`.
+public struct QipaoFeedVideoPlaylistResponse: Codable, Sendable {
+    public var statusInfo: QipaoStatusInfo?
+    public var videos: [QipaoMediaEnvelope]?
+    public var items: [QipaoMediaEnvelope]?
+
+    enum CodingKeys: String, CodingKey {
+        case statusInfo = "status_info"
+        case videos
+        case items
+    }
+
+    public var tracks: [QipaoTrack] {
+        let envelopes = (videos?.isEmpty == false ? videos : items) ?? []
+        return envelopes.compactMap(\.resolvedTrack)
     }
 }
 
