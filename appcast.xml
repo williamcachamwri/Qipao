@@ -6,25 +6,24 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.2.0</title>
-      <pubDate>Sun, 29 Nov 2026 11:45:58 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.0</link>
-      <sparkle:version>9000200</sparkle:version>
-      <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+      <title>气泡音 0.2.1</title>
+      <pubDate>Sun, 29 Nov 2026 11:56:26 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.1</link>
+      <sparkle:version>9000201</sparkle:version>
+      <sparkle:shortVersionString>0.2.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.2.0</h2>
+<h2>版本 0.2.1</h2>
 <ul>
-  <li><strong>桌面与逐字歌词：</strong>兼容 macOS 15 与 macOS 26 原生分词音节空格差异</li>
-  <li><strong>桌面与逐字歌词：</strong>新增系统原生中日韩逐字拼音与罗马音注音（Apple Music Sing 风格）</li>
+  <li><strong>dock：</strong>为程序坞迷你播放器预留透明光学出血边距，修复悬停放大时两端圆角被裁剪</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.0/Qipao-0.2.0-macos-arm64.zip"
-        sparkle:version="9000200"
-        sparkle:shortVersionString="0.2.0"
-        sparkle:edSignature="xfWWG/Ili0Z0a+dUwEg+1D09CxF1rS78qYotDdgnsLSS5SM8XAK7rq1MdubS2qVeYQnl2DUol3vCNTQh5fdLCA=="
-        length="10423449"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.1/Qipao-0.2.1-macos-arm64.zip"
+        sparkle:version="9000201"
+        sparkle:shortVersionString="0.2.1"
+        sparkle:edSignature="7G4EEf5MBw0Ybzf/ceTsUd4lxO1/F61Q2eNMUfRCE8g0795I8ivtBU471Boa0efX6VUYWypaUEmR2KCss+f7Cw=="
+        length="10423923"
         type="application/octet-stream" />
     </item>
   </channel>
