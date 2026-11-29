@@ -6,24 +6,70 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.2.1</title>
-      <pubDate>Sun, 29 Nov 2026 11:56:26 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.1</link>
-      <sparkle:version>9000201</sparkle:version>
-      <sparkle:shortVersionString>0.2.1</sparkle:shortVersionString>
+      <title>气泡音 0.2.2</title>
+      <pubDate>Sun, 29 Nov 2026 22:17:05 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.2</link>
+      <sparkle:version>9000202</sparkle:version>
+      <sparkle:shortVersionString>0.2.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.2.1</h2>
+<h2>版本 0.2.2</h2>
 <ul>
-  <li><strong>dock：</strong>为程序坞迷你播放器预留透明光学出血边距，修复悬停放大时两端圆角被裁剪</li>
+  <li><strong>构建与发布：</strong>刷新 v0.2.2 发布说明</li>
+  <li><strong>library：</strong>移除收藏持久化分离任务对 MainActor 实例的跨隔离域捕获</li>
+  <li><strong>bench：</strong>以值返回式任务组替换非可拷贝互斥锁捕获以兼容 Swift 6.2</li>
+  <li><strong>构建与发布：</strong>更新 v0.2.2 发布说明</li>
+  <li><strong>ci：</strong>拆分复杂可选链表达式并补齐 Liquid Glass 编译器版本守卫以修复 CI 构建</li>
+  <li><strong>ticket-guard：</strong>对齐 bdticket 签名路径末尾斜杠规范化与全量受保护路由</li>
+  <li><strong>ticket-guard：</strong>补充服务端数据 Cookie/响应头两种来源的解析与会话绑定测试</li>
+  <li><strong>ticket-guard：</strong>从 Set-Cookie 读取 bd_ticket_guard_server_data 并兼容 tickets 数组结构</li>
+  <li><strong>bench：</strong>新增可复现的原生 MetaSec 签名基准（默认跳过）</li>
+  <li><strong>signing：</strong>新增请求签名分层架构文档并更新过时的扫码登录与协议说明</li>
+  <li><strong>cenc：</strong>新增合成 CENC 文件解密往返、senc 截断与超大 stsz 声明的防御性回归测试</li>
+  <li><strong>signing：</strong>补充签名抽象层、原生 MetaSec 后端与 HTTP 客户端签名策略回归测试</li>
+  <li><strong>cenc：</strong>限制 stsz 声明样本数上限并拒绝 senc 记录不足的加密表</li>
+  <li><strong>http：</strong>QipaoHTTPClient 注入签名提供者并按端点策略处理签名失败</li>
+  <li><strong>signing：</strong>新增 SignatureProvider 协议、NativeMetaSecProvider 与确定性后端选择器</li>
+  <li><strong>native-bridge：</strong>新增 MetaSec 初始化结构化状态码与只读初始化探测接口</li>
+  <li><strong>native-bridge：</strong>以线程安全的静态初始化替换 Spade Base64 解码表的非原子懒加载</li>
+  <li><strong>core：</strong>新增原生表情全量解码、歌单真实曲目数、零信任签名、混合流与合集选集测试套件</li>
+  <li><strong>lyric-poster：</strong>移除歌词海报背景对比度压暗滤镜，改为纯正 sRGB 自然高斯模糊背景</li>
+  <li><strong>comments-ui：</strong>重构 7 列确定性原生表情选择面板并接入评论点赞与图片回复</li>
+  <li><strong>danmaku-mate：</strong>修复弹幕评论精准点赞透传并接入好友一起听云端房间同步</li>
+  <li><strong>now-playing：</strong>新增移动端同款合集选集面板与倍速、关画面、少推荐、作者快捷操作栏</li>
+  <li><strong>scroll-isolation：</strong>拦截播放页弹出菜单滚轮事件穿透，避免误触底层推荐流切歌</li>
+  <li><strong>search-cards：</strong>新增搜索页 #话题检索与视频曲目角标、创作者主页跳转菜单</li>
+  <li><strong>playlist-ui：</strong>支持歌单公开与隐私一键切换、分享数与评论抽屉、全量分页及歌手拉黑</li>
+  <li><strong>ai-studio：</strong>新增 AI 创作工坊弹窗与支持全部、单曲、视频收藏筛选的我喜欢的音乐视图</li>
+  <li><strong>listen-douyin：</strong>新增对齐移动端的听抖音专属频道页、视频控制条与合集选集抽屉</li>
+  <li><strong>chrome：</strong>消除底栏、迷你播放器与液态玻璃胶囊悬停动画的冗余重绘开销</li>
+  <li><strong>sidebar：</strong>彻底移除侧边栏隐藏按钮、快捷键与工具栏溢出箭头并锁定侧边栏常驻展开</li>
+  <li><strong>fullscreen：</strong>修复全屏左上角退出按钮卡顿与顶部残留黑条，实现零延迟退出全屏</li>
+  <li><strong>library：</strong>支持全量分页拉取云端红心曲库并双向对齐本地收藏与操作乐观更新</li>
+  <li><strong>i18n：</strong>补全简体中文、繁体中文与英文全量 1200+ 本地化词条及剧集动态翻译规则</li>
+  <li><strong>lyrics-scroll：</strong>移除歌词行高斯模糊并支持手动滑动惯性锁，实现 120fps 顺滑歌词滚动</li>
+  <li><strong>krc-sync：</strong>锚定 KRC 逐字歌词首词时间戳并消除点击选行跳转时的进度回弹延迟</li>
+  <li><strong>douyin-mix：</strong>新增抖音合集剧集自动识别、分页选集解析与直连 MP4 流注册服务</li>
+  <li><strong>ai-service：</strong>新增 AI 创作音乐配置读取、灵感生成、作品列表与重命名删除服务</li>
+  <li><strong>feed-api：</strong>支持听抖音专属推荐流、发现页视频分类与 #话题详情检索接口</li>
+  <li><strong>comment-api：</strong>修复他人与自身评论点赞同步、持久化状态缓存及分享计数上报接口</li>
+  <li><strong>account-api：</strong>修复用户与歌手拉黑解封接口参数并补全一起听、黑名单与免费 VIP 服务</li>
+  <li><strong>catalog-api：</strong>修复红心收藏与歌单增删媒体 wireType，确保与手机端我喜欢的音乐实时同步</li>
+  <li><strong>models：</strong>新增移动端对齐的看视频模块、AI 音乐创作、一起听房间与会员权益模型</li>
+  <li><strong>models：</strong>解析歌单 resource_cnt 与 count_visible 真实曲目总数及评论多字段点赞态</li>
+  <li><strong>models：</strong>扩展曲目、创作者、搜索话题与混合推荐流数据模型</li>
+  <li><strong>emoji：</strong>将全部 277 款汽水与抖音原生表情重编码为 32 位 RGBA 静态 PNG 并补全别名映射</li>
+  <li><strong>artwork：</strong>优化图片 CDN 并发上限与内存解码缓存，修复切页视频缩略图闪烁丢失</li>
+  <li><strong>security：</strong>新增 ByteDance 零信任 bd-ticket-guard P-256 签名器与真实设备标识同步</li>
+  <li><strong>crypto：</strong>复用单次 AES-128-CTR 密钥流上下文并消除无损音视频解密堆分配</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.1/Qipao-0.2.1-macos-arm64.zip"
-        sparkle:version="9000201"
-        sparkle:shortVersionString="0.2.1"
-        sparkle:edSignature="7G4EEf5MBw0Ybzf/ceTsUd4lxO1/F61Q2eNMUfRCE8g0795I8ivtBU471Boa0efX6VUYWypaUEmR2KCss+f7Cw=="
-        length="10423923"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.2/Qipao-0.2.2-macos-arm64.zip"
+        sparkle:version="9000202"
+        sparkle:shortVersionString="0.2.2"
+        sparkle:edSignature="SDixZ3Jv5NAInn4a1+TPjFt2/8j/LQlfbEJMq9p3I767Pe4iOwx7sukOwhL3kVfLirrJU298MNgc5sBYZCttCA=="
+        length="13258745"
         type="application/octet-stream" />
     </item>
   </channel>
