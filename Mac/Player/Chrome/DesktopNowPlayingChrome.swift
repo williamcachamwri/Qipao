@@ -247,11 +247,15 @@ struct DesktopNowPlayingVolumeControl: View {
     }
 
     @ViewBuilder private var slider: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             volumeSlider.sliderThumbVisibility(.visible)
         } else {
             volumeSlider
         }
+        #else
+        volumeSlider
+        #endif
     }
 
     private var volumeSlider: some View {

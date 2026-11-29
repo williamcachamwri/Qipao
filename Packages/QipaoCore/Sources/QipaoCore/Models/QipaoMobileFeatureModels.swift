@@ -720,22 +720,32 @@ public struct QipaoHashtagPost: Decodable, Equatable, Identifiable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let nested = try? c.decodeIfPresent(ItemEntity.self, forKey: .itemEntity)
-        let resolvedTrack = (try? c.decodeIfPresent(QipaoTrack.self, forKey: .track))
-            ?? nested?.commentInfo?.track
-            ?? nested?.userRecommendInfo?.track
-        let resolvedComment = (try? c.decodeIfPresent(QipaoComment.self, forKey: .comment))
-            ?? nested?.commentInfo?.comment
-        let cid = QipaoFlexibleDecode.string(from: c, forKey: .commentID)
-            ?? nested?.commentInfo?.commentID
-            ?? resolvedComment?.id
-            ?? resolvedTrack?.id
-            ?? UUID().uuidString
+        let resolvedTrack: QipaoTrack? = {
+            if let direct = try? c.decodeIfPresent(QipaoTrack.self, forKey: .track) { return direct }
+            if let fromComment = nested?.commentInfo?.track { return fromComment }
+            return nested?.userRecommendInfo?.track
+        }()
+        let resolvedComment: QipaoComment? = {
+            if let direct = try? c.decodeIfPresent(QipaoComment.self, forKey: .comment) { return direct }
+            return nested?.commentInfo?.comment
+        }()
+        let cid: String = {
+            if let direct = QipaoFlexibleDecode.string(from: c, forKey: .commentID) { return direct }
+            if let nestedID = nested?.commentInfo?.commentID { return nestedID }
+            if let commentID = resolvedComment?.id { return commentID }
+            if let trackID = resolvedTrack?.id { return trackID }
+            return UUID().uuidString
+        }()
         self.id = cid
         self.track = resolvedTrack
         self.comment = resolvedComment
-        self.content = (try? c.decodeIfPresent(String.self, forKey: .content))
-            ?? resolvedComment?.content
-            ?? nested?.userRecommendInfo?.content
+        if let directContent = try? c.decodeIfPresent(String.self, forKey: .content) {
+            self.content = directContent
+        } else if let commentContent = resolvedComment?.content {
+            self.content = commentContent
+        } else {
+            self.content = nested?.userRecommendInfo?.content
+        }
     }
 }
 

@@ -164,6 +164,7 @@ struct DesktopVolumeControl: View {
     }
 
     @ViewBuilder private var volumeTrack: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             volumeSlider
                 .sliderThumbVisibility(isVolumeTrackHovered ? .visible : .hidden)
@@ -171,6 +172,9 @@ struct DesktopVolumeControl: View {
         } else {
             volumeSlider
         }
+        #else
+        volumeSlider
+        #endif
     }
 
     private var volumeSlider: some View {

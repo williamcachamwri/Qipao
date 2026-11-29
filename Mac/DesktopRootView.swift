@@ -707,29 +707,37 @@ private struct DesktopHIGGlassBackButton: View {
             .frame(width: 30, height: 30)
             .contentShape(.circle)
 
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             icon
                 .background(Color.primary.opacity(isHovered ? 0.07 : 0.0), in: .circle)
                 .glassEffect(.regular, in: .circle)
         } else {
-            icon
-                .background(.ultraThinMaterial, in: .circle)
-                .overlay {
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(isHovered ? 0.36 : 0.22),
-                                    Color.white.opacity(0.06)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.65
-                        )
-                }
-                .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
+            legacyChevronGlyph(icon)
         }
+        #else
+        legacyChevronGlyph(icon)
+        #endif
+    }
+
+    private func legacyChevronGlyph<Content: View>(_ icon: Content) -> some View {
+        icon
+            .background(.ultraThinMaterial, in: .circle)
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isHovered ? 0.36 : 0.22),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.65
+                    )
+            }
+            .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
     }
 }
 

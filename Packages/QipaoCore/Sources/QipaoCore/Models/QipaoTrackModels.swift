@@ -349,9 +349,13 @@ public struct QipaoVideoNode: Codable, Equatable, Hashable, Sendable {
         self.type = QipaoFlexibleDecode.int(from: c, forKey: .type)
         self.start = QipaoFlexibleDecode.int(from: c, forKey: .start)
         self.duration = QipaoFlexibleDecode.int(from: c, forKey: .duration)
-        self.title = (try? c.decodeIfPresent(String.self, forKey: .title))
-            ?? (try? c.decodeIfPresent(String.self, forKey: .name))
-            ?? (try? c.decodeIfPresent(String.self, forKey: .desc))
+        if let t = try? c.decodeIfPresent(String.self, forKey: .title) {
+            self.title = t
+        } else if let n = try? c.decodeIfPresent(String.self, forKey: .name) {
+            self.title = n
+        } else {
+            self.title = try? c.decodeIfPresent(String.self, forKey: .desc)
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -544,6 +548,12 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
                 effectiveLabel?.isAISong = true
             }
         }
+        let resolvedCoverURL: QipaoURLInfo? = {
+            if let shareCoverURLInfo { return shareCoverURLInfo }
+            if let coverURLInfo { return coverURLInfo }
+            if let imageURLInfo { return imageURLInfo }
+            return landscapeBackgroundURLInfo
+        }()
         let built = QipaoTrack(
             id: videoID,
             name: cleaned.title.isEmpty ? QipaoL10n.s("视频音乐") : cleaned.title,
@@ -553,7 +563,7 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
             album: album,
             artists: resolvedArtists.isEmpty ? artists : resolvedArtists,
             vid: vid,
-            directCoverURL: shareCoverURLInfo ?? coverURLInfo ?? imageURLInfo ?? landscapeBackgroundURLInfo,
+            directCoverURL: resolvedCoverURL,
             state: state,
             stats: stats,
             chorus: videoChorus,
@@ -704,11 +714,13 @@ public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
     }
 
     public var resolvedTrack: QipaoTrack? {
-        entity?.track
-            ?? entity?.trackWrapper?.track
-            ?? entity?.featuredTrack?.track
-            ?? entity?.rankedTrack?.track
-            ?? entity?.video?.asPlayableTrack()
-            ?? entity?.videoWrapper?.video?.asPlayableTrack()
+        guard let entity else { return nil }
+        if let track = entity.track { return track }
+        if let track = entity.trackWrapper?.track { return track }
+        if let track = entity.featuredTrack?.track { return track }
+        if let track = entity.rankedTrack?.track { return track }
+        if let videoTrack = entity.video?.asPlayableTrack() { return videoTrack }
+        if let wrappedVideoTrack = entity.videoWrapper?.video?.asPlayableTrack() { return wrappedVideoTrack }
+        return nil
     }
 }

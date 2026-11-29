@@ -234,11 +234,17 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         self.content = (try? c.decode(String.self, forKey: .content)) ?? ""
         self.countDigged = QipaoFlexibleDecode.int(from: c, forKey: .countDigged) ?? 0
         self.countReply = QipaoFlexibleDecode.int(from: c, forKey: .countReply) ?? 0
-        self.isDigged = QipaoFlexibleDecode.bool(from: c, forKey: .isDigged)
-            ?? QipaoFlexibleDecode.bool(from: c, forKey: .digged)
-            ?? QipaoFlexibleDecode.bool(from: c, forKey: .isDiggedAlt)
-            ?? QipaoFlexibleDecode.bool(from: c, forKey: .liked)
-            ?? false
+        if let v = QipaoFlexibleDecode.bool(from: c, forKey: .isDigged) {
+            self.isDigged = v
+        } else if let v = QipaoFlexibleDecode.bool(from: c, forKey: .digged) {
+            self.isDigged = v
+        } else if let v = QipaoFlexibleDecode.bool(from: c, forKey: .isDiggedAlt) {
+            self.isDigged = v
+        } else if let v = QipaoFlexibleDecode.bool(from: c, forKey: .liked) {
+            self.isDigged = v
+        } else {
+            self.isDigged = false
+        }
         self.serviceID = try? c.decodeIfPresent(String.self, forKey: .serviceID)
         self.timeCreated = QipaoFlexibleDecode.int64(from: c, forKey: .timeCreated)
         self.ipLabel = try? c.decodeIfPresent(String.self, forKey: .ipLabel)
