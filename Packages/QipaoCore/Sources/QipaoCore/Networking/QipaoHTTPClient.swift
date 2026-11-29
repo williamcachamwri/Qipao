@@ -134,6 +134,11 @@ public final class QipaoHTTPClient: Sendable {
         )
 
         let activeSID = cookieJar.allCookies["sessionid"] ?? cookieJar.allCookies["sessionid_ss"] ?? ""
+        // 登录时服务端以 Cookie 下发 `bd_ticket_guard_server_data`；在签名前补录，保证重启后的会话也已绑定。
+        QipaoTicketGuardSigner.shared.absorbCookieValue(
+            cookieJar.allCookies[QipaoTicketGuardSigner.serverDataCookieName],
+            sessionID: activeSID
+        )
         let ticketGuardHeaders = QipaoTicketGuardSigner.shared.consumerHeaders(
             forPath: components.path,
             sessionID: activeSID

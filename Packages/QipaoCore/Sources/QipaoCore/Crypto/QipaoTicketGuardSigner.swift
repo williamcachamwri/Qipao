@@ -95,25 +95,67 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         ]
     }
 
-    /// Absorbs `bd-ticket-guard-server-data` from any Passport or GoAPI HTTP response.
+    /// 服务端数据在 Cookie 中的名称。Passport 登录完成后，`bd-ticket-guard-server-data` 实际以
+    /// `Set-Cookie: bd_ticket_guard_server_data=<base64(JSON)>` 下发（而不是响应头），旧实现只读响应头，
+    /// 导致 `ts_sign_ree` 永远无法落地、`/luna/pc/comments/action` 的点赞被服务端静默丢弃。
+    public static let serverDataCookieName = "bd_ticket_guard_server_data"
+
+    /// Absorbs `bd-ticket-guard-server-data` from any Passport or GoAPI HTTP response (header or `Set-Cookie`).
     public func absorbResponse(_ http: HTTPURLResponse, activeSessionID: String = "") {
-        guard let rawB64 = http.value(forHTTPHeaderField: "bd-ticket-guard-server-data"),
-              !rawB64.isEmpty,
-              let jsonData = Data(base64Encoded: rawB64),
-              let obj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
-            return
+        if let rawB64 = http.value(forHTTPHeaderField: "bd-ticket-guard-server-data"), !rawB64.isEmpty {
+            absorbServerData(rawB64, sessionID: activeSessionID)
         }
+        var headers: [String: String] = [:]
+        for (k, v) in http.allHeaderFields {
+            if let ks = k as? String, let vs = v as? String { headers[ks] = vs }
+        }
+        let fallbackURL = http.url ?? QipaoConstants.apiOrigin
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: headers, for: fallbackURL)
+        where cookie.name == Self.serverDataCookieName && !cookie.value.isEmpty {
+            absorbServerData(cookie.value, sessionID: activeSessionID)
+        }
+    }
 
-        let tsRee = (obj["ts_sign_ree"] as? String) ?? ""
-        let tsWeb = (obj["ts_sign"] as? String) ?? ""
-        let ticket = (obj["ticket"] as? String) ?? ""
-        guard !tsRee.isEmpty || !tsWeb.isEmpty || !ticket.isEmpty else { return }
-
+    /// 从已持久化的 Cookie 值补录服务端数据（已登录的会话重启后、或 Cookie 先于响应头被保存时使用）。
+    /// 仅当该票据与 `sessionID` 匹配时才采用；解析失败时静默忽略，保持未绑定状态。
+    public func absorbCookieValue(_ cookieValue: String?, sessionID: String) {
+        guard let cookieValue, !cookieValue.isEmpty, !sessionID.isEmpty else { return }
         lock.lock()
-        if !ticket.isEmpty { cachedTicket = ticket }
-        if !tsRee.isEmpty { cachedTsSignRee = tsRee }
-        if !tsWeb.isEmpty { cachedTsSignWeb = tsWeb }
-        if !activeSessionID.isEmpty { cachedSessionID = activeSessionID }
+        let alreadyBound = cachedSessionID == sessionID && !cachedTsSignRee.isEmpty
+        lock.unlock()
+        guard !alreadyBound else { return }
+        absorbServerData(cookieValue, sessionID: sessionID)
+    }
+
+    /// 解析 `bd-ticket-guard-server-data` / `bd_ticket_guard_server_data`（URL 编码或标准/URL-safe Base64 的 JSON）。
+    /// 兼容两种结构：扁平 `{ticket, ts_sign_ree, ts_sign}` 与 `{tickets:[{ticket, ts_sign_ree, ts_sign, create_time}]}`（取最新）。
+    static func decodeServerData(_ raw: String) -> (ticket: String, tsSignRee: String, tsSign: String)? {
+        let decoded = raw.removingPercentEncoding ?? raw
+        var b64 = decoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b64 += String(repeating: "=", count: (4 - b64.count % 4) % 4)
+        guard let data = Data(base64Encoded: b64),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        var entry: [String: Any] = obj
+        if let tickets = obj["tickets"] as? [[String: Any]], !tickets.isEmpty {
+            entry = tickets.max { lhs, rhs in
+                ((lhs["create_time"] as? NSNumber)?.intValue ?? 0) < ((rhs["create_time"] as? NSNumber)?.intValue ?? 0)
+            } ?? tickets[0]
+        }
+        let ticket = (entry["ticket"] as? String) ?? ""
+        let tsRee = (entry["ts_sign_ree"] as? String) ?? ""
+        let tsWeb = (entry["ts_sign"] as? String) ?? ""
+        guard !ticket.isEmpty || !tsRee.isEmpty || !tsWeb.isEmpty else { return nil }
+        return (ticket, tsRee, tsWeb)
+    }
+
+    private func absorbServerData(_ raw: String, sessionID: String) {
+        guard let parsed = Self.decodeServerData(raw) else { return }
+        lock.lock()
+        if !parsed.ticket.isEmpty { cachedTicket = parsed.ticket }
+        if !parsed.tsSignRee.isEmpty { cachedTsSignRee = parsed.tsSignRee }
+        if !parsed.tsSign.isEmpty { cachedTsSignWeb = parsed.tsSign }
+        if !sessionID.isEmpty { cachedSessionID = sessionID }
         let snapshot: [String: String] = [
             "ticket": cachedTicket,
             "ts_sign_ree": cachedTsSignRee,
