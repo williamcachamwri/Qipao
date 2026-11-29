@@ -144,7 +144,7 @@ struct QipaoLiveAPIAuditProbeTests {
         let pubRaw = try #require(Data(base64Encoded: signer.publicKeyBase64))
         let pubKey = try P256.Signing.PublicKey(x963Representation: pubRaw)
         let ecdsaSig = try P256.Signing.ECDSASignature(derRepresentation: sigDER)
-        let expectedMsg = Data("ticket=sid123&path=/luna/pc/comments/action&timestamp=1795980000".utf8)
+        let expectedMsg = Data("ticket=sid123&path=/luna/pc/comments/action/&timestamp=1795980000".utf8)
         #expect(pubKey.isValidSignature(ecdsaSig, for: expectedMsg))
     }
 }

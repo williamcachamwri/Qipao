@@ -20,18 +20,21 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
     private static let certSNDefaultsKey = "local.qipao.bdticket.server_cert_sn.v1"
     private static let defaultServerCertSN = "533240336124694022040808462028007165443034493949"
 
-    /// Canonical `ree_path` list from `https://conf.qishui.com/service/settings/v3/` (`config_version: 20251029.1`).
+    /// 源自 `https://conf.qishui.com/service/settings/v3/`（`config_version: 20251029.1`）的 `ree_path` 受保护路由前缀（统一以 `/` 结尾）。
     private static let protectedPathPrefixes: [String] = [
-        "/luna/pc/me/collection/media",
-        "/luna/pc/user/me/privacy/setting",
-        "/luna/pc/me/collection/playlist",
-        "/luna/pc/me/collection/album",
-        "/luna/pc/me/follow",
-        "/luna/pc/me/collection/artist",
-        "/luna/pc/comments/create",
-        "/luna/pc/comments/action",
-        "/luna/pc/comments/delete",
-        "/luna/pc/me/playlist/media/delete"
+        "/luna/pc/me/collection/media/",
+        "/luna/pc/user/me/privacy/setting/",
+        "/luna/pc/me/collection/playlist/",
+        "/luna/pc/me/collection/album/",
+        "/luna/pc/me/follow/",
+        "/luna/pc/me/collection/artist/",
+        "/webcast/room/create/",
+        "/web/api/media/user/info/",
+        "/passport/token/beat/web/",
+        "/luna/pc/comments/create/",
+        "/luna/pc/comments/action/",
+        "/luna/pc/comments/delete/",
+        "/luna/pc/me/playlist/media/delete/"
     ]
 
     private let lock = NSLock()
@@ -174,12 +177,19 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         defaults.set(sn, forKey: Self.certSNDefaultsKey)
     }
 
+    /// 对齐官方 `bdticket.node` 中 `req_sign_content_with` 的 `slash_path` 规范化：剥离查询串并确保首尾均带单个 `/`。
+    static func canonicalSignedPath(_ path: String) -> String {
+        let rawPath = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? path
+        let leading = rawPath.hasPrefix("/") ? rawPath : "/\(rawPath)"
+        return leading.hasSuffix("/") ? leading : "\(leading)/"
+    }
+
     public static func requiresTicketGuard(path: String) -> Bool {
-        let normalized = path.hasPrefix("/") ? path : "/\(path)"
+        let normalized = canonicalSignedPath(path)
         return protectedPathPrefixes.contains { normalized.hasPrefix($0) }
     }
 
-    /// Generates `bd-ticket-guard-*` headers for `path` when `path` is in `ree_path` and a bound `ts_sign` is available.
+    /// 当 `path` 命中 `ree_path` 且当前会话存在已绑定的 `ts_sign_ree` / `ts_sign` 时，生成 `bd-ticket-guard-*` 请求头。
     public func consumerHeaders(
         forPath path: String,
         sessionID: String,
@@ -200,9 +210,9 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         let effectiveTsSign = !tsRee.isEmpty ? tsRee : tsWeb
         guard !effectiveTsSign.isEmpty else { return [:] }
 
-        let cleanPath = path.hasPrefix("/") ? path : "/\(path)"
-        let ticketValue = (!tsRee.isEmpty || storedTicket.isEmpty) ? sessionID : storedTicket
-        let message = "ticket=\(ticketValue)&path=\(cleanPath)&timestamp=\(timestamp)"
+        let slashedPath = Self.canonicalSignedPath(path)
+        let ticketValue = !storedTicket.isEmpty ? storedTicket : sessionID
+        let message = "ticket=\(ticketValue)&path=\(slashedPath)&timestamp=\(timestamp)"
         guard let sigDER = try? key.signature(for: Data(message.utf8)).derRepresentation else {
             return [:]
         }
