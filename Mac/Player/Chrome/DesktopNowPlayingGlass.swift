@@ -9,10 +9,11 @@ struct DesktopNowPlayingGlassCapsule: ViewModifier {
         if #available(macOS 26.0, *) {
             content
                 .onHover { isHovered = $0 }
-                .glassEffect(
-                    isHovered ? .clear.interactive() : .clear,
+                .background(
+                    .white.opacity(isHovered ? 0.11 : 0.0),
                     in: .capsule
                 )
+                .glassEffect(.clear, in: .capsule)
         } else {
             fallbackCapsule(content)
         }
@@ -41,10 +42,11 @@ struct DesktopNowPlayingCircularGlass: ViewModifier {
             content
                 .contentShape(.circle)
                 .onHover { isHovered = $0 }
-                .glassEffect(
-                    isHovered ? .clear.interactive() : .clear,
+                .background(
+                    .white.opacity(isHovered ? 0.11 : 0.0),
                     in: .circle
                 )
+                .glassEffect(.clear, in: .circle)
         } else {
             fallbackCircle(content)
         }

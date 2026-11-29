@@ -610,8 +610,6 @@ private struct DockElapsedTimestampLabel: View {
             .font(.system(size: fontSize, weight: .medium).monospacedDigit())
             .foregroundStyle(Color.white.opacity(0.72))
             .shadow(color: .black.opacity(0.28), radius: 1, x: 0, y: 0.5)
-            .contentTransition(reduceMotion ? .identity : .numericText())
-            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0), value: totalSeconds)
             .fixedSize()
     }
 }

@@ -111,7 +111,7 @@ struct DesktopVolumeControl: View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             controlContent.glassEffect(
-                isExpanded ? (isPillHovered ? .regular.interactive() : .regular) : .identity,
+                isExpanded ? .regular : .identity,
                 in: .capsule
             )
         } else {

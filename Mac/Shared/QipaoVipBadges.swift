@@ -90,7 +90,7 @@ enum QipaoNativeSVG {
 }
 
 /// Official Qipao `CommentVipBadge` (`24×14` VIP / `30.5×14` SVIP) rendered next to comment & reply authors.
-struct QipaoCommentVIPBadge: View {
+struct QipaoCommentVIPBadge: View, Equatable {
     let tier: QipaoVIPTier
 
     var body: some View {

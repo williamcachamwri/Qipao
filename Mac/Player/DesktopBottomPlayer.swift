@@ -43,7 +43,7 @@ struct DesktopTabBottomPlayer: View {
     var body: some View {
         let isHiddenByNowPlaying = model.ui.isNowPlayingPresented
 
-        if player.current != nil {
+        if player.current != nil, !isHiddenByNowPlaying {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 DesktopBottomPlayer()
@@ -54,13 +54,11 @@ struct DesktopTabBottomPlayer: View {
             .padding(.leading, 24 + model.ui.tabLeadingInset)
             .padding(.trailing, 24 + reservedTrailingWidth)
             .padding(.bottom, 10)
-            .opacity(isHiddenByNowPlaying ? 0 : 1)
-            .offset(y: isHiddenByNowPlaying ? 26 : 0)
-            .scaleEffect(isHiddenByNowPlaying ? 0.96 : 1.0, anchor: .bottom)
-            .allowsHitTesting(!isHiddenByNowPlaying)
-            .accessibilityHidden(isHiddenByNowPlaying)
-            .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
-                       value: isHiddenByNowPlaying)
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .opacity.combined(with: .offset(y: 20)).combined(with: .scale(scale: 0.97, anchor: .bottom))
+            )
             .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
                        value: model.ui.inspector != nil)
         }
