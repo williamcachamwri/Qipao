@@ -279,20 +279,21 @@ final class Library: ObservableObject {
 
         let row = StoreTrack(track)
         let db = store
-        Task.detached(priority: .userInitiated) { [weak self] in
-            db.appendTracks([row])
-            let committed = db.toggleFavorite(uniqueId: id, segment: nil)
-            if committed != nowFav {
-                _ = db.toggleFavorite(uniqueId: id, segment: nil)
-            }
-            let favs = db.favorites()
-            let ids = Set(favs.map(\.track.uniqueId))
-            await MainActor.run {
-                guard let self else { return }
-                self.storeFailure = db.failure
-                self.favorites = favs
-                self.favoriteIDs = ids
-            }
+        Task { [weak self] in
+            let (favs, ids, failure) = await Task.detached(priority: .userInitiated) {
+                db.appendTracks([row])
+                let committed = db.toggleFavorite(uniqueId: id, segment: nil)
+                if committed != nowFav {
+                    _ = db.toggleFavorite(uniqueId: id, segment: nil)
+                }
+                let favs = db.favorites()
+                let ids = Set(favs.map(\.track.uniqueId))
+                return (favs, ids, db.failure)
+            }.value
+            guard let self else { return }
+            self.storeFailure = failure
+            self.favorites = favs
+            self.favoriteIDs = ids
         }
     }
 
