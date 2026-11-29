@@ -478,6 +478,56 @@ private struct DesktopNowPlayingLeadingBarView: View {
             .buttonStyle(.plain)
             .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
 
+            // Phonetic Ruby Romanization Quick Toggle (`歌词注音 · 拼音 / 罗马音`)
+            let lyricSettings = Lyrics.settings
+            let isRomaOn = lyricSettings.lyricsRomanizationEnabled
+            Button {
+                lyricSettings.lyricsRomanizationEnabled.toggle()
+                catalog.showToast(
+                    lyricSettings.lyricsRomanizationEnabled
+                        ? "已开启歌词注音（拼音 / 罗马音）"
+                        : "已关闭歌词注音"
+                )
+            } label: {
+                Text(tr("音"))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.84))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(.plain)
+            .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+            .contextMenu {
+                Toggle(tr("显示歌词注音（拼音 / 罗马音）"), isOn: Binding(
+                    get: { lyricSettings.lyricsRomanizationEnabled },
+                    set: { lyricSettings.lyricsRomanizationEnabled = $0 }
+                ))
+                Divider()
+                Button {
+                    lyricSettings.lyricsRomanizationEnabled = true
+                    lyricSettings.lyricsRomanizationDisplayMode = .allLines
+                } label: {
+                    HStack {
+                        Text(tr("全部歌词行显示注音"))
+                        if lyricSettings.lyricsRomanizationDisplayMode == .allLines {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+                Button {
+                    lyricSettings.lyricsRomanizationEnabled = true
+                    lyricSettings.lyricsRomanizationDisplayMode = .focusedLine
+                } label: {
+                    HStack {
+                        Text(tr("仅当前演唱行显示注音"))
+                        if lyricSettings.lyricsRomanizationDisplayMode == .focusedLine {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+
             // Karaoke Vocal Sing Mode (`K歌 · 伴奏消原唱`)
             if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
                 let isSingOn = player.isVocalSingActive

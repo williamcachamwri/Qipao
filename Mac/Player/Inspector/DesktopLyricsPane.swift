@@ -37,28 +37,50 @@ struct DesktopLyricsPane: View {
             .environment(\.lyricsRenderingIsActive, effectiveActive)
 
             if compact, let track = player.current {
-                Button {
-                    model.ui.openLyricPoster(for: track)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "photo.artframe")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(tr("歌词海报"))
-                            .font(.system(size: 11, weight: .medium))
+                let isRomaOn = Lyrics.settings.lyricsRomanizationEnabled
+                HStack(spacing: 6) {
+                    Button {
+                        Lyrics.settings.lyricsRomanizationEnabled.toggle()
+                    } label: {
+                        Text(tr("音"))
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(isRomaOn ? MusicTint.accent : .secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4.5)
+                            .background(.regularMaterial, in: .capsule)
+                            .overlay {
+                                Capsule().strokeBorder(
+                                    isRomaOn ? MusicTint.accent.opacity(0.35) : Color.primary.opacity(0.08),
+                                    lineWidth: 0.5
+                                )
+                            }
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(.regularMaterial, in: .capsule)
-                    .overlay {
-                        Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .buttonStyle(.plain)
+                    .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+
+                    Button {
+                        model.ui.openLyricPoster(for: track)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "photo.artframe")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(tr("歌词海报"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(.regularMaterial, in: .capsule)
+                        .overlay {
+                            Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .help(tr("打开歌词海报工坊"))
                 }
-                .buttonStyle(.plain)
                 .padding(.top, 10)
                 .padding(.trailing, 12)
                 .opacity(isPaneHovered ? 1.0 : 0.0)
-                .help(tr("打开歌词海报工坊"))
             }
         }
         .onHover { isPaneHovered = $0 }

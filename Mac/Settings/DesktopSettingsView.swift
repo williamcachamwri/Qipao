@@ -450,6 +450,33 @@ struct DesktopSettingsView: View {
                 SettingsDivider()
 
                 SettingsRow(
+                    title: "歌词拼音 / 罗马音注音",
+                    subtitle: "基于系统原生分词在中日韩歌词上方逐字显示精准多音字拼音与罗马音"
+                ) {
+                    Toggle("", isOn: $lyricSettings.lyricsRomanizationEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                if lyricSettings.lyricsRomanizationEnabled {
+                    SettingsDivider()
+
+                    SettingsRow(
+                        title: "注音显示范围"
+                    ) {
+                        Picker("", selection: $lyricSettings.lyricsRomanizationDisplayMode) {
+                            Text(tr("全部歌词行")).tag(LyricsTranslationDisplayMode.allLines)
+                            Text(tr("仅当前演唱行")).tag(LyricsTranslationDisplayMode.focusedLine)
+                        }
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
                     title: "播放页歌词字号",
                     subtitle: "\(Int(lyricSettings.lyricsFontSize.rounded())) pt"
                 ) {
@@ -546,9 +573,12 @@ struct DesktopSettingsView: View {
         player.isVinylTurntableMode = false
         player.isDanmakuEnabled = false
         Lyrics.settings.lyricsFontSize = 26
+        Lyrics.settings.lyricsRomanizationEnabled = true
+        Lyrics.settings.lyricsRomanizationDisplayMode = .allLines
         lyricsPrefs.networkAllowed = true
         lyricsPrefs.offset = 0
         lyricsPrefs.showPlain = true
+        lyricsPrefs.desktopLyricsRomanization = true
         lyricsPrefs.desktopLyricsLocked = false
         lyricsPrefs.desktopLyricsFontSize = 28
         lyricsPrefs.desktopLyricsPaletteRaw = "classicCrimson"

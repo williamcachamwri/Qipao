@@ -15,6 +15,7 @@ final class LyricsPreferences: ObservableObject {
     @Published var desktopLyricsEnabled = false { didSet { write("desktopOverlay", desktopLyricsEnabled) } }
     @Published var desktopLyricsLocked = false { didSet { write("desktopLocked", desktopLyricsLocked) } }
     @Published var desktopLyricsBilingual = true { didSet { write("desktopBilingual", desktopLyricsBilingual) } }
+    @Published var desktopLyricsRomanization = true { didSet { write("desktopRomanization", desktopLyricsRomanization) } }
     @Published var desktopLyricsFontSize: Double = 28 { didSet { write("desktopFontSize", desktopLyricsFontSize) } }
     @Published var desktopLyricsPaletteRaw: String = "classicCrimson" {
         didSet { write("desktopPalette", desktopLyricsPaletteRaw) }
@@ -36,6 +37,9 @@ final class LyricsPreferences: ObservableObject {
         }
         if defaults.object(forKey: "lyrics.desktopBilingual") != nil {
             desktopLyricsBilingual = defaults.bool(forKey: "lyrics.desktopBilingual")
+        }
+        if defaults.object(forKey: "lyrics.desktopRomanization") != nil {
+            desktopLyricsRomanization = defaults.bool(forKey: "lyrics.desktopRomanization")
         }
         let savedFont = defaults.double(forKey: "lyrics.desktopFontSize")
         if savedFont >= 18 && savedFont <= 48 {
@@ -291,7 +295,9 @@ final class Lyrics: ObservableObject {
             errorMessage = "当前仅提供无时间轴纯文本歌词"
             return
         }
-        lines = LyricsRenderer.lines(payload, duration: Double(track.duration ?? 0))
+        lines = QipaoLyricRomanizer.enrich(
+            LyricsRenderer.lines(payload, duration: Double(track.duration ?? 0))
+        )
         errorMessage = lines.isEmpty ? "歌词解析失败" : nil
     }
 

@@ -16,11 +16,11 @@ public enum QipaoLyricConverter {
         if content.contains("<"), content.range(of: #"\[\d+,\d+\]"#, options: .regularExpression) != nil {
             let parsed = parseKRCLines(content, translations: translationLines)
             if !parsed.isEmpty {
-                return parsed
+                return QipaoLyricRomanizer.enrich(parsed)
             }
         }
 
-        return parseLRCLines(content, translations: translationLines)
+        return QipaoLyricRomanizer.enrich(parseLRCLines(content, translations: translationLines))
     }
 
     // MARK: - KRC Word-Synced Parser (`[27780,2160]<0,120,0>有<300,390,0>太...`)

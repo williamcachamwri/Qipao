@@ -370,6 +370,25 @@ struct DesktopRootView: View {
                     .buttonStyle(.plain)
                     .help(tr(player.isDanmakuEnabled ? "关闭气氛弹幕" : "开启气氛弹幕"))
 
+                    let isRomaOn = Lyrics.settings.lyricsRomanizationEnabled
+                    Button {
+                        Lyrics.settings.lyricsRomanizationEnabled.toggle()
+                        catalog.showToast(
+                            Lyrics.settings.lyricsRomanizationEnabled
+                                ? "已开启歌词注音（拼音 / 罗马音）"
+                                : "已关闭歌词注音"
+                        )
+                    } label: {
+                        Text(tr("音"))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.84))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.circle)
+                            .modifier(DesktopNowPlayingGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+
                     Spacer()
 
                     DesktopNowPlayingVolumeControl()

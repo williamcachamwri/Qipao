@@ -115,6 +115,15 @@ struct DesktopFloatingLyricsView: View {
             }
 
             Button {
+                prefs.desktopLyricsRomanization.toggle()
+            } label: {
+                Text(tr("音"))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(prefs.desktopLyricsRomanization ? QipaoBrandTokens.sodaMint : .white.opacity(0.55))
+            }
+            .help(tr("显示 / 隐藏拼音与罗马音注音"))
+
+            Button {
                 prefs.desktopLyricsBilingual.toggle()
             } label: {
                 Text(tr("译"))
@@ -143,7 +152,29 @@ struct DesktopFloatingLyricsView: View {
     private func lyricStage(active: LyricLine?, next: LyricLine?, now: TimeInterval) -> some View {
         let _ = AppLocalization.shared.language
         if let active {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
+                if prefs.desktopLyricsRomanization,
+                   let roma = active.romanization,
+                   !roma.isEmpty {
+                    let progress = syllableProgressFraction(for: active, at: now)
+                    let romaFont = Font.system(size: max(12.5, prefs.desktopLyricsFontSize * 0.48), weight: .semibold, design: .rounded)
+                    ZStack {
+                        Text(roma)
+                            .font(romaFont)
+                            .foregroundStyle(.white.opacity(0.76))
+                            .shadow(color: .black.opacity(0.88), radius: 3, y: 1)
+
+                        Text(roma)
+                            .font(romaFont)
+                            .foregroundStyle(palette.activeGradient)
+                            .mask(alignment: .leading) {
+                                Rectangle()
+                                    .scaleEffect(x: max(0.0001, progress), y: 1, anchor: .leading)
+                            }
+                    }
+                    .lineLimit(1)
+                }
+
                 karaokeLine(active, now: now)
 
                 if prefs.desktopLyricsBilingual,

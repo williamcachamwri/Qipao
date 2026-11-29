@@ -546,10 +546,16 @@ public enum LyricRomanizationAligner {
         romanization: String?,
         authoredRomanizationSyllables: [LyricSyllable] = []
     ) -> UnitDraft {
-        let normalizedRomanization: String?
+        var normalizedRomanization: String?
         if let romanization {
             normalizedRomanization = normalizedAnnotation(romanization)
         } else {
+            normalizedRomanization = nil
+        }
+        // Never duplicate pure-Latin lyrics (e.g. "Oh Baby" in a mixed C-Pop/K-Pop chorus) above themselves
+        if let candidate = normalizedRomanization,
+           !containsNonLatinScript(originalText),
+           normalizedLatin(candidate) == normalizedLatin(originalText) {
             normalizedRomanization = nil
         }
         let normalizedAuthoredSyllables =
@@ -644,6 +650,27 @@ public enum LyricRomanizationAligner {
             .map(String.init)
             .joined()
             .lowercased()
+    }
+
+    private static func containsNonLatinScript(
+        _ text: String
+    ) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x3040...0x30FF,
+                 0xFF66...0xFF9F,
+                 0xAC00...0xD7A3,
+                 0x1100...0x11FF,
+                 0x3130...0x318F,
+                 0x3400...0x4DBF,
+                 0x4E00...0x9FFF,
+                 0xF900...0xFAFF,
+                 0x20000...0x2FA1F:
+                true
+            default:
+                false
+            }
+        }
     }
 
     private static func isCJKIdeograph(

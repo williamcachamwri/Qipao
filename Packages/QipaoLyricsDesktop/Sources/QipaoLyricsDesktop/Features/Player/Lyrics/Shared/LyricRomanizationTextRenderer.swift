@@ -58,6 +58,12 @@ struct LyricRomanizationTextRenderer: TextRenderer {
                     continue
                 }
 
+                let progress = playedProgress(for: timing)
+                if progress >= 1 {
+                    runContext.draw(run)
+                    continue
+                }
+
                 drawUnplayed(
                     run,
                     effectsStrength: effectsStrength,
@@ -65,7 +71,7 @@ struct LyricRomanizationTextRenderer: TextRenderer {
                 )
                 drawPlayed(
                     run,
-                    progress: playedProgress(for: timing),
+                    progress: progress,
                     in: &runContext
                 )
             }

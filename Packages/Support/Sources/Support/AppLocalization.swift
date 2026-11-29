@@ -1709,6 +1709,25 @@ public enum QipaoL10n {
             "Automatically matches wired or external DAC clock rate (44.1 – 384 kHz) to lossless audio, avoiding macOS resampling"
         ),
         "蓝牙固定时钟": ("藍牙固定時脈", "Bluetooth Fixed Clock"),
-        "输出时钟": ("輸出時脈", "Output Clock")
+        "输出时钟": ("輸出時脈", "Output Clock"),
+
+        // Native Apple CFStringTokenizer Phonetic Lyric Romanization (`QipaoLyricRomanizer`)
+        "音": ("音", "Ā"),
+        "已开启歌词注音（拼音 / 罗马音）": ("已開啟歌詞注音（拼音 / 羅馬音）", "Phonetic Romanization Enabled"),
+        "已关闭歌词注音": ("已關閉歌詞注音", "Phonetic Romanization Off"),
+        "开启歌词注音（拼音 / 罗马音）": ("開啟歌詞注音（拼音 / 羅馬音）", "Show Phonetic Romanization (Pinyin / Romaji)"),
+        "关闭歌词注音（右键选择显示范围）": ("關閉歌詞注音（右鍵選擇顯示範圍）", "Hide Phonetic Romanization (Right-click for options)"),
+        "显示歌词注音（拼音 / 罗马音）": ("顯示歌詞注音（拼音 / 羅馬音）", "Show Phonetic Romanization"),
+        "全部歌词行显示注音": ("全部歌詞行顯示注音", "All Lyric Lines"),
+        "仅当前演唱行显示注音": ("僅目前演唱行顯示注音", "Current Sung Line Only"),
+        "显示 / 隐藏拼音与罗马音注音": ("顯示 / 隱藏拼音與羅馬音注音", "Toggle Phonetic Romanization"),
+        "歌词拼音 / 罗马音注音": ("歌詞拼音 / 羅馬音注音", "Phonetic Lyric Romanization"),
+        "基于系统原生分词在中日韩歌词上方逐字显示精准多音字拼音与罗马音": (
+            "基於系統原生斷詞在中日韓歌詞上方逐字顯示精準多音字拼音與羅馬音",
+            "Display native Pinyin, Japanese Romaji, and Korean pronunciation above lyrics"
+        ),
+        "注音显示范围": ("注音顯示範圍", "Romanization Scope"),
+        "全部歌词行": ("全部歌詞行", "All Lines"),
+        "仅当前演唱行": ("僅目前演唱行", "Focused Line Only")
     ]
 }
