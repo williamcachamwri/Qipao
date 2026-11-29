@@ -43,6 +43,7 @@ struct DesktopProfilePane: View {
     @State private var showsListenCalibration = false
     @State private var isListenStatHovered = false
     @State private var isRefreshing = false
+    @State private var isClaimingVIP = false
 
     @State private var followingScene: RelationScene = .qipao
     @State private var followerScene: RelationScene = .qipao
@@ -193,6 +194,33 @@ struct DesktopProfilePane: View {
                         }
                         .buttonStyle(.plain)
                         .help(tr("刷新资料"))
+
+                        Button {
+                            model.ui.showsAICreationStudioSheet = true
+                        } label: {
+                            Label(tr("AI 创作"), systemImage: "sparkles")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            guard !isClaimingVIP else { return }
+                            isClaimingVIP = true
+                            Task {
+                                await catalog.claimFreeDailyVIP(session: session)
+                                isClaimingVIP = false
+                            }
+                        } label: {
+                            Text(tr(isClaimingVIP ? "领取中…" : (catalog.freeVIPStatus?.formattedExpiryDate.map { "VIP · \($0)" } ?? "免费领 VIP")))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isClaimingVIP)
+                        .help(tr("查看或领取汽水每日免费 VIP 畅听权益"))
 
                         Button {
                             model.ui.showsListeningReportSheet = true
@@ -548,6 +576,28 @@ struct DesktopProfilePane: View {
             } playAction: {
                 if let first = favorites.first {
                     player.play(first, in: favorites)
+                }
+            }
+
+            if !catalog.aiCreations.isEmpty {
+                let author = session.profile?.displayName ?? "汽水 AI 创作"
+                let aiPlayables = catalog.aiCreations
+                    .filter(\.isPlayableReady)
+                    .map { $0.asPlayableTrack(fallbackAuthor: author) }
+                DesktopMediaCard(
+                    title: tr("我的 AI 创作"),
+                    subtitle: tr("\(catalog.aiCreations.count) 首原创"),
+                    artwork: catalog.aiCreations.first?.resolvedCoverURL.map { .url($0) } ?? .glyph("sparkles")
+                ) {
+                    model.ui.showsAICreationStudioSheet = true
+                } playAction: {
+                    if let first = aiPlayables.first {
+                        catalog.aiCreationService.registerStreams(for: catalog.aiCreations, authorName: author)
+                        library.upsertQipaoTracks(aiPlayables)
+                        player.play(first, in: aiPlayables)
+                    } else {
+                        model.ui.showsAICreationStudioSheet = true
+                    }
                 }
             }
 
@@ -1663,30 +1713,56 @@ struct DesktopUserDetail: View {
     @ViewBuilder private var tabBody: some View {
         switch selectedTab {
         case .playlists:
-            if isLoading && playlists.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
-            } else if playlists.isEmpty {
-                ContentUnavailableView(tr("暂无公开歌单"), systemImage: "music.note.list")
-                    .padding(.top, 44)
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
-                    alignment: .leading,
-                    spacing: 22
-                ) {
-                    ForEach(playlists) { pl in
-                        DesktopMediaCard(
-                            title: pl.localizedTitle,
-                            subtitle: pl.countTracks.map { tr("\($0) 首") },
-                            artwork: .url(pl.coverURL)
+            let creatorVideos = catalog.discoveredVideos(forUserID: profile.id, nickname: profile.displayName)
+            VStack(alignment: .leading, spacing: 26) {
+                if !creatorVideos.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(tr("发布的音乐视频（\(creatorVideos.count)）"))
+                            .font(.system(size: 16.5, weight: .bold))
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 20)],
+                            alignment: .leading,
+                            spacing: 18
                         ) {
-                            model.ui.navigate(to: .cloudPlaylist(pl))
-                        } playAction: {
-                            Task {
-                                if let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
-                                   let first = det.tracks.first {
-                                    library.upsertQipaoTracks(det.tracks)
-                                    player.play(first, in: det.tracks)
+                            ForEach(creatorVideos) { vid in
+                                DesktopVideoCard(track: vid) {
+                                    player.prefersVideoDisplay = true
+                                    player.play(vid, in: creatorVideos)
+                                    withAnimation(DesktopPlayerMotion.nowPlayingPresentation) {
+                                        model.ui.isNowPlayingPresented = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if isLoading && playlists.isEmpty && creatorVideos.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
+                } else if playlists.isEmpty && creatorVideos.isEmpty {
+                    ContentUnavailableView(tr("暂无公开歌单与视频"), systemImage: "music.note.list")
+                        .padding(.top, 44)
+                } else if !playlists.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 150, maximum: 205), spacing: 24)],
+                        alignment: .leading,
+                        spacing: 22
+                    ) {
+                        ForEach(playlists) { pl in
+                            DesktopMediaCard(
+                                title: pl.localizedTitle,
+                                subtitle: pl.countTracks.map { tr("\($0) 首") },
+                                artwork: .url(pl.coverURL)
+                            ) {
+                                model.ui.navigate(to: .cloudPlaylist(pl))
+                            } playAction: {
+                                Task {
+                                    if let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
+                                       let first = det.tracks.first {
+                                        library.upsertQipaoTracks(det.tracks)
+                                        player.play(first, in: det.tracks)
+                                    }
                                 }
                             }
                         }
@@ -1846,6 +1922,7 @@ struct DesktopUserDetail: View {
         }
         isLoading = true
         isFollowing = initialProfile.isFollowing ?? false
+        isBlocked = catalog.isEntityBlocked(uid)
         defer { isLoading = false }
 
         async let infoTask = try? accountService.getUserInfo(userID: uid)

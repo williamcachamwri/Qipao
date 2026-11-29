@@ -40,64 +40,77 @@ struct DesktopVideoCard: View {
     let track: QipaoTrack
     let onPlay: () -> Void
 
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     private var durationLabel: String? {
         guard let secs = track.durationSeconds, secs > 0 else { return nil }
+        if secs >= 3600 {
+            return String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+        }
         return String(format: "%d:%02d", secs / 60, secs % 60)
+    }
+
+    private var badgeTitle: String {
+        if track.isLongFormVideo {
+            return tr("长视频")
+        }
+        return track.effectiveMediaType == "mv" ? "MV" : tr("视频")
     }
 
     var body: some View {
         Button(action: onPlay) {
             VStack(alignment: .leading, spacing: 8) {
-                GeometryReader { geo in
-                    let w = max(geo.size.width, 120)
-                    let h = geo.size.height
-                    ZStack(alignment: .bottomTrailing) {
-                        DesktopArtworkView(url: track.coverURL(sidePixels: 640), side: w, cornerRadius: 0)
-                            .frame(width: w, height: h)
-                            .clipped()
-                            .scaleEffect(isHovered ? 1.03 : 1.0)
-
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.52)],
-                            startPoint: .center,
-                            endPoint: .bottom
-                        )
-
-                        HStack {
-                            Text(track.effectiveMediaType == "mv" ? "MV" : tr("视频"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 2)
-                                .background(.black.opacity(0.46), in: .rect(cornerRadius: 4, style: .continuous))
-
-                            Spacer()
-
-                            if let dur = durationLabel {
-                                Text(dur)
-                                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.black.opacity(0.46), in: .capsule)
-                            }
-                        }
-                        .padding(8)
-
-                        if isHovered {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .background(.black.opacity(0.52), in: .circle)
-                                .overlay {
-                                    Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
-                                }
+                Color.clear
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .overlay {
+                        ZStack(alignment: .bottomTrailing) {
+                            DesktopArtworkView(url: track.coverURL(sidePixels: 480), side: 220, cornerRadius: 0)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .transition(.opacity)
+                                .clipped()
+                                .scaleEffect(isHovered ? 1.03 : 1.0)
+
+                            LinearGradient(
+                                colors: [.clear, .black.opacity(0.52)],
+                                startPoint: .center,
+                                endPoint: .bottom
+                            )
+
+                            HStack {
+                                Text(badgeTitle)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .padding(.horizontal, 5.5)
+                                    .padding(.vertical, 2)
+                                    .background(.black.opacity(0.46), in: .rect(cornerRadius: 4, style: .continuous))
+
+                                Spacer()
+
+                                if let dur = durationLabel {
+                                    Text(dur)
+                                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(.black.opacity(0.46), in: .capsule)
+                                }
+                            }
+                            .padding(8)
+
+                            if isHovered {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(.black.opacity(0.52), in: .circle)
+                                    .overlay {
+                                        Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
+                                    }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .transition(.opacity)
+                            }
                         }
                     }
                     .clipShape(.rect(cornerRadius: 10, style: .continuous))
@@ -105,8 +118,6 @@ struct DesktopVideoCard: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                     }
-                }
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.name)
@@ -125,6 +136,51 @@ struct DesktopVideoCard: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+        .contextMenu {
+            let isLiked = library.isFavorite(track.uniqueId)
+            Button(tr("立即播放视频"), systemImage: "play.fill", action: onPlay)
+            Button(
+                tr(isLiked ? "取消收藏视频" : "收藏此视频"),
+                systemImage: isLiked ? "heart.slash" : "heart"
+            ) {
+                library.toggleFavorite(track)
+            }
+            if let firstArt = track.artists?.first, (!firstArt.id.isEmpty || firstArt.isPureUserCreator) {
+                Button(
+                    tr(firstArt.isPureUserCreator ? "查看创作者主页" : "查看歌手详情"),
+                    systemImage: "person.crop.circle"
+                ) {
+                    model.catalog.navigateToArtistOrCreator(firstArt, ui: model.ui)
+                }
+            }
+            ForEach(Array(track.extractedHashtags.prefix(3)), id: \.self) { tag in
+                Button("#\(tag)", systemImage: "number") {
+                    model.catalog.openHashtagTopic(tag, ui: model.ui)
+                }
+            }
+            if let firstArt = track.artists?.first {
+                let targetID = firstArt.isPureUserCreator ? (firstArt.userInfo?.id ?? firstArt.id) : firstArt.id
+                let targetType = firstArt.isPureUserCreator ? "user" : "artist"
+                if !targetID.isEmpty {
+                    Divider()
+                    let blocked = model.catalog.isEntityBlocked(targetID)
+                    Button(
+                        tr(blocked ? "移出黑名单" : "拉黑该创作者"),
+                        systemImage: blocked ? "hand.raised.slash" : "hand.raised"
+                    ) {
+                        let name = firstArt.displayName.isEmpty ? track.artistDisplayName : firstArt.displayName
+                        Task {
+                            await model.catalog.setAccountBlocked(
+                                id: targetID,
+                                itemType: targetType,
+                                name: name,
+                                blocked: !blocked
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -156,6 +212,14 @@ struct DesktopHomePane: View {
                     Spacer()
 
                     Button {
+                        model.ui.showsAICreationStudioSheet = true
+                    } label: {
+                        Label(tr("AI 创作"), systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+
+                    Button {
                         model.ui.showsAIAssistantSheet = true
                     } label: {
                         Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
@@ -166,7 +230,7 @@ struct DesktopHomePane: View {
                     Button {
                         isRefreshingRadio = true
                         Task {
-                            await catalog.refreshDailyRadio(into: library)
+                            await catalog.refreshDailyRadio(into: library, player: player)
                             isRefreshingRadio = false
                         }
                     } label: {
@@ -181,7 +245,16 @@ struct DesktopHomePane: View {
 
                     if !catalog.feedTracks.isEmpty {
                         Button {
-                            player.play(catalog.feedTracks[0], in: catalog.feedTracks)
+                            let first = catalog.feedTracks[0]
+                            if first.isVideoMedia {
+                                player.prefersVideoDisplay = true
+                            }
+                            player.play(first, in: catalog.feedTracks)
+                            if first.isVideoMedia {
+                                withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
+                                    model.ui.isNowPlayingPresented = true
+                                }
+                            }
                         } label: {
                             Label(tr("播放个性电台"), systemImage: "play.fill")
                         }
@@ -196,15 +269,24 @@ struct DesktopHomePane: View {
                 if !catalog.feedTracks.isEmpty {
                     DesktopShelf(title: "今日为你推荐") {
                         ForEach(catalog.feedTracks.prefix(12)) { track in
+                            let startTrack = {
+                                if track.isVideoMedia {
+                                    player.prefersVideoDisplay = true
+                                }
+                                player.play(track, in: catalog.feedTracks)
+                                if track.isVideoMedia {
+                                    withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
+                                        model.ui.isNowPlayingPresented = true
+                                    }
+                                }
+                            }
                             DesktopMediaCard(
                                 title: track.name,
                                 subtitle: track.artistDisplayName,
-                                artwork: .track(track)
-                            ) {
-                                player.play(track, in: catalog.feedTracks)
-                            } playAction: {
-                                player.play(track, in: catalog.feedTracks)
-                            }
+                                artwork: .track(track),
+                                action: startTrack,
+                                playAction: startTrack
+                            )
                         }
                     }
                 }
@@ -345,18 +427,19 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qipao `听视频` / `MV` Widescreen Feed (`POST /luna/feed/listen-video-tab`)
-                if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed {
+                // Official Qipao `听视频` / `MV` Widescreen Feed (`GET /luna/v2/feed/listen-video/module` + `POST /luna/feed/listen-video-tab`)
+                if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed || !catalog.listenVideoCategories.isEmpty {
+                    let activeVideos = catalog.displayedListenVideoTracks()
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .center, spacing: 8) {
-                            Text(tr("音乐视频与 MV"))
+                            Text(tr("音乐视频与听视频"))
                                 .font(.system(size: 17, weight: .bold))
                             if catalog.isLoadingVideoFeed {
                                 ProgressView().controlSize(.mini)
                             }
                             Spacer()
                             Button {
-                                Task { await catalog.refreshVideoFeed(into: library) }
+                                Task { await catalog.refreshActiveListenVideoSection(into: library) }
                             } label: {
                                 Label(tr("换一批视频"), systemImage: "arrow.clockwise")
                             }
@@ -365,19 +448,92 @@ struct DesktopDiscoverPane: View {
                             .disabled(catalog.isLoadingVideoFeed)
                         }
 
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 225, maximum: 310), spacing: 20)],
-                            alignment: .leading,
-                            spacing: 18
-                        ) {
-                            ForEach(catalog.videoFeedTracks.prefix(8)) { videoTrack in
-                                DesktopVideoCard(track: videoTrack) {
-                                    player.prefersVideoDisplay = true
-                                    player.play(videoTrack, in: catalog.videoFeedTracks)
-                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
-                                        model.ui.isNowPlayingPresented = true
+                        listenVideoFilterStrip
+
+                        if activeVideos.isEmpty && catalog.isLoadingVideoFeed {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 36)
+                        } else if activeVideos.isEmpty {
+                            Text(tr("当前筛选下暂无视频，点击右上角「换一批视频」加载更多。"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 18)
+                        } else {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 225, maximum: 310), spacing: 20)],
+                                alignment: .leading,
+                                spacing: 18
+                            ) {
+                                ForEach(activeVideos.prefix(12)) { videoTrack in
+                                    DesktopVideoCard(track: videoTrack) {
+                                        player.prefersVideoDisplay = true
+                                        player.play(videoTrack, in: activeVideos)
+                                        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                            model.ui.isNowPlayingPresented = true
+                                        }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Official Qishui `#音乐话题广场` (`GET /luna/hashtag/recommend`)
+                if !catalog.recommendedHashtags.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(tr("音乐话题广场"))
+                            .font(.system(size: 17, weight: .bold))
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 205, maximum: 280), spacing: 14)],
+                            alignment: .leading,
+                            spacing: 12
+                        ) {
+                            ForEach(catalog.recommendedHashtags.prefix(8)) { topic in
+                                Button {
+                                    model.ui.navigate(to: .hashtag(id: topic.id, title: topic.text))
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 4) {
+                                            Text("#\(topic.text)")
+                                                .font(.system(size: 13.5, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(.tertiary)
+                                        }
+
+                                        if let desc = topic.description ?? topic.prompt, !desc.isEmpty {
+                                            Text(desc)
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        } else if let views = topic.viewCount, views > 0 {
+                                            Text(
+                                                views >= 10_000
+                                                    ? String(format: "%.1fw ", Double(views) / 10_000.0) + tr("人正在参与讨论")
+                                                    : "\(views) " + tr("人正在参与讨论")
+                                            )
+                                            .font(.system(size: 11.5).monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 10, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                    }
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -441,6 +597,42 @@ struct DesktopDiscoverPane: View {
                 await catalog.selectSquareCategory(0)
             }
         }
+    }
+
+    private var listenVideoFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                listenVideoPill(title: tr("全部"), filterID: nil)
+                listenVideoPill(title: tr("长视频歌单 (10p+)"), filterID: -1)
+                listenVideoPill(title: tr("MV 单曲"), filterID: -2)
+                ForEach(catalog.listenVideoCategories) { cat in
+                    listenVideoPill(title: cat.localizedName, filterID: cat.id)
+                }
+            }
+        }
+    }
+
+    private func listenVideoPill(title: String, filterID: Int64?) -> some View {
+        let selected = (catalog.selectedListenVideoFilter == filterID)
+        return Button {
+            guard catalog.selectedListenVideoFilter != filterID else { return }
+            Task { await catalog.selectListenVideoFilter(filterID, library: library) }
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.82))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(
+                    selected ? MusicTint.accent : Color.primary.opacity(0.05),
+                    in: .capsule
+                )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(selected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     private var squareCategoryStrip: some View {
@@ -633,10 +825,13 @@ struct DesktopCloudPlaylistDetail: View {
     @State private var fullPlaylist: QipaoPlaylist?
     @State private var isLoading = true
     @State private var showsEditSheet = false
+    @State private var showsCommentsSheet = false
     @State private var confirmsDelete = false
     @State private var editTitle = ""
     @State private var editDesc = ""
     @State private var editIsPrivate = false
+    @State private var localShareDelta = 0
+    @State private var liveCommentCountOverride: Int?
 
     private var info: QipaoPlaylist {
         fullPlaylist ?? playlist
@@ -647,7 +842,21 @@ struct DesktopCloudPlaylistDetail: View {
     }
 
     private var isEditableOwned: Bool {
-        isOwned && !info.isFavoritePlaylist
+        isOwned && !info.isFavoritePlaylist && !info.isSystemSyncedPlaylist
+    }
+
+    private var resolvedCommentCount: Int {
+        if let override = liveCommentCountOverride {
+            return override
+        }
+        if let cached = catalog.commentCountCache[info.id] {
+            return max(cached, info.stats?.countComment ?? 0)
+        }
+        return info.stats?.countComment ?? 0
+    }
+
+    private var resolvedShareCount: Int {
+        (info.stats?.countShared ?? 0) + localShareDelta
     }
 
     var body: some View {
@@ -655,7 +864,7 @@ struct DesktopCloudPlaylistDetail: View {
         let collected = catalog.isPlaylistCollected(info.id)
 
         DesktopCollectionHeroPage(
-            eyebrow: tr(info.isPrivate == true ? "隐私歌单" : "歌单"),
+            eyebrow: tr(info.isPrivate == true ? "隐私歌单" : "公开歌单"),
             title: info.localizedTitle,
             authorLine: info.owner?.displayName ?? tr("汽水音乐"),
             onTapAuthor: info.owner.flatMap { owner in
@@ -673,11 +882,18 @@ struct DesktopCloudPlaylistDetail: View {
             tracks: tracks,
             isLoading: isLoading,
             isCollected: isOwned ? nil : collected,
+            collectCount: isOwned ? nil : info.stats?.countCollected,
             onToggleCollect: isOwned ? nil : {
                 Task { await catalog.togglePlaylistCollected(info) }
             },
+            commentCount: info.isSystemSyncedPlaylist ? nil : resolvedCommentCount,
+            onOpenComments: info.isSystemSyncedPlaylist ? nil : {
+                showsCommentsSheet = true
+            },
+            shareCount: resolvedShareCount,
             onShare: {
                 let target = info
+                localShareDelta += 1
                 Task {
                     await catalog.copyShareLink(
                         itemType: "playlist",
@@ -687,6 +903,19 @@ struct DesktopCloudPlaylistDetail: View {
                     )
                 }
             },
+            isPrivateOwned: isEditableOwned ? (info.isPrivate ?? false) : nil,
+            onTogglePrivacyOwned: isEditableOwned ? {
+                let current = info
+                var optimistic = current
+                optimistic.isPrivate = !(current.isPrivate ?? false)
+                fullPlaylist = optimistic
+                Task {
+                    let committed = await catalog.toggleCloudPlaylistPrivacy(current)
+                    var synced = fullPlaylist ?? current
+                    synced.isPrivate = committed
+                    fullPlaylist = synced
+                }
+            } : nil,
             onEditOwned: isEditableOwned ? {
                 editTitle = info.title
                 editDesc = info.desc ?? ""
@@ -699,16 +928,69 @@ struct DesktopCloudPlaylistDetail: View {
             onRemove: isOwned ? { removed in
                 tracks.removeAll { $0.id == removed.uniqueId }
                 Task { await catalog.removeTrack(removed, fromCloudPlaylist: info.id) }
+            } : nil,
+            onReorderOwned: isEditableOwned ? { orderedPlayables in
+                let reordered = orderedPlayables.compactMap { $0 as? QipaoTrack }
+                guard reordered.count == tracks.count, reordered.count >= 2 else { return }
+                tracks = reordered
+                Task {
+                    await catalog.reorderCloudPlaylistTracks(
+                        playlistID: info.id,
+                        orderedTracks: reordered
+                    )
+                }
             } : nil
         )
         .task(id: playlist.id) {
             isLoading = true
+            localShareDelta = 0
+            liveCommentCountOverride = nil
             defer { isLoading = false }
-            if let resp = try? await catalog.playlistService.getPlaylistDetail(playlistID: playlist.id, count: 150) {
-                fullPlaylist = resp.playlist ?? playlist
-                tracks = resp.tracks
-                library.upsertQipaoTracks(resp.tracks)
+            if playlist.isFavoritePlaylist, !catalog.likedTracks.isEmpty {
+                tracks = catalog.likedTracks
+                isLoading = false
             }
+            if let resp = try? await catalog.playlistService.getPlaylistDetail(playlistID: playlist.id, cursor: "0", count: 100) {
+                fullPlaylist = resp.playlist ?? playlist
+                var accumulated = resp.tracks
+                var seen = Set(accumulated.map(\.id))
+                tracks = accumulated
+                isLoading = false
+                library.upsertQipaoTracks(resp.tracks)
+
+                var hasMore = (resp.hasMore == true)
+                var cursor = resp.nextCursor ?? ""
+                var pageGuard = 0
+                while hasMore, !cursor.isEmpty, pageGuard < 25, !Task.isCancelled {
+                    pageGuard += 1
+                    guard let nextPage = try? await catalog.playlistService.getPlaylistDetail(
+                        playlistID: playlist.id,
+                        cursor: cursor,
+                        count: 100
+                    ) else { break }
+                    let fresh = nextPage.tracks.filter { seen.insert($0.id).inserted }
+                    if !fresh.isEmpty {
+                        accumulated.append(contentsOf: fresh)
+                        tracks = accumulated
+                        library.upsertQipaoTracks(fresh)
+                    }
+                    let nextCur = nextPage.nextCursor ?? ""
+                    hasMore = (nextPage.hasMore == true) && !nextCur.isEmpty && nextCur != cursor
+                    cursor = nextCur
+                }
+            }
+        }
+        .sheet(isPresented: $showsCommentsSheet) {
+            DesktopPlaylistCommentsSheet(
+                playlist: info,
+                onCommentCountChanged: { updatedCount in
+                    liveCommentCountOverride = max(updatedCount, info.stats?.countComment ?? 0)
+                }
+            )
+            .environment(model)
+            .environmentObject(player)
+            .environmentObject(catalog)
+            .environmentObject(session)
         }
         .sheet(isPresented: $showsEditSheet) {
             DesktopEditPlaylistSheet(
@@ -936,6 +1218,20 @@ struct DesktopArtistDetail: View {
                                 itemType: "artist",
                                 itemID: target.id,
                                 title: target.name
+                            )
+                        }
+                    },
+                    isBlocked: info.id.isEmpty ? nil : catalog.isEntityBlocked(info.id),
+                    onToggleBlock: info.id.isEmpty ? nil : {
+                        let aid = info.id
+                        let aname = info.name
+                        let currentlyBlocked = catalog.isEntityBlocked(aid)
+                        Task {
+                            await catalog.setAccountBlocked(
+                                id: aid,
+                                itemType: "artist",
+                                name: aname,
+                                blocked: !currentlyBlocked
                             )
                         }
                     }
@@ -1293,16 +1589,24 @@ private struct DesktopCollectionHeroPage: View {
     let tracks: [any Playable]
     let isLoading: Bool
     var isCollected: Bool?
+    var collectCount: Int?
     var onToggleCollect: (() -> Void)?
     var onStartRadio: (() -> Void)?
+    var commentCount: Int?
+    var onOpenComments: (() -> Void)?
+    var shareCount: Int?
     var onShare: (() -> Void)?
+    var isPrivateOwned: Bool?
+    var onTogglePrivacyOwned: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
+    var onReorderOwned: (([any Playable]) -> Void)?
 
     @State private var filterQuery = ""
     @State private var isPicking = false
     @State private var selectedIDs = Set<String>()
+    @State private var draggingTrackID: String?
 
     private var filteredTracks: [any Playable] {
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1326,8 +1630,15 @@ private struct DesktopCollectionHeroPage: View {
                     artworkURL: artworkURL,
                     tracks: filteredTracks.isEmpty ? tracks : filteredTracks,
                     isCollected: isCollected,
+                    collectCount: collectCount,
                     onToggleCollect: onToggleCollect,
+                    onStartRadio: onStartRadio,
+                    commentCount: commentCount,
+                    onOpenComments: onOpenComments,
+                    shareCount: shareCount,
                     onShare: onShare,
+                    isPrivateOwned: isPrivateOwned,
+                    onTogglePrivacyOwned: onTogglePrivacyOwned,
                     onEditOwned: onEditOwned,
                     onDeleteOwned: onDeleteOwned,
                     isPicking: isPicking,
@@ -1337,7 +1648,41 @@ private struct DesktopCollectionHeroPage: View {
                     }
                 )
 
-                HStack {
+                HStack(spacing: 10) {
+                    if let onReorderOwned, tracks.count >= 2, filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Menu {
+                            Button(tr("按歌名 A–Z 排序"), systemImage: "textformat.abc") {
+                                let sorted = tracks.sorted {
+                                    $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+                                }
+                                onReorderOwned(sorted)
+                            }
+                            Button(tr("按歌手 A–Z 排序"), systemImage: "person.2") {
+                                let sorted = tracks.sorted {
+                                    $0.displayPerformer.localizedStandardCompare($1.displayPerformer) == .orderedAscending
+                                }
+                                onReorderOwned(sorted)
+                            }
+                            Button(tr("按时长从长到短"), systemImage: "clock") {
+                                let sorted = tracks.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }
+                                onReorderOwned(sorted)
+                            }
+                            Button(tr("倒序排列"), systemImage: "arrow.up.arrow.down") {
+                                onReorderOwned(Array(tracks.reversed()))
+                            }
+                        } label: {
+                            Label(tr("云端排序"), systemImage: "arrow.up.arrow.down")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .menuStyle(.borderedButton)
+                        .controlSize(.small)
+                        .fixedSize()
+
+                        Text(tr("支持直接拖拽歌曲行调整云端顺序"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.tertiary)
+                    }
+
                     Spacer()
                     if tracks.count >= 8 {
                         DesktopInlineTrackFilterField(query: $filterQuery)
@@ -1376,9 +1721,13 @@ private struct DesktopCollectionHeroPage: View {
                     ContentUnavailableView.search(text: filterQuery)
                         .padding(.vertical, 32)
                 } else {
+                    let canDragReorder = (onReorderOwned != nil)
+                        && !isPicking
+                        && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && tracks.count >= 2
                     LazyVStack(spacing: 2) {
                         ForEach(Array(filteredTracks.enumerated()), id: \.element.uniqueId) { offset, track in
-                            DesktopTrackRow(
+                            let baseRow = DesktopTrackRow(
                                 track: track,
                                 index: offset,
                                 tracks: filteredTracks,
@@ -1392,8 +1741,37 @@ private struct DesktopCollectionHeroPage: View {
                                         selectedIDs.insert(track.uniqueId)
                                     }
                                 },
-                                onRemove: onRemove
+                                onRemove: onRemove,
+                                onMoveToTop: (canDragReorder && offset > 0) ? {
+                                    var updated = tracks
+                                    if let fromIdx = updated.firstIndex(where: { $0.uniqueId == track.uniqueId }) {
+                                        let moved = updated.remove(at: fromIdx)
+                                        updated.insert(moved, at: 0)
+                                        onReorderOwned?(updated)
+                                    }
+                                } : nil
                             )
+
+                            if canDragReorder {
+                                baseRow
+                                    .onDrag {
+                                        draggingTrackID = track.uniqueId
+                                        return NSItemProvider(object: track.uniqueId as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [UTType.plainText],
+                                        delegate: DesktopPlaylistRowDropDelegate(
+                                            targetTrackID: track.uniqueId,
+                                            tracks: tracks,
+                                            draggingTrackID: $draggingTrackID,
+                                            onCommitReorder: { reordered in
+                                                onReorderOwned?(reordered)
+                                            }
+                                        )
+                                    )
+                            } else {
+                                baseRow
+                            }
                         }
                     }
                 }
@@ -1416,12 +1794,20 @@ private struct DesktopCollectionHeaderView: View {
     let artworkURL: URL?
     let tracks: [any Playable]
     var isCollected: Bool?
+    var collectCount: Int?
     var collectLabelPair: (uncollected: String, collected: String) = ("收藏", "已收藏")
     var onToggleCollect: (() -> Void)?
     var onStartRadio: (() -> Void)?
+    var commentCount: Int?
+    var onOpenComments: (() -> Void)?
+    var shareCount: Int?
     var onShare: (() -> Void)?
+    var isPrivateOwned: Bool?
+    var onTogglePrivacyOwned: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
+    var isBlocked: Bool?
+    var onToggleBlock: (() -> Void)?
     var isPicking = false
     var onTogglePicking: (() -> Void)?
 
@@ -1526,19 +1912,57 @@ private struct DesktopCollectionHeaderView: View {
 
                     if let isCollected, let onToggleCollect {
                         Button(action: onToggleCollect) {
+                            let baseLabel = tr(isCollected ? collectLabelPair.collected : collectLabelPair.uncollected)
+                            let displayLabel: String = {
+                                if let c = collectCount, c > 0 {
+                                    return "\(baseLabel) \(Self.compactMetric(c))"
+                                }
+                                return baseLabel
+                            }()
                             Label(
-                                tr(isCollected ? collectLabelPair.collected : collectLabelPair.uncollected),
+                                displayLabel,
                                 systemImage: isCollected ? "checkmark" : "plus"
                             )
                         }
                         .buttonStyle(.bordered)
                     }
 
-                    if let onShare {
-                        Button(action: onShare) {
-                            Label(tr("分享"), systemImage: "square.and.arrow.up")
+                    if let onOpenComments {
+                        Button(action: onOpenComments) {
+                            let label: String = {
+                                if let c = commentCount, c > 0 {
+                                    return "\(tr("评论")) \(Self.compactMetric(c))"
+                                }
+                                return tr("评论")
+                            }()
+                            Label(label, systemImage: "bubble.left")
                         }
                         .buttonStyle(.bordered)
+                        .help(tr("查看歌单评论"))
+                    }
+
+                    if let onShare {
+                        Button(action: onShare) {
+                            let label: String = {
+                                if let s = shareCount, s > 0 {
+                                    return "\(tr("分享")) \(Self.compactMetric(s))"
+                                }
+                                return tr("分享")
+                            }()
+                            Label(label, systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let isPrivateOwned, let onTogglePrivacyOwned {
+                        Button(action: onTogglePrivacyOwned) {
+                            Label(
+                                tr(isPrivateOwned ? "设为公开" : "设为隐私"),
+                                systemImage: isPrivateOwned ? "lock.fill" : "globe"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .help(tr(isPrivateOwned ? "当前仅自己可见，点击切换为公开歌单" : "当前所有人可见，点击切换为隐私歌单"))
                     }
 
                     if let onEditOwned {
@@ -1555,6 +1979,16 @@ private struct DesktopCollectionHeaderView: View {
                         .buttonStyle(.bordered)
                     }
 
+                    if let isBlocked, let onToggleBlock {
+                        Button(role: isBlocked ? nil : .destructive, action: onToggleBlock) {
+                            Label(
+                                tr(isBlocked ? "移出黑名单" : "拉黑"),
+                                systemImage: isBlocked ? "hand.raised" : "hand.raised.slash"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
                     if let onDeleteOwned {
                         Button(role: .destructive, action: onDeleteOwned) {
                             Image(systemName: "trash")
@@ -1566,9 +2000,24 @@ private struct DesktopCollectionHeaderView: View {
                 .controlSize(.regular)
                 .padding(.top, 4)
             }
-            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
 
             Spacer(minLength: 0)
+        }
+    }
+
+    private static func compactMetric(_ count: Int) -> String {
+        switch QipaoL10n.currentLanguage() {
+        case .en:
+            if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000.0) }
+            if count >= 1_000 { return String(format: "%.1fK", Double(count) / 1_000.0) }
+            return "\(count)"
+        case .zhHant:
+            if count >= 10_000 { return String(format: "%.1f萬", Double(count) / 10_000.0) }
+            return "\(count)"
+        case .zhHans:
+            if count >= 10_000 { return String(format: "%.1fw", Double(count) / 10_000.0) }
+            return "\(count)"
         }
     }
 
@@ -1715,5 +2164,84 @@ private struct DesktopEditPlaylistSheet: View {
         try? jpeg.write(to: dest, options: .atomic)
         pickedJPEGData = jpeg
         pickedPreviewURL = dest
+    }
+}
+
+
+private struct DesktopPlaylistRowDropDelegate: DropDelegate {
+    let targetTrackID: String
+    let tracks: [any Playable]
+    @Binding var draggingTrackID: String?
+    let onCommitReorder: ([any Playable]) -> Void
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { draggingTrackID = nil }
+        guard let draggedID = draggingTrackID,
+              draggedID != targetTrackID,
+              let fromIndex = tracks.firstIndex(where: { $0.uniqueId == draggedID }),
+              let toIndex = tracks.firstIndex(where: { $0.uniqueId == targetTrackID }) else {
+            return false
+        }
+        var updated = tracks
+        let item = updated.remove(at: fromIndex)
+        updated.insert(item, at: toIndex)
+        onCommitReorder(updated)
+        return true
+    }
+}
+
+private struct DesktopPlaylistCommentsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let playlist: QipaoPlaylist
+    var onCommentCountChanged: ((Int) -> Void)?
+
+    var body: some View {
+        let _ = AppLocalization.shared.language
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                DesktopArtworkView(url: playlist.coverURL, side: 38, cornerRadius: 6)
+                    .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.localizedTitle)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                    Text(tr("歌单评论区"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            DesktopCommentsPane(
+                presentation: .inspector,
+                customTarget: DesktopCommentTarget(
+                    entityID: playlist.id,
+                    mediaType: "playlist",
+                    title: playlist.localizedTitle
+                ),
+                onCommentCountChanged: onCommentCountChanged
+            )
+        }
+        .frame(width: 480, height: 600)
     }
 }

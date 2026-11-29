@@ -37,6 +37,7 @@ struct DesktopAccountSheet: View {
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @State private var confirmsLogout = false
+    @State private var isClaimingFreeVIP = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -74,8 +75,14 @@ struct DesktopAccountSheet: View {
 
             Divider()
 
+            vipStatusRow
+
+            Divider()
+
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 count("我喜欢的音乐", DesktopPanes.favorites(model).count)
+                count("收藏的视频", catalog.savedVideoTracks(library: library).count)
+                count("AI 创作歌曲", catalog.aiCreations.count)
                 count("创建的歌单", catalog.cloudPlaylists.count)
                 count("已下载歌曲", library.downloadedCount)
             }
@@ -91,7 +98,12 @@ struct DesktopAccountSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 348)
+        .frame(width: 356)
+        .task {
+            if catalog.freeVIPStatus == nil {
+                await catalog.refreshVIPBenefits()
+            }
+        }
         .confirmationDialog(
             tr("确定要退出汽水音乐登录吗？"),
             isPresented: $confirmsLogout,
@@ -105,6 +117,48 @@ struct DesktopAccountSheet: View {
             Button(tr("取消"), role: .cancel) {}
         } message: {
             Text(tr("当前账号的登录凭证、音频缓存与封面缓存将被清理。"))
+        }
+    }
+
+    @ViewBuilder
+    private var vipStatusRow: some View {
+        let vip = catalog.freeVIPStatus
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.vipTier != .none || vip?.isVIP == true ? tr("汽水 VIP 会员已开通") : tr("汽水会员权益"))
+                    .font(.system(size: 12.5, weight: .semibold))
+
+                if let exp = vip?.formattedExpiryDate {
+                    Text(tr("有效期至 \(exp)") + ((vip?.totalDownloadQuota ?? 0) > 0 ? " · \(tr("剩余下载")) \(vip?.remainingDownloadQuota ?? 0)" : ""))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                } else if let days = vip?.totalRedeemDays, days > 0 {
+                    Text(tr("累计已领取 \(days) 天免费畅听会员"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(tr("可尝试领取汽水每日免费 VIP 畅听权益"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Button {
+                guard !isClaimingFreeVIP else { return }
+                isClaimingFreeVIP = true
+                Task {
+                    await catalog.claimFreeDailyVIP(session: session)
+                    isClaimingFreeVIP = false
+                }
+            } label: {
+                Text(tr(isClaimingFreeVIP ? "领取中…" : "领取免费 VIP"))
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(isClaimingFreeVIP)
         }
     }
 
