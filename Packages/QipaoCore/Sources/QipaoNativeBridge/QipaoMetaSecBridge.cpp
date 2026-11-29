@@ -104,7 +104,7 @@ void ReleaseSdkString(char* ptr) {
 
 } // namespace
 
-extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id) {
+extern "C" int qipao_metasec_init_status(const char* dylib_path, const char* device_id) {
     std::lock_guard<std::mutex> lock(g_mutex);
     const char* did = (device_id && device_id[0] != '\0') ? device_id : kDefaultDid;
 
@@ -115,7 +115,7 @@ extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id
                 g_active_did = did;
             }
         }
-        return true;
+        return QIPAO_METASEC_INIT_OK;
     }
 
     std::string resolved_path;
@@ -126,12 +126,12 @@ extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id
         }
     }
     if (resolved_path.empty()) {
-        return false;
+        return QIPAO_METASEC_INIT_DYLIB_NOT_FOUND;
     }
 
     void* handle = dlopen(resolved_path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
-        return false;
+        return QIPAO_METASEC_INIT_DLOPEN_FAILED;
     }
 
     using O0O0Fn       = const MetaSecVTable* (*)();
@@ -141,20 +141,20 @@ extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id
     auto msBridgeML = reinterpret_cast<MSBridgeMLFn>(dlsym(handle, "MSBridgeML"));
     if (!o0o0 || !msBridgeML) {
         dlclose(handle);
-        return false;
+        return QIPAO_METASEC_INIT_SYMBOL_MISSING;
     }
 
     const MetaSecVTable* vt = o0o0();
     if (!vt || !vt->create_cfg || !vt->destroy_cfg || !vt->set_device_id ||
         !vt->set_client_type || !vt->init_sdk_cfg || !vt->get_mgr) {
         dlclose(handle);
-        return false;
+        return QIPAO_METASEC_INIT_VTABLE_INVALID;
     }
 
     SdkConfigHandle* cfg = vt->create_cfg(kQipaoAppID, kQipaoLicense, kQipaoMode);
     if (!cfg) {
         dlclose(handle);
-        return false;
+        return QIPAO_METASEC_INIT_CONFIG_FAILED;
     }
 
     vt->set_device_id(cfg, did);
@@ -174,7 +174,7 @@ extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id
 
     if (!ok) {
         dlclose(handle);
-        return false;
+        return QIPAO_METASEC_INIT_CONFIG_FAILED;
     }
 
     char bridge_cmd[512];
@@ -186,11 +186,27 @@ extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id
                   reinterpret_cast<void*>(&OnSetFreeCallback));
     msBridgeML(1, bridge_cmd);
 
+    if (g_http_cb == nullptr) {
+        // SDK 内部状态已初始化，ObjC 运行时注册的类无法安全卸载，因此这里不 dlclose，
+        // 仅保留句柄以避免重复 dlopen 引用计数泄漏。
+        g_dylib_handle = handle;
+        return QIPAO_METASEC_INIT_CALLBACK_MISSING;
+    }
+
     g_dylib_handle = handle;
     g_vtable       = vt;
     g_active_did   = did;
-    g_initialized  = (g_http_cb != nullptr);
-    return g_initialized;
+    g_initialized  = true;
+    return QIPAO_METASEC_INIT_OK;
+}
+
+extern "C" bool qipao_metasec_init(const char* dylib_path, const char* device_id) {
+    return qipao_metasec_init_status(dylib_path, device_id) == QIPAO_METASEC_INIT_OK;
+}
+
+extern "C" bool qipao_metasec_is_initialized(void) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_initialized && g_http_cb != nullptr;
 }
 
 extern "C" int qipao_metasec_sign_http(const char* url,
