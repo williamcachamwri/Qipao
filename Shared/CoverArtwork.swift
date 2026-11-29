@@ -17,9 +17,9 @@ import Support
 @MainActor
 final class CoverArtwork: ObservableObject {
     static let tiers = [96, 192, 512, 768]
-    private static let fetchWidth = 12
-    private static let queueLimit = 240
-    private static let pinnedBudget = 36 * 1024 * 1024
+    private static let fetchWidth = 20
+    private static let queueLimit = 360
+    private static let pinnedBudget = 96 * 1024 * 1024
 
     static func neededPixels(forSide points: CGFloat) -> Int {
         Int((points * 2).rounded(.up))
@@ -56,22 +56,22 @@ final class CoverArtwork: ObservableObject {
 
     private let urlSession: URLSession = {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 6
-        cfg.timeoutIntervalForResource = 16
-        cfg.httpMaximumConnectionsPerHost = 12
+        cfg.timeoutIntervalForRequest = 4.5
+        cfg.timeoutIntervalForResource = 14
+        cfg.httpMaximumConnectionsPerHost = 16
         cfg.waitsForConnectivity = false
         cfg.httpShouldSetCookies = false
         cfg.httpCookieAcceptPolicy = .never
         cfg.urlCache = URLCache(
-            memoryCapacity: 32 * 1024 * 1024,
-            diskCapacity: 160 * 1024 * 1024
+            memoryCapacity: 48 * 1024 * 1024,
+            diskCapacity: 240 * 1024 * 1024
         )
         cfg.requestCachePolicy = .returnCacheDataElseLoad
         return URLSession(configuration: cfg)
     }()
 
     init() {
-        cache.totalCostLimit = 128 * 1024 * 1024
+        cache.totalCostLimit = 192 * 1024 * 1024
     }
 
     nonisolated static var sourceDirectory: URL {
@@ -93,7 +93,7 @@ final class CoverArtwork: ObservableObject {
         guard let url else { return nil }
         if let hit = cachedImage(forURL: url, side: points) { return hit }
         let px = Self.pixels(forSide: points)
-        let token = Self.hashToken(url.absoluteString)
+        let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
         warmFromDiskIfPresent(token: token, pixels: px, directLocalFile: url.isFileURL ? url : nil)
         return nil
     }
@@ -127,13 +127,20 @@ final class CoverArtwork: ObservableObject {
                 return hit
             }
         }
+        let diskFile = Self.sourceFile(for: token)
+        if px <= 768, !unreadableSources.contains(key), FileManager.default.fileExists(atPath: diskFile.path) {
+            if let syncImg = Self.downsampleFileSync(file: diskFile, maxPixels: px) {
+                hold(syncImg, forKey: key)
+                return syncImg
+            }
+        }
         return nil
     }
 
     func cachedImage(forURL url: URL?, side points: CGFloat = 60) -> QipaoImage? {
         guard let url else { return nil }
         let px = Self.pixels(forSide: points)
-        let token = Self.hashToken(url.absoluteString)
+        let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
         let key = Self.tileKey(token: token, pixels: px)
         if let hit = held(key) { return hit }
         for larger in Self.tiers.reversed() where larger > px {
@@ -141,9 +148,16 @@ final class CoverArtwork: ObservableObject {
                 return hit
             }
         }
-        // Synchronous fast-path for small local `file://` previews (e.g. composer attached image / custom playlist cover)
+        // Synchronous fast-path for local `file://` previews and persistent disk-cached thumbnails (zero blank flash on tab return)
         if url.isFileURL, FileManager.default.fileExists(atPath: url.path) {
             if let syncImg = Self.downsampleFileSync(file: url, maxPixels: px) {
+                hold(syncImg, forKey: key)
+                return syncImg
+            }
+        }
+        let diskFile = Self.sourceFile(for: token)
+        if px <= 768, !unreadableSources.contains(key), FileManager.default.fileExists(atPath: diskFile.path) {
+            if let syncImg = Self.downsampleFileSync(file: diskFile, maxPixels: px) {
                 hold(syncImg, forKey: key)
                 return syncImg
             }
@@ -169,7 +183,7 @@ final class CoverArtwork: ObservableObject {
     func load(url: URL?, side points: CGFloat = 60) async -> QipaoImage? {
         guard let url else { return nil }
         if let hit = cachedImage(forURL: url, side: points) { return hit }
-        let token = Self.hashToken(url.absoluteString)
+        let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
         return await fill(
             token: token,
             remoteURL: url,
@@ -198,7 +212,7 @@ final class CoverArtwork: ObservableObject {
         let px = Self.pixels(forSide: points)
         var seen = Set<String>()
         let asks = urls.compactMap { url -> Ask? in
-            let token = Self.hashToken(url.absoluteString)
+            let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
             guard seen.insert(token).inserted else { return nil }
             if held(Self.tileKey(token: token, pixels: px)) != nil { return nil }
             return Ask(token: token, remoteURL: url, localAudioPath: nil, points: points)
@@ -378,7 +392,17 @@ final class CoverArtwork: ObservableObject {
             return data
         }
 
-        // Automatic mirror fallback if primary CDN edge had a transient hiccup
+        // 1. Try pre-registered alternate signed CDN mirrors (e.g. `p11-sign` / `p6-sign` when `p3-sign` hiccups)
+        for mirrorURL in QipaoImageURLBuilder.fallbackURLs(for: url) {
+            if let (data, resp) = try? await session.data(for: makeRequest(mirrorURL)),
+               let http = resp as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               data.count > 64 {
+                return data
+            }
+        }
+
+        // 2. Automatic unsigned mirror fallback if primary CDN edge had a transient hiccup
         if var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let host = comps.host, !host.contains("-sign.") {
             if host == "p3-luna.douyinpic.com" {
@@ -497,7 +521,7 @@ final class CoverArtwork: ObservableObject {
 
     private nonisolated static func token(for track: any Playable) -> String {
         if let cover = track.coverUniqueId, !cover.isEmpty {
-            return hashToken(cover)
+            return hashToken(QipaoImageURLBuilder.canonicalCacheKey(forRawURL: cover))
         }
         return hashToken(track.uniqueId)
     }

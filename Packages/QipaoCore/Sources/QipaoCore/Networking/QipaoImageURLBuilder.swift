@@ -2,6 +2,41 @@ import Foundation
 
 /// Resolves Qipao `url_cover`, `url_avatar`, `medium_avatar_url`, and comment `image_list` descriptors into fast HTTPS or local `file://` image URLs.
 public enum QipaoImageURLBuilder {
+    private static let mirrorLock = NSLock()
+    private nonisolated(unsafe) static var alternateMirrors: [String: [URL]] = [:]
+
+    /// Produces a stable, signature-agnostic cache identity for ByteDance/Qishui CDN URLs
+    /// so rotating `?x-expires=...&x-signature=...&l=...` params or mirror hosts (`p3-sign` vs `p26-sign`)
+    /// never cause cache misses or SwiftUI view identity resets.
+    public static func canonicalCacheKey(for url: URL) -> String {
+        if url.isFileURL {
+            return "file:\(url.path)"
+        }
+        let host = url.host?.lowercased() ?? ""
+        let path = url.path
+        if path.count > 4,
+           (host.contains("douyinpic.com")
+            || host.contains("byteimg.com")
+            || host.contains("qishui.com")
+            || host.contains("bdimgs.com")) {
+            return "cdn:\(path)"
+        }
+        return url.absoluteString
+    }
+
+    public static func canonicalCacheKey(forRawURL raw: String) -> String {
+        guard let url = URL(string: raw) else { return raw }
+        return canonicalCacheKey(for: url)
+    }
+
+    public static func fallbackURLs(for primaryURL: URL) -> [URL] {
+        let key = canonicalCacheKey(for: primaryURL)
+        mirrorLock.lock()
+        let list = alternateMirrors[key] ?? []
+        mirrorLock.unlock()
+        return list.filter { $0.absoluteString != primaryURL.absoluteString }
+    }
+
     public static func coverURL(from info: QipaoURLInfo?, sidePixels: Int = 600) -> URL? {
         guard let info else { return nil }
         if let localFile = info.urls?.first(where: { $0.hasPrefix("file://") }),
@@ -12,18 +47,21 @@ public enum QipaoImageURLBuilder {
         let clamped = max(96, min(sidePixels, 1080))
 
         if let uri = info.uri, !uri.isEmpty {
-            // Prefer hardware-accelerated `.jpeg` / `.jpg` full URLs (e.g. signed comment images on `-sign.douyinpic.com`) over `.image` WebP/HEIC
-            if let preferredJPEG = info.urls?.first(where: {
+            // Prefer fastest global Anycast edges (`p3-sign`, `p11-sign`) & hardware-accelerated `.jpeg`/`.jpg` URLs
+            if let preferredJPEG = preferredURL(from: info.urls, matching: {
                 $0.contains(uri) && $0.hasPrefix("http") && ($0.contains(".jpeg") || $0.contains(".jpg"))
-            }) {
-                return URL(string: rewriteFastHost(preferredJPEG))
+            }), let resolved = URL(string: rewriteFastHost(preferredJPEG)) {
+                registerAlternates(from: info.urls, matching: { $0.contains(uri) && $0.hasPrefix("http") }, primary: resolved)
+                return resolved
             }
-            if let firstFull = info.urls?.first(where: { $0.contains(uri) && $0.hasPrefix("http") }) {
-                return URL(string: rewriteFastHost(firstFull))
+            if let firstFull = preferredURL(from: info.urls, matching: { $0.contains(uri) && $0.hasPrefix("http") }),
+               let resolved = URL(string: rewriteFastHost(firstFull)) {
+                registerAlternates(from: info.urls, matching: { $0.contains(uri) && $0.hasPrefix("http") }, primary: resolved)
+                return resolved
             }
 
             let basePrefix: String
-            if let firstBase = info.urls?.first(where: { $0.hasPrefix("http") }) {
+            if let firstBase = preferredURL(from: info.urls, matching: { $0.hasPrefix("http") }) {
                 basePrefix = rewriteFastHost(firstBase)
             } else {
                 basePrefix = QipaoConstants.preferredCoverCDNPrefix
@@ -42,13 +80,16 @@ public enum QipaoImageURLBuilder {
             return URL(string: joined)
         }
 
-        if let preferredDirectJPEG = info.urls?.first(where: {
+        if let preferredDirectJPEG = preferredURL(from: info.urls, matching: {
             $0.hasPrefix("http") && ($0.contains(".jpeg") || $0.contains(".jpg"))
-        }) {
-            return URL(string: rewriteFastHost(preferredDirectJPEG))
+        }), let resolved = URL(string: rewriteFastHost(preferredDirectJPEG)) {
+            registerAlternates(from: info.urls, matching: { $0.hasPrefix("http") }, primary: resolved)
+            return resolved
         }
-        if let direct = info.urls?.first(where: { $0.hasPrefix("http") }) {
-            return URL(string: rewriteFastHost(direct))
+        if let direct = preferredURL(from: info.urls, matching: { $0.hasPrefix("http") }),
+           let resolved = URL(string: rewriteFastHost(direct)) {
+            registerAlternates(from: info.urls, matching: { $0.hasPrefix("http") }, primary: resolved)
+            return resolved
         }
         return nil
     }
@@ -59,12 +100,12 @@ public enum QipaoImageURLBuilder {
         let clamped = max(48, min(sidePixels, 512))
 
         if let uri = info.uri, !uri.isEmpty {
-            if let firstFull = info.urls?.first(where: { $0.contains(uri) && $0.hasPrefix("http") }) {
+            if let firstFull = preferredURL(from: info.urls, matching: { $0.contains(uri) && $0.hasPrefix("http") }) {
                 return URL(string: rewriteFastHost(firstFull))
             }
 
             let basePrefix: String
-            if let firstBase = info.urls?.first(where: { $0.hasPrefix("http") }) {
+            if let firstBase = preferredURL(from: info.urls, matching: { $0.hasPrefix("http") }) {
                 basePrefix = rewriteFastHost(firstBase)
             } else {
                 basePrefix = QipaoConstants.preferredCoverCDNPrefix
@@ -83,10 +124,63 @@ public enum QipaoImageURLBuilder {
             return URL(string: joined)
         }
 
-        if let direct = info.urls?.first(where: { $0.hasPrefix("http") }) {
+        if let direct = preferredURL(from: info.urls, matching: { $0.hasPrefix("http") }) {
             return URL(string: rewriteFastHost(direct))
         }
         return nil
+    }
+
+    private static func preferredURL(from urls: [String]?, matching predicate: (String) -> Bool) -> String? {
+        guard let urls, !urls.isEmpty else { return nil }
+        var best: String?
+        var bestRank = Int.max
+        for candidate in urls where predicate(candidate) {
+            let rank = hostPriority(of: candidate)
+            if rank < bestRank {
+                bestRank = rank
+                best = candidate
+                if rank == 0 { break }
+            }
+        }
+        return best
+    }
+
+    private static func registerAlternates(
+        from urls: [String]?,
+        matching predicate: (String) -> Bool,
+        primary: URL
+    ) {
+        guard let urls, urls.count > 1 else { return }
+        let sorted = urls
+            .filter(predicate)
+            .sorted { hostPriority(of: $0) < hostPriority(of: $1) }
+            .compactMap { URL(string: rewriteFastHost($0)) }
+            .filter { $0.absoluteString != primary.absoluteString }
+        guard !sorted.isEmpty else { return }
+        let key = canonicalCacheKey(for: primary)
+        mirrorLock.lock()
+        if alternateMirrors.count > 2_048 {
+            alternateMirrors.removeAll(keepingCapacity: true)
+        }
+        alternateMirrors[key] = Array(sorted.prefix(3))
+        mirrorLock.unlock()
+    }
+
+    private static func hostPriority(of rawURL: String) -> Int {
+        guard let host = URLComponents(string: rawURL)?.host?.lowercased() else { return 50 }
+        if host == "p3-luna.douyinpic.com" || host == "p3.douyinpic.com" || host == "p3-sign.douyinpic.com" {
+            return 0
+        }
+        if host.hasPrefix("p11-") || host.hasPrefix("p11.") {
+            return 1
+        }
+        if host.hasPrefix("p6-") || host.hasPrefix("p6.") {
+            return 2
+        }
+        if host.contains("-ex-") || host.hasPrefix("p26") || host.hasPrefix("p9") {
+            return 10
+        }
+        return 4
     }
 
     private static func rewriteFastHost(_ rawURL: String) -> String {

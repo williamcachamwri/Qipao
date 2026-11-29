@@ -1,3 +1,4 @@
+import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
@@ -98,10 +99,11 @@ struct DesktopArtworkView: View {
     private static func makeIdentity(track: (any Playable)?, remoteURL: URL?, side: CGFloat) -> String {
         let px = CoverArtwork.pixels(forSide: side)
         if let track {
-            return "t:\(track.uniqueId):\(track.coverUniqueId ?? "")@\(px)"
+            let coverKey = track.coverUniqueId.map(QipaoImageURLBuilder.canonicalCacheKey(forRawURL:)) ?? ""
+            return "t:\(track.uniqueId):\(coverKey)@\(px)"
         }
         if let remoteURL {
-            return "u:\(remoteURL.absoluteString)@\(px)"
+            return "u:\(QipaoImageURLBuilder.canonicalCacheKey(for: remoteURL))@\(px)"
         }
         return "none"
     }
