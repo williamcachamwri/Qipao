@@ -22,17 +22,18 @@ struct QipaoLyricRomanizerTests {
         #expect(lines[0].romanization == nil)
 
         // Polyphones: 音乐(yīnyuè) vs 快乐(kuàilè), 重逢(chóngféng), 归还(guīhuán)
-        let roma1 = lines[1].romanization ?? ""
-        #expect(roma1.contains("yīnyuè"))
-        #expect(roma1.contains("kuàilè"))
-        #expect(roma1.contains("chóngféng"))
-        #expect(roma1.contains("guīhuán"))
+        // Note: macOS 15 separates syllables with spaces ("yīn yuè"), while macOS 26 joins compound words ("yīnyuè").
+        let roma1Compact = (lines[1].romanization ?? "").replacingOccurrences(of: " ", with: "")
+        #expect(roma1Compact.contains("yīnyuè"))
+        #expect(roma1Compact.contains("kuàilè"))
+        #expect(roma1Compact.contains("chóngféng"))
+        #expect(roma1Compact.contains("guīhuán"))
         #expect(!lines[1].romanizationSyllables.isEmpty)
 
         // Traditional Chinese: 長大(zhǎngdà) + 銀行(yínháng)
-        let roma2 = lines[2].romanization ?? ""
-        #expect(roma2.contains("zhǎngdà"))
-        #expect(roma2.contains("yínháng"))
+        let roma2Compact = (lines[2].romanization ?? "").replacingOccurrences(of: " ", with: "")
+        #expect(roma2Compact.contains("zhǎngdà"))
+        #expect(roma2Compact.contains("yínháng"))
     }
 
     @Test("Transcribes Japanese Kanji + pure-Kanji lines inside a Japanese song with MeCab Romaji instead of Pinyin")
@@ -43,11 +44,14 @@ struct QipaoLyricRomanizerTests {
             LyricLine(time: 6.0, duration: 2.0, text: "未来世界") // Pure Kanji line inside a J-Pop song!
         ]
         let enriched = QipaoLyricRomanizer.enrich(input)
-        #expect(enriched[0].romanization?.contains("yoru") == true)
-        #expect(enriched[0].romanization?.contains("kakeru") == true)
-        #expect(enriched[1].romanization?.contains("sekai") == true)
+        let j0 = (enriched[0].romanization ?? "").replacingOccurrences(of: " ", with: "")
+        let j1 = (enriched[1].romanization ?? "").replacingOccurrences(of: " ", with: "")
+        let j2 = (enriched[2].romanization ?? "").replacingOccurrences(of: " ", with: "")
+        #expect(j0.contains("yoru"))
+        #expect(j0.contains("kakeru"))
+        #expect(j1.contains("sekai"))
         // Must use Japanese Romaji ("mirai" / "sekai"), never Mandarin Pinyin ("wèilái")
-        #expect(enriched[2].romanization?.contains("sekai") == true)
+        #expect(j2.contains("sekai"))
     }
 
     @Test("Leaves pure Latin and Vietnamese lyrics clean without duplicate annotations")
