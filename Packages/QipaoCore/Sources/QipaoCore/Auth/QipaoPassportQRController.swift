@@ -363,6 +363,9 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
             if !session.cookieHeader.isEmpty {
                 req.setValue(session.cookieHeader, forHTTPHeaderField: "Cookie")
             }
+            for (hk, hv) in QipaoTicketGuardSigner.shared.providerHeaders() {
+                req.setValue(hv, forHTTPHeaderField: hk)
+            }
             let transport = QipaoPassportHTTPTransport(initialCookieHeader: session.cookieHeader)
             if let (_, _, merged) = try? await transport.perform(req) {
                 session.cookieHeader = merged
@@ -426,6 +429,9 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
 
         if !session.cookieHeader.isEmpty {
             req.setValue(session.cookieHeader, forHTTPHeaderField: "Cookie")
+        }
+        for (hk, hv) in QipaoTicketGuardSigner.shared.providerHeaders() {
+            req.setValue(hv, forHTTPHeaderField: hk)
         }
 
         let transport = QipaoPassportHTTPTransport(initialCookieHeader: session.cookieHeader)
@@ -712,6 +718,9 @@ final class QipaoPassportHTTPTransport: NSObject, URLSessionTaskDelegate, @unche
         if !currentCookies.isEmpty {
             next.setValue(currentCookies, forHTTPHeaderField: "Cookie")
         }
+        for (hk, hv) in QipaoTicketGuardSigner.shared.providerHeaders() {
+            next.setValue(hv, forHTTPHeaderField: hk)
+        }
         completionHandler(next)
     }
 
@@ -724,6 +733,14 @@ final class QipaoPassportHTTPTransport: NSObject, URLSessionTaskDelegate, @unche
             }
         }
         let parsed = HTTPCookie.cookies(withResponseHeaderFields: headers, for: fallbackURL)
+        var detectedSID = ""
+        for cookie in parsed where cookie.name == "sessionid" || cookie.name == "sessionid_ss" {
+            if !cookie.value.isEmpty && cookie.value != "deleted" {
+                detectedSID = cookie.value
+                break
+            }
+        }
+        QipaoTicketGuardSigner.shared.absorbResponse(response, activeSessionID: detectedSID)
         guard !parsed.isEmpty else { return }
         let pairs = parsed.compactMap { cookie -> String? in
             if cookie.value.isEmpty || cookie.value == "deleted" { return nil }

@@ -101,8 +101,6 @@ public final class QipaoHTTPClient: Sendable {
         var headers: [String: String] = [
             "User-Agent": QipaoConstants.userAgent,
             "Accept": "application/json, text/plain, */*",
-            "Origin": "https://api.qishui.com",
-            "Referer": "https://api.qishui.com/",
             "x-luna-background-type": "foreground",
             "x-luna-is-background-req": "0",
             "x-luna-is-local-user": cookieJar.hasAuthenticatedSession ? "1" : "0"
@@ -124,6 +122,12 @@ public final class QipaoHTTPClient: Sendable {
             deviceID: identity.deviceID
         )
 
+        let activeSID = cookieJar.allCookies["sessionid"] ?? cookieJar.allCookies["sessionid_ss"] ?? ""
+        let ticketGuardHeaders = QipaoTicketGuardSigner.shared.consumerHeaders(
+            forPath: components.path,
+            sessionID: activeSID
+        )
+
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = jsonBody
@@ -133,6 +137,9 @@ public final class QipaoHTTPClient: Sendable {
         for (k, v) in signatureHeaders {
             request.setValue(v, forHTTPHeaderField: k)
         }
+        for (k, v) in ticketGuardHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
 
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -140,6 +147,8 @@ public final class QipaoHTTPClient: Sendable {
         }
 
         cookieJar.absorbResponse(http)
+        let latestSID = cookieJar.allCookies["sessionid"] ?? cookieJar.allCookies["sessionid_ss"] ?? activeSID
+        QipaoTicketGuardSigner.shared.absorbResponse(http, activeSessionID: latestSID)
 
         if let verify = http.value(forHTTPHeaderField: "bdturing-verify"), !verify.isEmpty {
             throw QipaoAPIError.verificationRequired(verify)
