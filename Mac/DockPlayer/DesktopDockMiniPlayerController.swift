@@ -21,6 +21,10 @@ final class DesktopDockMiniPlayerController {
     @ObservationIgnored private weak var appModel: DesktopAppModel?
     @ObservationIgnored private var trackingTask: Task<Void, Never>?
     @ObservationIgnored private var environmentObservers: [NSObjectProtocol] = []
+    /// Transparent optical bleed margin around the pill inside `DockEmbeddedPanel` so hover `scaleEffect`
+    /// and drop shadows never clip against the `NSPanel` backing buffer at the left/right ends.
+    fileprivate static let panelBleedInset: CGFloat = 10.0
+
     @ObservationIgnored private var lastAppliedFrame: NSRect = .zero
     @ObservationIgnored private var lastAppliedVisibility = false
     @ObservationIgnored private var lastObservedOrientation: String = DesktopDockSpacerManager.currentDockOrientation
@@ -288,8 +292,9 @@ final class DesktopDockMiniPlayerController {
         ) ?? NSRect(x: 400, y: 13, width: 76, height: 38)
 
         let dockWindowLevel = Int(CGWindowLevelForKey(.dockWindow))
+        let expandedInitialRect = initialRect.insetBy(dx: -Self.panelBleedInset, dy: -Self.panelBleedInset)
         let created = DockEmbeddedPanel(
-            contentRect: initialRect,
+            contentRect: expandedInitialRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -329,11 +334,22 @@ final class DesktopDockMiniPlayerController {
 
     private func refreshHostingRootView(targetSize: CGSize? = nil) {
         guard let panel, let model = appModel else { return }
-        let size = targetSize ?? (lastAppliedFrame.size.width > 0 ? lastAppliedFrame.size : panel.frame.size)
+        let pillSize = targetSize ?? (
+            lastAppliedFrame.size.width > 0
+                ? lastAppliedFrame.size
+                : CGSize(
+                    width: max(40, panel.frame.width - Self.panelBleedInset * 2),
+                    height: max(24, panel.frame.height - Self.panelBleedInset * 2)
+                )
+        )
+        let hostSize = CGSize(
+            width: pillSize.width + Self.panelBleedInset * 2,
+            height: pillSize.height + Self.panelBleedInset * 2
+        )
 
         let root = AnyView(
             DesktopDockMiniPlayerView(
-                pillSize: size,
+                pillSize: pillSize,
                 onOpenMainWindow: { [weak self] in
                     self?.presentMainWindow()
                 },
@@ -341,6 +357,7 @@ final class DesktopDockMiniPlayerController {
                     model?.dockPlayerPrefs.isEnabled = false
                 }
             )
+            .frame(width: hostSize.width, height: hostSize.height)
             .environment(\.locale, AppLocalization.shared.language.locale)
             .environment(model)
             .environmentObject(model.session)
@@ -353,10 +370,13 @@ final class DesktopDockMiniPlayerController {
 
         if let hostingView {
             hostingView.rootView = root
+            if hostingView.frame.size != hostSize {
+                hostingView.frame = NSRect(origin: .zero, size: hostSize)
+            }
         } else {
             let hv = FirstMouseHostingView(rootView: root)
             hv.sizingOptions = []
-            hv.frame = NSRect(origin: .zero, size: size)
+            hv.frame = NSRect(origin: .zero, size: hostSize)
             panel.contentView = hv
             self.hostingView = hv
         }
@@ -486,7 +506,11 @@ final class DesktopDockMiniPlayerController {
             refreshHostingRootView(targetSize: geometry.appKitRect.size)
         }
         if sizeChanged || originChanged {
-            panel.setFrame(geometry.appKitRect, display: true)
+            let expandedRect = geometry.appKitRect.insetBy(
+                dx: -Self.panelBleedInset,
+                dy: -Self.panelBleedInset
+            )
+            panel.setFrame(expandedRect, display: true)
             lastAppliedFrame = geometry.appKitRect
         }
         if !lastAppliedVisibility {
@@ -774,5 +798,13 @@ private final class DockEmbeddedPanel: NSPanel {
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let inset = max(0, DesktopDockMiniPlayerController.panelBleedInset - 2.0)
+        guard bounds.insetBy(dx: inset, dy: inset).contains(point) else {
+            return nil
+        }
+        return super.hitTest(point)
     }
 }
