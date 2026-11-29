@@ -12,18 +12,22 @@ inline int Popcount32(uint32_t x) {
     return __builtin_popcount(x);
 }
 
-const int8_t* Base64DecodeTable() {
-    static int8_t table[256];
-    static bool initialized = false;
-    if (!initialized) {
-        std::memset(table, -1, sizeof(table));
+struct Base64Table {
+    int8_t values[256];
+    Base64Table() {
+        std::memset(values, -1, sizeof(values));
         const char* alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         for (int i = 0; i < 64; ++i) {
-            table[static_cast<uint8_t>(alphabet[i])] = static_cast<int8_t>(i);
+            values[static_cast<uint8_t>(alphabet[i])] = static_cast<int8_t>(i);
         }
-        initialized = true;
     }
-    return table;
+};
+
+// 使用 C++11 线程安全的局部静态初始化（magic static）。
+// 旧实现以非原子 `bool initialized` 标记懒加载，音频解析与视频流加载器并发解码 spade 时存在数据竞争（UB）。
+const int8_t* Base64DecodeTable() {
+    static const Base64Table table;
+    return table.values;
 }
 
 } // namespace
