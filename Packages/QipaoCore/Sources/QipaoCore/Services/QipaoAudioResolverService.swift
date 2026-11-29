@@ -1,6 +1,78 @@
 import QipaoLyrics
 import Foundation
 
+/// Thread-safe in-memory registry for inline feed `player_infos` (e.g. long `listen_video` compilations)
+/// and Qishui Cloud AI Song Creations (`preview_url` + `player_infos` + plain `[verse]/[chorus]` lyrics).
+public final class QipaoDirectStreamRegistry: @unchecked Sendable {
+    public struct Entry: Sendable {
+        public let previewURL: URL?
+        public let playerInfos: [QipaoTrackPlayerPayload]
+        public let directVideoEntries: [QipaoVideoStreamEntry]
+        public let plainLyrics: String?
+        public let isVideo: Bool
+        public let trackMetadata: QipaoTrack?
+    }
+
+    public static let shared = QipaoDirectStreamRegistry()
+    private let lock = NSLock()
+    private var storage: [String: Entry] = [:]
+
+    public func register(
+        trackID: String,
+        previewURL: URL?,
+        playerInfos: [QipaoTrackPlayerPayload],
+        directVideoEntries: [QipaoVideoStreamEntry] = [],
+        plainLyrics: String?,
+        isVideo: Bool,
+        trackMetadata: QipaoTrack?
+    ) {
+        guard !trackID.isEmpty else { return }
+        lock.lock()
+        storage[trackID] = Entry(
+            previewURL: previewURL,
+            playerInfos: playerInfos,
+            directVideoEntries: directVideoEntries,
+            plainLyrics: plainLyrics,
+            isVideo: isVideo,
+            trackMetadata: trackMetadata
+        )
+        lock.unlock()
+    }
+
+    public func entry(for trackID: String) -> Entry? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[trackID]
+    }
+
+    /// Converts structured plain-text AI lyrics (`[intro]\n[verse 1]\n...`) into evenly timed `LyricLine`s.
+    public static func makeTimedLyricLines(from rawText: String, totalDurationSeconds: Double) -> [LyricLine] {
+        let lines = rawText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { line in
+                guard !line.isEmpty else { return false }
+                // Skip pure section markers like `[intro]`, `[verse 1]`, `[chorus]`, `[outro]`
+                if line.hasPrefix("[") && line.hasSuffix("]") && line.count <= 20 {
+                    return false
+                }
+                return true
+            }
+        guard !lines.isEmpty else { return [] }
+        let usableDuration = max(24.0, totalDurationSeconds > 5 ? totalDurationSeconds - 6.0 : Double(lines.count) * 4.2)
+        let step = max(2.2, usableDuration / Double(lines.count))
+        let built = lines.enumerated().map { idx, text in
+            let start = 2.5 + Double(idx) * step
+            return LyricLine(
+                time: start,
+                duration: step,
+                text: text
+            )
+        }
+        return QipaoLyricRomanizer.enrich(built)
+    }
+}
+
 /// Resolved, ready-to-play decrypted local audio/video asset + parsed KRC/LRC lyrics for a Qipao track or video.
 public struct ResolvedQipaoPlayback: Sendable {
     public let trackID: String
@@ -91,6 +163,12 @@ public actor QipaoAudioResolverService {
 
     /// Fetches only lyrics + track metadata from `track_v2` when audio is already cached locally.
     public func fetchLyrics(trackID: String, mediaType: String = "track") async throws -> (lines: [LyricLine], isPureMusic: Bool) {
+        if let reg = QipaoDirectStreamRegistry.shared.entry(for: trackID),
+           let plain = reg.plainLyrics,
+           !plain.isEmpty {
+            let dur = Double(reg.trackMetadata?.durationSeconds ?? 150)
+            return (QipaoDirectStreamRegistry.makeTimedLyricLines(from: plain, totalDurationSeconds: dur), false)
+        }
         let normalized = Self.normalizeMediaType(mediaType)
         if normalized == "ugc_video" || normalized == "mv" {
             return ([], false)
@@ -153,6 +231,31 @@ public actor QipaoAudioResolverService {
     }
 
     private func fetchStreamBundle(trackID: String, mediaType: String) async throws -> StreamBundle {
+        let registered = QipaoDirectStreamRegistry.shared.entry(for: trackID)
+        let registeredLyrics: [LyricLine] = {
+            guard let plain = registered?.plainLyrics, !plain.isEmpty else { return [] }
+            let dur = Double(registered?.trackMetadata?.durationSeconds ?? 150)
+            return QipaoDirectStreamRegistry.makeTimedLyricLines(from: plain, totalDurationSeconds: dur)
+        }()
+
+        // Fast-path for AI Creations (`aicreate_*`) or inline `player_infos`
+        if trackID.hasPrefix("aicreate_"), let registered {
+            var aiEntries: [QipaoVideoStreamEntry] = []
+            for p in registered.playerInfos {
+                aiEntries.append(contentsOf: p.parsedVideoStreams())
+                if aiEntries.isEmpty, let infoURL = p.urlPlayerInfo, !infoURL.isEmpty {
+                    aiEntries.append(contentsOf: (try? await fetchEntriesFromURLPlayerInfo(infoURL)) ?? [])
+                }
+            }
+            return StreamBundle(
+                entries: aiEntries,
+                isVideo: false,
+                trackMetadata: registered.trackMetadata,
+                lyricLines: registeredLyrics,
+                isPureMusic: false
+            )
+        }
+
         if mediaType == "ugc_video" || mediaType == "mv" {
             if let videoBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: mediaType),
                !videoBundle.entries.isEmpty {
@@ -162,6 +265,24 @@ public actor QipaoAudioResolverService {
             if let altBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: altType),
                !altBundle.entries.isEmpty {
                 return altBundle
+            }
+            if let registered {
+                var inlineEntries: [QipaoVideoStreamEntry] = registered.directVideoEntries
+                for p in registered.playerInfos {
+                    inlineEntries.append(contentsOf: p.parsedVideoStreams())
+                    if inlineEntries.isEmpty, let infoURL = p.urlPlayerInfo, !infoURL.isEmpty {
+                        inlineEntries.append(contentsOf: (try? await fetchEntriesFromURLPlayerInfo(infoURL)) ?? [])
+                    }
+                }
+                if !inlineEntries.isEmpty {
+                    return StreamBundle(
+                        entries: inlineEntries,
+                        isVideo: true,
+                        trackMetadata: registered.trackMetadata,
+                        lyricLines: [],
+                        isPureMusic: false
+                    )
+                }
             }
         }
 
@@ -280,6 +401,9 @@ public actor QipaoAudioResolverService {
             selectedEntry = entries.max(by: { ($0.videoMeta?.bitrate ?? 0) < ($1.videoMeta?.bitrate ?? 0) }) ?? entries.first
             if let q = selectedEntry?.videoMeta?.quality, let parsedQ = QipaoAudioQuality(rawValue: q) {
                 selectedQuality = parsedQ
+            } else if bundle.isVideo {
+                let br = selectedEntry?.videoMeta?.bitrate ?? 0
+                selectedQuality = br >= 400_000 ? .highest : .higher
             }
         }
 
@@ -337,22 +461,35 @@ public actor QipaoAudioResolverService {
             }
 
             let rawBytes = try await downloadFromCandidateMirrors(entry.candidateURLs)
-            let decryptedBytes: Data
-            if let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty,
-               entry.encryptInfo?.encrypt != false {
-                guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
-                    throw QipaoAPIError.decryptionFailed("Unable to decode Spade stream key.")
+            let spadeA = (entry.encryptInfo?.encrypt != false) ? entry.encryptInfo?.spadeA : nil
+            try await Task.detached(priority: .utility) {
+                let decryptedBytes: Data
+                if let spadeB64 = spadeA, !spadeB64.isEmpty {
+                    guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
+                        throw QipaoAPIError.decryptionFailed("Unable to decode Spade stream key.")
+                    }
+                    do {
+                        decryptedBytes = try CencMp4Decryptor.decrypt(rawBytes, keyBytes: decodedKey.keyBytes)
+                    } catch {
+                        throw QipaoAPIError.decryptionFailed(String(describing: error))
+                    }
+                } else {
+                    decryptedBytes = rawBytes
+                }
+
+                let tmpFile = targetFile.deletingLastPathComponent()
+                    .appendingPathComponent(".\(targetFile.lastPathComponent).\(UUID().uuidString).tmp")
+                try decryptedBytes.write(to: tmpFile, options: [])
+                if FileManager.default.fileExists(atPath: targetFile.path) {
+                    try? FileManager.default.removeItem(at: targetFile)
                 }
                 do {
-                    decryptedBytes = try CencMp4Decryptor.decrypt(rawBytes, keyBytes: decodedKey.keyBytes)
+                    try FileManager.default.moveItem(at: tmpFile, to: targetFile)
                 } catch {
-                    throw QipaoAPIError.decryptionFailed(String(describing: error))
+                    try? FileManager.default.removeItem(at: tmpFile)
+                    try decryptedBytes.write(to: targetFile, options: .atomic)
                 }
-            } else {
-                decryptedBytes = rawBytes
-            }
-
-            try decryptedBytes.write(to: targetFile, options: .atomic)
+            }.value
             return ResolvedQipaoPlayback(
                 trackID: trackID,
                 localFileURL: targetFile,
@@ -365,6 +502,34 @@ public actor QipaoAudioResolverService {
                 lyricLines: bundle.lyricLines,
                 isPureMusic: bundle.isPureMusic
             )
+        }
+
+        // Direct preview_url fallback for Qishui Cloud AI Song Creations (`studio_api/pipe/audio`)
+        if let registered = QipaoDirectStreamRegistry.shared.entry(for: trackID),
+           let previewURL = registered.previewURL {
+            var req = URLRequest(url: previewURL)
+            req.setValue(QipaoConstants.userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://music.douyin.com/", forHTTPHeaderField: "Referer")
+            let cookieVal = client.cookieJar.cookieHeaderValue
+            if !cookieVal.isEmpty {
+                req.setValue(cookieVal, forHTTPHeaderField: "Cookie")
+            }
+            let (bytes, resp) = try await downloadSession.data(for: req)
+            if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode), bytes.count > 2048 {
+                try bytes.write(to: targetFile, options: .atomic)
+                return ResolvedQipaoPlayback(
+                    trackID: trackID,
+                    localFileURL: targetFile,
+                    isVideoStream: false,
+                    activeQuality: .highest,
+                    availableQualities: [.highest],
+                    bitrate: 256_000,
+                    codec: "aac",
+                    trackMetadata: bundle.trackMetadata ?? registered.trackMetadata,
+                    lyricLines: bundle.lyricLines,
+                    isPureMusic: false
+                )
+            }
         }
 
         // Public Douyin/Qipao share page fallback
