@@ -26,6 +26,108 @@ public struct QipaoPendingCommentImage: Sendable, Identifiable {
     }
 }
 
+/// Thread-safe persistence layer keeping comment digg (`点赞评论`) state & newly created comments consistent
+/// across `GET /luna/pc/comments` edge caches (which omit `user_digged` on `LunaPC`).
+public final class QipaoCommentDiggStore: @unchecked Sendable {
+    public static let shared = QipaoCommentDiggStore()
+
+    private static let diggDefaultsKey = "qipao.diggedCommentBaselines.v1"
+    private let lock = NSLock()
+    /// Maps `commentID -> baselineServerCountBeforeDigg`.
+    private var diggedBaselines: [String: Int]
+    /// Maps `"\(groupType):\(trackID)" -> [QipaoComment]` for newly created top-level comments in this session.
+    private var recentCreatedByTarget: [String: [QipaoComment]] = [:]
+
+    private init() {
+        if let raw = UserDefaults.standard.dictionary(forKey: Self.diggDefaultsKey) as? [String: Int] {
+            self.diggedBaselines = raw
+        } else {
+            self.diggedBaselines = [:]
+        }
+    }
+
+    public func isDigged(commentID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return diggedBaselines[commentID] != nil
+    }
+
+    public func setDigged(commentID: String, digged: Bool, currentCount: Int) {
+        guard !commentID.isEmpty else { return }
+        lock.lock()
+        if digged {
+            if diggedBaselines[commentID] == nil {
+                diggedBaselines[commentID] = max(0, currentCount)
+            }
+            if diggedBaselines.count > 2_000, let dropKey = diggedBaselines.keys.first {
+                diggedBaselines.removeValue(forKey: dropKey)
+            }
+        } else {
+            diggedBaselines.removeValue(forKey: commentID)
+        }
+        let snapshot = diggedBaselines
+        lock.unlock()
+        UserDefaults.standard.set(snapshot, forKey: Self.diggDefaultsKey)
+    }
+
+    public func recordCreated(_ comment: QipaoComment, trackID: String, groupType: Int) {
+        let key = "\(groupType):\(trackID)"
+        lock.lock()
+        var list = recentCreatedByTarget[key] ?? []
+        list.removeAll { $0.id == comment.id }
+        list.insert(comment, at: 0)
+        recentCreatedByTarget[key] = Array(list.prefix(30))
+        lock.unlock()
+    }
+
+    public func removeDeleted(commentID: String) {
+        lock.lock()
+        diggedBaselines.removeValue(forKey: commentID)
+        for key in recentCreatedByTarget.keys {
+            recentCreatedByTarget[key]?.removeAll { $0.id == commentID }
+        }
+        let snapshot = diggedBaselines
+        lock.unlock()
+        UserDefaults.standard.set(snapshot, forKey: Self.diggDefaultsKey)
+    }
+
+    public func hydrate(_ comments: [QipaoComment], trackID: String? = nil, groupType: Int? = nil, includeRecentCreated: Bool = false) -> [QipaoComment] {
+        lock.lock()
+        let baselines = diggedBaselines
+        let createdList: [QipaoComment] = {
+            guard includeRecentCreated, let trackID, let groupType else { return [] }
+            return recentCreatedByTarget["\(groupType):\(trackID)"] ?? []
+        }()
+        lock.unlock()
+
+        func apply(_ c: QipaoComment) -> QipaoComment {
+            var copy = c
+            if let base = baselines[copy.id] {
+                if !copy.isDigged {
+                    copy.isDigged = true
+                    if copy.countDigged <= base {
+                        copy.countDigged = base + 1
+                    }
+                }
+            }
+            if let replies = copy.replyComments, !replies.isEmpty {
+                copy.replyComments = replies.map(apply)
+            }
+            return copy
+        }
+
+        var hydrated = comments.map(apply)
+        if !createdList.isEmpty {
+            let existingIDs = Set(hydrated.map(\.id))
+            let missingOwn = createdList.filter { !existingIDs.contains($0.id) }.map(apply)
+            if !missingOwn.isEmpty {
+                hydrated.insert(contentsOf: missingOwn, at: 0)
+            }
+        }
+        return hydrated
+    }
+}
+
 /// Official Qipao comment service (`ListComments`, `ListReplies`, `CommentAction`, `CreateComment`, `DeleteComment`)
 /// matching `/Users/wica/Qipao/packages/renderers/main/src/main.ts` (`CommentModel`, lines 27702–27920).
 public final class QipaoCommentService: Sendable {
@@ -64,7 +166,20 @@ public final class QipaoCommentService: Sendable {
         if sortType > 0 {
             query["sort_type"] = String(sortType)
         }
-        return try await client.get("/luna/pc/comments", query: query)
+        var resp: QipaoCommentsResponse = try await client.get("/luna/pc/comments", query: query)
+        let hydrated = QipaoCommentDiggStore.shared.hydrate(
+            resp.comments ?? [],
+            trackID: trackID,
+            groupType: groupType,
+            includeRecentCreated: cursor.isEmpty || cursor == "0"
+        )
+        resp.comments = hydrated
+        if let curCount = resp.count {
+            resp.count = max(curCount, hydrated.count)
+        } else if !hydrated.isEmpty {
+            resp.count = hydrated.count
+        }
+        return resp
     }
 
     /// `GET /luna/pc/comments/{comment_id}/replies` — fetches level-2 replies for a top-level comment.
@@ -75,7 +190,7 @@ public final class QipaoCommentService: Sendable {
         cursor: String = "",
         count: Int = 20
     ) async throws -> QipaoRepliesResponse {
-        try await client.get(
+        var resp: QipaoRepliesResponse = try await client.get(
             "/luna/pc/comments/\(commentID)/replies",
             query: [
                 "group_id": trackID,
@@ -85,25 +200,55 @@ public final class QipaoCommentService: Sendable {
                 "image_strategy": "2"
             ]
         )
+        if let replies = resp.replyInfos {
+            resp.replyInfos = QipaoCommentDiggStore.shared.hydrate(replies)
+        }
+        return resp
     }
 
-    /// `POST /luna/pc/comments/action` — likes (`type=1`) or unlikes (`type=3`) a comment or reply (`scene_name="comment_detail"`).
+    /// `POST /luna/pc/comments/action` — likes (`type=1`) or unlikes (`type=3`) a comment or reply (`scene_name="comment_detail"`),
+    /// matching `CommentActionRequestToRequestData` (`comment_id`, `reply_id`, `group_id`, `type`, `scene_name`) and signed via `QipaoTicketGuardSigner`.
     public func setCommentDigged(
         trackID: String,
+        groupType: Int = 0,
         commentID: String,
         replyID: String? = nil,
+        serviceID: String? = nil,
+        currentCount: Int = 0,
         digged: Bool
     ) async throws {
+        let targetDiggID = (replyID?.isEmpty == false) ? replyID! : commentID
         var body: [String: Any] = [
-            "group_id": trackID,
             "comment_id": commentID,
+            "reply_id": replyID ?? "",
+            "group_id": trackID,
             "type": digged ? 1 : 3,
             "scene_name": "comment_detail"
         ]
-        if let replyID, !replyID.isEmpty {
-            body["reply_id"] = replyID
+        if groupType != 0 {
+            body["group_type"] = groupType
+        }
+        if let serviceID, !serviceID.isEmpty, serviceID != "luna" {
+            body["service_id"] = serviceID
         }
         _ = try await client.postDictionary("/luna/pc/comments/action", body: body) as QipaoEmptyResponse
+        QipaoCommentDiggStore.shared.setDigged(
+            commentID: targetDiggID,
+            digged: digged,
+            currentCount: currentCount
+        )
+    }
+
+    /// `POST /luna/pc/count/shared` (`ShareCount`) — increments cloud share counter on Qishui Mobile & PC.
+    public func reportShareCount(itemID: String, itemType: String) async {
+        guard !itemID.isEmpty else { return }
+        _ = try? await client.postDictionary(
+            "/luna/pc/count/shared",
+            body: [
+                "item_id": itemID,
+                "item_type": itemType
+            ]
+        ) as QipaoEmptyResponse
     }
 
     /// Quick lightweight query returning total comment count for a media item (`count=1`).
@@ -198,17 +343,21 @@ public final class QipaoCommentService: Sendable {
             if (full.imageList?.isEmpty ?? true), !optimisticImages.isEmpty {
                 full.imageList = optimisticImages
             }
+            if replyToCommentID == nil || replyToCommentID?.isEmpty == true {
+                QipaoCommentDiggStore.shared.recordCreated(full, trackID: trackID, groupType: groupType)
+            }
             return full
         }
         guard let newID = resp.createdCommentID, !newID.isEmpty else {
             return nil
         }
-        return QipaoComment(
+        let built = QipaoComment(
             id: newID,
             content: effectiveText,
             countDigged: 0,
             countReply: 0,
             isDigged: false,
+            serviceID: groupType == 1 ? "aweme" : "luna",
             timeCreated: Int64(Date().timeIntervalSince1970),
             canDelete: true,
             user: author,
@@ -216,6 +365,10 @@ public final class QipaoCommentService: Sendable {
             imageList: optimisticImages.isEmpty ? nil : optimisticImages,
             replyTo: replyToReply
         )
+        if replyToCommentID == nil || replyToCommentID?.isEmpty == true {
+            QipaoCommentDiggStore.shared.recordCreated(built, trackID: trackID, groupType: groupType)
+        }
+        return built
     }
 
     /// `POST /luna/pc/report` — reports an inappropriate or spam comment (`report_type = 2`).
@@ -445,5 +598,6 @@ public final class QipaoCommentService: Sendable {
             body["reply_id"] = replyID
         }
         _ = try await client.postDictionary("/luna/pc/comments/delete", body: body) as QipaoEmptyResponse
+        QipaoCommentDiggStore.shared.removeDeleted(commentID: (replyID?.isEmpty == false) ? replyID! : commentID)
     }
 }
