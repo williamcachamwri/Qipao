@@ -135,6 +135,7 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
     public var countDigged: Int
     public var countReply: Int
     public var isDigged: Bool
+    public var serviceID: String?
     public var timeCreated: Int64?
     public var ipLabel: String?
     public var canDelete: Bool
@@ -178,6 +179,10 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         case countDigged = "count_digged"
         case countReply = "count_reply"
         case isDigged = "user_digged"
+        case digged
+        case isDiggedAlt = "is_digged"
+        case liked
+        case serviceID = "service_id"
         case timeCreated = "time_created"
         case ipLabel = "ip_label"
         case canDelete = "can_delete"
@@ -195,6 +200,7 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         countDigged: Int = 0,
         countReply: Int = 0,
         isDigged: Bool = false,
+        serviceID: String? = nil,
         timeCreated: Int64? = nil,
         ipLabel: String? = nil,
         canDelete: Bool = false,
@@ -210,6 +216,7 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         self.countDigged = countDigged
         self.countReply = countReply
         self.isDigged = isDigged
+        self.serviceID = serviceID
         self.timeCreated = timeCreated
         self.ipLabel = ipLabel
         self.canDelete = canDelete
@@ -227,7 +234,12 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         self.content = (try? c.decode(String.self, forKey: .content)) ?? ""
         self.countDigged = QipaoFlexibleDecode.int(from: c, forKey: .countDigged) ?? 0
         self.countReply = QipaoFlexibleDecode.int(from: c, forKey: .countReply) ?? 0
-        self.isDigged = QipaoFlexibleDecode.bool(from: c, forKey: .isDigged) ?? false
+        self.isDigged = QipaoFlexibleDecode.bool(from: c, forKey: .isDigged)
+            ?? QipaoFlexibleDecode.bool(from: c, forKey: .digged)
+            ?? QipaoFlexibleDecode.bool(from: c, forKey: .isDiggedAlt)
+            ?? QipaoFlexibleDecode.bool(from: c, forKey: .liked)
+            ?? false
+        self.serviceID = try? c.decodeIfPresent(String.self, forKey: .serviceID)
         self.timeCreated = QipaoFlexibleDecode.int64(from: c, forKey: .timeCreated)
         self.ipLabel = try? c.decodeIfPresent(String.self, forKey: .ipLabel)
         self.canDelete = QipaoFlexibleDecode.bool(from: c, forKey: .canDelete) ?? false
@@ -237,6 +249,25 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         self.imageList = try? c.decodeIfPresent([QipaoCommentImage].self, forKey: .imageList)
         self.replyComments = try? c.decodeIfPresent([QipaoComment].self, forKey: .replyComments)
         self.replyToBox = try? c.decodeIfPresent(QipaoCommentBox.self, forKey: .replyToBox)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(content, forKey: .content)
+        try c.encode(countDigged, forKey: .countDigged)
+        try c.encode(countReply, forKey: .countReply)
+        try c.encode(isDigged, forKey: .isDigged)
+        try c.encodeIfPresent(serviceID, forKey: .serviceID)
+        try c.encodeIfPresent(timeCreated, forKey: .timeCreated)
+        try c.encodeIfPresent(ipLabel, forKey: .ipLabel)
+        try c.encode(canDelete, forKey: .canDelete)
+        try c.encodeIfPresent(user, forKey: .user)
+        try c.encodeIfPresent(userArtistInfo, forKey: .userArtistInfo)
+        try c.encodeIfPresent(textExtra, forKey: .textExtra)
+        try c.encodeIfPresent(imageList, forKey: .imageList)
+        try c.encodeIfPresent(replyComments, forKey: .replyComments)
+        try c.encodeIfPresent(replyToBox, forKey: .replyToBox)
     }
 }
 
