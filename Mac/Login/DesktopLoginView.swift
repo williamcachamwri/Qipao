@@ -374,7 +374,10 @@ private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: DesktopMainWindowProbe, context: Context) {
-        context.coordinator.attach(to: nsView.window)
+        if !context.coordinator.hasInstalledWindow,
+           let liveWindow = DesktopWindowLifetime.liveWindow(nsView.window) {
+            context.coordinator.attach(to: liveWindow)
+        }
     }
 
     static func dismantleNSView(_ nsView: DesktopMainWindowProbe, coordinator: Coordinator) {
@@ -385,11 +388,26 @@ private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private weak var installedWindow: NSWindow?
+        var hasInstalledWindow: Bool { installedWindow != nil }
+        private var windowCloseObserver: NSObjectProtocol?
         private var savedWorkspaceSize: NSSize?
 
         func attach(to window: NSWindow?) {
-            guard let window, installedWindow !== window else { return }
+            guard let window = DesktopWindowLifetime.liveWindow(window),
+                  installedWindow !== window else { return }
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
+            }
             installedWindow = window
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detachWithoutRestoring()
+                }
+            }
 
             if window.frame.width > 640 {
                 savedWorkspaceSize = window.contentRect(forFrameRect: window.frame).size
@@ -422,8 +440,23 @@ private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
             }
         }
 
+        private func detachWithoutRestoring() {
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
+            }
+            windowCloseObserver = nil
+            installedWindow = nil
+        }
+
         func restoreWorkspaceGeometry() {
-            guard let window = installedWindow else { return }
+            if let windowCloseObserver {
+                NotificationCenter.default.removeObserver(windowCloseObserver)
+            }
+            windowCloseObserver = nil
+            guard let window = DesktopWindowLifetime.liveWindow(installedWindow) else {
+                installedWindow = nil
+                return
+            }
             installedWindow = nil
 
             window.styleMask.insert(.resizable)

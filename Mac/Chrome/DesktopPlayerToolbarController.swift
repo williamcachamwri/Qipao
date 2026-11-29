@@ -2,42 +2,160 @@ import AppKit
 
 @MainActor
 final class DesktopPlayerToolbarController {
+    private static weak var activeController: DesktopPlayerToolbarController?
+
     private weak var window: NSWindow?
     private var transparentToolbarWindows: [ToolbarWindowAppearance] = []
+    private var transparentTitlebarViews: [TitlebarViewAppearance] = []
     private var windowUpdateObserver: NSObjectProtocol?
+    private var windowCloseObserver: NSObjectProtocol?
+    private var willEnterFSObserver: NSObjectProtocol?
+    private var didEnterFSObserver: NSObjectProtocol?
+    private var willExitFSObserver: NSObjectProtocol?
+    private var didExitFSObserver: NSObjectProtocol?
     private var isPlayerPresented = false
     private var isApplyingChange = false
+    private var isTransitioningFullScreen = false
+
+    /// Exits macOS Full Screen immediately on the active event loop tick.
+    /// Because `NSToolbar.isVisible` is never toggled off in Full Screen (full-screen toolbar chrome is hidden
+    /// purely via compositor `alphaValue = 0`), AppKit's Space transition starts in 0ms without stalling
+    /// `_NSToolbarFullScreenWindowManager` or orphaning `_NSFullScreenTransitionOverlayWindow`.
+    static func requestCleanExitFullScreen() {
+        activeController?.prepareForFullScreenExit()
+        let targetWin = activeController?.window
+            ?? NSApp.windows.first(where: { $0.parent == nil && $0.styleMask.contains(.fullScreen) })
+            ?? NSApp.mainWindow
+        guard let targetWin, targetWin.styleMask.contains(.fullScreen) else {
+            sweepOrphanedFullScreenOverlayWindows()
+            return
+        }
+        targetWin.toggleFullScreen(nil)
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            if !targetWin.styleMask.contains(.fullScreen) {
+                sweepOrphanedFullScreenOverlayWindows()
+            }
+        }
+    }
+
+    static func sweepOrphanedFullScreenOverlayWindows() {
+        let anyWindowStillFullScreen = NSApp.windows.contains {
+            $0.parent == nil && $0.styleMask.contains(.fullScreen)
+        }
+        guard !anyWindowStillFullScreen else { return }
+        for win in NSApp.windows {
+            let clsName = NSStringFromClass(type(of: win))
+            if clsName.contains("FullScreenTransitionOverlayWindow") {
+                win.ignoresMouseEvents = true
+                win.alphaValue = 0
+                win.orderOut(nil)
+            }
+        }
+    }
 
     func update(isPlayerPresented: Bool) {
         self.isPlayerPresented = isPlayerPresented
         synchronize()
+        if isPlayerPresented, window?.styleMask.contains(.fullScreen) == true {
+            scheduleDeferredFullScreenSync()
+        }
     }
 
     func attach(to window: NSWindow?) {
-        guard self.window !== window else {
+        let validWindow = DesktopWindowLifetime.liveWindow(window)
+        guard self.window !== validWindow else {
             synchronize()
             return
         }
         detach()
-        self.window = window
-        guard window != nil else { return }
+        guard let validWindow else { return }
+        self.window = validWindow
+        Self.activeController = self
+
+        windowCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: validWindow,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.detach()
+            }
+        }
+        willEnterFSObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willEnterFullScreenNotification,
+            object: validWindow,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isTransitioningFullScreen = true
+                if self.isPlayerPresented, let win = self.window {
+                    self.makeFullScreenToolbarChromeTransparent(in: win)
+                }
+            }
+        }
+        didEnterFSObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didEnterFullScreenNotification,
+            object: validWindow,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isTransitioningFullScreen = false
+                self.synchronize()
+                self.scheduleDeferredFullScreenSync()
+            }
+        }
+        willExitFSObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willExitFullScreenNotification,
+            object: validWindow,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.prepareForFullScreenExit()
+            }
+        }
+        didExitFSObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didExitFullScreenNotification,
+            object: validWindow,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isTransitioningFullScreen = false
+                self.restoreToolbarWindows()
+                if let win = self.window {
+                    if win.toolbar?.isVisible == false {
+                        win.toolbar?.isVisible = true
+                    }
+                    win.makeKeyAndOrderFront(nil)
+                }
+                Self.sweepOrphanedFullScreenOverlayWindows()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    Self.sweepOrphanedFullScreenOverlayWindows()
+                }
+            }
+        }
         windowUpdateObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didUpdateNotification,
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            // The one line changed from the reference's file, and only because this target compiles
-            // Swift 6 with complete concurrency while the reference is Swift 5: handing a `Notification`
-            // across an isolation region is refused. The block is already queued on the main queue, so
-            // nothing here is ever touched off-thread — `nonisolated(unsafe)` states that fact instead
-            // of restructuring the check into a different behaviour. Filtering to `object: window`
-            // would look cleaner and would break this: in full screen the titlebar is a *child* window,
-            // and its updates are exactly what has to re-apply the transparency.
             nonisolated(unsafe) let carried = notification
             MainActor.assumeIsolated {
-                guard let self, let window = self.window,
-                      let updatedWindow = carried.object as? NSWindow,
-                      updatedWindow === window || updatedWindow.parent === window else {
+                guard let self,
+                      !self.isTransitioningFullScreen,
+                      let window = self.window,
+                      let updatedWindow = carried.object as? NSWindow else {
+                    return
+                }
+                let cls = NSStringFromClass(type(of: updatedWindow))
+                guard updatedWindow === window
+                        || updatedWindow.parent === window
+                        || cls.contains("ToolbarFullScreenWindow") else {
                     return
                 }
                 self.synchronize()
@@ -47,71 +165,139 @@ final class DesktopPlayerToolbarController {
     }
 
     func detach() {
-        if let windowUpdateObserver {
-            NotificationCenter.default.removeObserver(windowUpdateObserver)
+        for obs in [windowCloseObserver, willEnterFSObserver, didEnterFSObserver, willExitFSObserver, didExitFSObserver, windowUpdateObserver] {
+            if let obs { NotificationCenter.default.removeObserver(obs) }
         }
+        windowCloseObserver = nil
+        willEnterFSObserver = nil
+        didEnterFSObserver = nil
+        willExitFSObserver = nil
+        didExitFSObserver = nil
         windowUpdateObserver = nil
+        isTransitioningFullScreen = false
         restoreToolbarWindows()
+        if Self.activeController === self {
+            Self.activeController = nil
+        }
         window = nil
     }
 
+    private func scheduleDeferredFullScreenSync() {
+        Task { @MainActor [weak self] in
+            for delayMs in [60, 180] {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+                guard let self, !self.isTransitioningFullScreen else { return }
+                self.synchronize()
+            }
+        }
+    }
+
+    private func prepareForFullScreenExit() {
+        isTransitioningFullScreen = true
+        // Restore NSThemeFrame titlebar subviews immediately so the windowed titlebar renders cleanly during
+        // the shrink animation, while keeping NSToolbarFullScreenWindow hidden until `didExitFullScreen`.
+        restoreTitlebarViews()
+    }
+
     private func synchronize() {
-        guard let window, !isApplyingChange else { return }
+        guard let window, !isApplyingChange, !isTransitioningFullScreen else { return }
         isApplyingChange = true
         defer { isApplyingChange = false }
 
         let fullScreen = window.styleMask.contains(.fullScreen)
-        // Re-applied on every window update, not only when the player toggles:
-        // entering or leaving full screen moves this lever while `isPlayerPresented`
-        // stays put, and a stale value is a black band over the player in full
-        // screen or flat paint over the traffic lights after exiting it.
-        let hidesToolbar = isPlayerPresented && fullScreen
-        if window.toolbar?.isVisible == hidesToolbar {
-            window.toolbar?.isVisible = !hidesToolbar
+        if !fullScreen, window.toolbar?.isVisible == false {
+            window.toolbar?.isVisible = true
         }
 
         if isPlayerPresented, fullScreen {
-            makeToolbarWindowsTransparent(in: window)
+            makeFullScreenToolbarChromeTransparent(in: window)
         } else {
             restoreToolbarWindows()
         }
     }
 
-    private func makeToolbarWindowsTransparent(in window: NSWindow) {
-        // The native full-screen titlebar is a full-width, borderless child
-        // at the screen's top edge. Its internal background can still draw
-        // over a transparent window background. Keep its content transparent
-        // while AppKit animates the child window's own opacity on hover.
-        let topInset = NSStatusBar.system.thickness
-        for child in window.childWindows ?? [] {
-            let frame = child.frame
-            guard child.styleMask.isEmpty,
-                  abs(frame.minX - window.frame.minX) < 1,
-                  abs(frame.width - window.frame.width) < 1,
-                  frame.height <= topInset * 3,
-                  abs(frame.maxY - window.frame.maxY) <= topInset * 2,
-                  let contentView = child.contentView else {
+    private func makeFullScreenToolbarChromeTransparent(in window: NSWindow) {
+        let winFrame = window.frame
+        let maxBarHeight = max(NSStatusBar.system.thickness * 5, 120)
+
+        // 1. Hide `NSToolbarFullScreenWindow` and any split-column top titlebar/toolbar child windows
+        //    (including detail-column toolbar windows starting at `minX ≈ sidebarWidth`, e.g. `x = 148..1680`).
+        var candidates: [NSWindow] = window.childWindows ?? []
+        for appWin in NSApp.windows where !candidates.contains(where: { $0 === appWin }) {
+            let cls = NSStringFromClass(type(of: appWin))
+            if cls.contains("ToolbarFullScreenWindow") {
+                candidates.append(appWin)
+            }
+        }
+
+        for candidate in candidates {
+            guard candidate !== window,
+                  DesktopWindowLifetime.liveWindow(candidate) != nil else {
                 continue
             }
-            if !transparentToolbarWindows.contains(where: { $0.window === child }) {
+            let cls = NSStringFromClass(type(of: candidate))
+            if cls.contains("StatusBar") || cls.contains("DockEmbeddedPanel") || cls.contains("Popover") {
+                continue
+            }
+
+            let frame = candidate.frame
+            let isToolbarFSWindow = cls.contains("ToolbarFullScreenWindow")
+            let isTopBarChild = (candidate.parent === window)
+                && frame.height <= maxBarHeight
+                && frame.width >= 120
+                && abs(frame.maxY - winFrame.maxY) <= maxBarHeight
+
+            guard isToolbarFSWindow || isTopBarChild else { continue }
+
+            if !transparentToolbarWindows.contains(where: { $0.window === candidate }) {
                 transparentToolbarWindows.append(ToolbarWindowAppearance(
-                    window: child,
-                    contentView: contentView,
-                    contentAlphaValue: contentView.alphaValue,
-                    ignoresMouseEvents: child.ignoresMouseEvents
+                    window: candidate,
+                    windowAlphaValue: candidate.alphaValue,
+                    contentView: candidate.contentView,
+                    contentAlphaValue: candidate.contentView?.alphaValue ?? 1.0,
+                    ignoresMouseEvents: candidate.ignoresMouseEvents
                 ))
             }
-            if contentView.alphaValue != 0 {
-                contentView.alphaValue = 0
+            if candidate.alphaValue != 0 {
+                candidate.alphaValue = 0
             }
-            if !child.ignoresMouseEvents {
-                child.ignoresMouseEvents = true
+            if let cv = candidate.contentView, cv.alphaValue != 0 {
+                cv.alphaValue = 0
+            }
+            if !candidate.ignoresMouseEvents {
+                candidate.ignoresMouseEvents = true
+            }
+        }
+
+        // 2. Also hide any in-window `NSTitlebarContainerView` inside `NSThemeFrame` while in Full Screen Now Playing
+        if let themeFrame = window.contentView?.superview {
+            for subview in themeFrame.subviews where subview !== window.contentView {
+                let subCls = NSStringFromClass(type(of: subview))
+                guard subCls.contains("Titlebar") || subCls.contains("Toolbar") else { continue }
+                if !transparentTitlebarViews.contains(where: { $0.view === subview }) {
+                    transparentTitlebarViews.append(TitlebarViewAppearance(
+                        view: subview,
+                        alphaValue: subview.alphaValue
+                    ))
+                }
+                if subview.alphaValue != 0 {
+                    subview.alphaValue = 0
+                }
             }
         }
     }
 
+    private func restoreTitlebarViews() {
+        for item in transparentTitlebarViews {
+            item.view?.alphaValue = item.alphaValue
+        }
+        transparentTitlebarViews.removeAll()
+    }
+
     private func restoreToolbarWindows() {
+        restoreTitlebarViews()
         for appearance in transparentToolbarWindows {
+            appearance.window?.alphaValue = appearance.windowAlphaValue
             appearance.contentView?.alphaValue = appearance.contentAlphaValue
             appearance.window?.ignoresMouseEvents = appearance.ignoresMouseEvents
         }
@@ -120,8 +306,14 @@ final class DesktopPlayerToolbarController {
 
     private struct ToolbarWindowAppearance {
         weak var window: NSWindow?
+        let windowAlphaValue: CGFloat
         weak var contentView: NSView?
         let contentAlphaValue: CGFloat
         let ignoresMouseEvents: Bool
+    }
+
+    private struct TitlebarViewAppearance {
+        weak var view: NSView?
+        let alphaValue: CGFloat
     }
 }

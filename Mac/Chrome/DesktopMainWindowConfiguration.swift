@@ -1,6 +1,21 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+enum DesktopWindowLifetime {
+    /// Returns `candidate` only when it is actively registered in `NSApplication.shared.windows` and not mid-teardown.
+    /// Prevents `objc_initWeak` (`Cannot form weak reference to instance of class NSWindow`) when SwiftUI runs
+    /// `updateNSView` during `-[NSWindow dealloc]` (`FirstResponderObserver.observeValue` -> `NSHostingView.focusDidChange`).
+    static func liveWindow(_ candidate: NSWindow?) -> NSWindow? {
+        guard let candidate,
+              let app = NSApp,
+              app.windows.contains(where: { $0 === candidate }) else {
+            return nil
+        }
+        return candidate
+    }
+}
+
 enum DesktopMainWindowMetrics {
     /// Minimum window frame matching Screenshot 4 (`1085 × 651` pt) — window cannot shrink below this horizontally or vertically.
     static let minimumWindowWidth: CGFloat = 1_085
@@ -66,7 +81,10 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
             isPlayerSidePanelPresented: isPlayerSidePanelPresented,
             isPlayerPresented: isPlayerPresented
         )
-        context.coordinator.attach(to: nsView.window)
+        if !context.coordinator.hasInstalledWindow,
+           let liveWindow = DesktopWindowLifetime.liveWindow(nsView.window) {
+            context.coordinator.attach(to: liveWindow)
+        }
     }
 
     static func dismantleNSView(
@@ -80,6 +98,7 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private weak var installedWindow: NSWindow?
+        var hasInstalledWindow: Bool { installedWindow != nil }
         private var requestedPresentation = false
         private var appliedPresentation = false
         private var presentationFrameAdjustment: FrameAdjustment?
@@ -104,14 +123,16 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
         }
 
         func attach(to window: NSWindow?) {
-            guard installedWindow !== window else {
+            let validWindow = DesktopWindowLifetime.liveWindow(window)
+            guard installedWindow !== validWindow else {
                 applyPresentationChangeIfNeeded()
                 return
             }
 
             detach()
-            installedWindow = window
-            playerToolbar.attach(to: window)
+            guard let validWindow else { return }
+            installedWindow = validWindow
+            playerToolbar.attach(to: validWindow)
             observeFullScreenChanges()
             applyPresentationChangeIfNeeded()
             applyMinimumContentSize()
@@ -130,6 +151,17 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
 
         private func observeFullScreenChanges() {
             guard let window = installedWindow else { return }
+            let willExitToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.willExitFullScreenNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if self?.isFullScreen.wrappedValue == true {
+                        self?.isFullScreen.wrappedValue = false
+                    }
+                }
+            }
             let fsTokens = [
                 NSWindow.didEnterFullScreenNotification,
                 NSWindow.didExitFullScreenNotification,
@@ -153,7 +185,16 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                     self?.publishOcclusionState()
                 }
             }
-            fullScreenObservers = fsTokens + [occlusionToken]
+            let closeToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detach()
+                }
+            }
+            fullScreenObservers = [willExitToken] + fsTokens + [occlusionToken, closeToken]
             publishFullScreenState()
             publishOcclusionState()
         }
@@ -333,8 +374,15 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
 final class DesktopMainWindowProbe: NSView {
     var windowDidChange: ((NSWindow?) -> Void)?
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            windowDidChange?(nil)
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        windowDidChange?(window)
+        windowDidChange?(DesktopWindowLifetime.liveWindow(window))
     }
 }
