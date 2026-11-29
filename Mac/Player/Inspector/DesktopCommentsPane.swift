@@ -13,6 +13,16 @@ import UniformTypeIdentifiers
 /// - Inline Qipao native emoji rendering (`[比心]`, `[流泪]`, `[666]`, all 226 stickers) + `@mention` highlighting
 /// - Official Qipao `CommentVipBadge` (`VIP` & `SVIP`), `ThumbUpSolid`/`ThumbUpOutline` digg (`type=1` / `type=3`), quote replies (`回复 @xxx：`), comment images, and `DeleteComment`
 /// - Interactive native Qipao Emoji Picker popover (`所有表情`)
+struct DesktopCommentTarget: Equatable {
+    let entityID: String
+    let mediaType: String
+    var title: String?
+
+    var groupType: Int {
+        QipaoCommentService.groupType(forMediaType: mediaType)
+    }
+}
+
 struct DesktopCommentsPane: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -22,6 +32,8 @@ struct DesktopCommentsPane: View {
     @EnvironmentObject private var session: QipaoSession
 
     var presentation: DesktopQueuePresentation = .inspector
+    var customTarget: DesktopCommentTarget?
+    var onCommentCountChanged: ((Int) -> Void)?
 
     enum CommentSortMode: Int, CaseIterable, Identifiable {
         case hot = 0
@@ -61,8 +73,21 @@ struct DesktopCommentsPane: View {
 
     private static let maxCommentLength = 280
 
+    private var effectiveTarget: DesktopCommentTarget? {
+        if let customTarget, !customTarget.entityID.isEmpty {
+            return customTarget
+        }
+        guard let track = player.current else { return nil }
+        return DesktopCommentTarget(
+            entityID: track.uniqueId,
+            mediaType: track.qipaoMediaType,
+            title: track.displayTitle
+        )
+    }
+
     var body: some View {
         let _ = AppLocalization.shared.language
+        let activeTarget = effectiveTarget
         VStack(spacing: 0) {
             header
 
@@ -75,13 +100,13 @@ struct DesktopCommentsPane: View {
                 level1ListBody
             }
 
-            if let track = player.current, !track.uniqueId.hasPrefix("local:") {
-                composerBar(trackID: track.uniqueId)
+            if let activeTarget, !activeTarget.entityID.hasPrefix("local:") {
+                composerBar(trackID: activeTarget.entityID)
             }
         }
         .padding(.top, presentation == .inspector ? 44 : 8)
         .padding(.bottom, presentation == .nowPlaying ? 58 : 0)
-        .task(id: "\(player.current?.uniqueId ?? "")|\(sortMode.rawValue)") {
+        .task(id: "\(activeTarget?.entityID ?? "")|\(activeTarget?.mediaType ?? "")|\(sortMode.rawValue)") {
             await reloadForCurrentTrack()
         }
         .sheet(item: $reportingComment) { target in
@@ -1041,13 +1066,14 @@ struct DesktopCommentsPane: View {
         errorMessage = nil
         expandedCommentIDs = []
         closeReplyThread()
-        guard let track = player.current, !track.uniqueId.hasPrefix("local:") else { return }
-        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
+        guard let targetInfo = effectiveTarget, !targetInfo.entityID.hasPrefix("local:") else { return }
+        let entityID = targetInfo.entityID
+        let groupType = targetInfo.groupType
 
         isLoading = true
         do {
             let resp = try await catalog.commentService.listComments(
-                trackID: track.uniqueId,
+                trackID: entityID,
                 groupType: groupType,
                 count: 50,
                 sortType: sortMode.rawValue
@@ -1060,8 +1086,11 @@ struct DesktopCommentsPane: View {
             comments = fetched
             Self.prefetchCommentMedia(fetched)
             totalCount = resp.count ?? comments.count
-            catalog.updateCachedCommentCount(for: track.uniqueId, count: totalCount)
-            catalog.storeDanmakuComments(fetched, for: track.uniqueId)
+            onCommentCountChanged?(totalCount)
+            catalog.updateCachedCommentCount(for: entityID, count: totalCount)
+            if customTarget == nil {
+                catalog.storeDanmakuComments(fetched, for: entityID)
+            }
             cursor = resp.cursor ?? ""
             hasMore = resp.hasMore ?? false
             if let prompts = resp.prompts, let picked = prompts.randomElement(), !picked.isEmpty {
@@ -1073,7 +1102,7 @@ struct DesktopCommentsPane: View {
 
             // Stream-fetch up to 3 additional pages immediately in background so rich comment threads are ready without waiting
             var autoPages = 0
-            while hasMore, autoPages < 3, !Task.isCancelled, player.current?.uniqueId == track.uniqueId {
+            while hasMore, autoPages < 3, !Task.isCancelled, effectiveTarget?.entityID == entityID {
                 autoPages += 1
                 await loadMoreComments()
             }
@@ -1085,12 +1114,12 @@ struct DesktopCommentsPane: View {
     }
 
     private func loadMoreComments() async {
-        guard let track = player.current, !isLoading, hasMore else { return }
-        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
+        guard let targetInfo = effectiveTarget, !isLoading, hasMore else { return }
+        let groupType = targetInfo.groupType
         isLoading = true
         defer { isLoading = false }
         guard let resp = try? await catalog.commentService.listComments(
-            trackID: track.uniqueId,
+            trackID: targetInfo.entityID,
             groupType: groupType,
             cursor: cursor,
             count: 50,
@@ -1106,8 +1135,8 @@ struct DesktopCommentsPane: View {
     }
 
     private func openReplyThread(for parent: QipaoComment) async {
-        guard let track = player.current else { return }
-        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
+        guard let targetInfo = effectiveTarget else { return }
+        let groupType = targetInfo.groupType
         clearQuote()
         activeReplyParent = parent
         level2Replies = parent.replyComments ?? []
@@ -1118,7 +1147,7 @@ struct DesktopCommentsPane: View {
         do {
             let resp = try await catalog.commentService.listReplies(
                 commentID: parent.id,
-                trackID: track.uniqueId,
+                trackID: targetInfo.entityID,
                 groupType: groupType,
                 cursor: "",
                 count: 50
@@ -1146,16 +1175,16 @@ struct DesktopCommentsPane: View {
     }
 
     private func loadMoreReplies() async {
-        guard let track = player.current,
+        guard let targetInfo = effectiveTarget,
               let parent = activeReplyParent,
               !isLoadingLevel2,
               level2HasMore else { return }
-        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
+        let groupType = targetInfo.groupType
         isLoadingLevel2 = true
         defer { isLoadingLevel2 = false }
         guard let resp = try? await catalog.commentService.listReplies(
             commentID: parent.id,
-            trackID: track.uniqueId,
+            trackID: targetInfo.entityID,
             groupType: groupType,
             cursor: level2Cursor,
             count: 50
@@ -1174,24 +1203,35 @@ struct DesktopCommentsPane: View {
         parentCommentID: String,
         replyID: String?
     ) async {
-        guard let track = player.current else { return }
+        guard let targetInfo = effectiveTarget else { return }
         let nextDigged = !target.isDigged
+        let baselineBefore = nextDigged ? target.countDigged : max(0, target.countDigged - 1)
         mutateComment(id: target.id) { item in
             item.isDigged = nextDigged
             item.countDigged = max(0, item.countDigged + (nextDigged ? 1 : -1))
         }
         do {
             try await catalog.commentService.setCommentDigged(
-                trackID: track.uniqueId,
+                trackID: targetInfo.entityID,
+                groupType: targetInfo.groupType,
                 commentID: parentCommentID,
                 replyID: replyID,
+                serviceID: target.serviceID,
+                currentCount: baselineBefore,
                 digged: nextDigged
             )
+            let activeSID = QipaoCookieJar.shared.allCookies["sessionid"]
+                ?? QipaoCookieJar.shared.allCookies["sessionid_ss"]
+                ?? ""
+            if nextDigged, !activeSID.isEmpty, !QipaoTicketGuardSigner.shared.hasBoundTicket(forSessionID: activeSID) {
+                catalog.showToast("当前登录态缺少新版零信任签名，重新扫码登录一次即可将评论点赞同步至手机端")
+            }
         } catch {
             mutateComment(id: target.id) { item in
                 item.isDigged = !nextDigged
                 item.countDigged = max(0, item.countDigged + (nextDigged ? -1 : 1))
             }
+            catalog.showToast("点赞评论失败，请稍后重试")
         }
     }
 
@@ -1204,7 +1244,7 @@ struct DesktopCommentsPane: View {
         let targetParentID = quoteParentComment?.id ?? activeReplyParent?.id
         let targetReply = quoteTargetReply
         let attachments = pendingImages
-        let groupType = QipaoCommentService.groupType(
+        let groupType = effectiveTarget?.groupType ?? QipaoCommentService.groupType(
             forMediaType: player.current?.qipaoMediaType ?? "track"
         )
 
@@ -1248,6 +1288,7 @@ struct DesktopCommentsPane: View {
         }
 
         totalCount += 1
+        onCommentCountChanged?(totalCount)
         catalog.updateCachedCommentCount(for: trackID, count: totalCount)
         composerText = ""
         pendingImages = []
@@ -1283,8 +1324,9 @@ struct DesktopCommentsPane: View {
                     closeReplyThread()
                 }
             }
-            if let trackID = player.current?.uniqueId {
-                catalog.updateCachedCommentCount(for: trackID, count: totalCount)
+            onCommentCountChanged?(totalCount)
+            if let entityID = effectiveTarget?.entityID {
+                catalog.updateCachedCommentCount(for: entityID, count: totalCount)
             }
             catalog.showToast("评论已删除")
         } catch {
@@ -1442,26 +1484,41 @@ private struct QipaoEmojiPickerPopover: View {
     @State private var searchQuery = ""
     @State private var scope: Scope = .all
 
-    private let columns = Array(repeating: GridItem(.fixed(38), spacing: 6), count: 7)
+    private static let rowColumnCount = 7
 
     private var displayedEmojis: [QipaoEmojiItem] {
         QipaoEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
     }
 
+    private static func chunkedRows(_ items: [QipaoEmojiItem]) -> [[QipaoEmojiItem]] {
+        guard !items.isEmpty else { return [] }
+        var rows: [[QipaoEmojiItem]] = []
+        rows.reserveCapacity((items.count + rowColumnCount - 1) / rowColumnCount)
+        var idx = 0
+        while idx < items.count {
+            let end = min(idx + rowColumnCount, items.count)
+            rows.append(Array(items[idx..<end]))
+            idx = end
+        }
+        return rows
+    }
+
     var body: some View {
         let lang = AppLocalization.shared.language
         let list = displayedEmojis
+        let rows = Self.chunkedRows(list)
 
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(hoveredItem.map {
                     "[\(lang == .zhHant ? QipaoL10n.toTraditionalChinese($0.name) : $0.name)]"
                 } ?? tr("抖音与汽水全量表情（\(list.count)）"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(hoveredItem != nil ? Color.primary : Color.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.88)
 
-                Spacer()
+                Spacer(minLength: 6)
 
                 Picker("", selection: $scope) {
                     ForEach(Scope.allCases) { s in
@@ -1517,38 +1574,45 @@ private struct QipaoEmojiPickerPopover: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(list) { item in
-                            Button {
-                                onSelect(item)
-                            } label: {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(hoveredItem?.id == item.id ? Color.primary.opacity(0.09) : Color.clear)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            HStack(spacing: 8) {
+                                ForEach(row) { item in
+                                    Button {
+                                        onSelect(item)
+                                    } label: {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .fill(hoveredItem?.id == item.id ? Color.primary.opacity(0.09) : Color.clear)
 
-                                    if let img = QipaoEmojiCatalog.shared.image(forResourceName: item.resourceName) {
-                                        Image(nsImage: img)
-                                            .resizable()
-                                            .interpolation(.high)
-                                            .scaledToFit()
-                                            .frame(width: 27, height: 27)
+                                            if let img = QipaoEmojiCatalog.shared.image(forResourceName: item.resourceName) {
+                                                Image(nsImage: img)
+                                                    .resizable()
+                                                    .interpolation(.high)
+                                                    .scaledToFit()
+                                                    .frame(width: 28, height: 28)
+                                            }
+                                        }
+                                        .frame(width: 40, height: 40)
+                                        .contentShape(.rect)
                                     }
+                                    .buttonStyle(.plain)
+                                    .onHover { hovering in
+                                        hoveredItem = hovering ? item : (hoveredItem?.id == item.id ? nil : hoveredItem)
+                                    }
+                                    .help("[\(item.name)]")
                                 }
-                                .frame(width: 38, height: 38)
-                                .contentShape(.rect)
+                                if row.count < Self.rowColumnCount {
+                                    Spacer(minLength: 0)
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .onHover { hovering in
-                                hoveredItem = hovering ? item : (hoveredItem?.id == item.id ? nil : hoveredItem)
-                            }
-                            .help("[\(item.name)]")
                         }
                     }
-                    .padding(12)
+                    .padding(14)
                 }
             }
         }
-        .frame(width: 332, height: 328)
+        .frame(width: 384, height: 344)
     }
 }
 
