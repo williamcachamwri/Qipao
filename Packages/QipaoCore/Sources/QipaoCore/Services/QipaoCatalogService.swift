@@ -50,10 +50,25 @@ public final class QipaoCatalogService: Sendable {
         )
     }
 
-    /// `POST /luna/me/collection/track` or `/luna/me/collection/track/delete` — likes or unlikes a track on Qipao cloud.
-    public func setTrackLiked(trackID: String, liked: Bool) async throws {
-        let path = liked ? "/luna/pc/me/collection/track" : "/luna/pc/me/collection/track/delete"
-        _ = try await client.postDictionary(path, body: ["track_ids": [trackID]]) as QipaoEmptyResponse
+    /// Normalizes a media type string to Qishui's exact `collection/media` & `playlist/media` wire enum (`track`, `ugc_clip`, `ugc_video`, `mv`).
+    public static func wireMediaType(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "ugc_video", "video": return "ugc_video"
+        case "mv": return "mv"
+        case "ugc_clip": return "ugc_clip"
+        default: return "track"
+        }
+    }
+
+    /// Likes or unlikes any track, clip, or video (`POST /luna/pc/me/collection/media` & `/delete`) so Qishui Mobile's `我喜欢的音乐` playlist updates immediately.
+    public func setTrackLiked(trackID: String, mediaType: String = "track", liked: Bool) async throws {
+        guard !trackID.isEmpty else { return }
+        let wireType = Self.wireMediaType(mediaType)
+        let path = liked ? "/luna/pc/me/collection/media" : "/luna/pc/me/collection/media/delete"
+        _ = try await client.postDictionary(
+            path,
+            body: ["media": [["id": trackID, "type": wireType]]]
+        ) as QipaoEmptyResponse
     }
 
     /// `POST /luna/pc/me/collection/album` or `/delete` — collects or uncollects an album on Qipao cloud.

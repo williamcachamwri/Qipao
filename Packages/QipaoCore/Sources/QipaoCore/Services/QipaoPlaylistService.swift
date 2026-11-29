@@ -75,7 +75,7 @@ public final class QipaoPlaylistService: Sendable {
     /// `POST /luna/pc/me/playlist/media/append` — appends tracks or videos into a cloud playlist.
     public func appendTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
-        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv" || mediaType == "video") ? "video" : "track"
+        let normalizedType = QipaoCatalogService.wireMediaType(mediaType)
         let body: [String: Any] = [
             "playlist_id": playlistID,
             "media": trackIDs.map { ["id": $0, "type": normalizedType] }
@@ -86,7 +86,7 @@ public final class QipaoPlaylistService: Sendable {
     /// `POST /luna/pc/me/playlist/media/delete` — removes tracks or videos from a cloud playlist.
     public func removeTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
-        let normalizedType = (mediaType == "ugc_video" || mediaType == "mv") ? "video" : "track"
+        let normalizedType = QipaoCatalogService.wireMediaType(mediaType)
         let body: [String: Any] = [
             "playlist_id": playlistID,
             "media": trackIDs.map { ["id": $0, "type": normalizedType] }
@@ -107,5 +107,37 @@ public final class QipaoPlaylistService: Sendable {
     public func setPlaylistCollected(playlistID: String, collected: Bool) async throws {
         let path = collected ? "/luna/pc/me/collection/playlist" : "/luna/pc/me/collection/playlist/delete"
         _ = try await client.postDictionary(path, body: ["playlist_ids": [playlistID]]) as QipaoEmptyResponse
+    }
+
+    /// `POST /luna/me/playlist/media/sort` (`STNetProto.PlayListSortTracksRequest`) — persists custom drag-and-drop
+    /// or sorted track order of an owned playlist directly to Qishui Cloud.
+    @discardableResult
+    public func sortTracks(
+        playlistID: String,
+        items: [(id: String, mediaType: String)]
+    ) async throws -> QipaoPlaylist? {
+        guard !playlistID.isEmpty, !items.isEmpty else { return nil }
+        struct SortResp: Decodable {
+            var playlist: QipaoPlaylist?
+            var playlistInfo: QipaoPlaylist?
+            enum CodingKeys: String, CodingKey {
+                case playlist
+                case playlistInfo = "playlist_info"
+            }
+        }
+        let mediaPayload = items.map { item -> [String: String] in
+            let mt = item.mediaType.trimmingCharacters(in: .whitespacesAndNewlines)
+            let wireType = (mt == "ugc_video" || mt == "mv" || mt == "ugc_clip") ? mt : "track"
+            return ["id": item.id, "type": wireType]
+        }
+        let resp: SortResp = try await client.postDictionary(
+            "/luna/me/playlist/media/sort",
+            body: [
+                "playlistId": playlistID,
+                "playlist_id": playlistID,
+                "media": mediaPayload
+            ]
+        )
+        return resp.playlist ?? resp.playlistInfo
     }
 }
