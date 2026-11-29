@@ -7,7 +7,7 @@
     <language>zh-cn</language>
     <item>
       <title>气泡音 0.1.9</title>
-      <pubDate>Sun, 29 Nov 2026 10:55:57 +0000</pubDate>
+      <pubDate>Sun, 29 Nov 2026 10:58:32 +0000</pubDate>
       <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.1.9</link>
       <sparkle:version>9000109</sparkle:version>
       <sparkle:shortVersionString>0.1.9</sparkle:shortVersionString>
@@ -22,8 +22,8 @@
         url="https://github.com/williamcachamwri/Qipao/releases/download/v0.1.9/Qipao-0.1.9-macos-arm64.zip"
         sparkle:version="9000109"
         sparkle:shortVersionString="0.1.9"
-        sparkle:edSignature="pH642nn2/VHi0MUtSr4lZ0jy8bcZ435kION3QjBW70bR8olBsGPDK5aIbdWZLn8QgYI1TO9IufMiuGwUY/S8BQ=="
-        length="10392419"
+        sparkle:edSignature="RTLfithzKVF76rFQEmW4pTvqUgR201JqyumvIodgbNBZZ4I1HCCXoc9x6b86YPTWWHwpNSiUmjwVk3y7cDGDBA=="
+        length="10392409"
         type="application/octet-stream" />
     </item>
   </channel>
