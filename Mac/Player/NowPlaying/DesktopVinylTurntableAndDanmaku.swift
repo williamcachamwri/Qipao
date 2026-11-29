@@ -126,22 +126,20 @@ struct DesktopVinylTurntableView: View {
                             )
                         )
 
-                    DesktopIsolatedAnimationHost(width: discSide, height: discSide) {
-                        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || reduceMotion)) { context in
-                            let liveDegrees = currentDegrees(at: context.date)
-                            VinylRotatingDiscTexture(
-                                trackKey: track?.uniqueId ?? "",
-                                track: track,
-                                discSide: discSide,
-                                deadwaxSide: deadwaxSide,
-                                labelSide: labelSide
-                            )
-                            .equatable()
-                            .rotationEffect(.degrees(liveDegrees))
-                        }
-                        .frame(width: discSide, height: discSide)
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || reduceMotion)) { context in
+                        let liveDegrees = currentDegrees(at: context.date)
+                        VinylRotatingDiscTexture(
+                            trackKey: track?.uniqueId ?? "",
+                            track: track,
+                            discSide: discSide,
+                            deadwaxSide: deadwaxSide,
+                            labelSide: labelSide
+                        )
+                        .equatable()
+                        .rotationEffect(.degrees(liveDegrees))
                     }
                     .frame(width: discSide, height: discSide)
+                    .compositingGroup()
                     .allowsHitTesting(false)
 
                     // 2C. World-Space Anisotropic Dual-Bowtie Specular Light Lobes (stationary)
@@ -738,37 +736,6 @@ private struct VisibleDanmakuBullet: Identifiable {
     let opacity: Double
 }
 
-/// Hosts a localized 60fps animation subtree inside its own transparent `NSHostingView` (`sizingOptions = []`),
-/// preventing per-frame `ViewGraph.beginNextUpdate` invalidations from propagating into the 15,000-node Main Window
-/// `NSToolbar` (`FlexCoreInteractionModifier`) graph while preserving 100% identical rendering, hover, and clicks.
-private struct DesktopIsolatedAnimationHost<Content: View>: NSViewRepresentable {
-    let width: CGFloat
-    let height: CGFloat
-    let content: Content
-
-    init(width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) {
-        self.width = width
-        self.height = height
-        self.content = content()
-    }
-
-    func makeNSView(context: Context) -> NSHostingView<Content> {
-        let hv = NSHostingView(rootView: content)
-        hv.sizingOptions = []
-        hv.wantsLayer = true
-        hv.layer?.backgroundColor = NSColor.clear.cgColor
-        hv.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        return hv
-    }
-
-    func updateNSView(_ nsView: NSHostingView<Content>, context: Context) {
-        nsView.rootView = content
-        if nsView.frame.size != NSSize(width: width, height: height) {
-            nsView.frame.size = NSSize(width: width, height: height)
-        }
-    }
-}
-
 /// Quiet, 2-lane collision-free atmospheric comment ribbon near the top of Now Playing (`气氛弹幕`).
 /// Measures every comment pill's true pixel width (`NSFont`) and schedules cumulative non-overlapping offsets
 /// per lane with an `84pt` minimum gap so two comments NEVER collide or overlap at any timestamp.
@@ -799,29 +766,26 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         let currentTrackID = player.current?.uniqueId ?? ""
         let lanesSig = "\(currentTrackID)|\(items.count)|\(items.first?.id ?? "")|\(Int(width.rounded()))"
         let lanes = (lanesSig == cachedLanesSignature) ? cachedLanes : Self.buildNonOverlappingLanes(from: items, viewportWidth: width)
-        let isMotionPaused = !player.isPlaying || reduceMotion || model.ui.isMainWindowOccluded
+        let isMotionPaused = !player.isPlaying || reduceMotion || model.ui.isMainWindowOccluded || !model.ui.isNowPlayingPresented
 
         ZStack(alignment: .topLeading) {
             Color.clear
                 .frame(width: width, height: 64)
                 .allowsHitTesting(false)
 
-            if !lanes.isEmpty {
-                DesktopIsolatedAnimationHost(width: width, height: 64) {
-                    DanmakuIsolatedStage(
-                        lanes: lanes,
-                        currentTrackID: currentTrackID,
-                        width: width,
-                        isExternallyPaused: isMotionPaused
-                    )
-                    .environmentObject(player)
-                    .environmentObject(catalog)
-                    .environment(\.colorScheme, .dark)
-                }
+            if !lanes.isEmpty, model.ui.isNowPlayingPresented {
+                DanmakuIsolatedStage(
+                    lanes: lanes,
+                    currentTrackID: currentTrackID,
+                    width: width,
+                    isExternallyPaused: isMotionPaused
+                )
                 .frame(width: width, height: 64)
+                .compositingGroup()
             }
         }
         .frame(width: width, height: 64, alignment: .topLeading)
+        .allowsHitTesting(model.ui.isNowPlayingPresented)
         .onAppear {
             if cachedLanesSignature != lanesSig {
                 cachedLanes = lanes
@@ -1005,7 +969,9 @@ private struct DanmakuIsolatedStage: View {
             ZStack(alignment: .topLeading) {
                 ForEach(visible) { bullet in
                     let entry = bullet.entry
-                    let isLiked = likedIDs.contains(entry.id) || entry.comment.isDigged
+                    let isLiked = likedIDs.contains(entry.id)
+                        || entry.comment.isDigged
+                        || QipaoCommentDiggStore.shared.isDigged(commentID: entry.id)
                     DanmakuCachedPillView(
                         entryID: entry.id,
                         entry: entry,
@@ -1053,17 +1019,24 @@ private struct DanmakuIsolatedStage: View {
 
     private func toggleLike(_ comment: QipaoComment) {
         guard let track = player.current else { return }
-        let currentlyLiked = likedIDs.contains(comment.id) || comment.isDigged
+        let currentlyLiked = likedIDs.contains(comment.id)
+            || comment.isDigged
+            || QipaoCommentDiggStore.shared.isDigged(commentID: comment.id)
         if currentlyLiked {
             likedIDs.remove(comment.id)
         } else {
             likedIDs.insert(comment.id)
         }
+        let groupType = QipaoCommentService.groupType(forMediaType: track.qipaoMediaType)
+        let baseline = currentlyLiked ? max(0, comment.countDigged - 1) : comment.countDigged
         let service = catalog.commentService
         Task {
             try? await service.setCommentDigged(
                 trackID: track.uniqueId,
+                groupType: groupType,
                 commentID: comment.id,
+                serviceID: comment.serviceID,
+                currentCount: baseline,
                 digged: !currentlyLiked
             )
         }
@@ -1125,10 +1098,7 @@ private struct DanmakuCachedPillView: View, Equatable {
             Capsule()
                 .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
         }
-        .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
-        .padding(8)
-        .drawingGroup()
-        .padding(-8)
+        .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
         .contentShape(.capsule)
         .onTapGesture(perform: onToggleLike)
         .fixedSize(horizontal: true, vertical: false)

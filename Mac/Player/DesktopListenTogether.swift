@@ -6,7 +6,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Coordinates Qipao `一起听` (`ListenTogether`) synchronized playback rooms, QR/link invites, and wall-clock-compensated joining.
+/// Coordinates Qipao `好友一起听` (`mate/room`) cloud rooms, live member polling, QR/link invites, and wall-clock-compensated joining.
 @MainActor
 @Observable
 final class ListenTogetherController {
@@ -15,10 +15,14 @@ final class ListenTogetherController {
     var hostName = ""
     var isHost = true
     var participantCount = 1
+    var members: [QipaoUserProfile] = []
     var startedAt: Date?
+    var officialShareLink: String?
     var inviteLink = ""
     var qrImage: NSImage?
     var isCreatingOrJoining = false
+
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     func startRoom(
         hostName: String,
@@ -31,24 +35,33 @@ final class ListenTogetherController {
         defer { isCreatingOrJoining = false }
 
         let currentTrack = player.current
-        let serverRoomID: String?
-        if let trackID = currentTrack?.uniqueId, !trackID.hasPrefix("local:") {
-            serverRoomID = await accountService.createListenTogetherRoom(
-                trackID: trackID,
-                mediaType: currentTrack?.qipaoMediaType ?? "track"
+        let resolvedTrackID: String = {
+            if let tid = currentTrack?.uniqueId, !tid.isEmpty, !tid.hasPrefix("local:"), !tid.hasPrefix("aicreate_") {
+                return tid
+            }
+            return catalog.feedTracks.first?.id ?? catalog.likedTracks.first?.id ?? ""
+        }()
+        let resolvedMediaType = currentTrack?.qipaoMediaType ?? "track"
+
+        var createdRoom: QipaoListenTogetherRoom?
+        if !resolvedTrackID.isEmpty {
+            createdRoom = await accountService.createListenTogetherRoomFull(
+                trackID: resolvedTrackID,
+                mediaType: resolvedMediaType
             )
-        } else {
-            serverRoomID = nil
         }
 
-        roomID = serverRoomID ?? Self.generateRoomCode()
+        roomID = (createdRoom?.roomID.isEmpty == false) ? createdRoom!.roomID : Self.generateRoomCode()
+        officialShareLink = createdRoom?.shareLink
+        members = createdRoom?.members ?? []
         self.hostName = hostName.isEmpty ? tr("汽水音乐用户") : hostName
         isHost = true
-        participantCount = 1
+        participantCount = max(1, members.count)
         startedAt = .now
         isActive = true
         refreshInvitePayload(player: player)
-        catalog.showToast("已开启一起听房间 #\(roomID)")
+        startRoomPolling(accountService: accountService)
+        catalog.showToast("已开启好友一起听房间 #\(roomID)")
     }
 
     func noteTrackChanged(player: Player) {
@@ -63,21 +76,24 @@ final class ListenTogetherController {
         let nowSec = Int(Date().timeIntervalSince1970)
         let playingFlag = player.isPlaying ? "1" : "0"
 
-        var comps = URLComponents(string: "https://music.douyin.com/qishui/share/track")!
-        var items: [URLQueryItem] = [
-            URLQueryItem(name: "lt_room", value: roomID),
-            URLQueryItem(name: "lt_pos_ms", value: String(max(0, posMs))),
-            URLQueryItem(name: "lt_ts", value: String(nowSec)),
-            URLQueryItem(name: "lt_play", value: playingFlag)
-        ]
-        if !trackID.isEmpty && !trackID.hasPrefix("local:") {
-            items.insert(URLQueryItem(name: "track_id", value: trackID), at: 0)
+        let baseURLString = officialShareLink ?? "https://music.douyin.com/qishui/share/mate_room"
+        var comps = URLComponents(string: baseURLString) ?? URLComponents(string: "https://music.douyin.com/qishui/share/mate_room")!
+        var items = (comps.queryItems ?? []).filter {
+            !["mate_room_id", "lt_room", "lt_pos_ms", "lt_ts", "lt_play", "track_id", "lt_host"].contains($0.name)
+        }
+        items.insert(URLQueryItem(name: "mate_room_id", value: roomID), at: 0)
+        items.append(URLQueryItem(name: "lt_room", value: roomID))
+        items.append(URLQueryItem(name: "lt_pos_ms", value: String(max(0, posMs))))
+        items.append(URLQueryItem(name: "lt_ts", value: String(nowSec)))
+        items.append(URLQueryItem(name: "lt_play", value: playingFlag))
+        if !trackID.isEmpty && !trackID.hasPrefix("local:") && !trackID.hasPrefix("aicreate_") {
+            items.append(URLQueryItem(name: "track_id", value: trackID))
         }
         if !hostName.isEmpty {
             items.append(URLQueryItem(name: "lt_host", value: hostName))
         }
         comps.queryItems = items
-        let urlString = comps.url?.absoluteString ?? "https://music.douyin.com/qishui?lt_room=\(roomID)"
+        let urlString = comps.url?.absoluteString ?? "https://music.douyin.com/qishui/share/mate_room?mate_room_id=\(roomID)"
         inviteLink = urlString
         qrImage = QipaoQRCodeRenderer.makeImage(from: urlString, pixelSide: 360)
     }
@@ -87,10 +103,10 @@ final class ListenTogetherController {
         let songTitle = player.current?.displayTitle ?? tr("当前队列")
         let performer = player.current?.displayPerformer ?? ""
         let songDesc = performer.isEmpty ? "《\(songTitle)》" : "《\(songTitle)》- \(performer)"
-        let copyText = tr("邀请你加入汽水音乐「一起听」房间 #\(roomID)，正在同步收听 \(songDesc) ") + inviteLink
+        let copyText = tr("邀请你加入汽水音乐「好友一起听」房间 #\(roomID)，正在同步收听 \(songDesc) ") + inviteLink
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(copyText, forType: .string)
-        catalog.showToast("已复制「一起听」同步邀请口令")
+        catalog.showToast("已复制「好友一起听」官方房间邀请口令")
     }
 
     @discardableResult
@@ -113,30 +129,36 @@ final class ListenTogetherController {
             return nil
         }()
 
-        guard let urlStr = extractedURLString,
-              let url = URL(string: urlStr),
-              let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return false
+        var incomingRoom: String?
+        var queryMap: [String: String] = [:]
+        if let urlStr = extractedURLString,
+           let url = URL(string: urlStr),
+           let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            queryMap = Dictionary(
+                uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item -> (String, String)? in
+                    guard let v = item.value, !v.isEmpty else { return nil }
+                    return (item.name, v)
+                }
+            )
+            incomingRoom = queryMap["mate_room_id"] ?? queryMap["lt_room"] ?? queryMap["room_id"]
+        } else if trimmed.allSatisfy(\.isNumber), trimmed.count >= 12 {
+            incomingRoom = trimmed
         }
 
-        let queryMap = Dictionary(
-            uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item -> (String, String)? in
-                guard let v = item.value, !v.isEmpty else { return nil }
-                return (item.name, v)
-            }
-        )
-
-        guard let incomingRoom = queryMap["lt_room"], !incomingRoom.isEmpty else {
+        guard let incomingRoom, !incomingRoom.isEmpty else {
             return false
         }
 
         isCreatingOrJoining = true
         defer { isCreatingOrJoining = false }
 
+        let roomInfo = await catalog.accountService.getListenTogetherRoomInfo(roomID: incomingRoom)
         let posMs = Double(queryMap["lt_pos_ms"] ?? "0") ?? 0
         let sentTs = Double(queryMap["lt_ts"] ?? "0") ?? 0
         let wasPlaying = queryMap["lt_play"] != "0"
-        let host = queryMap["lt_host"] ?? tr("汽水好友")
+        let host = roomInfo?.members.first?.displayName
+            ?? queryMap["lt_host"]
+            ?? tr("汽水好友")
 
         let nowSec = Date().timeIntervalSince1970
         let networkDrift = (wasPlaying && sentTs > 1_600_000_000) ? min(max(0, nowSec - sentTs), 180) : 0
@@ -153,31 +175,60 @@ final class ListenTogetherController {
                     player.pause()
                 }
             }
-        } else if player.current != nil {
+        } else if syncedSeconds > 0, player.current != nil {
             player.seek(to: syncedSeconds)
         }
 
         roomID = incomingRoom
+        officialShareLink = roomInfo?.shareLink
+        members = roomInfo?.members ?? []
         hostName = host
         isHost = false
-        participantCount = 2
+        participantCount = max(2, members.count)
         startedAt = .now
         isActive = true
         refreshInvitePayload(player: player)
+        startRoomPolling(accountService: catalog.accountService)
         catalog.showToast("已加入「\(host)」的一起听房间 #\(incomingRoom)")
         return true
     }
 
     func endRoom(catalog: QipaoCatalogController) {
+        pollTask?.cancel()
+        pollTask = nil
         let oldRoom = roomID
         isActive = false
         roomID = ""
+        officialShareLink = nil
+        members = []
         inviteLink = ""
         qrImage = nil
         startedAt = nil
         participantCount = 1
         if !oldRoom.isEmpty {
             catalog.showToast("已结束一起听房间 #\(oldRoom)")
+        }
+    }
+
+    private func startRoomPolling(accountService: QipaoAccountService) {
+        pollTask?.cancel()
+        let activeID = roomID
+        guard !activeID.isEmpty, !activeID.hasPrefix("QS-") else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(6))
+                guard !Task.isCancelled else { break }
+                guard let self, self.isActive, self.roomID == activeID else { break }
+                if let latest = await accountService.getListenTogetherRoomInfo(roomID: activeID) {
+                    if !latest.members.isEmpty {
+                        self.members = latest.members
+                        self.participantCount = max(self.isHost ? 1 : 2, latest.members.count)
+                    }
+                    if let link = latest.shareLink, !link.isEmpty, self.officialShareLink == nil {
+                        self.officialShareLink = link
+                    }
+                }
+            }
         }
     }
 
@@ -188,7 +239,7 @@ final class ListenTogetherController {
     }
 }
 
-/// Minimalist, editorial macOS popover for Qipao `一起听` (`ListenTogether`).
+/// Minimalist, editorial macOS popover for Qipao `好友一起听` (`ListenTogether`).
 struct DesktopListenTogetherPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
@@ -204,15 +255,11 @@ struct DesktopListenTogetherPopover: View {
 
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 8) {
-                Circle()
-                    .fill(lt.isActive ? MusicTint.accent : Color.secondary.opacity(0.35))
-                    .frame(width: 7, height: 7)
-
-                Text(tr("一起听"))
+                Text(tr("好友一起听"))
                     .font(.system(size: 14, weight: .semibold))
 
                 if lt.isActive {
-                    Text("#\(lt.roomID)")
+                    Text("#\(lt.roomID.suffix(8))")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -220,8 +267,8 @@ struct DesktopListenTogetherPopover: View {
                 Spacer()
 
                 if lt.isActive {
-                    Text(tr("同步在线"))
-                        .font(.system(size: 11, weight: .medium))
+                    Text(tr("\(lt.participantCount) 人在线"))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(MusicTint.accent)
                 }
             }
@@ -233,7 +280,7 @@ struct DesktopListenTogetherPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 316)
+        .frame(width: 326)
     }
 
     @ViewBuilder
@@ -274,10 +321,24 @@ struct DesktopListenTogetherPopover: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Text(tr("扫码或粘贴口令即可毫秒级对齐播放进度"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(2)
+                    if !lt.members.isEmpty {
+                        HStack(spacing: -5) {
+                            ForEach(lt.members.prefix(5)) { member in
+                                DesktopArtworkView(url: member.bestAvatarURL, side: 20, cornerRadius: 10)
+                                    .frame(width: 20, height: 20)
+                                    .clipShape(.circle)
+                                    .overlay {
+                                        Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
+                                    }
+                            }
+                        }
+                        .padding(.top, 2)
+                    } else {
+                        Text(tr("使用汽水音乐手机端扫码或粘贴口令加入"))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(2)
+                    }
                 }
             }
 
@@ -306,7 +367,7 @@ struct DesktopListenTogetherPopover: View {
     @ViewBuilder
     private func inactiveSessionBody(_ lt: ListenTogetherController) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(tr("与好友实时同步收听同一首歌，切歌、暂停与播放进度自动时间戳对齐。"))
+            Text(tr("创建汽水音乐官方云端房间，支持手机端扫码加入或桌面端粘贴口令毫秒级同步收听。"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -323,7 +384,7 @@ struct DesktopListenTogetherPopover: View {
                 }
             } label: {
                 Label(
-                    tr(lt.isCreatingOrJoining ? "正在创建房间…" : "发起一起听房间"),
+                    tr(lt.isCreatingOrJoining ? "正在创建云端房间…" : "发起好友一起听房间"),
                     systemImage: "person.2.wave.2"
                 )
                 .frame(maxWidth: .infinity)
@@ -341,7 +402,7 @@ struct DesktopListenTogetherPopover: View {
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 6) {
-                    TextField(tr("粘贴一起听邀请口令…"), text: $joinInput)
+                    TextField(tr("粘贴 mate_room 链接或房间号…"), text: $joinInput)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
 
@@ -361,7 +422,8 @@ struct DesktopListenTogetherPopover: View {
                                     raw,
                                     ui: model.ui,
                                     player: player,
-                                    library: library
+                                    library: library,
+                                    listenTogether: lt
                                 )
                             }
                         }
