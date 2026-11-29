@@ -1,66 +1,45 @@
+import CryptoKit
 import Foundation
-import QipaoNativeBridge
 
-/// Thin Swift 6 facade over the typed C++17 `QipaoMetaSecBridge` (`MetaSecVTable`, `X-Helios`, `X-Medusa`, and `X-SS-STUB`).
-public final class MetaSecSigner: @unchecked Sendable {
+/// `X-SS-STUB` 请求体摘要（大写 32 位十六进制 MD5）。
+///
+/// 这是传输层的请求体指纹，与 MetaSec 签名后端无关，因此独立于签名实现，
+/// 任何签名后端都要求它先写入请求头再参与签名。
+public enum QipaoRequestDigest {
+    public static func ssStub(for body: Data) -> String {
+        Insecure.MD5.hash(data: body)
+            .map { String(format: "%02X", $0) }
+            .joined()
+    }
+}
+
+/// 兼容层：保留历史 `MetaSecSigner` API，内部委托给 `NativeMetaSecProvider`。
+///
+/// 新代码应通过 `QipaoSignatureProvider`（默认 `QipaoSignatureBackendSelector.shared`）注入签名能力，
+/// 不应直接依赖本类型。
+public final class MetaSecSigner: Sendable {
     public static let shared = MetaSecSigner()
+
+    private let provider = NativeMetaSecProvider()
 
     private init() {}
 
-    /// Computes the uppercase 32-character hexadecimal MD5 digest of a POST body (`X-SS-STUB`) directly in C++.
+    /// 计算 POST 请求体的 `X-SS-STUB`；等价于 `QipaoRequestDigest.ssStub(for:)`。
     public static func ssStub(for body: Data) -> String {
-        var hexBuf = [CChar](repeating: 0, count: 33)
-        let ok = body.withUnsafeBytes { rawBuf in
-            qipao_metasec_ss_stub(rawBuf.baseAddress, rawBuf.count, &hexBuf, hexBuf.count)
-        }
-        guard ok else { return "" }
-        return String(cString: hexBuf)
+        QipaoRequestDigest.ssStub(for: body)
     }
 
-    /// Ensures the C++ MetaSec SDK bridge is initialized and bound to `deviceID`.
+    /// 确保原生 MetaSec SDK 已初始化并绑定 `deviceID`。
     @discardableResult
     public func ensureInitialized(deviceID: String) -> Bool {
-        deviceID.withCString { didPtr in
-            qipao_metasec_init(nil, didPtr)
-        }
+        (try? provider.prepare(deviceID: deviceID)) != nil
     }
 
-    /// Generates `X-Helios` and `X-Medusa` HTTP signature headers for `url` via `QipaoMetaSecBridge`.
+    /// 生成 `X-Helios` / `X-Medusa` 签名头；失败时返回空字典（历史语义）。
+    ///
+    /// 注意：空字典无法区分失败原因，新代码请使用 `QipaoSignatureProvider.sign(_:)` 获取显式错误。
     public func signHeaders(for url: URL, existingHeaders: [String: String], deviceID: String) -> [String: String] {
-        guard ensureInitialized(deviceID: deviceID) else {
-            return [:]
-        }
-
-        let crlfInput = existingHeaders
-            .flatMap { [$0.key, $0.value] }
-            .joined(separator: "\r\n")
-
-        var outBuffer = [CChar](repeating: 0, count: 16_384)
-        let written = url.absoluteString.withCString { urlPtr in
-            crlfInput.withCString { hdrPtr in
-                qipao_metasec_sign_http(urlPtr, hdrPtr, &outBuffer, outBuffer.count)
-            }
-        }
-        guard written > 0 else { return [:] }
-
-        let raw = String(
-            decoding: outBuffer.prefix(Int(written)).map { UInt8(bitPattern: $0) },
-            as: UTF8.self
-        )
-        let lines = raw
-            .components(separatedBy: "\r\n")
-            .filter { !$0.isEmpty }
-
-        var signed: [String: String] = [:]
-        var idx = 0
-        while idx + 1 < lines.count {
-            let key = lines[idx]
-            let val = lines[idx + 1]
-            if key.lowercased().hasPrefix("x-") {
-                signed[key] = val
-            }
-            idx += 2
-        }
-        return signed
+        let request = QipaoSignatureRequest(url: url, method: "GET", headers: existingHeaders, deviceID: deviceID)
+        return (try? provider.signSynchronously(request))?.headers ?? [:]
     }
 }
