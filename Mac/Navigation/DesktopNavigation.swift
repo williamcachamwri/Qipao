@@ -141,6 +141,7 @@ final class DesktopUIState {
     var posterTarget: DesktopPosterTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics
     var isNowPlayingPresented = false
+    var isMainWindowOccluded = false
     private(set) var tabLeadingInset: CGFloat = 0
 
     func openLyricPoster(for track: any Playable) {

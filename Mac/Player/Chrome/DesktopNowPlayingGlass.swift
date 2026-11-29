@@ -1,14 +1,18 @@
 import SwiftUI
 
 struct DesktopNowPlayingGlassCapsule: ViewModifier {
+    @State private var isHovered = false
+
     @ViewBuilder
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            content.glassEffect(
-                .clear.interactive(),
-                in: .capsule
-            )
+            content
+                .onHover { isHovered = $0 }
+                .glassEffect(
+                    isHovered ? .clear.interactive() : .clear,
+                    in: .capsule
+                )
         } else {
             fallbackCapsule(content)
         }
@@ -28,14 +32,17 @@ struct DesktopNowPlayingGlassCapsule: ViewModifier {
 }
 
 struct DesktopNowPlayingCircularGlass: ViewModifier {
+    @State private var isHovered = false
+
     @ViewBuilder
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             content
                 .contentShape(.circle)
+                .onHover { isHovered = $0 }
                 .glassEffect(
-                    .clear.interactive(),
+                    isHovered ? .clear.interactive() : .clear,
                     in: .circle
                 )
         } else {

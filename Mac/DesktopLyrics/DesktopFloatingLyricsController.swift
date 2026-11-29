@@ -80,7 +80,9 @@ final class DesktopFloatingLyricsController {
         .environmentObject(lyrics)
         .environmentObject(prefs)
 
-        created.contentView = NSHostingView(rootView: rootView)
+        let hv = NSHostingView(rootView: rootView)
+        hv.sizingOptions = []
+        created.contentView = hv
         created.orderFrontRegardless()
         self.panel = created
 

@@ -50,7 +50,7 @@ struct DesktopBottomSeekBar: View {
 
             Rectangle()
                 .fill(.primary.opacity(fillOpacity))
-                .frame(width: width * progressFraction)
+                .frame(width: ((width * progressFraction) * 2).rounded() / 2)
         }
         .clipShape(.capsule)
         .frame(width: width, height: trackHeight)
@@ -212,7 +212,7 @@ struct DesktopBottomMetadataSlot: View {
         VStack(spacing: 4) {
             if isProgressExpanded {
                 HStack(spacing: 6) {
-                    Text(clock(player.clock.elapsed))
+                    Text(clock(Double(player.clock.elapsedSecond)))
                     if player.activeChorus != nil {
                         Button(tr("跳至副歌")) {
                             player.seekToChorus()
@@ -222,7 +222,7 @@ struct DesktopBottomMetadataSlot: View {
                         .foregroundStyle(MusicTint.accent)
                     }
                     Spacer()
-                    Text("−" + clock(max(player.duration - player.clock.elapsed, 0)))
+                    Text("−" + clock(max(player.duration - Double(player.clock.elapsedSecond), 0)))
                 }
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(.primary)

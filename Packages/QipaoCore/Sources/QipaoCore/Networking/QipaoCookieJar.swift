@@ -148,16 +148,26 @@ public final class QipaoCookieJar: @unchecked Sendable {
     private func persist() {
         let snapshot = allCookies
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        if !QipaoKeychainStore.writeData(data, account: Self.keychainAccount) {
-            try? data.write(to: Self.fallbackFileURL, options: .atomic)
+        if QipaoKeychainStore.writeData(data, account: Self.keychainAccount) {
+            // Clean up legacy plaintext cookie file once sealed in the 0600 AES-GCM vault
+            if FileManager.default.fileExists(atPath: Self.fallbackFileURL.path) {
+                try? FileManager.default.removeItem(at: Self.fallbackFileURL)
+            }
         } else {
             try? data.write(to: Self.fallbackFileURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.fallbackFileURL.path)
         }
     }
 
     private func restore() {
-        let data = QipaoKeychainStore.readData(account: Self.keychainAccount)
-            ?? (try? Data(contentsOf: Self.fallbackFileURL))
+        var data = QipaoKeychainStore.readData(account: Self.keychainAccount)
+        if data == nil, let legacyData = try? Data(contentsOf: Self.fallbackFileURL) {
+            data = legacyData
+            // Seamlessly migrate legacy v0.1.x session into the zero-prompt AES-GCM vault
+            if QipaoKeychainStore.writeData(legacyData, account: Self.keychainAccount) {
+                try? FileManager.default.removeItem(at: Self.fallbackFileURL)
+            }
+        }
         guard let data,
               let decoded = try? JSONDecoder().decode([String: String].self, from: data) else {
             return

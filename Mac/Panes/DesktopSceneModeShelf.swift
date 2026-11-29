@@ -406,24 +406,33 @@ struct QipaoDiscoverRadioCard: View {
 }
 
 /// Crisp 3-bar equalizer matching Qipao's `SoundWave` indicator.
+/// Rendered inside a fixed `14×14` `Canvas` so phase updates trigger zero AutoLayout / `ForEach` layout passes.
 struct QipaoSoundWaveBars: View {
+    @Environment(DesktopAppModel.self) private var model
     let isPlaying: Bool
     let color: Color
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.12, paused: !isPlaying)) { context in
-            let t = isPlaying ? context.date.timeIntervalSinceReferenceDate : 0.4
-            HStack(alignment: .bottom, spacing: 2.2) {
-                ForEach(0..<3, id: \.self) { idx in
+        let active = isPlaying && !model.ui.isMainWindowOccluded
+        TimelineView(.animation(minimumInterval: 0.14, paused: !active)) { context in
+            let t = active ? context.date.timeIntervalSinceReferenceDate : 0.4
+            Canvas { ctx, size in
+                let barWidth: CGFloat = 2.4
+                let spacing: CGFloat = 2.2
+                let totalWidth = barWidth * 3 + spacing * 2
+                let originX = (size.width - totalWidth) * 0.5
+                for idx in 0..<3 {
                     let phase = sin(t * 7.2 + Double(idx) * 1.9)
-                    let fraction = isPlaying ? CGFloat(0.35 + 0.65 * abs(phase)) : (idx == 1 ? 0.75 : 0.42)
-                    Capsule()
-                        .fill(color)
-                        .frame(width: 2.4, height: max(3, 13 * fraction))
+                    let fraction = active ? CGFloat(0.35 + 0.65 * abs(phase)) : (idx == 1 ? 0.75 : 0.42)
+                    let barHeight = max(3, 13 * fraction)
+                    let x = originX + CGFloat(idx) * (barWidth + spacing)
+                    let rect = CGRect(x: x, y: size.height - barHeight, width: barWidth, height: barHeight)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: barWidth * 0.5), with: .color(color))
                 }
             }
-            .frame(width: 14, height: 14, alignment: .bottom)
+            .frame(width: 14, height: 14)
         }
+        .frame(width: 14, height: 14)
     }
 }
 

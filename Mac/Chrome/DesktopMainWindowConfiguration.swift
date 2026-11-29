@@ -40,9 +40,10 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
     let isPlayerSidePanelPresented: Bool
     let isPlayerPresented: Bool
     @Binding var isFullScreen: Bool
+    @Binding var isOccluded: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(isFullScreen: $isFullScreen)
+        Coordinator(isFullScreen: $isFullScreen, isOccluded: $isOccluded)
     }
 
     func makeNSView(context: Context) -> DesktopMainWindowProbe {
@@ -84,11 +85,13 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
         private var presentationFrameAdjustment: FrameAdjustment?
         private var isApplyingPresentationChange = false
         private var isFullScreen: Binding<Bool>
+        private var isOccluded: Binding<Bool>
         private var fullScreenObservers: [NSObjectProtocol] = []
         private let playerToolbar = DesktopPlayerToolbarController()
 
-        init(isFullScreen: Binding<Bool>) {
+        init(isFullScreen: Binding<Bool>, isOccluded: Binding<Bool>) {
             self.isFullScreen = isFullScreen
+            self.isOccluded = isOccluded
         }
 
         func update(
@@ -127,7 +130,7 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
 
         private func observeFullScreenChanges() {
             guard let window = installedWindow else { return }
-            fullScreenObservers = [
+            let fsTokens = [
                 NSWindow.didEnterFullScreenNotification,
                 NSWindow.didExitFullScreenNotification,
             ].map { name in
@@ -141,15 +144,42 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                     }
                 }
             }
+            let occlusionToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.publishOcclusionState()
+                }
+            }
+            fullScreenObservers = fsTokens + [occlusionToken]
             publishFullScreenState()
+            publishOcclusionState()
         }
 
         private func publishFullScreenState() {
             // The initial attachment can occur inside a SwiftUI view update.
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.isFullScreen.wrappedValue =
-                    self.installedWindow?.styleMask.contains(.fullScreen) == true
+                let full = self.installedWindow?.styleMask.contains(.fullScreen) == true
+                if self.isFullScreen.wrappedValue != full {
+                    self.isFullScreen.wrappedValue = full
+                }
+            }
+        }
+
+        private func publishOcclusionState() {
+            guard let window = installedWindow else { return }
+            let occluded = !window.occlusionState.contains(.visible)
+            if isOccluded.wrappedValue != occluded {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let win = self.installedWindow else { return }
+                    let latest = !win.occlusionState.contains(.visible)
+                    if self.isOccluded.wrappedValue != latest {
+                        self.isOccluded.wrappedValue = latest
+                    }
+                }
             }
         }
 

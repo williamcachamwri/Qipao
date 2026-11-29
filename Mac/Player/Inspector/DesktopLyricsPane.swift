@@ -19,19 +19,22 @@ struct DesktopLyricsPane: View {
     var focusLift: CGFloat = 0
 
     var body: some View {
+        let effectiveActive = isActive && !model.ui.isMainWindowOccluded
+        let effectivePresented = isPresented && !model.ui.isMainWindowOccluded
         // Pass plain references (NOT `@ObservedObject`) so `Player.elapsed` 5Hz ticks
-        // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt 120Hz lyric cascades!
+        // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt lyric cascades!
         ZStack(alignment: .topTrailing) {
             DesktopLyricsPaneIsolator(
                 player: player,
                 lyrics: lyrics,
-                isActive: isActive,
-                isPresented: isPresented,
+                isActive: effectiveActive,
+                isPresented: effectivePresented,
                 keepsPlaybackFocusSynchronized: keepsPlaybackFocusSynchronized,
                 compact: compact,
                 allowsLyricBlur: allowsLyricBlur,
                 focusLift: focusLift
             )
+            .environment(\.lyricsRenderingIsActive, effectiveActive)
 
             if compact, let track = player.current {
                 Button {

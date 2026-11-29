@@ -1,3 +1,6 @@
+#if canImport(Accelerate)
+import Accelerate
+#endif
 import Foundation
 import Support
 
@@ -253,6 +256,18 @@ public struct QipaoVocalKaraokeDSP: Sendable {
         airHP.reset()
     }
 
+    @inline(__always)
+    private static func fastSoftClip(_ x: Float) -> Float {
+        let ax = abs(x)
+        guard ax > 0.92 else { return x }
+        let u = (ax - 0.92) * 4.0
+        // Exact Padé rational approximation of tanh(u), clamped smoothly at ±1.0 with zero libm overhead
+        let u2 = min(u * u, 9.0)
+        let shaped = u * (27.0 + u2) / (27.0 + 9.0 * u2)
+        let mag = min(0.92 + 0.08 * shaped, 1.0)
+        return x >= 0 ? mag : -mag
+    }
+
     /// Processes planar stereo float samples in place.
     public mutating func processStereo(
         left: UnsafeMutablePointer<Float>,
@@ -263,7 +278,23 @@ public struct QipaoVocalKaraokeDSP: Sendable {
     ) {
         let atten = min(max(vocalAttenuation, 0), 1)
         let width = min(max(spatialWidth, 0), 1)
-        guard atten > 0.002 || width > 0.002 else { return }
+        guard frameCount > 0, (atten > 0.002 || width > 0.002) else { return }
+
+        // Fast SIMD path when only Spatial Width is active (0% vocal cancellation):
+        // Mathematically `newMid = mid` (`vocalKeep == 1`), so both biquads cancel out identically!
+        // `outL = 0.5*(1 + sideGain)*L + 0.5*(1 - sideGain)*R`, `outR = 0.5*(1 - sideGain)*L + 0.5*(1 + sideGain)*R`
+        if atten <= 0.002 {
+            let sideGain = 1.0 + width * 0.55
+            let gPos = 0.5 * (1.0 + sideGain)
+            let gNeg = 0.5 * (1.0 - sideGain)
+            for i in 0..<frameCount {
+                let l = left[i]
+                let r = right[i]
+                left[i] = Self.fastSoftClip(gPos * l + gNeg * r)
+                right[i] = Self.fastSoftClip(gNeg * l + gPos * r)
+            }
+            return
+        }
 
         let vocalKeep = 1.0 - (atten * 0.98)
         let sideGain = (1.0 + width * 0.55) * (1.0 + atten * 0.12)
@@ -281,18 +312,8 @@ public struct QipaoVocalKaraokeDSP: Sendable {
             let newMid = preservedMid + (midVocal * vocalKeep)
             let newSide = side * sideGain
 
-            var outL = newMid + newSide
-            var outR = newMid - newSide
-
-            if abs(outL) > 0.92 {
-                outL = outL > 0 ? (0.92 + 0.08 * tanh((outL - 0.92) * 4.0)) : (-0.92 + 0.08 * tanh((outL + 0.92) * 4.0))
-            }
-            if abs(outR) > 0.92 {
-                outR = outR > 0 ? (0.92 + 0.08 * tanh((outR - 0.92) * 4.0)) : (-0.92 + 0.08 * tanh((outR + 0.92) * 4.0))
-            }
-
-            left[i] = outL
-            right[i] = outR
+            left[i] = Self.fastSoftClip(newMid + newSide)
+            right[i] = Self.fastSoftClip(newMid - newSide)
         }
 
         bassLP = lp

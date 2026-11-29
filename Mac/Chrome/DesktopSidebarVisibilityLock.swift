@@ -100,8 +100,9 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             installedWindow = window
 
             guard let window else { return }
+            // Observe structural window layout transitions instead of 60fps `NSWindow.didUpdateNotification`!
             windowUpdateObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didUpdateNotification,
+                forName: NSWindow.didResizeNotification,
                 object: window,
                 queue: .main
             ) { [weak self] _ in

@@ -88,6 +88,7 @@ struct DesktopVolumeControl: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isExpanded: Bool
+    @State private var isPillHovered = false
     @State private var isVolumeTrackHovered = false
     @State private var volumeBeforeMute: Float?
 
@@ -96,6 +97,7 @@ struct DesktopVolumeControl: View {
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(.capsule)
             .onHover { hovering in
+                isPillHovered = hovering
                 guard !hovering, isExpanded else { return }
                 setExpanded(false)
             }
@@ -109,7 +111,7 @@ struct DesktopVolumeControl: View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             controlContent.glassEffect(
-                isExpanded ? .regular.interactive() : .identity,
+                isExpanded ? (isPillHovered ? .regular.interactive() : .regular) : .identity,
                 in: .capsule
             )
         } else {

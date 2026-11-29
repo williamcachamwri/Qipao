@@ -150,7 +150,7 @@ struct DesktopDockMiniPlayerView: View {
                 }
                 let ux = min(max(loc.x / max(pillSize.width, 1), 0), 1)
                 let uy = min(max(loc.y / max(pillSize.height, 1), 0), 1)
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
+                if abs(ux - specularFocus.x) > 0.025 || abs(uy - specularFocus.y) > 0.025 {
                     specularFocus = UnitPoint(x: ux, y: uy)
                 }
             case .ended:
@@ -603,7 +603,7 @@ private struct DockElapsedTimestampLabel: View {
     let reduceMotion: Bool
 
     var body: some View {
-        let totalSeconds = max(0, Int(clock.elapsed.rounded(.down)))
+        let totalSeconds = clock.elapsedSecond
         let mins = totalSeconds / 60
         let secs = totalSeconds % 60
         Text(String(format: "%d:%02d", mins, secs))
@@ -625,15 +625,16 @@ private struct DockMiniProgressHairline: View {
             let progress: CGFloat = duration > 0.5
                 ? CGFloat(min(max(clock.elapsed / duration, 0.0), 1.0))
                 : 0.0
+            let barWidth = ((geo.size.width * progress) * 2.0).rounded() / 2.0
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
                     .fill(Color.white.opacity(0.14))
                     .frame(height: 1.4)
 
-                if progress > 0.005 {
+                if barWidth >= 1.5 {
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(0.80))
-                        .frame(width: max(2.0, geo.size.width * progress), height: 1.4)
+                        .frame(width: max(2.0, barWidth), height: 1.4)
                 }
             }
         }
@@ -673,6 +674,7 @@ private struct DockBlurredArtworkBackdrop: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.50), value: trackIdentity)
         .frame(width: size.width, height: size.height)
         .clipped()
+        .drawingGroup()
     }
 }
 

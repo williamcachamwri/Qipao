@@ -166,9 +166,7 @@ public struct LyricGlowTextRenderer: TextRenderer {
                 scale: drawingScale,
                 centersLine: layoutConfiguration.centersLines
             ) {
-                lineContext.addFilter(
-                    .projectionTransform(ProjectionTransform(transform))
-                )
+                lineContext.concatenate(transform)
             }
 
             for run in line {
@@ -326,22 +324,49 @@ public struct LyricGlowTextRenderer: TextRenderer {
             )
         }
 
+        let glowStrength = state.glowStrength * effectsStrength
+        let revealMask = revealMask(for: run, timing: timing)
+        guard let revealMask else {
+            drawUnplayed(
+                run,
+                blurRadius: 0,
+                effectsStrength: effectsStrength,
+                in: &runContext
+            )
+            return
+        }
+
+        let isHidden = revealMask.layoutDirection == .rightToLeft
+            ? (bounds.maxX <= revealMask.frontX - revealMask.featherWidth)
+            : (bounds.minX >= revealMask.frontX + revealMask.featherWidth)
+        if isHidden {
+            drawUnplayed(
+                run,
+                blurRadius: 0,
+                effectsStrength: effectsStrength,
+                in: &runContext
+            )
+            return
+        }
+
+        let isFullyRevealed = revealMask.layoutDirection == .rightToLeft
+            ? (bounds.minX >= revealMask.frontX)
+            : (bounds.maxX <= revealMask.frontX)
+        if isFullyRevealed && glowStrength < 0.08 {
+            runContext.draw(run)
+            return
+        }
+
         drawUnplayed(
             run,
-            blurRadius:
-                state.unplayedBlurRadius
-                * CGFloat(effectsStrength),
+            blurRadius: 0,
             effectsStrength: effectsStrength,
             in: &runContext
         )
-        let revealMask = revealMask(for: run, timing: timing)
-        guard let revealMask else { return }
-
         drawPlayed(
             run,
             revealMask: revealMask,
-            glowStrength:
-                state.glowStrength * effectsStrength,
+            glowStrength: glowStrength,
             in: &runContext
         )
     }
@@ -448,17 +473,23 @@ public struct LyricGlowTextRenderer: TextRenderer {
         glowStrength: Double,
         in context: inout GraphicsContext
     ) {
-        context.drawLayer { layer in
-            if glowStrength > 0 {
+        if glowStrength >= 0.08 {
+            context.drawLayer { layer in
                 drawGlow(
                     for: run,
                     revealMask: revealMask,
                     strength: glowStrength,
                     in: &layer
                 )
+                var textContext = layer
+                drawRevealed(
+                    run,
+                    revealMask: revealMask,
+                    in: &textContext
+                )
             }
-
-            var textContext = layer
+        } else {
+            var textContext = context
             drawRevealed(
                 run,
                 revealMask: revealMask,
@@ -475,17 +506,8 @@ public struct LyricGlowTextRenderer: TextRenderer {
         let verticalOffset =
             liftOffset(at: progress)
             * CGFloat(effectsStrength)
-        guard verticalOffset != 0 else { return }
-        context.addFilter(
-            .projectionTransform(
-                ProjectionTransform(
-                    CGAffineTransform(
-                        translationX: 0,
-                        y: verticalOffset
-                    )
-                )
-            )
-        )
+        guard abs(verticalOffset) > 0.01 else { return }
+        context.translateBy(x: 0, y: verticalOffset)
     }
 
     private func applyExpansion(
@@ -494,20 +516,16 @@ public struct LyricGlowTextRenderer: TextRenderer {
         anchor: CGPoint,
         offset: CGSize
     ) {
-        let scale = max(scale, 1)
-        guard scale != 1 || offset != .zero else { return }
-        context.addFilter(
-            .projectionTransform(
-                ProjectionTransform(
-                    CGAffineTransform(
-                        a: scale,
-                        b: 0,
-                        c: 0,
-                        d: scale,
-                        tx: anchor.x * (1 - scale) + offset.width,
-                        ty: anchor.y * (1 - scale) + offset.height
-                    )
-                )
+        let quantizedScale = (max(scale, 1) * 200).rounded() / 200
+        guard quantizedScale > 1.001 || abs(offset.width) > 0.04 || abs(offset.height) > 0.04 else { return }
+        context.concatenate(
+            CGAffineTransform(
+                a: quantizedScale,
+                b: 0,
+                c: 0,
+                d: quantizedScale,
+                tx: anchor.x * (1 - quantizedScale) + offset.width,
+                ty: anchor.y * (1 - quantizedScale) + offset.height
             )
         )
     }
@@ -526,21 +544,13 @@ public struct LyricGlowTextRenderer: TextRenderer {
         in context: inout GraphicsContext
     ) {
         let baseOpacity = style.glowOpacity * strength
+        guard baseOpacity >= 0.025 else { return }
 
         drawGlowLayer(
             for: run,
             revealMask: revealMask,
-            radius: style.glowRadius
-                * Metrics.outerGlowRadiusMultiplier,
-            opacity: min(baseOpacity * Metrics.outerGlowOpacityMultiplier, 1),
-            in: &context
-        )
-        drawGlowLayer(
-            for: run,
-            revealMask: revealMask,
-            radius: style.glowRadius
-                * Metrics.innerGlowRadiusMultiplier,
-            opacity: min(baseOpacity, 1),
+            radius: style.glowRadius * 0.72,
+            opacity: min(baseOpacity * 1.18, 1),
             in: &context
         )
     }
@@ -574,6 +584,19 @@ public struct LyricGlowTextRenderer: TextRenderer {
     ) {
         let bounds = run.typographicBounds.rect
         guard bounds.width > 0, bounds.height > 0 else { return }
+
+        let isHidden = revealMask.layoutDirection == .rightToLeft
+            ? (bounds.maxX <= revealMask.frontX - revealMask.featherWidth)
+            : (bounds.minX >= revealMask.frontX + revealMask.featherWidth)
+        guard !isHidden else { return }
+
+        let isFullyRevealed = revealMask.layoutDirection == .rightToLeft
+            ? (bounds.minX >= revealMask.frontX)
+            : (bounds.maxX <= revealMask.frontX)
+        if isFullyRevealed {
+            context.draw(run)
+            return
+        }
 
         let startPoint: CGPoint
         let endPoint: CGPoint

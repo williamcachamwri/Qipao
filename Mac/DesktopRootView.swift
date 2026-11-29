@@ -13,7 +13,6 @@ struct DesktopRootView: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWindowFullScreen = false
-    @State private var isNowPlayingLayerVisible = false
     @State private var isNowPlayingRenderingActive = false
     @State private var isModePopoverPresented = false
 
@@ -149,24 +148,26 @@ struct DesktopRootView: View {
                 .zIndex(0.5)
 
             // Unified Native Now Playing & Streaming Feed Stage (`漫游`).
-            // Pre-mounted at full window bounds with pure GPU composite slide/scale/opacity (0 layout thrash!).
-            GeometryReader { proxy in
+            // Mounted on demand with GPU composite `.move(edge: .bottom)` + `.scale` transition so zero
+            // NowPlaying / Turntable / Lyrics / Backdrop nodes exist in AttributeGraph while closed!
+            if ui.isNowPlayingPresented {
                 nowPlayingLayer(
                     isPresented: ui.isNowPlayingPresented,
-                    isRenderingActive: isNowPlayingRenderingActive
+                    isRenderingActive: isNowPlayingRenderingActive && !ui.isMainWindowOccluded
                 )
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .scaleEffect(ui.isNowPlayingPresented ? 1.0 : 0.97, anchor: .bottom)
-                .offset(y: ui.isNowPlayingPresented ? 0 : proxy.size.height)
-                .opacity(ui.isNowPlayingPresented || isNowPlayingLayerVisible ? 1 : 0)
-                .allowsHitTesting(ui.isNowPlayingPresented)
-                .accessibilityHidden(!ui.isNowPlayingPresented)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .move(edge: .bottom)
+                            .combined(with: .scale(scale: 0.97, anchor: .bottom))
+                )
+                .zIndex(1)
             }
-            .ignoresSafeArea()
-            .zIndex(1)
-            .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
-                       value: ui.isNowPlayingPresented)
         }
+        .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
+                   value: ui.isNowPlayingPresented)
         .toolbar(removing: .sidebarToggle)
         .toolbarVisibility(
             ui.isNowPlayingPresented && isWindowFullScreen ? .hidden : .automatic,
@@ -178,7 +179,8 @@ struct DesktopRootView: View {
                 DesktopMainWindowConfiguration(
                     isPlayerSidePanelPresented: ui.inspector != nil,
                     isPlayerPresented: ui.isNowPlayingPresented,
-                    isFullScreen: $isWindowFullScreen
+                    isFullScreen: $isWindowFullScreen,
+                    isOccluded: $ui.isMainWindowOccluded
                 )
 
                 DesktopNowPlayingLeadingAccessoryInstaller(
@@ -211,6 +213,9 @@ struct DesktopRootView: View {
         }
         .task(id: ui.isNowPlayingPresented) {
             await updateNowPlayingLifecycle(isPresented: ui.isNowPlayingPresented)
+        }
+        .onChange(of: ui.isMainWindowOccluded, initial: true) { _, occluded in
+            player.suppressesMainWindowProgressUpdates = occluded
         }
     }
 
@@ -378,18 +383,12 @@ struct DesktopRootView: View {
 
     private func updateNowPlayingLifecycle(isPresented: Bool) async {
         if isPresented {
-            commitNowPlayingLayerVisible(true)
             guard await waitForNowPlayingTransition() else { return }
             guard model.ui.isNowPlayingPresented else { return }
             commitNowPlayingRenderingActivity(true)
             return
         }
-
         commitNowPlayingRenderingActivity(false)
-        guard isNowPlayingLayerVisible else { return }
-        guard await waitForNowPlayingTransition() else { return }
-        guard !model.ui.isNowPlayingPresented else { return }
-        commitNowPlayingLayerVisible(false)
     }
 
     private func waitForNowPlayingTransition() async -> Bool {
@@ -403,15 +402,6 @@ struct DesktopRootView: View {
             }
         }
         return !Task.isCancelled
-    }
-
-    private func commitNowPlayingLayerVisible(_ isVisible: Bool) {
-        guard isNowPlayingLayerVisible != isVisible else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isNowPlayingLayerVisible = isVisible
-        }
     }
 
     private func commitNowPlayingRenderingActivity(_ isActive: Bool) {
@@ -431,25 +421,26 @@ struct DesktopTabPage: View {
 
     var body: some View {
         @Bindable var ui = model.ui
-        let isInspectorPresented = ui.inspector != nil
+        let isSelectedTab = (section == ui.selection)
+        let isInspectorPresented = isSelectedTab && (ui.inspector != nil)
 
-        let activePathBinding: Binding<[DesktopRoute]> = section == ui.selection
+        let activePathBinding: Binding<[DesktopRoute]> = isSelectedTab
             ? $ui.path
             : .constant([])
 
         let pageContent = Group {
-            if ui.isProfilePresented {
-                NavigationStack(path: section == ui.selection ? $ui.profilePath : .constant([])) {
+            if isSelectedTab && ui.isProfilePresented {
+                NavigationStack(path: $ui.profilePath) {
                     DesktopProfilePane()
                         .navigationDestination(for: DesktopRoute.self) { route in
                             DesktopRouteView(route: route)
                         }
                 }
                 .transition(.opacity)
-            } else if ui.isSettingsPresented {
+            } else if isSelectedTab && ui.isSettingsPresented {
                 DesktopSettingsView()
                     .transition(.opacity)
-            } else {
+            } else if isSelectedTab {
                 NavigationStack(path: activePathBinding) {
                     DesktopSectionContentView(section: section)
                         .navigationDestination(for: DesktopRoute.self) { route in
@@ -457,18 +448,20 @@ struct DesktopTabPage: View {
                         }
                 }
                 .transition(.opacity)
+            } else {
+                Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar(removing: .sidebarToggle)
         .navigationTitle(Text(
-            ui.isProfilePresented
+            isSelectedTab && ui.isProfilePresented
                 ? tr("个人主页")
-                : (ui.isSettingsPresented ? tr("设置") : section.title)
+                : (isSelectedTab && ui.isSettingsPresented ? tr("设置") : section.title)
         ))
         .animation(
             reduceMotion ? nil : .smooth(duration: 0.20),
-            value: "\(ui.isProfilePresented)|\(ui.isSettingsPresented)"
+            value: "\(isSelectedTab)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)"
         )
 
         ZStack(alignment: .trailing) {
@@ -476,29 +469,33 @@ struct DesktopTabPage: View {
                 .onGeometryChange(for: CGFloat.self) { geometry in
                     geometry.frame(in: .global).minX
                 } action: { edge in
-                    if section == ui.selection, edge > 40 {
+                    if isSelectedTab, edge > 40 {
                         ui.setTabLeadingInset(edge)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    DesktopTabBottomPlayerInset()
+                    if isSelectedTab {
+                        DesktopTabBottomPlayerInset()
+                    }
                 }
                 .padding(.trailing, isInspectorPresented ? DesktopMainWindowMetrics.playerSidePanelWidth : 0)
                 .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
                            value: isInspectorPresented)
 
-            DesktopPlayerSidePanel(
-                selection: ui.retainedInspector,
-                isPresented: isInspectorPresented
-            )
-            .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
-            .offset(x: isInspectorPresented ? 0 : DesktopMainWindowMetrics.playerSidePanelWidth)
-            .opacity(isInspectorPresented ? 1 : 0)
-            .allowsHitTesting(isInspectorPresented)
-            .accessibilityHidden(!isInspectorPresented)
-            .zIndex(2)
-            .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
-                       value: isInspectorPresented)
+            if isSelectedTab {
+                DesktopPlayerSidePanel(
+                    selection: ui.retainedInspector,
+                    isPresented: isInspectorPresented
+                )
+                .frame(width: DesktopMainWindowMetrics.playerSidePanelWidth)
+                .offset(x: isInspectorPresented ? 0 : DesktopMainWindowMetrics.playerSidePanelWidth)
+                .opacity(isInspectorPresented ? 1 : 0)
+                .allowsHitTesting(isInspectorPresented)
+                .accessibilityHidden(!isInspectorPresented)
+                .zIndex(2)
+                .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
+                           value: isInspectorPresented)
+            }
         }
     }
 }
@@ -668,7 +665,7 @@ private struct DesktopHIGGlassBackButton: View {
 
         if #available(macOS 26.0, *) {
             icon
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(isHovered ? .regular.interactive() : .regular, in: .circle)
         } else {
             icon
                 .background(.ultraThinMaterial, in: .circle)
@@ -785,6 +782,15 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
                 if isPressed.wrappedValue { isPressed.wrappedValue = false }
                 trackingMouseDownInside = false
                 return false
+            }
+
+            // Fast-path reject for `.mouseMoved` outside the top-left `320×76pt` header zone (avoids coordinate conversion across the whole window)
+            if event.type == .mouseMoved && !trackingMouseDownInside {
+                let winPt = event.locationInWindow
+                if winPt.x > 340 || (win.frame.height - winPt.y) > 78 {
+                    if isHovered.wrappedValue { isHovered.wrappedValue = false }
+                    return false
+                }
             }
 
             let local = view.convert(event.locationInWindow, from: nil)

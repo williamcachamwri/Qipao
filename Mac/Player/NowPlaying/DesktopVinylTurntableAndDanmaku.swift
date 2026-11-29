@@ -24,7 +24,7 @@ struct DesktopVinylTurntableView: View {
     private static let degreesPerSecond: Double = 200.0
 
     /// Realistic concentric groove radii (`0.456..0.956`) grouped into 4 LP song bands with subtle dead-space gaps.
-    private static let grooveRadii: [(ratio: CGFloat, opacity: Double, width: CGFloat)] = [
+    fileprivate static let grooveRadii: [(ratio: CGFloat, opacity: Double, width: CGFloat)] = [
         // Outer lead-in & Track 1
         (0.956, 0.13, 0.70), (0.938, 0.055, 0.45), (0.920, 0.075, 0.50), (0.902, 0.048, 0.45), (0.884, 0.085, 0.55),
         // Band gap 1 -> Track 2
@@ -38,17 +38,6 @@ struct DesktopVinylTurntableView: View {
         (0.456, 0.115, 0.65)
     ]
 
-    private var playbackProgress: Double {
-        guard player.duration > 1 else { return 0 }
-        return min(max(player.clock.elapsed / player.duration, 0), 1)
-    }
-
-    /// Tonearm rotation around top-right gimbal: parked at `0.5°` on rest when paused; `18.5° -> 26.8°` tracking outer-to-inner groove when playing.
-    private var tonearmDegrees: Double {
-        guard isPlaying else { return 0.5 }
-        return 18.5 + (playbackProgress * 8.3)
-    }
-
     var body: some View {
         let platterSide = stageSide * 0.915
         let discSide = platterSide * 0.962
@@ -60,7 +49,7 @@ struct DesktopVinylTurntableView: View {
         )
 
         ZStack(alignment: .topLeading) {
-            // 1. Deep multi-stage physical elevation & contact shadows
+            // 1. Deep multi-stage physical elevation & contact shadows (static, rasterized once)
             ZStack {
                 Circle()
                     .fill(.black.opacity(isPlaying ? 0.52 : 0.38))
@@ -79,275 +68,199 @@ struct DesktopVinylTurntableView: View {
             .allowsHitTesting(false)
 
             // 2. Machined Audiophile Sub-Platter + Spinning 180g Vinyl Record
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || reduceMotion)) { context in
-                let liveDegrees = currentDegrees(at: context.date)
+            // Static sub-platter, world-space specular lobes, and spindle stay OUTSIDE TimelineView;
+            // ONLY the pre-rasterized Metal disc quad rotates at 60fps!
+            ZStack {
+                // 2A. Smoked gunmetal + diamond-chamfered aluminum outer platter lip (stationary)
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(white: 0.26),
+                                Color(white: 0.09),
+                                Color(white: 0.19),
+                                Color(white: 0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay {
+                        Circle()
+                            .strokeBorder(
+                                AngularGradient(
+                                    stops: [
+                                        .init(color: .white.opacity(0.38), location: 0.00),
+                                        .init(color: .white.opacity(0.08), location: 0.18),
+                                        .init(color: .white.opacity(0.28), location: 0.38),
+                                        .init(color: .white.opacity(0.05), location: 0.62),
+                                        .init(color: .white.opacity(0.34), location: 0.84),
+                                        .init(color: .white.opacity(0.38), location: 1.00)
+                                    ],
+                                    center: .center
+                                ),
+                                lineWidth: 1.4
+                            )
+                    }
+                    .overlay {
+                        Circle()
+                            .inset(by: (platterSide - discSide) * 0.48)
+                            .strokeBorder(.black.opacity(0.75), lineWidth: 1.5)
+                    }
 
+                // 2B. 180g Pressed Virgin Black PVC Vinyl Base + Rotating Metal-Cached Groove/Label Disc
                 ZStack {
-                    // 2A. Smoked gunmetal + diamond-chamfered aluminum outer platter lip
                     Circle()
                         .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(white: 0.26),
-                                    Color(white: 0.09),
-                                    Color(white: 0.19),
-                                    Color(white: 0.06)
+                            RadialGradient(
+                                stops: [
+                                    .init(color: Color(red: 0.035, green: 0.036, blue: 0.040), location: 0.00),
+                                    .init(color: Color(red: 0.045, green: 0.046, blue: 0.052), location: 0.42),
+                                    .init(color: Color(red: 0.082, green: 0.084, blue: 0.092), location: 0.68),
+                                    .init(color: Color(red: 0.052, green: 0.054, blue: 0.060), location: 0.90),
+                                    .init(color: Color(red: 0.024, green: 0.025, blue: 0.030), location: 1.00)
                                 ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                center: .center,
+                                startRadius: labelSide * 0.45,
+                                endRadius: discSide * 0.50
                             )
                         )
-                        .overlay {
-                            Circle()
-                                .strokeBorder(
-                                    AngularGradient(
-                                        stops: [
-                                            .init(color: .white.opacity(0.38), location: 0.00),
-                                            .init(color: .white.opacity(0.08), location: 0.18),
-                                            .init(color: .white.opacity(0.28), location: 0.38),
-                                            .init(color: .white.opacity(0.05), location: 0.62),
-                                            .init(color: .white.opacity(0.34), location: 0.84),
-                                            .init(color: .white.opacity(0.38), location: 1.00)
-                                        ],
-                                        center: .center
-                                    ),
-                                    lineWidth: 1.4
-                                )
-                        }
-                        .overlay {
-                            Circle()
-                                .inset(by: (platterSide - discSide) * 0.48)
-                                .strokeBorder(.black.opacity(0.75), lineWidth: 1.5)
-                        }
 
-                    // 2B. 180g Pressed Virgin Black PVC Vinyl Base
+                    DesktopIsolatedAnimationHost(width: discSide, height: discSide) {
+                        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying || reduceMotion)) { context in
+                            let liveDegrees = currentDegrees(at: context.date)
+                            VinylRotatingDiscTexture(
+                                trackKey: track?.uniqueId ?? "",
+                                track: track,
+                                discSide: discSide,
+                                deadwaxSide: deadwaxSide,
+                                labelSide: labelSide
+                            )
+                            .equatable()
+                            .rotationEffect(.degrees(liveDegrees))
+                        }
+                        .frame(width: discSide, height: discSide)
+                    }
+                    .frame(width: discSide, height: discSide)
+                    .allowsHitTesting(false)
+
+                    // 2C. World-Space Anisotropic Dual-Bowtie Specular Light Lobes (stationary)
                     ZStack {
                         Circle()
                             .fill(
-                                RadialGradient(
+                                AngularGradient(
                                     stops: [
-                                        .init(color: Color(red: 0.035, green: 0.036, blue: 0.040), location: 0.00),
-                                        .init(color: Color(red: 0.045, green: 0.046, blue: 0.052), location: 0.42),
-                                        .init(color: Color(red: 0.082, green: 0.084, blue: 0.092), location: 0.68),
-                                        .init(color: Color(red: 0.052, green: 0.054, blue: 0.060), location: 0.90),
-                                        .init(color: Color(red: 0.024, green: 0.025, blue: 0.030), location: 1.00)
+                                        .init(color: .white.opacity(0.00), location: 0.00),
+                                        .init(color: .white.opacity(0.03), location: 0.05),
+                                        .init(color: .white.opacity(0.17), location: 0.115),
+                                        .init(color: .white.opacity(0.24), location: 0.145),
+                                        .init(color: .white.opacity(0.15), location: 0.175),
+                                        .init(color: .white.opacity(0.02), location: 0.24),
+                                        .init(color: .white.opacity(0.00), location: 0.50),
+                                        .init(color: .white.opacity(0.03), location: 0.55),
+                                        .init(color: .white.opacity(0.15), location: 0.615),
+                                        .init(color: .white.opacity(0.21), location: 0.645),
+                                        .init(color: .white.opacity(0.13), location: 0.675),
+                                        .init(color: .white.opacity(0.02), location: 0.74),
+                                        .init(color: .white.opacity(0.00), location: 1.00)
                                     ],
                                     center: .center,
-                                    startRadius: labelSide * 0.45,
-                                    endRadius: discSide * 0.50
+                                    angle: .degrees(-36)
                                 )
                             )
 
-                        // Rotating groove modulation shimmer + center pressed paper label
-                        ZStack {
-                            Circle()
-                                .strokeBorder(
-                                    AngularGradient(
-                                        stops: [
-                                            .init(color: .white.opacity(0.055), location: 0.00),
-                                            .init(color: .clear, location: 0.16),
-                                            .init(color: .white.opacity(0.035), location: 0.34),
-                                            .init(color: .clear, location: 0.52),
-                                            .init(color: .white.opacity(0.050), location: 0.72),
-                                            .init(color: .clear, location: 0.88),
-                                            .init(color: .white.opacity(0.055), location: 1.00)
-                                        ],
-                                        center: .center
-                                    ),
-                                    lineWidth: discSide * 0.25
-                                )
-                                .frame(width: discSide * 0.72, height: discSide * 0.72)
-
-                            ForEach(Array(Self.grooveRadii.enumerated()), id: \.offset) { _, g in
-                                Circle()
-                                    .strokeBorder(.white.opacity(g.opacity), lineWidth: g.width)
-                                    .frame(width: discSide * g.ratio, height: discSide * g.ratio)
-                            }
-
-                            // Smooth ungrooved inner deadwax run-out collar
-                            Circle()
-                                .fill(
-                                    RadialGradient(
-                                        colors: [
-                                            Color(red: 0.030, green: 0.031, blue: 0.035),
-                                            Color(red: 0.048, green: 0.050, blue: 0.056)
-                                        ],
-                                        center: .center,
-                                        startRadius: labelSide * 0.50,
-                                        endRadius: deadwaxSide * 0.50
-                                    )
-                                )
-                                .frame(width: deadwaxSide, height: deadwaxSide)
-                                .overlay {
-                                    Circle()
-                                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
-                                }
-
-                            Circle()
-                                .fill(Color.black.opacity(0.65))
-                                .frame(width: labelSide + 5, height: labelSide + 5)
-
-                            // Pressed Matte Paper Center Label (`labelSide`)
-                            ZStack {
-                                if let track {
-                                    DesktopArtworkView(track: track, side: labelSide, cornerRadius: labelSide * 0.5)
-                                } else {
-                                    Circle().fill(Color(white: 0.14))
-                                }
-
-                                Circle()
-                                    .fill(
-                                        RadialGradient(
-                                            stops: [
-                                                .init(color: .black.opacity(0.18), location: 0.00),
-                                                .init(color: .clear, location: 0.24),
-                                                .init(color: .clear, location: 0.82),
-                                                .init(color: .black.opacity(0.24), location: 1.00)
-                                            ],
-                                            center: .center,
-                                            startRadius: 2,
-                                            endRadius: labelSide * 0.50
-                                        )
-                                    )
-
-                                // Authentic vinyl stamper press ring crease on paper label
-                                Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [.black.opacity(0.32), .white.opacity(0.22)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.85
-                                    )
-                                    .frame(width: labelSide * 0.68, height: labelSide * 0.68)
-                            }
-                            .frame(width: labelSide, height: labelSide)
-                            .clipShape(.circle)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.6)
-                            }
-                        }
-                        .rotationEffect(.degrees(liveDegrees))
-
-                        // 2C. World-Space Anisotropic Dual-Bowtie Specular Light Lobes
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    AngularGradient(
-                                        stops: [
-                                            .init(color: .white.opacity(0.00), location: 0.00),
-                                            .init(color: .white.opacity(0.03), location: 0.05),
-                                            .init(color: .white.opacity(0.17), location: 0.115),
-                                            .init(color: .white.opacity(0.24), location: 0.145),
-                                            .init(color: .white.opacity(0.15), location: 0.175),
-                                            .init(color: .white.opacity(0.02), location: 0.24),
-                                            .init(color: .white.opacity(0.00), location: 0.50),
-                                            .init(color: .white.opacity(0.03), location: 0.55),
-                                            .init(color: .white.opacity(0.15), location: 0.615),
-                                            .init(color: .white.opacity(0.21), location: 0.645),
-                                            .init(color: .white.opacity(0.13), location: 0.675),
-                                            .init(color: .white.opacity(0.02), location: 0.74),
-                                            .init(color: .white.opacity(0.00), location: 1.00)
-                                        ],
-                                        center: .center,
-                                        angle: .degrees(-36)
-                                    )
-                                )
-
-                            Circle()
-                                .fill(
-                                    AngularGradient(
-                                        stops: [
-                                            .init(color: .clear, location: 0.00),
-                                            .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.065), location: 0.36),
-                                            .init(color: .clear, location: 0.46),
-                                            .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.055), location: 0.86),
-                                            .init(color: .clear, location: 0.96)
-                                        ],
-                                        center: .center,
-                                        angle: .degrees(-36)
-                                    )
-                                )
-                        }
-                        .mask {
-                            ZStack {
-                                Circle()
-                                    .frame(width: discSide * 0.985, height: discSide * 0.985)
-                                Circle()
-                                    .frame(width: labelSide + 3, height: labelSide + 3)
-                                    .blendMode(.destinationOut)
-                            }
-                            .compositingGroup()
-                        }
-                        .allowsHitTesting(false)
-
-                        // 2D. Glossy outer vinyl lead-in bevel catchlight
                         Circle()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        .white.opacity(0.32),
-                                        .white.opacity(0.04),
-                                        .black.opacity(0.55),
-                                        .white.opacity(0.18)
+                            .fill(
+                                AngularGradient(
+                                    stops: [
+                                        .init(color: .clear, location: 0.00),
+                                        .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.065), location: 0.36),
+                                        .init(color: .clear, location: 0.46),
+                                        .init(color: Color(red: 0.78, green: 0.86, blue: 1.0).opacity(0.055), location: 0.86),
+                                        .init(color: .clear, location: 0.96)
                                     ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.2
+                                    center: .center,
+                                    angle: .degrees(-36)
+                                )
                             )
-
-                        // 2E. Fixed 3D Machined Stainless-Steel Center Spindle Pin
+                    }
+                    .mask {
                         ZStack {
                             Circle()
-                                .fill(Color.black.opacity(0.82))
-                                .frame(width: 15, height: 15)
-
+                                .frame(width: discSide * 0.985, height: discSide * 0.985)
                             Circle()
-                                .fill(
-                                    AngularGradient(
-                                        colors: [
-                                            Color(white: 0.92),
-                                            Color(white: 0.42),
-                                            Color(white: 0.78),
-                                            Color(white: 0.28),
-                                            Color(white: 0.92)
-                                        ],
-                                        center: .center
-                                    )
-                                )
-                                .frame(width: 11.5, height: 11.5)
-                                .shadow(color: .black.opacity(0.65), radius: 2, x: 0.5, y: 1.5)
-
-                            Circle()
-                                .fill(
-                                    RadialGradient(
-                                        colors: [.white, Color(white: 0.58), Color(white: 0.24)],
-                                        center: UnitPoint(x: 0.35, y: 0.32),
-                                        startRadius: 0.5,
-                                        endRadius: 4.5
-                                    )
-                                )
-                                .frame(width: 6.5, height: 6.5)
+                                .frame(width: labelSide + 3, height: labelSide + 3)
+                                .blendMode(.destinationOut)
                         }
+                        .compositingGroup()
                     }
-                    .frame(width: discSide, height: discSide)
+                    .allowsHitTesting(false)
+
+                    // 2D. Glossy outer vinyl lead-in bevel catchlight
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    .white.opacity(0.32),
+                                    .white.opacity(0.04),
+                                    .black.opacity(0.55),
+                                    .white.opacity(0.18)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.2
+                        )
+
+                    // 2E. Fixed 3D Machined Stainless-Steel Center Spindle Pin
+                    ZStack {
+                        Circle()
+                            .fill(Color.black.opacity(0.82))
+                            .frame(width: 15, height: 15)
+
+                        Circle()
+                            .fill(
+                                AngularGradient(
+                                    colors: [
+                                        Color(white: 0.92),
+                                        Color(white: 0.42),
+                                        Color(white: 0.78),
+                                        Color(white: 0.28),
+                                        Color(white: 0.92)
+                                    ],
+                                    center: .center
+                                )
+                            )
+                            .frame(width: 11.5, height: 11.5)
+                            .shadow(color: .black.opacity(0.65), radius: 2, x: 0.5, y: 1.5)
+
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [.white, Color(white: 0.58), Color(white: 0.24)],
+                                    center: UnitPoint(x: 0.35, y: 0.32),
+                                    startRadius: 0.5,
+                                    endRadius: 4.5
+                                )
+                            )
+                            .frame(width: 6.5, height: 6.5)
+                    }
                 }
-                .frame(width: platterSide, height: platterSide)
+                .frame(width: discSide, height: discSide)
             }
+            .frame(width: platterSide, height: platterSide)
             .offset(platterCenterOffset)
             .contentShape(.circle)
             .onTapGesture {
                 player.toggle()
             }
 
-            // 3. Precision S-Curve Tubular Metallic Gimbal Tonearm Assembly
-            DesktopTurntableTonearm(
+            // 3. Precision S-Curve Tubular Metallic Gimbal Tonearm Assembly (isolated progress observer)
+            TurntableTonearmProgressDriver(
+                clock: player.clock,
+                duration: player.duration,
                 stageSide: stageSide,
-                angleDegrees: tonearmDegrees,
-                isStylusLowered: isPlaying
+                isPlaying: isPlaying
             )
             .allowsHitTesting(false)
         }
@@ -373,6 +286,132 @@ struct DesktopVinylTurntableView: View {
         guard isPlaying, !reduceMotion else { return accumulatedDegrees }
         let delta = max(0, date.timeIntervalSince(rotationAnchorDate)) * Self.degreesPerSecond
         return (accumulatedDegrees + delta).truncatingRemainder(dividingBy: 360.0)
+    }
+}
+
+/// Pre-composited Metal texture (`drawingGroup`) for the 22 concentric vinyl grooves + center paper label,
+/// so 60fps rotation transforms a single GPU quad with zero per-frame vector tessellation.
+private struct VinylRotatingDiscTexture: View, Equatable {
+    nonisolated let trackKey: String
+    let track: (any Playable)?
+    nonisolated let discSide: CGFloat
+    nonisolated let deadwaxSide: CGFloat
+    nonisolated let labelSide: CGFloat
+
+    nonisolated static func == (lhs: VinylRotatingDiscTexture, rhs: VinylRotatingDiscTexture) -> Bool {
+        lhs.trackKey == rhs.trackKey
+            && lhs.discSide == rhs.discSide
+            && lhs.deadwaxSide == rhs.deadwaxSide
+            && lhs.labelSide == rhs.labelSide
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(
+                    AngularGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.055), location: 0.00),
+                            .init(color: .clear, location: 0.16),
+                            .init(color: .white.opacity(0.035), location: 0.34),
+                            .init(color: .clear, location: 0.52),
+                            .init(color: .white.opacity(0.050), location: 0.72),
+                            .init(color: .clear, location: 0.88),
+                            .init(color: .white.opacity(0.055), location: 1.00)
+                        ],
+                        center: .center
+                    ),
+                    lineWidth: discSide * 0.25
+                )
+                .frame(width: discSide * 0.72, height: discSide * 0.72)
+
+            ForEach(Array(DesktopVinylTurntableView.grooveRadii.enumerated()), id: \.offset) { _, g in
+                Circle()
+                    .strokeBorder(.white.opacity(g.opacity), lineWidth: g.width)
+                    .frame(width: discSide * g.ratio, height: discSide * g.ratio)
+            }
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.030, green: 0.031, blue: 0.035),
+                            Color(red: 0.048, green: 0.050, blue: 0.056)
+                        ],
+                        center: .center,
+                        startRadius: labelSide * 0.50,
+                        endRadius: deadwaxSide * 0.50
+                    )
+                )
+                .frame(width: deadwaxSide, height: deadwaxSide)
+                .overlay {
+                    Circle()
+                        .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
+                }
+
+            Circle()
+                .fill(Color.black.opacity(0.65))
+                .frame(width: labelSide + 5, height: labelSide + 5)
+
+            ZStack {
+                if let track {
+                    DesktopArtworkView(track: track, side: labelSide, cornerRadius: labelSide * 0.5)
+                } else {
+                    Circle().fill(Color(white: 0.14))
+                }
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            stops: [
+                                .init(color: .black.opacity(0.18), location: 0.00),
+                                .init(color: .clear, location: 0.24),
+                                .init(color: .clear, location: 0.82),
+                                .init(color: .black.opacity(0.24), location: 1.00)
+                            ],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: labelSide * 0.50
+                        )
+                    )
+
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.black.opacity(0.32), .white.opacity(0.22)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.85
+                    )
+                    .frame(width: labelSide * 0.68, height: labelSide * 0.68)
+            }
+            .frame(width: labelSide, height: labelSide)
+            .clipShape(.circle)
+            .overlay {
+                Circle()
+                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.6)
+            }
+        }
+        .frame(width: discSide, height: discSide)
+        .drawingGroup()
+    }
+}
+
+private struct TurntableTonearmProgressDriver: View {
+    let clock: PlayerProgressClock
+    let duration: TimeInterval
+    let stageSide: CGFloat
+    let isPlaying: Bool
+
+    var body: some View {
+        let rawProgress = duration > 1 ? min(max(Double(clock.elapsedSecond) / duration, 0), 1) : 0
+        let angleDegrees = isPlaying ? (18.5 + rawProgress * 8.3) : 0.5
+        DesktopTurntableTonearm(
+            stageSide: stageSide,
+            angleDegrees: angleDegrees,
+            isStylusLowered: isPlaying
+        )
     }
 }
 
@@ -632,16 +671,38 @@ private struct DesktopTurntableTonearm: View {
 
 // MARK: - 2. Collision-Free Measured 2-Lane Atmosphere Comment Danmaku (`气氛弹幕`)
 
-private struct PreparedDanmakuEntry: Identifiable {
+private final class PreparedDanmakuEntry: Identifiable, @unchecked Sendable {
     let id: String
     let comment: QipaoComment
+    let avatarURL: URL?
     let clippedText: String
+    let segments: [QipaoCommentSegment]
     let isImageOnly: Bool
     let allocatedWidth: CGFloat
     let offsetInLane: CGFloat
+
+    init(
+        id: String,
+        comment: QipaoComment,
+        avatarURL: URL?,
+        clippedText: String,
+        segments: [QipaoCommentSegment],
+        isImageOnly: Bool,
+        allocatedWidth: CGFloat,
+        offsetInLane: CGFloat
+    ) {
+        self.id = id
+        self.comment = comment
+        self.avatarURL = avatarURL
+        self.clippedText = clippedText
+        self.segments = segments
+        self.isImageOnly = isImageOnly
+        self.allocatedWidth = allocatedWidth
+        self.offsetInLane = offsetInLane
+    }
 }
 
-private struct PreparedDanmakuLane {
+private final class PreparedDanmakuLane: @unchecked Sendable {
     let laneIndex: Int
     let entries: [PreparedDanmakuEntry]
     let maxPillWidth: CGFloat
@@ -649,22 +710,78 @@ private struct PreparedDanmakuLane {
     let wrapCut: CGFloat
     let leadStartX: CGFloat
     let speed: Double
+
+    init(
+        laneIndex: Int,
+        entries: [PreparedDanmakuEntry],
+        maxPillWidth: CGFloat,
+        cycleLength: CGFloat,
+        wrapCut: CGFloat,
+        leadStartX: CGFloat,
+        speed: Double
+    ) {
+        self.laneIndex = laneIndex
+        self.entries = entries
+        self.maxPillWidth = maxPillWidth
+        self.cycleLength = cycleLength
+        self.wrapCut = wrapCut
+        self.leadStartX = leadStartX
+        self.speed = speed
+    }
+}
+
+private struct VisibleDanmakuBullet: Identifiable {
+    var id: String { entry.id }
+    let entry: PreparedDanmakuEntry
+    let x: CGFloat
+    let y: CGFloat
+    let opacity: Double
+}
+
+/// Hosts a localized 60fps animation subtree inside its own transparent `NSHostingView` (`sizingOptions = []`),
+/// preventing per-frame `ViewGraph.beginNextUpdate` invalidations from propagating into the 15,000-node Main Window
+/// `NSToolbar` (`FlexCoreInteractionModifier`) graph while preserving 100% identical rendering, hover, and clicks.
+private struct DesktopIsolatedAnimationHost<Content: View>: NSViewRepresentable {
+    let width: CGFloat
+    let height: CGFloat
+    let content: Content
+
+    init(width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) {
+        self.width = width
+        self.height = height
+        self.content = content()
+    }
+
+    func makeNSView(context: Context) -> NSHostingView<Content> {
+        let hv = NSHostingView(rootView: content)
+        hv.sizingOptions = []
+        hv.wantsLayer = true
+        hv.layer?.backgroundColor = NSColor.clear.cgColor
+        hv.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        return hv
+    }
+
+    func updateNSView(_ nsView: NSHostingView<Content>, context: Context) {
+        nsView.rootView = content
+        if nsView.frame.size != NSSize(width: width, height: height) {
+            nsView.frame.size = NSSize(width: width, height: height)
+        }
+    }
 }
 
 /// Quiet, 2-lane collision-free atmospheric comment ribbon near the top of Now Playing (`气氛弹幕`).
 /// Measures every comment pill's true pixel width (`NSFont`) and schedules cumulative non-overlapping offsets
 /// per lane with an `84pt` minimum gap so two comments NEVER collide or overlap at any timestamp.
 struct DesktopAtmosphereDanmakuOverlay: View {
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let viewportWidth: CGFloat
 
-    @State private var isHovered = false
-    @State private var likedIDs: Set<String> = []
-    @State private var pausedElapsed: Double = 0
-    @State private var anchorDate: Date = .now
+    @State private var cachedLanes: [PreparedDanmakuLane] = []
+    @State private var cachedLanesSignature: String = ""
 
     private static let maxCommentChars = 36
     private static let interPillGap: CGFloat = 84
@@ -679,63 +796,41 @@ struct DesktopAtmosphereDanmakuOverlay: View {
     var body: some View {
         let width = max(viewportWidth, 640)
         let items = activeComments
-        let lanes = Self.buildNonOverlappingLanes(from: items, viewportWidth: width)
         let currentTrackID = player.current?.uniqueId ?? ""
+        let lanesSig = "\(currentTrackID)|\(items.count)|\(items.first?.id ?? "")|\(Int(width.rounded()))"
+        let lanes = (lanesSig == cachedLanesSignature) ? cachedLanes : Self.buildNonOverlappingLanes(from: items, viewportWidth: width)
+        let isMotionPaused = !player.isPlaying || reduceMotion || model.ui.isMainWindowOccluded
 
-        // Concrete `ZStack` so `.task` and `.onAppear` always execute reliably!
         ZStack(alignment: .topLeading) {
             Color.clear
                 .frame(width: width, height: 64)
                 .allowsHitTesting(false)
 
             if !lanes.isEmpty {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isHovered || reduceMotion)) { context in
-                    let t = effectiveTime(at: context.date)
-
-                    ZStack(alignment: .topLeading) {
-                        ForEach(lanes, id: \.laneIndex) { lane in
-                            ForEach(lane.entries) { entry in
-                                let worldX = lane.leadStartX + entry.offsetInLane - CGFloat(t * lane.speed)
-                                let shifted = worldX - lane.wrapCut
-                                let rem = shifted.truncatingRemainder(dividingBy: lane.cycleLength)
-                                let posRem = rem < 0 ? rem + lane.cycleLength : rem
-                                let wrappedX = posRem + lane.wrapCut
-
-                                if wrappedX + entry.allocatedWidth > -20 && wrappedX < width + 20 {
-                                    let rightEdge = wrappedX + entry.allocatedWidth
-                                    let leftFade = min(max(rightEdge / 90.0, 0), 1)
-                                    let rightFade = min(max((width - wrappedX) / 90.0, 0), 1)
-                                    let edgeOpacity = Double(min(leftFade, rightFade))
-
-                                    danmakuPill(for: entry)
-                                        .opacity(edgeOpacity)
-                                        .offset(x: wrappedX, y: CGFloat(lane.laneIndex) * 33)
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: width, height: 64, alignment: .topLeading)
+                DesktopIsolatedAnimationHost(width: width, height: 64) {
+                    DanmakuIsolatedStage(
+                        lanes: lanes,
+                        currentTrackID: currentTrackID,
+                        width: width,
+                        isExternallyPaused: isMotionPaused
+                    )
+                    .environmentObject(player)
+                    .environmentObject(catalog)
+                    .environment(\.colorScheme, .dark)
                 }
-                .frame(width: width, height: 64, alignment: .topLeading)
-                .onHover { hovering in
-                    let now = Date()
-                    if hovering, !isHovered {
-                        pausedElapsed += max(0, now.timeIntervalSince(anchorDate))
-                    }
-                    anchorDate = now
-                    isHovered = hovering
-                }
+                .frame(width: width, height: 64)
             }
         }
         .frame(width: width, height: 64, alignment: .topLeading)
         .onAppear {
-            pausedElapsed = 0
-            anchorDate = .now
+            if cachedLanesSignature != lanesSig {
+                cachedLanes = lanes
+                cachedLanesSignature = lanesSig
+            }
         }
-        .onChange(of: currentTrackID) { _, _ in
-            likedIDs = []
-            pausedElapsed = 0
-            anchorDate = .now
+        .onChange(of: lanesSig) { _, newSig in
+            cachedLanes = Self.buildNonOverlappingLanes(from: activeComments, viewportWidth: max(viewportWidth, 640))
+            cachedLanesSignature = newSig
         }
         .task(id: "\(currentTrackID)|\(player.isDanmakuEnabled)") {
             guard player.isDanmakuEnabled, let track = player.current else { return }
@@ -743,9 +838,39 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         }
     }
 
-    private func effectiveTime(at date: Date) -> Double {
-        guard !isHovered, !reduceMotion else { return pausedElapsed }
-        return pausedElapsed + max(0, date.timeIntervalSince(anchorDate))
+    fileprivate static func visibleBullets(
+        in lanes: [PreparedDanmakuLane],
+        at t: Double,
+        width: CGFloat
+    ) -> [VisibleDanmakuBullet] {
+        var result: [VisibleDanmakuBullet] = []
+        result.reserveCapacity(8)
+        for lane in lanes {
+            let laneTravel = CGFloat(t * lane.speed)
+            let y = CGFloat(lane.laneIndex) * 33
+            for entry in lane.entries {
+                let worldX = lane.leadStartX + entry.offsetInLane - laneTravel
+                let shifted = worldX - lane.wrapCut
+                let rem = shifted.truncatingRemainder(dividingBy: lane.cycleLength)
+                let posRem = rem < 0 ? rem + lane.cycleLength : rem
+                let wrappedX = posRem + lane.wrapCut
+
+                let rightEdge = wrappedX + entry.allocatedWidth
+                if rightEdge > -20 && wrappedX < width + 20 {
+                    let leftFade = min(max(rightEdge / 90.0, 0), 1)
+                    let rightFade = min(max((width - wrappedX) / 90.0, 0), 1)
+                    result.append(
+                        VisibleDanmakuBullet(
+                            entry: entry,
+                            x: wrappedX,
+                            y: y,
+                            opacity: Double(min(leftFade, rightFade))
+                        )
+                    )
+                }
+            }
+        }
+        return result
     }
 
     // MARK: - Exact Pixel Width Measurement & Shortest-Lane Packing
@@ -761,12 +886,14 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         var laneMaxWidths: [CGFloat] = [180, 180]
 
         for item in comments {
-            let (clipped, isImageOnly, measuredWidth) = measureEntry(for: item)
+            let (clipped, segments, isImageOnly, measuredWidth) = measureEntry(for: item)
             let targetLane = laneCursors[0] <= laneCursors[1] ? 0 : 1
             let entry = PreparedDanmakuEntry(
                 id: item.id,
                 comment: item,
+                avatarURL: item.authorAvatarURL,
                 clippedText: clipped,
+                segments: segments,
                 isImageOnly: isImageOnly,
                 allocatedWidth: measuredWidth,
                 offsetInLane: laneCursors[targetLane]
@@ -800,7 +927,7 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         return result
     }
 
-    private static func measureEntry(for comment: QipaoComment) -> (clipped: String, isImageOnly: Bool, width: CGFloat) {
+    private static func measureEntry(for comment: QipaoComment) -> (clipped: String, segments: [QipaoCommentSegment], isImageOnly: Bool, width: CGFloat) {
         let rawSingle = comment.content
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
@@ -819,11 +946,13 @@ struct DesktopAtmosphereDanmakuOverlay: View {
         }()
 
         var contentWidth: CGFloat = 0
+        let pretokenized: [QipaoCommentSegment]
         if isImageOnly {
+            pretokenized = []
             contentWidth = ceil((displayString as NSString).size(withAttributes: [.font: measureFont]).width)
         } else {
-            let segments = QipaoEmojiCatalog.shared.tokenize(displayString, textExtra: nil)
-            for seg in segments.prefix(12) {
+            pretokenized = Array(QipaoEmojiCatalog.shared.tokenize(displayString, textExtra: nil).prefix(12))
+            for seg in pretokenized {
                 switch seg {
                 case let .text(str), let .mention(str, _, _):
                     contentWidth += ceil((str as NSString).size(withAttributes: [.font: measureFont]).width) + 2
@@ -846,74 +975,175 @@ struct DesktopAtmosphereDanmakuOverlay: View {
 
         // Avatar (18) + spacings (13) + heart (12) + likeTextW + horizontal padding (15) + safety cushion (24)
         let totalWidth = min(max(18 + 13 + contentWidth + 12 + likeTextW + 15 + 24, 110), 620)
-        return (displayString, isImageOnly, ceil(totalWidth))
+        return (displayString, pretokenized, isImageOnly, ceil(totalWidth))
+    }
+}
+
+private struct DanmakuIsolatedStage: View {
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var catalog: QipaoCatalogController
+
+    let lanes: [PreparedDanmakuLane]
+    let currentTrackID: String
+    let width: CGFloat
+    let isExternallyPaused: Bool
+
+    @State private var isHovered = false
+    @State private var likedIDs: Set<String> = []
+    @State private var pausedElapsed: Double = 0
+    @State private var anchorDate: Date = .now
+
+    private var isPaused: Bool {
+        isHovered || isExternallyPaused
     }
 
-    private func danmakuPill(for entry: PreparedDanmakuEntry) -> some View {
-        let comment = entry.comment
-        let isLiked = likedIDs.contains(comment.id) || comment.isDigged
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isPaused)) { context in
+            let t = effectiveTime(at: context.date)
+            let visible = DesktopAtmosphereDanmakuOverlay.visibleBullets(in: lanes, at: t, width: width)
 
-        return Button {
-            toggleLike(comment)
-        } label: {
-            HStack(spacing: 6.5) {
-                if let avatarURL = comment.authorAvatarURL {
-                    DesktopArtworkView(url: avatarURL, side: 18, cornerRadius: 9)
-                        .frame(width: 18, height: 18)
-                        .clipShape(.circle)
-                } else {
-                    Circle()
-                        .fill(.white.opacity(0.22))
-                        .frame(width: 18, height: 18)
-                }
-
-                danmakuRichText(entry: entry)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                HStack(spacing: 2.5) {
-                    Image(systemName: isLiked ? "heart.fill" : "heart")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isLiked ? MusicTint.accent : .white.opacity(0.65))
-
-                    let totalLikes = comment.countDigged + (likedIDs.contains(comment.id) && !comment.isDigged ? 1 : 0)
-                    if totalLikes > 0 {
-                        Text(totalLikes >= 10_000
-                             ? String(format: "%.1fw", Double(totalLikes) / 10_000.0)
-                             : (totalLikes >= 1_000 ? String(format: "%.1fk", Double(totalLikes) / 10_000.0) : "\(totalLikes)"))
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.66))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
+            ZStack(alignment: .topLeading) {
+                ForEach(visible) { bullet in
+                    let entry = bullet.entry
+                    let isLiked = likedIDs.contains(entry.id) || entry.comment.isDigged
+                    DanmakuCachedPillView(
+                        entryID: entry.id,
+                        entry: entry,
+                        isLiked: isLiked,
+                        onToggleLike: { toggleLike(entry.comment) }
+                    )
+                    .equatable()
+                    .opacity(bullet.opacity)
+                    .offset(x: bullet.x, y: bullet.y)
                 }
             }
-            .padding(.leading, 5)
-            .padding(.trailing, 10)
-            .frame(height: 26)
-            .frame(maxWidth: entry.allocatedWidth, alignment: .leading)
-            .background(.black.opacity(0.48), in: .capsule)
-            .overlay {
-                Capsule()
-                    .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
-            }
-            .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
-            .contentShape(.capsule)
+            .frame(width: width, height: 64, alignment: .topLeading)
         }
-        .buttonStyle(.plain)
+        .frame(width: width, height: 64, alignment: .topLeading)
+        .onHover { hovering in
+            updatePauseState(wasPaused: isPaused, nextHovered: hovering, nextExternalPaused: isExternallyPaused)
+        }
+        .onChange(of: isExternallyPaused) { oldExt, newExt in
+            updatePauseState(wasPaused: isHovered || oldExt, nextHovered: isHovered, nextExternalPaused: newExt)
+        }
+        .onChange(of: currentTrackID) { _, _ in
+            likedIDs = []
+            pausedElapsed = 0
+            anchorDate = .now
+        }
+        .onAppear {
+            anchorDate = .now
+        }
+    }
+
+    private func updatePauseState(wasPaused: Bool, nextHovered: Bool, nextExternalPaused: Bool) {
+        let now = Date()
+        let nextPaused = nextHovered || nextExternalPaused
+        if !wasPaused && nextPaused {
+            pausedElapsed += max(0, now.timeIntervalSince(anchorDate))
+        }
+        anchorDate = now
+        isHovered = nextHovered
+    }
+
+    private func effectiveTime(at date: Date) -> Double {
+        guard !isPaused else { return pausedElapsed }
+        return pausedElapsed + max(0, date.timeIntervalSince(anchorDate))
+    }
+
+    private func toggleLike(_ comment: QipaoComment) {
+        guard let track = player.current else { return }
+        let currentlyLiked = likedIDs.contains(comment.id) || comment.isDigged
+        if currentlyLiked {
+            likedIDs.remove(comment.id)
+        } else {
+            likedIDs.insert(comment.id)
+        }
+        let service = catalog.commentService
+        Task {
+            try? await service.setCommentDigged(
+                trackID: track.uniqueId,
+                commentID: comment.id,
+                digged: !currentlyLiked
+            )
+        }
+    }
+}
+
+/// Equatable + Metal-composited (`drawingGroup`) Danmaku capsule so 60fps horizontal scrolling
+/// translates pre-rendered GPU quads with zero `Button` / `DesktopArtworkView` / `URL` rebuilds per frame.
+private struct DanmakuCachedPillView: View, Equatable {
+    nonisolated let entryID: String
+    let entry: PreparedDanmakuEntry
+    nonisolated let isLiked: Bool
+    let onToggleLike: () -> Void
+
+    nonisolated static func == (lhs: DanmakuCachedPillView, rhs: DanmakuCachedPillView) -> Bool {
+        lhs.entryID == rhs.entryID && lhs.isLiked == rhs.isLiked
+    }
+
+    var body: some View {
+        let comment = entry.comment
+        let totalLikes = comment.countDigged + (isLiked && !comment.isDigged ? 1 : (!isLiked && comment.isDigged ? -1 : 0))
+
+        HStack(spacing: 6.5) {
+            if let avatarURL = entry.avatarURL {
+                DesktopArtworkView(url: avatarURL, side: 18, cornerRadius: 9)
+                    .frame(width: 18, height: 18)
+                    .clipShape(.circle)
+            } else {
+                Circle()
+                    .fill(.white.opacity(0.22))
+                    .frame(width: 18, height: 18)
+            }
+
+            richText
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            HStack(spacing: 2.5) {
+                Image(systemName: isLiked ? "heart.fill" : "heart")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(isLiked ? MusicTint.accent : .white.opacity(0.65))
+
+                if totalLikes > 0 {
+                    Text(totalLikes >= 10_000
+                         ? String(format: "%.1fw", Double(totalLikes) / 10_000.0)
+                         : (totalLikes >= 1_000 ? String(format: "%.1fk", Double(totalLikes) / 10_000.0) : "\(totalLikes)"))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.66))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 10)
+        .frame(height: 26)
+        .frame(maxWidth: entry.allocatedWidth, alignment: .leading)
+        .background(.black.opacity(0.48), in: .capsule)
+        .overlay {
+            Capsule()
+                .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
+        }
+        .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
+        .padding(8)
+        .drawingGroup()
+        .padding(-8)
+        .contentShape(.capsule)
+        .onTapGesture(perform: onToggleLike)
         .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder
-    private func danmakuRichText(entry: PreparedDanmakuEntry) -> some View {
+    private var richText: some View {
         if entry.isImageOnly {
             Text(entry.clippedText)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
         } else {
-            let segments = QipaoEmojiCatalog.shared.tokenize(entry.clippedText, textExtra: nil)
             HStack(spacing: 1.5) {
-                ForEach(Array(segments.prefix(12).enumerated()), id: \.offset) { _, seg in
+                ForEach(Array(entry.segments.enumerated()), id: \.offset) { _, seg in
                     switch seg {
                     case let .text(str):
                         Text(str)
@@ -940,24 +1170,6 @@ struct DesktopAtmosphereDanmakuOverlay: View {
                     }
                 }
             }
-        }
-    }
-
-    private func toggleLike(_ comment: QipaoComment) {
-        guard let track = player.current else { return }
-        let currentlyLiked = likedIDs.contains(comment.id) || comment.isDigged
-        if currentlyLiked {
-            likedIDs.remove(comment.id)
-        } else {
-            likedIDs.insert(comment.id)
-        }
-        let service = catalog.commentService
-        Task {
-            try? await service.setCommentDigged(
-                trackID: track.uniqueId,
-                commentID: comment.id,
-                digged: !currentlyLiked
-            )
         }
     }
 }

@@ -14,6 +14,7 @@ struct DesktopNowPlayingWindow: View {
 
     @State private var page: DesktopInspector = .lyrics
     @State private var isOverLeftPlayerColumn = false
+    @State private var isSwitcherHovered = false
     @State private var scrollMonitor: Any?
     @State private var lastWheelStepAt: Date = .distantPast
     @State private var wheelAccumulator: CGFloat = 0
@@ -68,6 +69,7 @@ struct DesktopNowPlayingWindow: View {
 
     private func content(in proxy: GeometryProxy, layout: DesktopNowPlayingLayout) -> some View {
         let panelWidth = max(proxy.size.width - layout.panelLeading - layout.trailing, 1)
+        let isVisibleOnScreen = isActive && !model.ui.isMainWindowOccluded
 
         return ZStack(alignment: .topLeading) {
             if isCenteredVideoCinema {
@@ -75,7 +77,7 @@ struct DesktopNowPlayingWindow: View {
                     viewport: proxy.size,
                     layout: layout,
                     tint: .white,
-                    isActive: isActive,
+                    isActive: isVisibleOnScreen,
                     activePage: $page
                 )
                 .frame(width: proxy.size.width, height: layout.contentHeight)
@@ -86,7 +88,7 @@ struct DesktopNowPlayingWindow: View {
                 DesktopNowPlayingColumn(
                     layout: layout,
                     tint: .white,
-                    isActive: isActive,
+                    isActive: isVisibleOnScreen,
                     activePage: $page
                 )
                 .frame(width: layout.playerWidth, height: layout.contentHeight, alignment: .top)
@@ -99,7 +101,7 @@ struct DesktopNowPlayingWindow: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: page)
             }
 
-            if player.isDanmakuEnabled, isActive {
+            if player.isDanmakuEnabled, isVisibleOnScreen {
                 DesktopAtmosphereDanmakuOverlay(viewportWidth: proxy.size.width)
                     .offset(x: 0, y: layout.chromeHeight + 2)
                     .zIndex(5)
@@ -147,6 +149,7 @@ struct DesktopNowPlayingWindow: View {
             }
         }
         .frame(width: 128, height: 56)
+        .onHover { isSwitcherHovered = $0 }
     }
 
     @ViewBuilder private var switcherSurface: some View {
@@ -154,7 +157,7 @@ struct DesktopNowPlayingWindow: View {
         if #available(macOS 26.0, *) {
             Capsule()
                 .fill(.clear)
-                .glassEffect(.clear.interactive(), in: .capsule)
+                .glassEffect(isSwitcherHovered ? .clear.interactive() : .clear, in: .capsule)
         } else {
             fallbackSwitcherSurface
         }

@@ -200,10 +200,8 @@ struct DesktopFloatingLyricsView: View {
                 .font(font)
                 .foregroundStyle(palette.activeGradient)
                 .mask(alignment: .leading) {
-                    GeometryReader { geo in
-                        Rectangle()
-                            .frame(width: geo.size.width * progress)
-                    }
+                    Rectangle()
+                        .scaleEffect(x: max(0.0001, progress), y: 1, anchor: .leading)
                 }
         }
         .lineLimit(1)

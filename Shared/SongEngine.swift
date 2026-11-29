@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Darwin
 import Foundation
@@ -75,14 +76,19 @@ enum LocalMediaEngineLoader {
     static func load(
         path: String,
         preferAVPlayer: Bool,
-        initialEffect: QipaoAudioEffect
+        initialEffect: QipaoAudioEffect,
+        initialPosition: TimeInterval = 0
     ) async -> (any SongEngine)? {
         if preferAVPlayer || path.lowercased().hasSuffix(".mp4") {
             if let avEngine = await AVPlayerSongEngine.load(path: path) {
                 return avEngine
             }
         }
-        if let tuned = await TunedAudioSongEngine.load(path: path, initialEffect: initialEffect) {
+        if let tuned = await TunedAudioSongEngine.load(
+            path: path,
+            initialEffect: initialEffect,
+            initialPosition: initialPosition
+        ) {
             return tuned
         }
         if let audioEngine = await FileSongEngine.load(path: path) {
@@ -92,10 +98,13 @@ enum LocalMediaEngineLoader {
     }
 }
 
-/// Thread-safe streaming PCM chunk feeder (`4,096` frames x `3` buffers in flight = `~92ms` response)
-/// that reads `AVAudioFile` off the main thread and runs `QipaoVocalKaraokeDSP` (real-time vocal removal + stereo width).
+/// Thread-safe streaming PCM chunk feeder that reads `AVAudioFile` off the main thread
+/// and runs `QipaoVocalKaraokeDSP` (real-time vocal removal + stereo width).
+/// Uses `8,192` frames (`~170ms` response) when live DSP is active and `24,576` frames (`~500ms`)
+/// during bit-transparent playback to slash `AVAudioPlayerNode` `BufferCommand` / `coreaudiod` IPC wakeups by 6×.
 private final class TunedAudioDSPFeeder: @unchecked Sendable {
-    private static let chunkFrames: AVAudioFrameCount = 4_096
+    private static let dspActiveChunkFrames: AVAudioFrameCount = 8_192
+    private static let passiveChunkFrames: AVAudioFrameCount = 24_576
     private static let buffersInFlight = 3
 
     private let queue = DispatchQueue(label: "local.qipao.audioDSPFeeder", qos: .userInteractive)
@@ -162,7 +171,10 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
         let remaining = totalFrames - cursorFrame
         guard remaining > 0 else { return false }
 
-        let toRead = AVAudioFrameCount(min(AVAudioFramePosition(Self.chunkFrames), remaining))
+        let (vocalAtten, spatialW) = currentParameters()
+        let dspActive = (vocalAtten > 0.002 || spatialW > 0.002)
+        let preferredFrames = dspActive ? Self.dspActiveChunkFrames : Self.passiveChunkFrames
+        let toRead = AVAudioFrameCount(min(AVAudioFramePosition(preferredFrames), remaining))
         guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: toRead) else {
             return false
         }
@@ -177,8 +189,7 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
         cursorFrame += AVAudioFramePosition(actualFrames)
         let isFinalChunk = cursorFrame >= totalFrames
 
-        let (vocalAtten, spatialW) = currentParameters()
-        if (vocalAtten > 0.002 || spatialW > 0.002),
+        if dspActive,
            format.channelCount >= 2,
            let ch = pcmBuffer.floatChannelData {
             vocalDSP.processStereo(
@@ -234,6 +245,7 @@ final class TunedAudioSongEngine: SongEngine {
     private var activeCustomEQ: QipaoCustomEQProfile = .flat
     private var activeEffect: QipaoAudioEffect = .off
     private var currentVocalAttenuation: Float = 0
+    private var loadedReverbPreset: AVAudioUnitReverbPreset?
 
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
@@ -241,8 +253,16 @@ final class TunedAudioSongEngine: SongEngine {
     var sourceSampleRateHz: Double { sampleRate }
     var sourceBitDepth: Int { detectedBitDepth }
 
-    private init?(audioFile: AVAudioFile, initialEffect: QipaoAudioEffect, measuredLoudnessGainDB: Float) {
+    private init?(
+        audioFile: AVAudioFile,
+        initialEffect: QipaoAudioEffect,
+        measuredLoudnessGainDB: Float,
+        initialPosition: TimeInterval
+    ) {
         let format = audioFile.processingFormat
+        // Multi-channel (>2ch) Spatial / Dolby Atmos / E-AC-3 streams belong on `AVPlayerSongEngine`
+        // so CoreAudio's native hardware spatializer handles them without stereo `AVAudioUnitReverb` thrashing.
+        guard format.channelCount > 0, format.channelCount <= 2 else { return nil }
         let specs = LocalMediaEngineLoader.extractFormatSpecs(from: audioFile)
         let sr = format.sampleRate
         let len = audioFile.length
@@ -259,8 +279,10 @@ final class TunedAudioSongEngine: SongEngine {
         self.activeEffect = initialEffect
 
         configureEQBands()
-        reverbNode.loadFactoryPreset(.largeHall2)
+        // Bypass spectral FFT time-pitch vocoder when rate == 1.0 (0% CPU & bit-transparent transients)
+        timePitchNode.bypass = true
         reverbNode.wetDryMix = 0
+        reverbNode.bypass = true
 
         engine.attach(playerNode)
         engine.attach(timePitchNode)
@@ -287,7 +309,8 @@ final class TunedAudioSongEngine: SongEngine {
         do {
             engine.prepare()
             try engine.start()
-            scheduleFrom(seconds: 0)
+            let startSec = (initialPosition > 0 && initialPosition < computedDuration) ? initialPosition : 0
+            scheduleFrom(seconds: startSec)
         } catch {
             return nil
         }
@@ -314,10 +337,18 @@ final class TunedAudioSongEngine: SongEngine {
         }
     }
 
-    static func load(path: String, initialEffect: QipaoAudioEffect) async -> TunedAudioSongEngine? {
+    static func load(
+        path: String,
+        initialEffect: QipaoAudioEffect,
+        initialPosition: TimeInterval = 0
+    ) async -> TunedAudioSongEngine? {
         let url = URL(fileURLWithPath: path)
         let box = await Task.detached(priority: .userInitiated) {
             guard let file = try? AVAudioFile(forReading: url) else {
+                return AudioFileHandoff(file: nil, loudnessGainDB: 0)
+            }
+            let ch = file.processingFormat.channelCount
+            if ch == 0 || ch > 2 {
                 return AudioFileHandoff(file: nil, loudnessGainDB: 0)
             }
             let gainDB = Self.estimateLoudnessGainDB(for: file)
@@ -328,16 +359,19 @@ final class TunedAudioSongEngine: SongEngine {
         return TunedAudioSongEngine(
             audioFile: file,
             initialEffect: initialEffect,
-            measuredLoudnessGainDB: box.loudnessGainDB
+            measuredLoudnessGainDB: box.loudnessGainDB,
+            initialPosition: initialPosition
         )
     }
 
     nonisolated private static func estimateLoudnessGainDB(for file: AVAudioFile) -> Float {
         let total = file.length
         let format = file.processingFormat
-        guard total > 4_096, format.channelCount > 0 else { return 0 }
+        guard total > 4_096, format.channelCount > 0, format.channelCount <= 2 else { return 0 }
         let sampleFrames: AVAudioFrameCount = 16_384
-        let probeStart = min(max(0, AVAudioFramePosition(Double(total) * 0.34)), max(0, total - AVAudioFramePosition(sampleFrames)))
+        // Probe ~6s into the track instead of 34% so compressed FLAC/ALAC files never linearly decode 60+ seconds upfront!
+        let maxOffset = AVAudioFramePosition(min(Double(total) * 0.25, format.sampleRate * 6.0))
+        let probeStart = min(max(0, maxOffset), max(0, total - AVAudioFramePosition(sampleFrames)))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: sampleFrames) else { return 0 }
         file.framePosition = probeStart
         do {
@@ -348,17 +382,13 @@ final class TunedAudioSongEngine: SongEngine {
         let framesRead = Int(buffer.frameLength)
         guard framesRead > 512, let channelData = buffer.floatChannelData else { return 0 }
         let channels = Int(format.channelCount)
-        var sumSquares: Double = 0
+        var sumMeanSquares: Float = 0
         for ch in 0..<channels {
-            let ptr = channelData[ch]
-            var chSum: Double = 0
-            for idx in 0..<framesRead {
-                let s = Double(ptr[idx])
-                chSum += s * s
-            }
-            sumSquares += chSum / Double(framesRead)
+            var ms: Float = 0
+            vDSP_measqv(channelData[ch], 1, &ms, vDSP_Length(framesRead))
+            sumMeanSquares += ms
         }
-        let meanSquare = sumSquares / Double(channels)
+        let meanSquare = Double(sumMeanSquares) / Double(channels)
         guard meanSquare > 1e-9 else { return 0 }
         let rmsDBFS = Float(10.0 * log10(meanSquare))
         guard rmsDBFS > -46.0 else { return 0 }
@@ -401,44 +431,70 @@ final class TunedAudioSongEngine: SongEngine {
         dspFeeder?.setParameters(vocalAttenuation: currentVocalAttenuation, spatialWidth: activeCustomEQ.spatialWidth)
     }
 
+    private func applyReverbPresetIfNeeded(_ preset: AVAudioUnitReverbPreset) {
+        guard loadedReverbPreset != preset else { return }
+        reverbNode.loadFactoryPreset(preset)
+        loadedReverbPreset = preset
+    }
+
     private func refreshEQAndReverb() {
         let tenBands = activeCustomEQ.resolvedTenBandGains(fallbackEffect: activeEffect)
+        var anyBandActive = false
         for idx in 0..<min(tenBands.count, eqNode.bands.count) {
-            eqNode.bands[idx].gain = tenBands[idx]
+            let gain = tenBands[idx]
+            eqNode.bands[idx].gain = gain
+            if abs(gain) > 0.04 {
+                anyBandActive = true
+            }
         }
-        updateGlobalEQGain()
+        updateGlobalEQGain(anyBandActive: anyBandActive)
 
         let extraSpatialWet = activeCustomEQ.spatialWidth * 20.0
+        let targetWet: Float
+        let targetPreset: AVAudioUnitReverbPreset?
         switch activeEffect {
         case .off:
             if extraSpatialWet > 0.5 {
-                reverbNode.loadFactoryPreset(.mediumHall)
-                reverbNode.wetDryMix = min(45, extraSpatialWet)
+                targetPreset = .mediumHall
+                targetWet = min(45, extraSpatialWet)
             } else {
-                reverbNode.wetDryMix = 0
+                targetPreset = nil
+                targetWet = 0
             }
         case .intelligent:
-            reverbNode.loadFactoryPreset(.smallRoom)
-            reverbNode.wetDryMix = min(55, activeEffect.reverbWetDryMix + extraSpatialWet)
+            targetPreset = .smallRoom
+            targetWet = min(55, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .spatial:
-            reverbNode.loadFactoryPreset(.largeHall2)
-            reverbNode.wetDryMix = min(65, activeEffect.reverbWetDryMix + extraSpatialWet)
+            targetPreset = .largeHall2
+            targetWet = min(65, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .superBass:
-            reverbNode.loadFactoryPreset(.mediumRoom)
-            reverbNode.wetDryMix = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
+            targetPreset = .mediumRoom
+            targetWet = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .pureVocal:
-            reverbNode.loadFactoryPreset(.mediumChamber)
-            reverbNode.wetDryMix = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
+            targetPreset = .mediumChamber
+            targetWet = min(45, activeEffect.reverbWetDryMix + extraSpatialWet)
         case .vinylRetro:
-            reverbNode.loadFactoryPreset(.plate)
-            reverbNode.wetDryMix = min(50, activeEffect.reverbWetDryMix + extraSpatialWet)
+            targetPreset = .plate
+            targetWet = min(50, activeEffect.reverbWetDryMix + extraSpatialWet)
+        }
+
+        if let targetPreset, targetWet > 0.1 {
+            applyReverbPresetIfNeeded(targetPreset)
+            reverbNode.wetDryMix = targetWet
+            reverbNode.bypass = false
+        } else {
+            reverbNode.wetDryMix = 0
+            reverbNode.bypass = true
         }
     }
 
-    private func updateGlobalEQGain() {
+    private func updateGlobalEQGain(anyBandActive: Bool? = nil) {
         let loudness = isLoudnessEnabled ? measuredLoudnessGainDB : 0
         let preamp = activeCustomEQ.isEnabled ? activeCustomEQ.preampDB : 0
-        eqNode.globalGain = min(max(loudness + preamp, -15), 15)
+        let totalGain = min(max(loudness + preamp, -15), 15)
+        eqNode.globalGain = totalGain
+        let bandsActive = anyBandActive ?? eqNode.bands.contains(where: { abs($0.gain) > 0.04 })
+        eqNode.bypass = !bandsActive && abs(totalGain) < 0.04
     }
 
     var duration: TimeInterval { fileDuration }
@@ -507,6 +563,7 @@ final class TunedAudioSongEngine: SongEngine {
             let clamped = min(max(newValue, 0.5), 2.5)
             timePitchNode.rate = clamped
             timePitchNode.pitch = 0
+            timePitchNode.bypass = abs(clamped - 1.0) < 0.001
         }
     }
 
@@ -730,6 +787,7 @@ final class AVPlayerSongEngine: SongEngine {
                     let item = AVPlayerItem(asset: asset)
                     item.preferredForwardBufferDuration = 8.0
                     item.audioTimePitchAlgorithm = .timeDomain
+                    item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
                     let player = AVPlayer(playerItem: item)
                     player.automaticallyWaitsToMinimizeStalling = true
                     player.actionAtItemEnd = .pause
@@ -771,6 +829,7 @@ final class AVPlayerSongEngine: SongEngine {
             let item = AVPlayerItem(asset: asset)
             item.preferredForwardBufferDuration = 6.0
             item.audioTimePitchAlgorithm = .timeDomain
+            item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
             let player = AVPlayer(playerItem: item)
             player.automaticallyWaitsToMinimizeStalling = true
             player.actionAtItemEnd = .pause
@@ -808,7 +867,9 @@ final class AVPlayerSongEngine: SongEngine {
             }
             let durSeconds = cmDuration.isNumeric ? max(0, CMTimeGetSeconds(cmDuration)) : 0
             let item = AVPlayerItem(asset: asset)
+            item.preferredForwardBufferDuration = 6.0
             item.audioTimePitchAlgorithm = .timeDomain
+            item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
             let player = AVPlayer(playerItem: item)
             player.actionAtItemEnd = .pause
             return AVPlayerSongEngine(

@@ -45,6 +45,7 @@ struct DesktopTrackPane: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
+        let shown = filteredTracks
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -52,7 +53,7 @@ struct DesktopTrackPane: View {
                         Text(tr(title))
                             .font(.system(size: 32, weight: .bold))
                         Spacer()
-                        headerActions
+                        headerActions(shown: shown)
                     }
 
                     HStack(spacing: 12) {
@@ -71,7 +72,7 @@ struct DesktopTrackPane: View {
 
                     if isPicking && !tracks.isEmpty {
                         DesktopBatchPickbar(
-                            allTracks: filteredTracks.isEmpty ? tracks : filteredTracks,
+                            allTracks: shown.isEmpty ? tracks : shown,
                             selectedIDs: $selectedIDs,
                             removeTitle: onRemove != nil ? removeMenuLabel : nil,
                             onBatchRemove: onRemove.map { removeFn in
@@ -90,11 +91,11 @@ struct DesktopTrackPane: View {
 
                 if tracks.isEmpty {
                     emptyState
-                } else if filteredTracks.isEmpty {
+                } else if shown.isEmpty {
                     ContentUnavailableView.search(text: filterQuery)
                         .padding(.top, 44)
                 } else {
-                    rows
+                    rows(shown: shown)
                 }
             }
             .padding(.horizontal, 34)
@@ -137,9 +138,8 @@ struct DesktopTrackPane: View {
         }
     }
 
-    private var rows: some View {
-        let shown = filteredTracks
-        return LazyVStack(spacing: 2) {
+    private func rows(shown: [any Playable]) -> some View {
+        LazyVStack(spacing: 2) {
             ForEach(Array(shown.enumerated()), id: \.element.uniqueId) { offset, track in
                 DesktopTrackRow(
                     track: track,
@@ -162,7 +162,7 @@ struct DesktopTrackPane: View {
         }
     }
 
-    private var headerActions: some View {
+    private func headerActions(shown: [any Playable]) -> some View {
         HStack(spacing: 10) {
             if let extraToolbarTitle, let extraToolbarAction {
                 Button(action: extraToolbarAction) {
@@ -177,8 +177,9 @@ struct DesktopTrackPane: View {
 
             if !tracks.isEmpty {
                 Button {
-                    guard let first = filteredTracks.first ?? tracks.first else { return }
-                    player.play(first, in: filteredTracks.isEmpty ? tracks : filteredTracks)
+                    let list = shown.isEmpty ? tracks : shown
+                    guard let first = list.first else { return }
+                    player.play(first, in: list)
                 } label: {
                     Label(tr("播放全部"), systemImage: "play.fill")
                 }
@@ -186,7 +187,7 @@ struct DesktopTrackPane: View {
                 .tint(MusicTint.accent)
 
                 Button {
-                    let list = filteredTracks.isEmpty ? tracks : filteredTracks
+                    let list = shown.isEmpty ? tracks : shown
                     guard let first = list.first else { return }
                     player.setShuffled(true)
                     player.play(first, in: list)

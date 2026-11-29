@@ -16,6 +16,17 @@ import TelegramDesignSystem
 @Observable
 final class PlayerProgressClock {
     var elapsed: TimeInterval = 0
+    var elapsedSecond: Int = 0
+
+    func update(_ newElapsed: TimeInterval) {
+        if abs(elapsed - newElapsed) > 0.025 {
+            elapsed = newElapsed
+        }
+        let whole = max(0, Int(newElapsed))
+        if elapsedSecond != whole {
+            elapsedSecond = whole
+        }
+    }
 }
 
 struct PlaybackProblem: Equatable, Sendable {
@@ -100,10 +111,20 @@ final class Player: ObservableObject {
     @Published private(set) var isPlaying = false
     let clock = PlayerProgressClock()
     let elapsedSubject = PassthroughSubject<TimeInterval, Never>()
+    /// Set by `DesktopRootView` via `NSWindow.didChangeOcclusionStateNotification` so background/minimized windows
+    /// do not trigger unnecessary 5Hz `@Observable` SwiftUI progress updates when no external bar needs them.
+    var suppressesMainWindowProgressUpdates = false
+    /// Set by `DesktopDockMiniPlayerController` when Standard/Wide Dock pill is visible and needs progress/clock updates.
+    var hasExternalProgressObserver = false
     private(set) var elapsed: TimeInterval = 0 {
         didSet {
-            if abs(clock.elapsed - elapsed) > 0.0005 {
-                clock.elapsed = elapsed
+            if !suppressesMainWindowProgressUpdates || hasExternalProgressObserver {
+                clock.update(elapsed)
+            } else {
+                let whole = max(0, Int(elapsed))
+                if clock.elapsedSecond != whole {
+                    clock.elapsedSecond = whole
+                }
             }
             elapsedSubject.send(elapsed)
         }
@@ -177,10 +198,14 @@ final class Player: ObservableObject {
     }
 
     func refreshAudioOutputDeviceState() {
-        activeOutputDeviceID = OutputDeviceMonitor.current()
-        activeOutputDeviceName = OutputDeviceMonitor.currentDeviceName()
-        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
-        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
+        let curID = OutputDeviceMonitor.current()
+        if activeOutputDeviceID != curID { activeOutputDeviceID = curID }
+        let curName = OutputDeviceMonitor.currentDeviceName()
+        if activeOutputDeviceName != curName { activeOutputDeviceName = curName }
+        let curHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+        if abs(activeHardwareSampleRateHz - curHz) > 0.5 { activeHardwareSampleRateHz = curHz }
+        let curBT = OutputDeviceMonitor.isBluetoothOutputDevice()
+        if isCurrentOutputBluetooth != curBT { isCurrentOutputBluetooth = curBT }
     }
 
     private func persistCustomEQForCurrentDevice() {
@@ -1023,7 +1048,7 @@ final class Player: ObservableObject {
                     await self.mountLocalEngine(
                         path: resolved.localFileURL.path,
                         for: track,
-                        preferAVPlayer: resolved.isVideoStream || track.isVideoMedia,
+                        preferAVPlayer: resolved.isVideoStream || track.isVideoMedia || resolved.activeQuality == .spatial,
                         autoPlay: shouldAutoPlay,
                         initialPosition: resolvedInitialPosition
                     )
@@ -1169,10 +1194,19 @@ final class Player: ObservableObject {
             probedSpecs = (0, 0)
         }
 
+        let effectiveStart: TimeInterval = {
+            if initialPosition > 0 { return initialPosition }
+            if isChorusPreviewMode, let chorus = effectiveChorus, chorus.start > 0 {
+                return chorus.start
+            }
+            return 0
+        }()
+
         guard let loaded = await LocalMediaEngineLoader.load(
             path: path,
             preferAVPlayer: preferAVPlayer,
-            initialEffect: audioEffect
+            initialEffect: audioEffect,
+            initialPosition: effectiveStart
         ) else {
             isFetchingFile = false
             isBuffering = false
@@ -1215,14 +1249,7 @@ final class Player: ObservableObject {
         loaded.prime()
         let loadedDur = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
         duration = loadedDur
-        let effectiveStart: TimeInterval = {
-            if initialPosition > 0 { return initialPosition }
-            if isChorusPreviewMode, let chorus = effectiveChorus, chorus.start > 0 {
-                return chorus.start
-            }
-            return 0
-        }()
-        if effectiveStart > 0, effectiveStart < loaded.duration {
+        if effectiveStart > 0, effectiveStart < loaded.duration, !(loaded is TunedAudioSongEngine) {
             loaded.currentTime = effectiveStart
         }
 
@@ -1320,7 +1347,7 @@ final class Player: ObservableObject {
         elapsed = engine.currentTime
         lastSampledElapsed = elapsed
         lastSampledDate = .now
-        if engine.duration > 0 {
+        if engine.duration > 0, abs(duration - engine.duration) > 0.05 {
             duration = engine.duration
         }
         if let audID = auditionTrackID {

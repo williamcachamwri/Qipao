@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Darwin
 import Foundation
 import Observation
 import QipaoCore
@@ -24,6 +25,19 @@ final class DesktopDockMiniPlayerController {
     @ObservationIgnored private var lastAppliedVisibility = false
     @ObservationIgnored private var lastObservedOrientation: String = DesktopDockSpacerManager.currentDockOrientation
 
+    // Cached Dock process & AX handles to eliminate LaunchServices XPC + Dock plist parsing in hot loops
+    @ObservationIgnored private var cachedDockPID: pid_t = 0
+    @ObservationIgnored private var cachedAXDock: AXUIElement?
+    @ObservationIgnored private var cachedAXList: AXUIElement?
+    @ObservationIgnored private var cachedFirstSpacer: AXUIElement?
+    @ObservationIgnored private var cachedTrailingNeighbor: AXUIElement?
+    @ObservationIgnored private var cachedConsumedSpacers: Int = 0
+    @ObservationIgnored private var cachedExpectedAXStart: Int = -1
+    @ObservationIgnored private var cachedMagnificationEnabled = false
+    @ObservationIgnored private var cachedAutohideEnabled = false
+    @ObservationIgnored private var lastDockPrefsSampleTime: TimeInterval = 0
+    @ObservationIgnored private var fastPathTicksSinceFullScan: Int = 999
+
     func bind(model: DesktopAppModel) {
         self.appModel = model
         self.isAccessibilityTrusted = AXIsProcessTrusted()
@@ -44,6 +58,8 @@ final class DesktopDockMiniPlayerController {
             guard let self, model.dockPlayerPrefs.isEnabled else { return }
             let targetTiles = DesktopDockSpacerManager.effectiveSlotTiles(for: preset)
             _ = DesktopDockSpacerManager.ensureSpacersInstalled(totalSlotTiles: targetTiles)
+            self.invalidateCachedDockElements()
+            self.syncExternalProgressObserverFlag()
             self.boostTrackingShortly()
         }
         prefs.onAppearanceChanged = { [weak self] in
@@ -161,6 +177,7 @@ final class DesktopDockMiniPlayerController {
 
     private func handleEnvironmentChange() {
         guard let model = appModel, model.dockPlayerPrefs.isEnabled else { return }
+        invalidateCachedDockElements()
         let newOrientation = DesktopDockSpacerManager.currentDockOrientation
         if newOrientation != lastObservedOrientation {
             lastObservedOrientation = newOrientation
@@ -197,19 +214,23 @@ final class DesktopDockMiniPlayerController {
         let didRestartDock = DesktopDockSpacerManager.ensureSpacersInstalled(
             totalSlotTiles: targetTiles
         )
+        invalidateCachedDockElements()
 
         ensurePanelCreated()
+        syncExternalProgressObserverFlag()
         startAdaptiveTrackingLoop(initialDelayMs: didRestartDock ? 650 : 30)
     }
 
     private func disableDockMode(removeSpacers: Bool) {
         trackingTask?.cancel()
         trackingTask = nil
+        invalidateCachedDockElements()
         panel?.orderOut(nil)
         panel = nil
         hostingView = nil
         lastAppliedFrame = .zero
         lastAppliedVisibility = false
+        syncExternalProgressObserverFlag()
 
         restoreRegularDockPolicyPreservingWindows()
 
@@ -334,28 +355,68 @@ final class DesktopDockMiniPlayerController {
             hostingView.rootView = root
         } else {
             let hv = FirstMouseHostingView(rootView: root)
+            hv.sizingOptions = []
             hv.frame = NSRect(origin: .zero, size: size)
             panel.contentView = hv
             self.hostingView = hv
         }
     }
 
-    // MARK: - 60fps Proximity-Aware Dock Slot Tracking (`16ms` near Dock, `360ms` idle)
+    // MARK: - Zero-LaunchServices Cached AX Dock Slot Tracking (`60fps` on active Magnification/Auto-Hide, `0% CPU` idle)
+
+    private func invalidateCachedDockElements() {
+        cachedDockPID = 0
+        cachedAXDock = nil
+        cachedAXList = nil
+        cachedFirstSpacer = nil
+        cachedTrailingNeighbor = nil
+        cachedConsumedSpacers = 0
+        cachedExpectedAXStart = -1
+        lastDockPrefsSampleTime = 0
+        fastPathTicksSinceFullScan = 999
+    }
+
+    private func syncExternalProgressObserverFlag() {
+        guard let model = appModel else { return }
+        let needsProgress = model.dockPlayerPrefs.isEnabled
+            && model.dockPlayerPrefs.widthPreset != .compact
+            && lastAppliedVisibility
+        if model.player.hasExternalProgressObserver != needsProgress {
+            model.player.hasExternalProgressObserver = needsProgress
+        }
+    }
+
+    private func refreshDockDefaultsMetadataIfNeeded(totalSlotTiles: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastDockPrefsSampleTime >= 3.5 || cachedExpectedAXStart < 0 else { return }
+        lastDockPrefsSampleTime = now
+
+        let dockDefaults = UserDefaults(suiteName: "com.apple.dock")
+        cachedMagnificationEnabled = dockDefaults?.bool(forKey: "magnification") ?? false
+        cachedAutohideEnabled = dockDefaults?.bool(forKey: "autohide") ?? false
+        let orient = dockDefaults?.string(forKey: "orientation") ?? "bottom"
+        if orient != lastObservedOrientation {
+            lastObservedOrientation = orient
+            handleEnvironmentChange()
+            return
+        }
+        let dockApps = (dockDefaults?.array(forKey: "persistent-apps") as? [[String: Any]]) ?? []
+        cachedExpectedAXStart = DesktopDockSpacerManager.resolvedSpacerStartIndex(in: dockApps, totalSlotTiles: totalSlotTiles) + 1
+    }
 
     private func isCursorNearDockZone() -> Bool {
         let mouse = NSEvent.mouseLocation
-        if lastAppliedFrame.width > 0 && lastAppliedFrame.insetBy(dx: -160, dy: -130).contains(mouse) {
+        if lastAppliedFrame.width > 0 && lastAppliedFrame.insetBy(dx: -92, dy: -34).contains(mouse) {
             return true
         }
-        let orientation = DesktopDockSpacerManager.currentDockOrientation
         for screen in NSScreen.screens where screen.frame.contains(mouse) {
-            switch orientation {
+            switch lastObservedOrientation {
             case "left":
-                if mouse.x - screen.frame.minX < 150 { return true }
+                if mouse.x - screen.frame.minX < 76 { return true }
             case "right":
-                if screen.frame.maxX - mouse.x < 150 { return true }
+                if screen.frame.maxX - mouse.x < 76 { return true }
             default:
-                if mouse.y - screen.frame.minY < 140 { return true }
+                if mouse.y - screen.frame.minY < 76 { return true }
             }
         }
         return false
@@ -367,7 +428,7 @@ final class DesktopDockMiniPlayerController {
             if initialDelayMs > 0 {
                 try? await Task.sleep(for: .milliseconds(initialDelayMs))
             }
-            var burstTicksRemaining = 60 // ~1s at 60fps right after startup or geometry change
+            var burstTicksRemaining = 24
             while !Task.isCancelled {
                 guard let self, self.appModel?.dockPlayerPrefs.isEnabled == true else { break }
                 if NSApp.activationPolicy() != .accessory {
@@ -376,12 +437,15 @@ final class DesktopDockMiniPlayerController {
                 let didMove = self.syncPanelGeometryTick()
                 let cursorNear = self.isCursorNearDockZone()
                 if didMove {
-                    burstTicksRemaining = 45
+                    burstTicksRemaining = 24
                 } else if burstTicksRemaining > 0 {
                     burstTicksRemaining -= 1
                 }
-                // 60Hz (16ms) whenever Dock Magnification / Auto-Hide can occur; 360ms (0% CPU) when cursor is away
-                let sleepMs = (burstTicksRemaining > 0 || cursorNear) ? 16 : 360
+                // Only run 60Hz (16ms) when Dock actually magnifies or auto-hides while cursor is at the Dock strip,
+                // or briefly right after a Dock geometry shift. Static Docks sleep 950ms (0.0% CPU)!
+                let needsHighRate = burstTicksRemaining > 0
+                    || (cursorNear && (self.cachedMagnificationEnabled || self.cachedAutohideEnabled))
+                let sleepMs = needsHighRate ? 16 : (cursorNear ? 280 : 950)
                 try? await Task.sleep(for: .milliseconds(sleepMs))
             }
         }
@@ -392,16 +456,13 @@ final class DesktopDockMiniPlayerController {
         let trusted = AXIsProcessTrusted()
         if trusted != isAccessibilityTrusted {
             isAccessibilityTrusted = trusted
-        }
-
-        let currentOrientation = DesktopDockSpacerManager.currentDockOrientation
-        if currentOrientation != lastObservedOrientation {
-            handleEnvironmentChange()
-            return true
+            invalidateCachedDockElements()
         }
 
         let preset = model.dockPlayerPrefs.widthPreset
-        let totalSlotTiles = DesktopDockSpacerManager.effectiveSlotTiles(for: preset, orientation: currentOrientation)
+        let totalSlotTiles = DesktopDockSpacerManager.effectiveSlotTiles(for: preset, orientation: lastObservedOrientation)
+        refreshDockDefaultsMetadataIfNeeded(totalSlotTiles: totalSlotTiles)
+
         let resolved = queryExactDockSlotGeometry(totalSlotTiles: totalSlotTiles, preferredPreset: preset)
             ?? fallbackSlotGeometry(totalSlotTiles: totalSlotTiles, preferredPreset: preset)
 
@@ -410,6 +471,7 @@ final class DesktopDockMiniPlayerController {
                 panel.alphaValue = 0
                 panel.ignoresMouseEvents = true
                 lastAppliedVisibility = false
+                syncExternalProgressObserverFlag()
                 return true
             }
             return false
@@ -432,6 +494,7 @@ final class DesktopDockMiniPlayerController {
             panel.alphaValue = 1
             panel.orderFrontRegardless()
             lastAppliedVisibility = true
+            syncExternalProgressObserverFlag()
             return true
         }
         return sizeChanged || originChanged
@@ -449,15 +512,11 @@ final class DesktopDockMiniPlayerController {
         ) else {
             return nil
         }
-        let dockDefaults = UserDefaults(suiteName: "com.apple.dock")
-        let autohide = dockDefaults?.bool(forKey: "autohide") ?? false
-        guard autohide else {
+        guard cachedAutohideEnabled else {
             return ResolvedSlotGeometry(appKitRect: rect, isVisibleOnScreen: true)
         }
 
-        // Smart Auto-Hide fallback even without Accessibility: reveal when cursor enters the Dock trigger strip,
-        // and stay visible with hysteresis until cursor leaves the Dock strip!
-        let orientation = dockDefaults?.string(forKey: "orientation") ?? "bottom"
+        let orientation = lastObservedOrientation
         let mouse = NSEvent.mouseLocation
         guard let screen = DesktopDockSpacerManager.resolveDockHostScreen(orientation: orientation, autohide: true) else {
             return ResolvedSlotGeometry(appKitRect: rect, isVisibleOnScreen: false)
@@ -475,32 +534,92 @@ final class DesktopDockMiniPlayerController {
         return ResolvedSlotGeometry(appKitRect: rect, isVisibleOnScreen: shouldShow)
     }
 
+    private func resolveDockAXApplication() -> AXUIElement? {
+        if cachedDockPID > 0, kill(cachedDockPID, 0) == 0, let existing = cachedAXDock {
+            return existing
+        }
+        guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+            invalidateCachedDockElements()
+            return nil
+        }
+        cachedDockPID = dockApp.processIdentifier
+        let element = AXUIElementCreateApplication(dockApp.processIdentifier)
+        cachedAXDock = element
+        cachedAXList = nil
+        cachedFirstSpacer = nil
+        cachedTrailingNeighbor = nil
+        fastPathTicksSinceFullScan = 999
+        return element
+    }
+
     private func queryExactDockSlotGeometry(
         totalSlotTiles: Int,
         preferredPreset: DockMiniPlayerWidthPreset
     ) -> ResolvedSlotGeometry? {
-        guard AXIsProcessTrusted(),
-              let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        guard AXIsProcessTrusted(), let axDock = resolveDockAXApplication() else {
             return nil
         }
 
-        let axDock = AXUIElementCreateApplication(dockApp.processIdentifier)
-        var dockChildrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axDock, kAXChildrenAttribute as CFString, &dockChildrenRef) == .success,
-              let dockChildren = dockChildrenRef as? [AXUIElement],
-              let axList = dockChildren.first else {
-            return nil
+        // Fast-path reuse of cached `AXList` + `firstSpacer` + `trailingNeighbor` during 60fps magnification,
+        // performing a full child list re-validation every 32 ticks or whenever any cached element invalidates.
+        let shouldRunFullScan = cachedAXList == nil
+            || cachedFirstSpacer == nil
+            || fastPathTicksSinceFullScan >= 32
+
+        if shouldRunFullScan {
+            var dockChildrenRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(axDock, kAXChildrenAttribute as CFString, &dockChildrenRef) == .success,
+                  let dockChildren = dockChildrenRef as? [AXUIElement],
+                  let axList = dockChildren.first else {
+                cachedDockPID = 0
+                return nil
+            }
+            var itemsRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(axList, kAXChildrenAttribute as CFString, &itemsRef) == .success,
+                  let items = itemsRef as? [AXUIElement], !items.isEmpty else {
+                cachedAXList = nil
+                return nil
+            }
+
+            let expectedAXStart = max(0, cachedExpectedAXStart)
+            var resolvedStartAXIdx: Int?
+            if expectedAXStart < items.count, isSpacerAXItem(items[expectedAXStart]) {
+                resolvedStartAXIdx = expectedAXStart
+            } else {
+                for idx in items.indices where isSpacerAXItem(items[idx]) {
+                    resolvedStartAXIdx = idx
+                    if idx >= expectedAXStart - 2 { break }
+                }
+            }
+            guard let startIdx = resolvedStartAXIdx else {
+                cachedFirstSpacer = nil
+                return nil
+            }
+
+            var scanIdx = startIdx
+            var consumed = 0
+            while scanIdx < items.count, consumed < totalSlotTiles, isSpacerAXItem(items[scanIdx]) {
+                consumed += 1
+                scanIdx += 1
+            }
+
+            cachedAXList = axList
+            cachedFirstSpacer = items[startIdx]
+            cachedTrailingNeighbor = scanIdx < items.count ? items[scanIdx] : nil
+            cachedConsumedSpacers = consumed
+            fastPathTicksSinceFullScan = 0
+        } else {
+            fastPathTicksSinceFullScan += 1
         }
 
-        guard let listPos = axPoint(axList, kAXPositionAttribute as CFString),
+        guard let axList = cachedAXList,
+              let firstSpacer = cachedFirstSpacer,
+              let listPos = axPoint(axList, kAXPositionAttribute as CFString),
               let listSize = axSize(axList, kAXSizeAttribute as CFString),
-              listSize.width > 10, listSize.height > 10 else {
-            return nil
-        }
-
-        var itemsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axList, kAXChildrenAttribute as CFString, &itemsRef) == .success,
-              let items = itemsRef as? [AXUIElement], !items.isEmpty else {
+              listSize.width > 10, listSize.height > 10,
+              let firstPos = axPoint(firstSpacer, kAXPositionAttribute as CFString),
+              let firstSize = axSize(firstSpacer, kAXSizeAttribute as CFString) else {
+            fastPathTicksSinceFullScan = 999
             return nil
         }
 
@@ -533,35 +652,11 @@ final class DesktopDockMiniPlayerController {
             }
         }()
 
-        let dockApps = (UserDefaults(suiteName: "com.apple.dock")?.array(forKey: "persistent-apps") as? [[String: Any]]) ?? []
-        let expectedAXStart = DesktopDockSpacerManager.resolvedSpacerStartIndex(in: dockApps, totalSlotTiles: totalSlotTiles) + 1
-
-        var resolvedStartAXIdx: Int?
-        if expectedAXStart < items.count, isSpacerAXItem(items[expectedAXStart]) {
-            resolvedStartAXIdx = expectedAXStart
-        } else {
-            for idx in items.indices where isSpacerAXItem(items[idx]) {
-                resolvedStartAXIdx = idx
-                if idx >= expectedAXStart - 2 { break }
-            }
-        }
-
-        guard let startIdx = resolvedStartAXIdx,
-              let firstPos = axPoint(items[startIdx], kAXPositionAttribute as CFString),
-              let firstSize = axSize(items[startIdx], kAXSizeAttribute as CFString) else {
-            return nil
-        }
-
         if isHorizontalDock {
-            var scanIdx = startIdx
-            var consumed = 0
-            while scanIdx < items.count, consumed < totalSlotTiles, isSpacerAXItem(items[scanIdx]) {
-                consumed += 1
-                scanIdx += 1
-            }
-
+            let consumed = cachedConsumedSpacers
             let spanRightQuartzX: CGFloat
-            if scanIdx < items.count, let nextPos = axPoint(items[scanIdx], kAXPositionAttribute as CFString) {
+            if let neighbor = cachedTrailingNeighbor,
+               let nextPos = axPoint(neighbor, kAXPositionAttribute as CFString) {
                 spanRightQuartzX = nextPos.x
             } else {
                 spanRightQuartzX = firstPos.x + firstSize.width * CGFloat(totalSlotTiles)
@@ -570,8 +665,6 @@ final class DesktopDockMiniPlayerController {
             let rawWidth = spanRightQuartzX - firstPos.x
             let outerTileInset = max(2.5, firstSize.width * 0.095)
             let expectedSpanWidth = firstSize.width * CGFloat(totalSlotTiles)
-            // Note: During live Dock Magnification, `rawWidth` smoothly expands > `expectedSpanWidth`,
-            // so allow up to `2.4x` expansion when `consumed == totalSlotTiles`!
             let clampedSpanWidth: CGFloat
             if consumed == totalSlotTiles && rawWidth >= firstSize.width * 1.4 {
                 clampedSpanWidth = rawWidth
@@ -582,8 +675,6 @@ final class DesktopDockMiniPlayerController {
             }
             let effectiveWidth = max(56.0, clampedSpanWidth - outerTileInset * 2.0)
 
-            // Proportional vertical calibration across all Dock sizes (`16pt` mini to `128pt` 5K displays):
-            // `AXList` extends ~8.3% above the visual frosted-glass top border (`4.5pt` at `54pt` height).
             let glassHeight = max(28.0, listSize.height - 1.0)
             let pillHeight = max(24.0, (glassHeight * 0.717).rounded(.toNearestOrEven))
             let headroomOffset = listSize.height * 0.083
@@ -604,7 +695,6 @@ final class DesktopDockMiniPlayerController {
                 isVisibleOnScreen: dockOnScreen
             )
         } else {
-            // Left or Right Vertical Dock: anchor sleek horizontal card directly beside the reserved vertical spacer span
             let spanHeight = firstSize.height * CGFloat(max(1, totalSlotTiles))
             let slotTopAppKitY = primaryScreenHeight - firstPos.y
             let slotCenterAppKitY = slotTopAppKitY - spanHeight / 2.0

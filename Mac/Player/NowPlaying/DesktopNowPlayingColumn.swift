@@ -311,8 +311,16 @@ struct DesktopNowPlayingProgress: View {
         (isTrackExpanded ? Self.expandedTrackHeight : Self.idleTrackHeight) * contentScale
     }
 
-    private var elapsedSecond: Int { max(Int(displayedProgress), 0) }
-    private var remainingSecond: Int { max(Int(max(player.duration - displayedProgress, 0)), 0) }
+    private var elapsedSecond: Int {
+        if let scrubbedProgress {
+            return max(Int(scrubbedProgress), 0)
+        }
+        return isActive ? player.clock.elapsedSecond : max(Int(inactiveProgress), 0)
+    }
+    private var remainingSecond: Int {
+        let cur = scrubbedProgress ?? (isActive ? Double(player.clock.elapsedSecond) : inactiveProgress)
+        return max(Int(max(player.duration - cur, 0)), 0)
+    }
 
     private func setScrubbing(_ scrubbing: Bool) {
         if scrubbing {
@@ -369,7 +377,7 @@ struct DesktopNowPlayingColumn: View {
             DesktopNowPlayingArtwork(
                 track: player.current,
                 pausedSize: layout.artworkSize,
-                isPlaying: player.isPlaying
+                isPlaying: isActive && player.isPlaying
             )
             .frame(maxWidth: .infinity)
             .padding(.top, layout.artworkTopInset)
