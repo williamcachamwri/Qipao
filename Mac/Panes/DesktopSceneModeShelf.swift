@@ -451,6 +451,12 @@ struct QipaoSoundQualityPopover: View {
         } else if let q = player.activeQuality {
             parts.append(q == .lossless || q == .hiRes ? "FLAC" : "AAC")
         }
+        if player.activeSourceSampleRateHz >= 8_000 {
+            parts.append(BitPerfectSampleRateMatcher.formatKHz(player.activeSourceSampleRateHz))
+        }
+        if player.activeSourceBitDepth > 0 {
+            parts.append("\(player.activeSourceBitDepth)-bit")
+        }
         if player.activeBitrateKbps > 0 {
             parts.append("\(player.activeBitrateKbps) kbps")
         }
@@ -459,6 +465,22 @@ struct QipaoSoundQualityPopover: View {
             parts.append(String(format: "%.1f MB", mb))
         }
         return parts.isEmpty ? tr("实时 CENC 原生无损音频管线") : parts.joined(separator: "  ·  ")
+    }
+
+    private var hardwareClockLine: String? {
+        let dacHz = player.activeHardwareSampleRateHz
+        guard dacHz >= 8_000 else { return nil }
+        let dacText = "DAC \(BitPerfectSampleRateMatcher.formatKHz(dacHz))"
+        if player.isCurrentOutputBluetooth {
+            return "\(dacText)  ·  \(tr("蓝牙固定时钟"))"
+        }
+        if player.activeSourceSampleRateHz >= 8_000 {
+            let srcText = BitPerfectSampleRateMatcher.formatKHz(player.activeSourceSampleRateHz)
+            let isExact = abs(player.activeSourceSampleRateHz - dacHz) < 1.0
+            let tag = player.isBitPerfectSampleRateEnabled && isExact ? "Bit-Perfect" : tr("输出时钟")
+            return "\(srcText) → \(dacText)  ·  \(tag)"
+        }
+        return "\(tr("输出时钟")) \(dacText)"
     }
 
     var body: some View {
@@ -488,6 +510,16 @@ struct QipaoSoundQualityPopover: View {
                 Text(streamSpecSummary)
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
+
+                if let clockLine = hardwareClockLine {
+                    Text(clockLine)
+                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(
+                            player.isBitPerfectSampleRateEnabled && !player.isCurrentOutputBluetooth
+                                ? QipaoBrandTokens.sodaMint
+                                : Color.secondary.opacity(0.85)
+                        )
+                }
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
@@ -576,9 +608,24 @@ struct QipaoSoundQualityPopover: View {
                 Divider()
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(tr("音频输出设备"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(tr("音频输出设备"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+
+                        Spacer()
+
+                        HStack(spacing: 5) {
+                            Text(tr("原生采样率直通"))
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+
+                            Toggle("", isOn: $player.isBitPerfectSampleRateEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                        }
+                    }
 
                     ForEach(outputDevices) { dev in
                         Button {

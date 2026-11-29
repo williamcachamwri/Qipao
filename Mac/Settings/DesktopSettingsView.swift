@@ -276,6 +276,36 @@ struct DesktopSettingsView: View {
                 SettingsDivider()
 
                 SettingsRow(
+                    title: "原生采样率直通（Bit-Perfect）",
+                    subtitle: "根据无损音源自动切换有线耳机或外置 DAC 硬件时钟（44.1 – 384 kHz），消除系统重采样损耗"
+                ) {
+                    HStack(spacing: 10) {
+                        if let rateSummary = bitPerfectRateSummary {
+                            Text(rateSummary)
+                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(
+                                    player.isBitPerfectSampleRateEnabled && !player.isCurrentOutputBluetooth
+                                        ? MusicTint.accent
+                                        : .secondary
+                                )
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(
+                                    Color.primary.opacity(0.055),
+                                    in: .capsule
+                                )
+                        }
+
+                        Toggle("", isOn: $player.isBitPerfectSampleRateEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
                     title: "无限漫游续播",
                     subtitle: "歌单或队列播放完毕后，自动根据你的听歌口味续播相似好歌"
                 ) {
@@ -493,8 +523,24 @@ struct DesktopSettingsView: View {
         }
     }
 
+    private var bitPerfectRateSummary: String? {
+        let dacHz = player.activeHardwareSampleRateHz
+        let srcHz = player.activeSourceSampleRateHz
+        if player.isCurrentOutputBluetooth, dacHz >= 8_000 {
+            return "\(tr("蓝牙固定时钟")) · \(BitPerfectSampleRateMatcher.formatKHz(dacHz))"
+        }
+        if srcHz >= 8_000, dacHz >= 8_000 {
+            return "\(BitPerfectSampleRateMatcher.formatKHz(srcHz)) → DAC \(BitPerfectSampleRateMatcher.formatKHz(dacHz))"
+        }
+        if dacHz >= 8_000 {
+            return "DAC \(BitPerfectSampleRateMatcher.formatKHz(dacHz))"
+        }
+        return nil
+    }
+
     private func resetPreferences() {
         player.preferredQuality = .highest
+        player.isBitPerfectSampleRateEnabled = false
         player.crossfadeSeconds = 0
         player.isLoudnessNormalizationEnabled = true
         player.isVinylTurntableMode = false

@@ -1690,6 +1690,25 @@ public enum QipaoL10n {
         "在胶囊左侧显示当前播放歌曲封面或固定应用图标": ("在膠囊左側顯示目前播放歌曲封面或固定應用圖示", "Choose between current album artwork or the Qipao icon on the left"),
         "辅助功能精准对齐": ("輔助使用精準對齊", "Accessibility Pixel-Lock"),
         "授权辅助功能后可实时像素级跟随程序坞缩放、位移与自动隐藏": ("授權輔助使用後可即時像素級跟隨 Dock 縮放、位移與自動隱藏", "Grant Accessibility access to follow Dock magnification, position, and auto-hide with pixel accuracy"),
-        "前往授权…": ("前往授權…", "Grant Access…")
+        "前往授权…": ("前往授權…", "Grant Access…"),
+
+        // Upgraded External Playlist Importer (`Mac/Playlists/DesktopExternalPlaylistImporter.swift`)
+        "已匹配": ("已比對", "Matched"),
+        "未匹配": ("未比對", "Unmatched"),
+        "剪贴板检测到歌单链接": ("剪貼簿偵測到歌單連結", "Playlist link detected on clipboard"),
+        "一键填入并解析": ("一鍵填入並解析", "Paste & Match"),
+        "文本列表": ("文字清單", "Tracklist"),
+        "匹配中…": ("比對中…", "Matching…"),
+        "源曲目": ("來源曲目", "Source"),
+
+        // Bit-Perfect Hardware Sample-Rate Switching (`BitPerfectSampleRateMatcher` + `OutputDeviceMonitor`)
+        "原生采样率直通": ("原生取樣率直通", "Bit-Perfect"),
+        "原生采样率直通（Bit-Perfect）": ("原生取樣率直通（Bit-Perfect）", "Bit-Perfect Sample Rate"),
+        "根据无损音源自动切换有线耳机或外置 DAC 硬件时钟（44.1 – 384 kHz），消除系统重采样损耗": (
+            "根據無損音源自動切換有線耳機或外接 DAC 硬體時脈（44.1 – 384 kHz），消除系統重取樣損耗",
+            "Automatically matches wired or external DAC clock rate (44.1 – 384 kHz) to lossless audio, avoiding macOS resampling"
+        ),
+        "蓝牙固定时钟": ("藍牙固定時脈", "Bluetooth Fixed Clock"),
+        "输出时钟": ("輸出時脈", "Output Clock")
     ]
 }

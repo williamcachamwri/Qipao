@@ -130,6 +130,10 @@ final class Player: ObservableObject {
     @Published private(set) var activeBitrateKbps: Int = 0
     @Published private(set) var activeCodecName: String = ""
     @Published private(set) var activeStreamBytes: Int64 = 0
+    @Published private(set) var activeSourceSampleRateHz: Double = 0
+    @Published private(set) var activeSourceBitDepth: Int = 0
+    @Published private(set) var activeHardwareSampleRateHz: Double = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+    @Published private(set) var isCurrentOutputBluetooth: Bool = OutputDeviceMonitor.isBluetoothOutputDevice()
     @Published private(set) var availableQualities: [QipaoAudioQuality] = QipaoAudioQuality.allCases
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published private(set) var activeVideoAspectRatio: CGFloat?
@@ -175,6 +179,8 @@ final class Player: ObservableObject {
     func refreshAudioOutputDeviceState() {
         activeOutputDeviceID = OutputDeviceMonitor.current()
         activeOutputDeviceName = OutputDeviceMonitor.currentDeviceName()
+        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
     }
 
     private func persistCustomEQForCurrentDevice() {
@@ -193,6 +199,17 @@ final class Player: ObservableObject {
     private func handleSystemOutputDeviceChanged(deviceKey: String, deviceName: String) {
         activeOutputDeviceID = OutputDeviceMonitor.current()
         activeOutputDeviceName = deviceName
+        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
+        if isBitPerfectSampleRateEnabled, activeSourceSampleRateHz >= 8_000 {
+            let targetSourceHz = activeSourceSampleRateHz
+            Task { [weak self] in
+                let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: targetSourceHz)
+                if outcome.deviceHz > 0 {
+                    self?.activeHardwareSampleRateHz = outcome.deviceHz
+                }
+            }
+        }
         guard rememberEQPerDevice else { return }
         isSwitchingDeviceEQ = true
         defer { isSwitchingDeviceEQ = false }
@@ -333,6 +350,28 @@ final class Player: ObservableObject {
         }
     }
 
+    /// Native CoreAudio Bit-Perfect hardware sample-rate switching (`原生采样率直通`).
+    /// Automatically locks wired / USB DAC nominal sample rate (`44.1`–`384 kHz`) to the active track's native sample rate.
+    @Published var isBitPerfectSampleRateEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isBitPerfectSampleRateEnabled, forKey: Self.bitPerfectSampleRateDefaultsKey)
+            if isBitPerfectSampleRateEnabled {
+                if activeSourceSampleRateHz >= 8_000 {
+                    let targetHz = activeSourceSampleRateHz
+                    Task { [weak self] in
+                        let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: targetHz)
+                        if outcome.deviceHz > 0 {
+                            self?.activeHardwareSampleRateHz = outcome.deviceHz
+                        }
+                    }
+                }
+            } else {
+                OutputDeviceMonitor.restoreBaselineSampleRates()
+                activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+            }
+        }
+    }
+
     /// Sleep Timer (`睡眠定时`) state & live countdown.
     @Published private(set) var sleepTimerOption: QipaoSleepTimerOption = .off
     @Published private(set) var sleepTimerRemainingSeconds: Int?
@@ -369,6 +408,7 @@ final class Player: ObservableObject {
     private static let danmakuDefaultsKey = "qipao.danmaku.enabled"
     private static let crossfadeDefaultsKey = "qipao.crossfade.seconds"
     private static let loudnessNormDefaultsKey = "qipao.loudnessNorm.enabled"
+    private static let bitPerfectSampleRateDefaultsKey = "qipao.audio.bitPerfectSampleRate"
     private static let globalEQDefaultsKey = "qipao.eq.globalProfile"
     private static let perDeviceEQDefaultsKey = "qipao.eq.perDeviceProfiles"
     private static let rememberEQPerDeviceKey = "qipao.eq.rememberPerDevice"
@@ -439,6 +479,7 @@ final class Player: ObservableObject {
         self.isDanmakuEnabled = UserDefaults.standard.object(forKey: Self.danmakuDefaultsKey) as? Bool ?? false
         self.crossfadeSeconds = min(max(UserDefaults.standard.object(forKey: Self.crossfadeDefaultsKey) as? Double ?? 0, 0), 12)
         self.isLoudnessNormalizationEnabled = UserDefaults.standard.object(forKey: Self.loudnessNormDefaultsKey) as? Bool ?? true
+        self.isBitPerfectSampleRateEnabled = UserDefaults.standard.object(forKey: Self.bitPerfectSampleRateDefaultsKey) as? Bool ?? false
         let rememberPerDev = UserDefaults.standard.object(forKey: Self.rememberEQPerDeviceKey) as? Bool ?? true
         self.rememberEQPerDevice = rememberPerDev
 
@@ -465,6 +506,9 @@ final class Player: ObservableObject {
 
         OutputDeviceMonitor.onDefaultDeviceChanged = { [weak self] devKey, devName in
             self?.handleSystemOutputDeviceChanged(deviceKey: devKey, deviceName: devName)
+        }
+        OutputDeviceMonitor.onSampleRateChanged = { [weak self] deviceHz in
+            self?.activeHardwareSampleRateHz = deviceHz
         }
 
         sessionObservers = [
@@ -824,6 +868,8 @@ final class Player: ObservableObject {
         engine = nil
         activeVideoPlayer = nil
         activeVideoAspectRatio = nil
+        activeSourceSampleRateHz = 0
+        activeSourceBitDepth = 0
         activeChorus = nil
         current = nil
         queue = []
@@ -1108,6 +1154,21 @@ final class Player: ObservableObject {
         autoPlay: Bool,
         initialPosition: TimeInterval
     ) async {
+        // Pre-lock the CoreAudio / external DAC clock to the source file's native sample rate BEFORE AVAudioEngine mounts,
+        // preventing mid-stream graph reconfiguration clicks and eliminating macOS fractional resampling.
+        let probedSpecs: (sampleRateHz: Double, bitDepth: Int)
+        if !preferAVPlayer && !path.lowercased().hasSuffix(".mp4") {
+            probedSpecs = await LocalMediaEngineLoader.probeAudioFormat(path: path)
+            if isBitPerfectSampleRateEnabled, probedSpecs.sampleRateHz >= 8_000 {
+                let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: probedSpecs.sampleRateHz)
+                if outcome.deviceHz > 0 {
+                    activeHardwareSampleRateHz = outcome.deviceHz
+                }
+            }
+        } else {
+            probedSpecs = (0, 0)
+        }
+
         guard let loaded = await LocalMediaEngineLoader.load(
             path: path,
             preferAVPlayer: preferAVPlayer,
@@ -1126,6 +1187,11 @@ final class Player: ObservableObject {
             loaded.stop()
             return
         }
+
+        activeSourceSampleRateHz = loaded.sourceSampleRateHz > 0 ? loaded.sourceSampleRateHz : probedSpecs.sampleRateHz
+        activeSourceBitDepth = loaded.sourceBitDepth > 0 ? loaded.sourceBitDepth : probedSpecs.bitDepth
+        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? activeHardwareSampleRateHz
+        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
 
         if track.uniqueId.hasPrefix("local:") {
             activeQuality = nil

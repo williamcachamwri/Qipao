@@ -7,6 +7,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     private var languageObserver: NSObjectProtocol?
     private var menuActiveObserver: NSObjectProtocol?
     private var menuTrackingObserver: NSObjectProtocol?
+    private var signalSources: [DispatchSourceSignal] = []
+    private var isCompletingTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         localizeMainMenu()
@@ -48,12 +50,56 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 self?.localizeMainMenu()
             }
         }
+
+        installTerminationSignalHandlers()
+    }
+
+    private func installTerminationSignalHandlers() {
+        guard signalSources.isEmpty else { return }
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    OutputDeviceMonitor.restoreBaselineSampleRates()
+                    self?.model.dockPlayer.teardownOnQuit()
+                    Darwin.exit(0)
+                }
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            for win in NSApp.windows where win.canBecomeMain {
+                if win.isMiniaturized {
+                    win.deminiaturize(nil)
+                }
+                win.makeKeyAndOrderFront(nil)
+                return false
+            }
+        }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !isCompletingTermination, model.dockPlayerPrefs.isEnabled else {
+            return .terminateNow
+        }
+        isCompletingTermination = true
+        model.dockPlayer.animateOutAndRestoreDockIconForQuit {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         for token in [languageObserver, menuActiveObserver, menuTrackingObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(token)
         }
+        OutputDeviceMonitor.restoreBaselineSampleRates()
         model.dockPlayer.teardownOnQuit()
         model.menuBar.teardown()
         model.floatingLyrics.hide()

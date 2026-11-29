@@ -21,6 +21,8 @@ protocol SongEngine: AnyObject {
     var isReadyToPlay: Bool { get }
     var videoPlayer: AVPlayer? { get }
     var videoAspectRatio: CGFloat? { get }
+    var sourceSampleRateHz: Double { get }
+    var sourceBitDepth: Int { get }
     func applyAudioEffect(_ effect: QipaoAudioEffect)
     func applyCustomEQProfile(_ profile: QipaoCustomEQProfile, fallbackEffect: QipaoAudioEffect)
     func setVocalAttenuation(_ attenuation: Float)
@@ -31,8 +33,45 @@ protocol SongEngine: AnyObject {
     func prime()
 }
 
+extension SongEngine {
+    var sourceSampleRateHz: Double { 0 }
+    var sourceBitDepth: Int { 0 }
+}
+
 @MainActor
 enum LocalMediaEngineLoader {
+    /// Lightweight container header probe (`< 0.5ms`) executed before `AVAudioEngine` mounts
+    /// so `OutputDeviceMonitor` can lock the hardware DAC sample rate ahead of graph start.
+    static func probeAudioFormat(path: String) async -> (sampleRateHz: Double, bitDepth: Int) {
+        let url = URL(fileURLWithPath: path)
+        return await Task.detached(priority: .userInitiated) {
+            guard let file = try? AVAudioFile(forReading: url) else {
+                return (0, 0)
+            }
+            return Self.extractFormatSpecs(from: file)
+        }.value
+    }
+
+    nonisolated static func extractFormatSpecs(from file: AVAudioFile) -> (sampleRateHz: Double, bitDepth: Int) {
+        let srcDesc = file.fileFormat.streamDescription.pointee
+        let sr = srcDesc.mSampleRate > 0 ? srcDesc.mSampleRate : file.processingFormat.sampleRate
+        var bits = Int(srcDesc.mBitsPerChannel)
+        if bits == 0,
+           srcDesc.mFormatID == kAudioFormatFLAC || srcDesc.mFormatID == kAudioFormatAppleLossless {
+            switch srcDesc.mFormatFlags {
+            case 1: bits = 16
+            case 2: bits = 20
+            case 3: bits = 24
+            case 4: bits = 32
+            default: break
+            }
+        }
+        if bits < 8 || bits > 64 {
+            bits = 0
+        }
+        return (sr, bits)
+    }
+
     static func load(
         path: String,
         preferAVPlayer: Bool,
@@ -181,6 +220,7 @@ final class TunedAudioSongEngine: SongEngine {
     private var dspFeeder: TunedAudioDSPFeeder?
 
     private let sampleRate: Double
+    private let detectedBitDepth: Int
     private let totalFrames: AVAudioFramePosition
     private let fileDuration: TimeInterval
 
@@ -198,15 +238,19 @@ final class TunedAudioSongEngine: SongEngine {
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
     var videoAspectRatio: CGFloat? { nil }
+    var sourceSampleRateHz: Double { sampleRate }
+    var sourceBitDepth: Int { detectedBitDepth }
 
     private init?(audioFile: AVAudioFile, initialEffect: QipaoAudioEffect, measuredLoudnessGainDB: Float) {
         let format = audioFile.processingFormat
+        let specs = LocalMediaEngineLoader.extractFormatSpecs(from: audioFile)
         let sr = format.sampleRate
         let len = audioFile.length
         guard sr > 0, len > 0 else { return nil }
 
         self.audioFile = audioFile
-        self.sampleRate = sr
+        self.sampleRate = specs.sampleRateHz > 0 ? specs.sampleRateHz : sr
+        self.detectedBitDepth = specs.bitDepth
         self.totalFrames = len
         let computedDuration = Double(len) / sr
         self.fileDuration = computedDuration
@@ -542,6 +586,8 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
     var onEnd: (@MainActor () -> Void)?
     var videoPlayer: AVPlayer? { nil }
     var videoAspectRatio: CGFloat? { nil }
+    var sourceSampleRateHz: Double { player.format.sampleRate }
+    var sourceBitDepth: Int { Int(player.format.streamDescription.pointee.mBitsPerChannel) }
 
     private init(player: AVAudioPlayer) {
         player.enableRate = true
