@@ -8,6 +8,7 @@ struct DesktopTrackPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let title: String
     var subtitle: String?
@@ -29,6 +30,7 @@ struct DesktopTrackPane: View {
     @State private var isDropTargeted = false
     @State private var isPicking = false
     @State private var selectedIDs = Set<String>()
+    @State private var paneAppeared = false
 
     private static let coverWarm = 40
     private static let rowArtworkSide: CGFloat = 42
@@ -48,26 +50,38 @@ struct DesktopTrackPane: View {
         let shown = filteredTracks
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(tr(title))
-                            .font(.system(size: 32, weight: .bold))
+                if tracks.count >= 6 {
+                    CatalogCodaSearchPillBar(
+                        query: $filterQuery,
+                        placeholder: "搜索列表内歌曲、歌手或专辑",
+                        matchCount: shown.count,
+                        totalCount: tracks.count
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(tr(title))
+                                .font(.system(size: 28, weight: .bold))
+
+                            if !tracks.isEmpty {
+                                Text(tr("\(tracks.count) 首"))
+                                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .contentTransition(.numericText())
+                            }
+                        }
+
                         Spacer()
+
                         headerActions(shown: shown)
                     }
 
-                    HStack(spacing: 12) {
-                        if let subtitle, !subtitle.isEmpty {
-                            Text(tr(subtitle))
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        if tracks.count >= 8 {
-                            DesktopInlineTrackFilterField(query: $filterQuery)
-                        }
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(tr(subtitle))
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
                     }
 
                     if isPicking && !tracks.isEmpty {
@@ -81,11 +95,14 @@ struct DesktopTrackPane: View {
                                 }
                             },
                             onExit: {
-                                isPicking = false
-                                selectedIDs.removeAll()
+                                withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                                    isPicking = false
+                                    selectedIDs.removeAll()
+                                }
                             }
                         )
-                        .padding(.top, 6)
+                        .padding(.top, 4)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
                 }
 
@@ -96,15 +113,26 @@ struct DesktopTrackPane: View {
                         .padding(.top, 44)
                 } else {
                     rows(shown: shown)
+                        .opacity(paneAppeared ? 1.0 : 0.0)
+                        .offset(y: paneAppeared || reduceMotion ? 0 : 8)
                 }
             }
-            .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 24)
         }
         .navigationTitle(Text(tr(title)))
+        .onAppear {
+            if reduceMotion {
+                paneAppeared = true
+            } else {
+                withAnimation(CatalogCodaMotion.heroAppear) {
+                    paneAppeared = true
+                }
+            }
+        }
         .overlay {
             if acceptsAudioFileDrop && isDropTargeted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(MusicTint.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     .padding(14)
                     .allowsHitTesting(false)
@@ -160,61 +188,78 @@ struct DesktopTrackPane: View {
                 )
             }
         }
+        .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: shown.count)
     }
 
     private func headerActions(shown: [any Playable]) -> some View {
-        HStack(spacing: 10) {
-            if let extraToolbarTitle, let extraToolbarAction {
-                Button(action: extraToolbarAction) {
-                    if let extraToolbarIcon {
-                        Label(tr(extraToolbarTitle), systemImage: extraToolbarIcon)
-                    } else {
-                        Text(tr(extraToolbarTitle))
+        CatalogCodaGlassGroup(spacing: 10) {
+            HStack(spacing: 10) {
+                if let extraToolbarTitle, let extraToolbarAction {
+                    Button(action: extraToolbarAction) {
+                        if let extraToolbarIcon {
+                            Label(tr(extraToolbarTitle), systemImage: extraToolbarIcon)
+                        } else {
+                            Text(tr(extraToolbarTitle))
+                        }
                     }
+                    .catalogGlassActionButton()
                 }
-                .buttonStyle(.bordered)
-            }
 
-            if !tracks.isEmpty {
-                Button {
-                    let list = shown.isEmpty ? tracks : shown
-                    guard let first = list.first else { return }
-                    player.play(first, in: list)
-                } label: {
-                    Label(tr("播放全部"), systemImage: "play.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-
-                Button {
-                    let list = shown.isEmpty ? tracks : shown
-                    guard let first = list.first else { return }
-                    player.setShuffled(true)
-                    player.play(first, in: list)
-                } label: {
-                    Label(tr("随机播放"), systemImage: "shuffle")
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    isPicking.toggle()
-                    if !isPicking { selectedIDs.removeAll() }
-                } label: {
-                    Label(tr(isPicking ? "退出批量" : "批量操作"), systemImage: "checkmark.circle")
-                }
-                .buttonStyle(.bordered)
-
-                if let destructiveToolbarTitle, destructiveToolbarAction != nil {
-                    Button(role: .destructive) {
-                        confirmsDestructive = true
+                if !tracks.isEmpty {
+                    Button {
+                        let list = shown.isEmpty ? tracks : shown
+                        guard let first = list.first else { return }
+                        player.play(first, in: list)
                     } label: {
-                        Label(tr(destructiveToolbarTitle), systemImage: "trash")
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                            Text(tr("播放"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                        }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(CatalogCodaPrimaryPlayButtonStyle(minWidth: 118, height: 36))
+
+                    Button {
+                        let list = shown.isEmpty ? tracks : shown
+                        guard let randomTrack = list.randomElement() ?? list.first else { return }
+                        player.setShuffled(true)
+                        player.play(randomTrack, in: list)
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 13.5, weight: .semibold))
+                    }
+                    .buttonStyle(CatalogCodaCircleGlassButtonStyle(diameter: 36))
+                    .help(tr("随机播放"))
+                    .accessibilityLabel(Text(tr("随机播放")))
+
+                    Button {
+                        withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                            isPicking.toggle()
+                            if !isPicking { selectedIDs.removeAll() }
+                        }
+                    } label: {
+                        Label(
+                            tr(isPicking ? "退出批量" : "批量操作"),
+                            systemImage: isPicking ? "xmark.circle" : "checkmark.circle"
+                        )
+                    }
+                    .catalogGlassActionButton(
+                        prominent: isPicking,
+                        tintColor: isPicking ? MusicTint.accent : nil
+                    )
+
+                    if let destructiveToolbarTitle, destructiveToolbarAction != nil {
+                        Button(role: .destructive) {
+                            confirmsDestructive = true
+                        } label: {
+                            Label(tr(destructiveToolbarTitle), systemImage: "trash")
+                        }
+                        .catalogGlassActionButton(tintColor: .red)
+                    }
                 }
             }
         }
-        .controlSize(.regular)
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -225,12 +270,10 @@ struct DesktopTrackPane: View {
         } actions: {
             if let extraToolbarTitle, let extraToolbarAction {
                 Button(action: extraToolbarAction) { Text(tr(extraToolbarTitle)) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(MusicTint.accent)
+                    .catalogGlassActionButton(prominent: true, tintColor: MusicTint.accent)
             } else if let openDoor {
                 Button(action: openDoor) { Text(tr("去发现音乐")) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(MusicTint.accent)
+                    .catalogGlassActionButton(prominent: true, tintColor: MusicTint.accent)
             }
         }
         .frame(maxWidth: .infinity)
@@ -241,35 +284,52 @@ struct DesktopTrackPane: View {
 struct DesktopInlineTrackFilterField: View {
     @Binding var query: String
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isFocused: Bool
+    @State private var isHovered = false
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isFocused ? MusicTint.accent : .secondary)
 
             TextField(tr("筛选歌曲或歌手"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
-                .frame(width: 156)
+                .frame(width: 164)
+                .focused($isFocused)
 
             if !query.isEmpty {
                 Button {
-                    query = ""
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                        query = ""
+                    }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.92))
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 7, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            Color.primary.opacity(isFocused ? 0.055 : (isHovered ? 0.04 : 0.025)),
+            in: .capsule
+        )
+        .catalogLiquidGlassCapsule(interactive: false)
         .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            if isFocused {
+                Capsule()
+                    .strokeBorder(MusicTint.accent.opacity(0.42), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isFocused)
     }
 }
 
@@ -329,19 +389,22 @@ enum DesktopPanes {
     }
 }
 
-// MARK: - Shared Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
+// MARK: - Shared Liquid Glass Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
 
 struct DesktopBatchPickbar: View {
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let allTracks: [any Playable]
     @Binding var selectedIDs: Set<String>
     var removeTitle: String? = nil
     var onBatchRemove: (([any Playable]) -> Void)? = nil
     let onExit: () -> Void
+
+    @State private var isAddMenuHovered = false
 
     private var selectedTracks: [any Playable] {
         allTracks.filter { selectedIDs.contains($0.uniqueId) }
@@ -355,117 +418,136 @@ struct DesktopBatchPickbar: View {
         let _ = AppLocalization.shared.language
         let picked = selectedTracks
         let editableCloud = catalog.editableCloudPlaylists(myUserID: session.profile?.id)
+        let canAddToPlaylist = !picked.isEmpty && (!editableCloud.isEmpty || !library.playlists.isEmpty)
 
-        HStack(spacing: 10) {
-            Button {
-                if isAllSelected {
-                    selectedIDs.removeAll()
-                } else {
-                    for t in allTracks { selectedIDs.insert(t.uniqueId) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isAllSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isAllSelected ? MusicTint.accent : Color.secondary)
-                    Text(tr(isAllSelected ? "取消全选" : "全选"))
-                }
-                .font(.system(size: 12.5, weight: .medium))
-            }
-            .buttonStyle(.plain)
-
-            Text(tr("已选 \(picked.count) 首"))
-                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-
-            Divider().frame(height: 14)
-
-            Button {
-                guard let first = picked.first else { return }
-                player.play(first, in: picked)
-            } label: {
-                Label(tr("播放选中"), systemImage: "play.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MusicTint.accent)
-            .disabled(picked.isEmpty)
-
-            Menu {
-                if !editableCloud.isEmpty {
-                    Section(tr("汽水云端歌单")) {
-                        ForEach(editableCloud) { pl in
-                            Button(pl.localizedTitle) {
-                                let items = picked
-                                Task { await catalog.appendTracksBatch(items, toCloudPlaylist: pl.id) }
-                                onExit()
-                            }
+        CatalogCodaGlassGroup(spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                        if isAllSelected {
+                            selectedIDs.removeAll()
+                        } else {
+                            for t in allTracks { selectedIDs.insert(t.uniqueId) }
                         }
                     }
-                }
-                if !library.playlists.isEmpty {
-                    Section(tr("本机歌单")) {
-                        ForEach(library.playlists) { local in
-                            Button(local.name) {
-                                for item in picked {
-                                    library.add(item, to: local.id)
-                                }
-                                catalog.showToast("已将 \(picked.count) 首歌曲添加到「\(local.name)」")
-                                onExit()
-                            }
-                        }
-                    }
-                }
-            } label: {
-                Label(tr("添加到歌单"), systemImage: "text.badge.plus")
-            }
-            .menuStyle(.borderedButton)
-            .disabled(picked.isEmpty || (editableCloud.isEmpty && library.playlists.isEmpty))
-
-            Button {
-                let downloadable = picked.filter { !$0.isDownloaded && !$0.uniqueId.hasPrefix("local:") }
-                guard !downloadable.isEmpty else {
-                    catalog.showToast("所选歌曲均已下载")
-                    return
-                }
-                catalog.showToast("已开始后台下载 \(downloadable.count) 首歌曲")
-                let sound = player
-                Task {
-                    for item in downloadable {
-                        await sound.download(item)
-                    }
-                    catalog.showToast("已完成 \(downloadable.count) 首歌曲下载")
-                }
-                onExit()
-            } label: {
-                Label(tr("批量下载"), systemImage: "arrow.down.circle")
-            }
-            .buttonStyle(.bordered)
-            .disabled(picked.isEmpty)
-
-            if let removeTitle, let onBatchRemove {
-                Button(role: .destructive) {
-                    let items = picked
-                    onBatchRemove(items)
-                    selectedIDs.removeAll()
                 } label: {
-                    Label(tr(removeTitle), systemImage: "trash")
+                    HStack(spacing: 6) {
+                        Image(systemName: isAllSelected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(isAllSelected ? MusicTint.accent : Color.secondary)
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(tr(isAllSelected ? "取消全选" : "全选"))
+                    }
+                    .font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .contentShape(.capsule)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.96))
+
+                Text(tr("已选 \(picked.count) 首"))
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .padding(.horizontal, 2)
+
+                Divider().frame(height: 14)
+
+                Button {
+                    guard let first = picked.first else { return }
+                    player.play(first, in: picked)
+                } label: {
+                    Label(tr("播放选中"), systemImage: "play.fill")
+                }
+                .catalogGlassActionButton(prominent: true, tintColor: MusicTint.accent)
                 .disabled(picked.isEmpty)
+
+                Menu {
+                    if !editableCloud.isEmpty {
+                        Section(tr("汽水云端歌单")) {
+                            ForEach(editableCloud) { pl in
+                                Button(pl.localizedTitle) {
+                                    let items = picked
+                                    Task { await catalog.appendTracksBatch(items, toCloudPlaylist: pl.id) }
+                                    onExit()
+                                }
+                            }
+                        }
+                    }
+                    if !library.playlists.isEmpty {
+                        Section(tr("本机歌单")) {
+                            ForEach(library.playlists) { local in
+                                Button(local.name) {
+                                    for item in picked {
+                                        library.add(item, to: local.id)
+                                    }
+                                    catalog.showToast("已将 \(picked.count) 首歌曲添加到「\(local.name)」")
+                                    onExit()
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.badge.plus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(tr("添加到歌单"))
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .catalogLiquidGlassCapsule(interactive: true)
+                    .scaleEffect(isAddMenuHovered && canAddToPlaylist && !reduceMotion ? 1.02 : 1.0)
+                    .opacity(canAddToPlaylist ? 1.0 : 0.45)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(!canAddToPlaylist)
+                .onHover { isAddMenuHovered = $0 }
+                .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isAddMenuHovered)
+
+                Button {
+                    let downloadable = picked.filter { !$0.isDownloaded && !$0.uniqueId.hasPrefix("local:") }
+                    guard !downloadable.isEmpty else {
+                        catalog.showToast("所选歌曲均已下载")
+                        return
+                    }
+                    catalog.showToast("已开始后台下载 \(downloadable.count) 首歌曲")
+                    let sound = player
+                    Task {
+                        for item in downloadable {
+                            await sound.download(item)
+                        }
+                        catalog.showToast("已完成 \(downloadable.count) 首歌曲下载")
+                    }
+                    onExit()
+                } label: {
+                    Label(tr("批量下载"), systemImage: "arrow.down.circle")
+                }
+                .catalogGlassActionButton()
+                .disabled(picked.isEmpty)
+
+                if let removeTitle, let onBatchRemove {
+                    Button(role: .destructive) {
+                        let items = picked
+                        onBatchRemove(items)
+                        selectedIDs.removeAll()
+                    } label: {
+                        Label(tr(removeTitle), systemImage: "trash")
+                    }
+                    .catalogGlassActionButton(tintColor: .red)
+                    .disabled(picked.isEmpty)
+                }
+
+                Spacer()
+
+                Button(tr("完成"), action: onExit)
+                    .catalogGlassActionButton()
             }
-
-            Spacer()
-
-            Button(tr("完成"), action: onExit)
-                .buttonStyle(.bordered)
         }
         .controlSize(.small)
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-        }
+        .padding(.vertical, 10)
+        .catalogLiquidGlassRect(cornerRadius: 14, interactive: false)
     }
 }
