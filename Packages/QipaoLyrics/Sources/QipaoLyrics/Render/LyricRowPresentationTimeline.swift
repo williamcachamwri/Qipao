@@ -1,9 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词行单时钟时间线容器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
-/// Samples movement and focus at the same display timestamp. Keeping this
-/// container mounted also preserves the text's in-flight scale and layout.
+/// 在同一显示时间戳同步采样行位移与焦点进度，常驻挂载以保留进行中的缩放状态。
 public struct LyricRowPresentationTimeline<Content: View>: View {
     @Environment(\.effectiveLyricsRefreshRate)
     private var effectiveLyricsRefreshRate

@@ -1,9 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Internal reconstruction of constants observed in macOS Music 1.6.6 on
-/// macOS 26.6.
-/// Names describe observed behavior and are not public Apple API.
+/// 定义桌面端全屏播放页与紧凑侧栏的同步歌词排版、透明度、发光与弹簧常量。
 nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     enum SelectedLinePosition: Equatable, Sendable {
         case top(Double)
@@ -56,10 +54,7 @@ nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     let annotationDismissalSpring: LyricPhysicalSpringParameters
     let instrumentalBreak: AppleMusicInstrumentalBreakMotionProfile
 
-    /// The standard LyricsX presentation used by compact inspectors and the
-    /// MiniPlayer (`prettyMode=false`). Binary builder computes
-    /// `98 - (CTFontGetAscent + CTFontGetDescent)` on the bold 24pt font;
-    /// the previous 96-based value was an inference error.
+    /// 紧凑侧栏与迷你播放窗使用的标准桌面歌词运动学配置。
     static let macOS26_6Standard = Self(
         firstLineStartOffset: 69.734375,
         selectedLinePosition: .top(69.734375),
@@ -111,9 +106,7 @@ nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
             stiffness: 260,
             damping: 50
         ),
-        // Generic LyricsSpecs builder creates CASpringAnimations with
-        // mass=1, stiffness=150/130, damping=30 for showing/hiding the
-        // transliteration/translation annotations.
+        // 注音与翻译副文本显隐切换所使用的阻尼物理弹簧参数。
         annotationPresentationSpring: LyricPhysicalSpringParameters(
             mass: 1,
             stiffness: 150,
@@ -127,10 +120,7 @@ nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
         instrumentalBreak: .macOS26_6Standard
     )
 
-    /// The large Now Playing LyricsX presentation (`prettyMode=true`). The
-    /// binary builder uses the bold 74pt boot font for the initial
-    /// `98 - (CTFontGetAscent + CTFontGetDescent)` value before the wrapper
-    /// replaces the primary font with the width breakpoint.
+    /// 全屏播放页使用的大字号沉浸式桌面歌词运动学配置。
     static let macOS26_6 = Self(
         firstLineStartOffset: 10.84765625,
         selectedLinePosition: .center,

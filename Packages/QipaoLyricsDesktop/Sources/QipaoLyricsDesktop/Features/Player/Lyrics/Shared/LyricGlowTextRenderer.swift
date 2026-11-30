@@ -36,12 +36,7 @@ struct LyricFocusOpacityEndpoints: Equatable, Sendable {
     }
 }
 
-/// Renders timed lyric runs in the coordinates supplied by SwiftUI.
-/// Each glyph keeps its unplayed style while the played style is revealed
-/// horizontally across it. Long tones use a staggered per-character emphasis
-/// envelope: every glyph expands around its own center, blooms, then settles
-/// while the following glyphs enter the same animation. Glow and text stay
-/// composited through all transforms.
+/// 在排版坐标系中绘制逐字水平扫光、音节上浮与长音错峰膨胀辉光合成效果。
 struct LyricGlowTextRenderer: TextRenderer {
     struct Style: Equatable, Sendable {
         let glowRadius: CGFloat
@@ -126,10 +121,7 @@ struct LyricGlowTextRenderer: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         let effectsStrength = effectiveTimingEffectsStrength
         if layoutConfiguration.centersLines {
-            // TextRenderer offsets drawing by its leading display padding.
-            // Left-aligned lyrics have their own inset, but centered Skyline
-            // lyrics need that rasterization-only padding removed so the
-            // visible glyph bounds stay on the SwiftUI layout center.
+            // 居中歌词绘制前抵消左侧光栅化显示内边距，保证可见字形中心与布局中心重合。
             context.translateBy(x: -displayPadding.leading, y: 0)
         }
 
@@ -185,10 +177,7 @@ struct LyricGlowTextRenderer: TextRenderer {
         }
     }
 
-    /// LyricsX owns one progression gradient per visual line. Syllable and
-    /// glyph layers may still lift or expand independently, but they all share
-    /// this single reveal front. Drawing a separate feather for every glyph is
-    /// visibly different, especially for CJK lyrics with one run per glyph.
+    /// 沉浸模式按整条视觉行共享单一水平扫光前锋，确保中日韩逐字渲染平滑连贯。
     private func drawAppleMusicLine(
         _ line: Text.Layout.Line,
         effectsStrength: Double,
@@ -234,9 +223,7 @@ struct LyricGlowTextRenderer: TextRenderer {
             }
 
             let glowStrength = state.glowStrength * effectsStrength
-            // Exact mathematical bounds culling:
-            // 1. If the glyph sits completely past the feather's transparent tail, played alpha == 0 -> draw unplayed only!
-            // 2. If the glyph sits completely behind `frontX`, played alpha == 1.0 -> skip unplayed & clipToLayer when glow == 0!
+            // 精确边界剔除：完全未扫及字形仅绘暗态，完全扫过且无辉光字形直接单次绘制。
             if let revealMask {
                 let isHidden = revealMask.layoutDirection == .rightToLeft
                     ? (bounds.maxX <= revealMask.frontX - revealMask.featherWidth)
@@ -296,23 +283,21 @@ struct LyricGlowTextRenderer: TextRenderer {
     private func appleMusicLineRevealMask(
         for line: Text.Layout.Line
     ) -> RevealMask? {
-        let timedRuns = line.compactMap { run -> (
-            Text.Layout.Run,
-            LyricTimingTextAttribute
-        )? in
+        var hasFirst = false
+        var direction: LayoutDirection = .leftToRight
+        var frontX: CGFloat = 0
+
+        for run in line {
             guard let timing = run[LyricTimingTextAttribute.self],
-                  !timing.isWhitespace else { return nil }
-            return (run, timing)
-        }
-        guard let first = timedRuns.first,
-              playbackTime >= first.1.startTime else { return nil }
-
-        let direction = first.0.layoutDirection
-        var frontX = direction == .rightToLeft
-            ? first.0.typographicBounds.rect.maxX
-            : first.0.typographicBounds.rect.minX
-
-        for (run, timing) in timedRuns {
+                  !timing.isWhitespace else { continue }
+            if !hasFirst {
+                guard playbackTime >= timing.startTime else { return nil }
+                direction = run.layoutDirection
+                frontX = direction == .rightToLeft
+                    ? run.typographicBounds.rect.maxX
+                    : run.typographicBounds.rect.minX
+                hasFirst = true
+            }
             let bounds = run.typographicBounds.rect
             guard bounds.width.isFinite, bounds.width > 0 else { continue }
             if playbackTime < timing.startTime {
@@ -336,6 +321,7 @@ struct LyricGlowTextRenderer: TextRenderer {
                 : bounds.minX + bounds.width * CGFloat(progress)
             break
         }
+        guard hasFirst else { return nil }
 
         let featherWidth = max(
             style.lineProgressionGradientFeather
@@ -417,17 +403,22 @@ struct LyricGlowTextRenderer: TextRenderer {
         )
     }
 
-    private static let cachedLTRZeroGradient: Gradient = makeHighlightGradient(reduction: 0, layoutDirection: .leftToRight)
-    private static let cachedRTLZeroGradient: Gradient = makeHighlightGradient(reduction: 0, layoutDirection: .rightToLeft)
+    private static let cachedLTRGradients: [Gradient] = (0...100).map { step in
+        makeHighlightGradient(reduction: Double(step) / 100.0, layoutDirection: .leftToRight)
+    }
+    private static let cachedRTLGradients: [Gradient] = (0...100).map { step in
+        makeHighlightGradient(reduction: Double(step) / 100.0, layoutDirection: .rightToLeft)
+    }
 
     private func highlightGradient(
         reduction: Double,
         layoutDirection: LayoutDirection
     ) -> Gradient {
-        if reduction <= 0.0001 {
-            return layoutDirection == .rightToLeft ? Self.cachedRTLZeroGradient : Self.cachedLTRZeroGradient
-        }
-        return Self.makeHighlightGradient(reduction: reduction, layoutDirection: layoutDirection)
+        let clamped = reduction.isFinite ? min(max(reduction, 0), 1) : 0
+        let bucket = min(max(Int((clamped * 100).rounded()), 0), 100)
+        return layoutDirection == .rightToLeft
+            ? Self.cachedRTLGradients[bucket]
+            : Self.cachedLTRGradients[bucket]
     }
 
     private static func makeHighlightGradient(
@@ -717,7 +708,7 @@ struct LyricGlowTextRenderer: TextRenderer {
         let baseOpacity = style.glowOpacity * strength
         guard baseOpacity >= 0.025 else { return }
 
-        // Single composite bloom pass instead of dual stacked per-glyph offscreen blurs (halves RenderBox texture cost on M1)
+        // 采用单次加亮高斯模糊合成替代双层叠加离屏模糊，在苹果芯片上减半纹理带宽开销。
         drawGlowLayer(
             for: run,
             revealMask: revealMask,

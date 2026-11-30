@@ -1,8 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Keeps runtime lyric runs in one attributed string. Repeated Text interpolation
-/// nests localization work inside every character and stalls layout on long lines.
+/// 将整行逐字运行合并进单一属性字符串，消除逐字符文本插值带来的长句排版卡顿。
 struct LyricAttributedText {
     private var content: AttributedString
 
@@ -29,8 +28,7 @@ struct LyricAttributedText {
     var text: Text {
         #if os(macOS)
         if #unavailable(macOS 26) {
-            // macOS 15 supports nonlocalized Text concatenation, but cannot
-            // pass attributed-string keys to TextRenderer yet.
+            // 低版本系统回退非本地化文本拼接，高版本直接桥接自定义文本渲染器属性。
             return content.runs.reduce(Text(verbatim: "")) { result, run in
                 var fragment = Text(verbatim: String(content[run.range].characters))
                 if let timing = run[LyricTimingAttributeKey.self] {

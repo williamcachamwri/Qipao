@@ -1,10 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词动态弹簧求解器（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Pure reconstruction of the duration-dependent spring calculation observed
-/// in LyricsX `sub_100E4B558` / `sub_100DE7764`. The behavior-oriented names
-/// below are internal descriptions, not names from a public Apple API.
+/// 根据前后句时间间隔动态插值计算换行物理弹簧刚度与阻尼参数。
 public enum AppleMusicLyricsDynamicSpring {
     private static let minimumSourceDuration: TimeInterval = 0.20
     private static let maximumSourceDuration: TimeInterval = 0.75

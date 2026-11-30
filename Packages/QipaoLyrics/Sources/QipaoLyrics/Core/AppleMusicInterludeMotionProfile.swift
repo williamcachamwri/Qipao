@@ -1,8 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Geometry and timing recovered from Music 26.6's
-/// `InstrumentalContentLayer` and `LyricsSpecs` implementation.
+/// 定义间奏倒计时三圆点组件的几何尺寸与呼吸退场时序参数。
 public struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
     public static let iOS26_6 = AppleMusicInterludeMotionProfile(
         dotCount: 3,
@@ -49,9 +48,7 @@ public struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
             + CGFloat(max(dotCount - 1, 0)) * dotMargin
     }
 
-    /// The recovered exit animation has finished visually before the
-    /// following lyric's timestamp: fade ends after 1.3 seconds, while scale
-    /// collapse ends after 1.5 seconds. The resident row remains in layout.
+    /// 间奏圆点在下一句歌词开始前完成淡出与内缩退场，驻留行保留布局高度。
     public var visualExitDuration: TimeInterval {
         max(
             cuePeakDuration + cueFadeDuration,
@@ -59,8 +56,7 @@ public struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
         )
     }
 
-    /// Music uses deliberately out-of-bounds anchor points for the outside
-    /// dots, causing them to spread at 1.2x and collapse inward at 0.2x.
+    /// 两侧圆点采用越界锚点，在峰值处向外舒展并在退场时向中心收拢。
     public func dotAnchorX(at index: Int) -> CGFloat {
         switch index {
         case 0:

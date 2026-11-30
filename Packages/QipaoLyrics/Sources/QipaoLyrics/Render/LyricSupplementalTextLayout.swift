@@ -18,10 +18,16 @@ extension View {
     }
 }
 
-/// A stable three-layer lyric row. Visibility changes resize only the
-/// supplemental layers, so enabling pronunciation never swaps or rewraps the
-/// primary lyric view tree.
+/// 三层稳定歌词行布局容器，缓存子层测量尺寸避免放置阶段重复排版计算。
 public struct LyricSupplementalTextLayout: Layout {
+    public struct CacheData {
+        var width: CGFloat?
+        var primarySize: CGSize = .zero
+        var transliterationSize: CGSize = .zero
+        var translationSize: CGSize = .zero
+        var hasMeasurement = false
+    }
+
     public var transliterationExpansion: CGFloat
     public var translationExpansion: CGFloat
     public let transliterationSpacing: CGFloat
@@ -41,10 +47,14 @@ public struct LyricSupplementalTextLayout: Layout {
         }
     }
 
+    public func makeCache(subviews: Subviews) -> CacheData {
+        CacheData()
+    }
+
     public func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache: inout CacheData
     ) -> CGSize {
         guard let primary = subview(.primary, in: subviews) else {
             return .zero
@@ -54,15 +64,29 @@ public struct LyricSupplementalTextLayout: Layout {
             width: proposal.width,
             height: nil
         )
-        let primarySize = primary.sizeThatFits(childProposal)
-        let transliterationSize = subview(
-            .transliteration,
-            in: subviews
-        )?.sizeThatFits(childProposal) ?? .zero
-        let translationSize = subview(
-            .translation,
-            in: subviews
-        )?.sizeThatFits(childProposal) ?? .zero
+        let primarySize: CGSize
+        let transliterationSize: CGSize
+        let translationSize: CGSize
+        if cache.hasMeasurement && cache.width == proposal.width {
+            primarySize = cache.primarySize
+            transliterationSize = cache.transliterationSize
+            translationSize = cache.translationSize
+        } else {
+            primarySize = primary.sizeThatFits(childProposal)
+            transliterationSize = subview(
+                .transliteration,
+                in: subviews
+            )?.sizeThatFits(childProposal) ?? .zero
+            translationSize = subview(
+                .translation,
+                in: subviews
+            )?.sizeThatFits(childProposal) ?? .zero
+            cache.width = proposal.width
+            cache.primarySize = primarySize
+            cache.transliterationSize = transliterationSize
+            cache.translationSize = translationSize
+            cache.hasMeasurement = true
+        }
 
         let transliterationContribution =
             clampedTransliterationExpansion
@@ -94,7 +118,7 @@ public struct LyricSupplementalTextLayout: Layout {
         in bounds: CGRect,
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache: inout CacheData
     ) {
         guard let primary = subview(.primary, in: subviews) else {
             return
@@ -103,7 +127,18 @@ public struct LyricSupplementalTextLayout: Layout {
             width: bounds.width,
             height: nil
         )
-        let primarySize = primary.sizeThatFits(childProposal)
+        let primarySize: CGSize
+        let cachedTranslitHeight: CGFloat?
+        if cache.hasMeasurement,
+           let cachedW = cache.width,
+           abs(cachedW - bounds.width) <= 0.5 {
+            primarySize = cache.primarySize
+            cachedTranslitHeight = cache.transliterationSize.height
+        } else {
+            primarySize = primary.sizeThatFits(childProposal)
+            cachedTranslitHeight = nil
+        }
+
         primary.place(
             at: bounds.origin,
             anchor: .topLeading,
@@ -115,7 +150,8 @@ public struct LyricSupplementalTextLayout: Layout {
             .transliteration,
             in: subviews
         ) {
-            let size = transliteration.sizeThatFits(childProposal)
+            let height = cachedTranslitHeight
+                ?? transliteration.sizeThatFits(childProposal).height
             transliteration.place(
                 at: CGPoint(
                     x: bounds.minX,
@@ -125,7 +161,7 @@ public struct LyricSupplementalTextLayout: Layout {
                 proposal: childProposal
             )
             cursorY += clampedTransliterationExpansion
-                * (transliterationSpacing + size.height)
+                * (transliterationSpacing + height)
         }
 
         if let translation = subview(.translation, in: subviews) {

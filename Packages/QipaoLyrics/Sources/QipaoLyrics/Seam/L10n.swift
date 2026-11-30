@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// 3-language (`简体中文`, `繁體中文`, `English`) localization seam for `QipaoLyrics`.
+/// 歌词模块内置的简繁英三语轻量本地化词条表。
 public enum L10n {
     private static let strings: [String: String] = [
         "ui.common.cancel": "取消",

@@ -1,20 +1,7 @@
 // swift-tools-version:6.0
 import PackageDescription
 
-// The desktop lyrics column, transcribed from the reference app's own `MeloXDesktop`
-// target. It is a second package rather than more files in `QipaoLyrics` because the
-// reference keeps its two lyrics renderers in two targets, and its desktop files name
-// their types the same way its iOS files do — `SynchronizedLyricText`,
-// `DesktopLyricLineView`'s row metrics, the motion profiles. One module cannot hold
-// both spellings of a name, so the copied desktop lines get a module of their own.
-//
-// What is *not* copied is the model. Every type the desktop column needs that
-// `QipaoLyrics` already owns — `LyricLine`, `LyricInterlude`, `LyricPlaybackTimeline`,
-// `AppleMusicLyricsMotionProfile`, `AppSettings`, `PlayerStore` — is imported from
-// there, so a lyric parsed once is a lyric read by both shells. Where the desktop
-// column asks for a member the shared type does not have, the shared type gains it;
-// that is the difference between this and the reference, which duplicates 112 files
-// across its targets and has to fix every later change twice.
+// 桌面端高帧率同步歌词渲染包，复用核心歌词数据模型与时间轴算法并独立封装桌面视图。
 let package = Package(
     name: "QipaoLyricsDesktop",
     defaultLocalization: "en",

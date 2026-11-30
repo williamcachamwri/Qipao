@@ -90,9 +90,7 @@ struct DesktopLyricsScrollView: View {
                 )
             }
         )
-        // Keep the visual focus and the first one-way scroll request in sync.
-        // This prevents the coordinator's initial update from producing a
-        // visible first-row -> current-row double scroll.
+        // 保持初始视觉焦点与首次单向滚动请求同步，消除打开歌词时的首行跳滚闪烁。
         _positionedLyricID = State(initialValue: nil)
         _playbackFocus = State(
             initialValue: initialFocusID.map {
@@ -104,9 +102,7 @@ struct DesktopLyricsScrollView: View {
         _visualCascadeFocusLyricID = State(initialValue: initialFocusID)
     }
 
-    /// Music's wrapper creates the same LyricsSpecs through two distinct
-    /// boolean branches. Full Now Playing uses `prettyMode=true`; compact
-    /// inspectors and the MiniPlayer use the standard branch.
+    /// 根据紧凑侧栏或全屏播放页场景切换标准分支与沉浸分支运动配置。
     private var resolvedAppleMusicLyricsMotionProfile:
         AppleMusicLyricsMotionProfile? {
         guard model.settings.appleMusicLyricsMotionProfile != nil else {
@@ -115,8 +111,16 @@ struct DesktopLyricsScrollView: View {
         return compact ? .macOS26_6Standard : .macOS26_6
     }
 
+    private var derivedSnapshot: DesktopLyricsGeometryCache.DerivedSongSnapshot {
+        geometryCache.derivedSnapshot(
+            songID: model.lyrics.songID.map { String($0) },
+            lyrics: model.lyrics.lyrics,
+            interludeEnabled: model.settings.lyricsInterludeCountdownEnabled
+        )
+    }
+
     private var hasSyllableSyncedLyrics: Bool {
-        model.lyrics.lyrics.contains(where: \.isSyllableSynced)
+        derivedSnapshot.hasSyllableSyncedLyrics
     }
 
     private func horizontalVisualOverflow(
@@ -161,49 +165,37 @@ struct DesktopLyricsScrollView: View {
         )
     }
 
-    // The coordinator publishes only vocal-boundary changes, keeping the
-    // scrolling hierarchy independent of the player's progress ticks.
+    // 协调器仅在唱词与间奏边界变化时更新状态，使滚动容器脱离高频播放进度刷新。
     @State private var activePlaybackLyricIDs: Set<LyricLine.ID> = []
 
     private var interludes: [LyricInterlude] {
-        guard model.settings.lyricsInterludeCountdownEnabled else {
-            return []
-        }
-        return LyricInterludeTimeline.interludes(in: model.lyrics.lyrics)
+        derivedSnapshot.interludes
     }
 
     private var interludeByID: [LyricInterlude.ID: LyricInterlude] {
-        Dictionary(
-            uniqueKeysWithValues: interludes.map { interlude in
-                (interlude.id, interlude)
-            }
-        )
+        derivedSnapshot.interludeByID
     }
 
     private var interludeByDisplayLyricID: [LyricLine.ID: LyricInterlude] {
-        Dictionary(
-            uniqueKeysWithValues: interludes.map { interlude in
-                (interlude.displayBeforeLyricID, interlude)
-            }
-        )
+        derivedSnapshot.interludeByDisplayLyricID
     }
 
     private var focusedInterlude: LyricInterlude? {
         playbackFocus?.interludeID.flatMap { interludeByID[$0] }
     }
 
-    /// Mirrors the mounted row order used by LyricsX's position animator. An
-    /// interlude consumes a stagger slot even though its fixed row itself does
-    /// not receive a lyric movement descriptor.
+    /// 构造包含间奏插槽的挂载行顺序列表，供位置级联规划器计算错峰延迟。
     private var positionCascadeLineIDs: [PositionCascadeLineID] {
-        model.lyrics.lyrics.flatMap { line in
-            var ids: [PositionCascadeLineID] = []
-            if let interlude = interludeByDisplayLyricID[line.id] {
+        let displayMap = interludeByDisplayLyricID
+        var ids: [PositionCascadeLineID] = []
+        ids.reserveCapacity(model.lyrics.lyrics.count + displayMap.count)
+        for line in model.lyrics.lyrics {
+            if let interlude = displayMap[line.id] {
                 ids.append(.interlude(interlude.id))
             }
             ids.append(.lyric(line.id))
-            return ids
         }
+        return ids
     }
 
     private var highlightedID: LyricLine.ID? {
@@ -266,13 +258,7 @@ struct DesktopLyricsScrollView: View {
         )
     }
 
-    /// Converts LyricsX's selected-line position into SwiftUI's shared source
-    /// and destination anchor. Pretty-mode `.center` is lifted into the upper
-    /// half by `focusLift`; the outer `.padding(.top:)` around the Now
-    /// Playing viewport must not drag the selected line below Music's stable
-    /// focus band. For `top(y)`, solve the shared fraction from the measured
-    /// row height so the row's top edge lands at the recovered absolute
-    /// viewport coordinate.
+    /// 将选中行定位策略换算为滚动视图共享归一化锚点，并补偿外层顶部内边距抬升量。
     private func focusPosition(
         for viewportHeight: CGFloat,
         viewportWidth proposedViewportWidth: CGFloat? = nil,
@@ -332,10 +318,7 @@ struct DesktopLyricsScrollView: View {
         )
     }
 
-    /// The resident interlude row is only 40 points tall. When a short
-    /// viewport (or a custom top-aligned focus) pushes its anchor close to
-    /// the top, lift it to the gradient mask's fully-opaque boundary so the
-    /// prelude dots never sit inside the fade.
+    /// 矮视口或顶部对齐时将驻留间奏锚点抬升至遮罩全不透明边界内，防止前奏圆点被渐隐裁切。
     private func topMaskSafeFocusPosition(
         _ baseFocusPosition: CGFloat,
         viewportHeight: CGFloat,
@@ -408,8 +391,7 @@ struct DesktopLyricsScrollView: View {
     var body: some View {
         GeometryReader { geometry in
             Group {
-                // A published NetEase result is usable while automatic
-                // source ranking continues in the background, just like iOS.
+                // 已发布的歌词结果立即上屏渲染，后台多源优选完成后无缝更新。
                 if !model.lyrics.lyrics.isEmpty {
                     lyricsScrollView(viewportSize: geometry.size)
                 } else {
@@ -503,9 +485,7 @@ struct DesktopLyricsScrollView: View {
     private func scheduleViewportAlignment(for viewportHeight: CGFloat) {
         guard isInitialFocusPrepared else { return }
         if !isViewportChanging {
-            // LyricsX treats a live viewport resize as a layout phase. Freeze
-            // any in-flight line motion once, then leave the scroll position
-            // alone until AppKit stops changing the viewport.
+            // 将窗口实时拖拽缩放视为纯布局阶段，冻结行级位移动画直至窗口尺寸稳定后再对齐。
             settleMovementForViewportChange()
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
@@ -606,9 +586,7 @@ struct DesktopLyricsScrollView: View {
         with proxy: ScrollViewProxy,
         viewportSize: CGSize
     ) {
-        // Focus tasks can overlap for one runloop turn while SwiftUI cancels
-        // the previous `.task(id:)`. Never let a superseded request scroll the
-        // view back to the old target.
+        // 忽略已被新焦点取代的旧异步滚动请求，防止任务取消交界帧回滚到旧行。
         guard isCurrentScrollRequestTarget(request.id) else { return }
 
         let lyricID = model.lyrics.lyrics.first {
@@ -721,8 +699,7 @@ struct DesktopLyricsScrollView: View {
     }
 
     private func lyricsScrollView(viewportSize: CGSize) -> some View {
-        // Initial positioning controls animation, not content availability.
-        // Keeping loaded lyrics visible also covers clamped scroll targets.
+        // 初始定位期间仅抑制动画而不隐藏已加载歌词，兼顾首尾行被滚动边界钳制的场景。
         surfacedScrollView(viewportSize: viewportSize)
             .onChange(of: model.settings.lyricsFontSize) { _, _ in
                 geometryCache = DesktopLyricsGeometryCache()
@@ -1086,9 +1063,7 @@ struct DesktopLyricsScrollView: View {
             return
         }
 
-        // Animate measured targets only. Scroll an unmounted target into
-        // place immediately so rapid focus changes cannot keep restarting
-        // a geometry wait while the viewport stays behind playback.
+        // 仅对已测量几何帧的目标行执行级联动画，未挂载远距目标直接滚动就位以免滞后。
         let nextFocusFrame: CGRect?
         if motionProfile != nil {
             guard let measuredFrame = geometryCache.frameByID[highlightedID] else {
@@ -1351,10 +1326,7 @@ struct DesktopLyricsScrollView: View {
             startedTransition.completionDuration - elapsed,
             0
         )
-        // Extra grace lets the last TimelineView frame reach the exact
-        // destination before the movement phase switches back to stationary
-        // values, avoiding the one-frame downward snap reported at the end
-        // of a line-change cascade.
+        // 预留微幅收尾宽限时间让末帧精确抵达终点后再切回静态偏移，消除级联尾帧微跳。
         try? await Task.sleep(
             for: .seconds(completionDuration + 0.05)
         )
@@ -1541,10 +1513,7 @@ struct DesktopLyricsScrollView: View {
                         delay: plannedLine.delay,
                         duration: 0,
                         physicalSpring: physicalSpring,
-                        // The recovered LyricsX descriptor always starts
-                        // this line-position path at zero velocity. Carrying
-                        // the prior SwiftUI presentation velocity gives the
-                        // old focused row a second, unsupported movement.
+                        // 行位置级联路径始终从零初速度启动物理弹簧，避免残留速度引发二次抖动。
                         initialVelocity: 0
                     )
                 )
@@ -1697,24 +1666,16 @@ struct DesktopLyricsScrollView: View {
         from currentID: LyricLine.ID,
         to nextID: LyricLine.ID
     ) -> Bool {
-        guard let currentIndex = model.lyrics.lyrics.firstIndex(
-                where: { $0.id == currentID }
-              ),
-              let nextIndex = model.lyrics.lyrics.firstIndex(
-                where: { $0.id == nextID }
-              ) else { return false }
+        let indexMap = derivedSnapshot.lyricIndexByID
+        guard let currentIndex = indexMap[currentID],
+              let nextIndex = indexMap[nextID] else { return false }
         return nextIndex == currentIndex + 1
     }
 
     private func isInterludeHandoff(
         to highlightedID: LyricLine.ID
     ) -> Bool {
-        // `visibleInterludeID` is a presentation detail: the indicator can
-        // become visually empty before (or in the same update as) the focus
-        // promotion. LyricsX retains the positioned instrumental view until
-        // its source-to-destination scroll transaction has been committed.
-        // Use that committed position first so the handoff cannot fall into
-        // the ordinary lyric-to-lyric path when the dots have just vanished.
+        // 优先依据已提交定位的间奏插槽判定交接状态，防止圆点刚消失时误入普通切行分支。
         let handoffInterludeID = positionedInterludeID ?? visibleInterludeID
         let handoffInterlude = handoffInterludeID.flatMap {
             interludeByID[$0]
@@ -1722,12 +1683,7 @@ struct DesktopLyricsScrollView: View {
         return handoffInterlude?.followingLyricID == highlightedID
     }
 
-    /// Indicator-to-lyric handoff. The dots are already visually gone when
-    /// the timeline promotes the following lyric, so use the reliable
-    /// non-cascade path: clear the interlude presentation, scroll the next
-    /// lyric into the focus anchor, then run the normal color/offset
-    /// transition. This must never be skipped, or the empty indicator row
-    /// keeps focus until the next lyric forces a regular transition.
+    /// 间奏结束切入下一句唱词时清理间奏状态并直接滚动至目标锚点，确保焦点可靠移交。
     private func moveFocusFromInterlude(
         to highlightedID: LyricLine.ID,
         viewportHeight: CGFloat,
@@ -1750,17 +1706,14 @@ struct DesktopLyricsScrollView: View {
             return
         }
 
-        // Give the indicator's TimelineView one display frame to commit its
-        // hidden presentation before the resident row starts moving.
+        // 让出一帧供间奏时间线提交隐藏态后再启动驻留行滚动。
         await Task.yield()
         guard !Task.isCancelled,
               self.highlightedID == highlightedID else {
             return
         }
 
-        // Drop the stale frame that may still describe the lyric's position
-        // from before the interlude took focus. Otherwise alignment checks
-        // can accept an old measurement and skip the handoff scroll entirely.
+        // 清除间奏聚焦前遗留的旧歌词行几何缓存，防止对齐检查误判而跳过交接滚动。
         let resolvedFocusPosition = focusPosition(
             for: viewportHeight,
             lyricID: highlightedID
@@ -1771,14 +1724,10 @@ struct DesktopLyricsScrollView: View {
             ?? lyricFontSize * 1.2
         geometryCache.removeMeasurements(for: highlightedID)
 
-        // Start the color handoff before the scroll commits so the next lyric
-        // is already gaining focus while it travels into the anchor.
+        // 在滚动提交前率先启动色彩焦点过渡，使下一句在滑入锚点途中同步点亮。
         updateVisualColorFocus(to: highlightedID)
 
-        // Use the interlude row (which is definitely mounted) as the scroll
-        // target, but compensate the anchor so the *following lyric* lands on
-        // the focus position. This avoids trusting the interlude's own anchor
-        // and also works when the next lyric is not realized by LazyVStack.
+        // 以必定已挂载的间奏行为代理锚点补偿滚动偏移，确保懒加载下一句精准落入焦点位。
         if let scrollProxy, let viewportSize {
             let interludeProfile =
                 resolvedAppleMusicLyricsMotionProfile?
@@ -1891,9 +1840,7 @@ struct DesktopLyricsScrollView: View {
         }
     }
 
-    /// Mirrors LyricsX's non-cascade fallback: first freeze the completed
-    /// presentation at the current focus, then move the scroll container, and
-    /// finally commit one destination offset set with the line-change spring.
+    /// 非级联切换回退路径：先冻结当前偏移并移动滚动容器，再以换行弹簧收敛目标偏移。
     private func resetMovementOffsets() {
         let focusID = visualCascadeFocusLyricID
             ?? playbackFocus?.lyricID
@@ -1931,9 +1878,7 @@ struct DesktopLyricsScrollView: View {
                 forcesScrollTargetReapplication
         )
         if !isFocusPrepared {
-            // Last-resort state-driven request. The direct proxy path above
-            // covers the handoff, but keeping the existing request path as a
-            // fallback guarantees the scroll target is still applied.
+            // 直接代理滚动未就位时回退状态驱动滚动请求，确保目标歌词行可靠对齐。
             requestScroll(to: highlightedID)
             _ = await waitForPreparedFocus(
                 id: highlightedID,
@@ -2017,10 +1962,7 @@ struct DesktopLyricsScrollView: View {
                 ? duration
                 : nil
             if let scrollProxy, let viewportSize {
-                // The handoff runs inside the ScrollViewReader task, so drive
-                // the proxy directly instead of waiting for a `scrollRequest`
-                // state round-trip. This keeps the first post-indicator lyric
-                // moving even when the pending state update is coalesced away.
+                // 在滚动读取器任务内直接驱动代理滚动，避免等待状态往返合并导致首句延迟。
                 performScroll(
                     ScrollRequest(
                         id: id,
@@ -2216,16 +2158,12 @@ struct DesktopLyricsScrollView: View {
             lyricID: requestedFocusLyricID,
             focusedHeightOverride: requestedFocusHeightOverride
         )
-        // LyricsX measures every row effect from the same selected-line
-        // position used by its scroll controller. Keeping one anchor avoids a
-        // second position update after the line-change spring settles.
+        // 行视觉特效与滚动控制器共享同一焦点锚点坐标，避免换行弹簧结束后二次跳变。
         let visualFocusAnchorY = DesktopLyricsLayoutMetrics
             .quantizedVisualFocusAnchorY(
                 viewportHeight * resolvedFocusPosition
         )
-        // Music's recovered first-row offset is smaller than the viewport
-        // mask's fade. When a prelude opens the song, start it at the mask's
-        // fully-opaque boundary so scrolling to the top does not fade it.
+        // 歌曲含前奏圆点时从顶部遮罩全不透明边界起排，防止滚至顶部时前奏落入渐隐区。
         let hasLeadingPrelude = interludes.first?.isPrelude == true
         let leadingPreludeMaskPadding: CGFloat = if compact
             || !hasLeadingPrelude {
@@ -2273,9 +2211,8 @@ struct DesktopLyricsScrollView: View {
                 resolvedAppleMusicLyricsMotionProfile != nil,
             fontSize: resolvedFontSize
         )
-        let blurFocusIndex = lyrics.firstIndex {
-            $0.id == blurFocusID
-        }
+        let snapshot = derivedSnapshot
+        let blurFocusIndex = blurFocusID.flatMap { snapshot.lyricIndexByID[$0] }
         let precedingFocusID = blurFocusIndex.flatMap {
             index -> LyricLine.ID? in
             index > lyrics.startIndex ? lyrics[index - 1].id : nil
@@ -2287,9 +2224,8 @@ struct DesktopLyricsScrollView: View {
                 ? lyrics[followingIndex].id
                 : nil
         }
-        let containsSyllableSyncedLyrics = lyrics.contains(
-            where: \.isSyllableSynced
-        )
+        let containsSyllableSyncedLyrics = snapshot.hasSyllableSyncedLyrics
+        let displayInterludeMap = snapshot.interludeByDisplayLyricID
         let suppressOriginTracking = isBrowsingLyrics
 
         let scrollView = ScrollViewReader { proxy in
@@ -2299,7 +2235,7 @@ struct DesktopLyricsScrollView: View {
                     spacing: lineSpacing
                 ) {
                     ForEach(lyrics) { line in
-                        if let interlude = interludeByDisplayLyricID[line.id] {
+                        if let interlude = displayInterludeMap[line.id] {
                             AppleMusicLyricInterludeView(
                                 interlude: interlude,
                                 isVisible:
@@ -2426,8 +2362,7 @@ struct DesktopLyricsScrollView: View {
                 guard let highlightedID else {
                     resetPlaybackFocus()
                     if preparesInitialFocus {
-                        // Give the coordinator one layout turn to publish the
-                        // current playback line before falling back to row one.
+                        // 等待一轮布局让协调器发布当前唱词焦点，仍无焦点时再回退对齐首行。
                         await Task.yield()
                         do {
                             try await Task.sleep(for: .milliseconds(16))
@@ -2784,9 +2719,7 @@ struct DesktopLyricsScrollView: View {
         for focusedLyricID: LyricLine.ID?
     ) -> [LyricLine.ID: CGFloat] {
         guard let focusedLyricID,
-              let focusedIndex = model.lyrics.lyrics.firstIndex(
-                where: { $0.id == focusedLyricID }
-              ),
+              let focusedIndex = derivedSnapshot.lyricIndexByID[focusedLyricID],
               focusedIndex + 1 < model.lyrics.lyrics.endIndex else {
             return [:]
         }
@@ -2808,10 +2741,7 @@ struct DesktopLyricsScrollView: View {
                 && model.settings.lyricsTranslationDisplayMode
                     == .focusedLine
         if resolvedAppleMusicLyricsMotionProfile != nil {
-            // LyricsX's primary/transliteration/translation layers share the
-            // line content geometry. `layoutHeightByID` already contains the
-            // reserved supplemental height, so use it directly and never add
-            // a second estimated annotation delta after the focus settles.
+            // 沉浸模式行高缓存已包含副文本预留空间，直接按缩放差计算后续行跟随偏移。
             let followingOffset = max(
                 focusedLayoutHeight * (lyricsCurrentLineScale - 1),
                 0

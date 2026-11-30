@@ -1,10 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端注音富文本构造器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
-// The reference annotates this `@MainActor`. It only builds `Text` values, and the row
-// builder that calls it is not on the main actor, so under this toolchain the annotation
-// is a hard isolation error rather than the nothing it was where it was written.
+// 纯值类型富文本构造工具不绑定主线程隔离，供排版规划器安全同步调用。
 public enum LyricRubyTextBuilder {
     public static func romanizationText(
         from units: [LyricRubyPlacementUnit]

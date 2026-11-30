@@ -16,9 +16,7 @@ enum AppleMusicLyricsPlaybackFocus: Hashable {
     }
 }
 
-/// Owns the clock-driven indicator/lyric handoff. The visible slot is kept
-/// separately from focus so its fixed layout row cannot be inserted or removed
-/// in the same transaction that promotes the following lyric.
+/// 独立驱动唱词与间奏焦点交接，将可见性与焦点解耦以防同帧增删固定行引发抖动。
 struct AppleMusicLyricsFocusCoordinator: View {
     @Environment(PlayerStore.self) private var player
     @Environment(AppSettings.self) private var settings
@@ -130,12 +128,15 @@ struct AppleMusicLyricsFocusCoordinator: View {
         } ?? lyricPosition.highlightedLyricID.map {
             AppleMusicLyricsPlaybackFocus.lyric($0)
         }
-        let nextTransitionTime = [
+        let nextTransitionTime: TimeInterval? = switch (
             lyricPosition.nextTransitionTime,
-            interludePosition.nextTransitionTime,
-        ]
-        .compactMap { $0 }
-        .min()
+            interludePosition.nextTransitionTime
+        ) {
+        case let (a?, b?): min(a, b)
+        case let (a?, nil): a
+        case let (nil, b?): b
+        case (nil, nil): nil
+        }
 
         return AppleMusicLyricsPlaybackFocusPosition(
             focus: focus,

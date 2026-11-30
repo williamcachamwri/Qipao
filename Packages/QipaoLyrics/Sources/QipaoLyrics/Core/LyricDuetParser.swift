@@ -1,9 +1,6 @@
 import Foundation
 
-/// Recovers vocalist metadata from NetEase LRC role markers. Apple Music gets
-/// equivalent information from TTML agents; NetEase's YRC payload does not
-/// expose those agents, so the ordinary LRC track is used as the source of
-/// truth even when YRC is selected for display.
+/// 从普通歌词行角色标记中提取对唱歌手声部对齐元数据。
 public enum LyricDuetParser {
     private struct SourceLine {
         let order: Int

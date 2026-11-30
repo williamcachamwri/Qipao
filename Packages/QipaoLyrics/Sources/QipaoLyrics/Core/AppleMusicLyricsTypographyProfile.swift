@@ -1,13 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词排版字号档位（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Typography values resolved for MeloX's SwiftUI/CoreText lyric renderer.
-///
-/// The Music 26.6 UIKit specification stores a 48-point source font, but its
-/// surrounding text-container geometry is not equivalent to assigning 48
-/// points directly to `SynchronizedLyricText`. The rendered baseline therefore
-/// stays close to `.largeTitle` instead of exposing that source value verbatim.
+/// 按容器宽度断点解析同步歌词主标题基准字号与排版度量。
 public struct AppleMusicLyricsTypographyProfile: Equatable, Sendable {
     public let primaryFontSize: Double
 

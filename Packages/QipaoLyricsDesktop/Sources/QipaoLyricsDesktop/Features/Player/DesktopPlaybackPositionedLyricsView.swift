@@ -1,8 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Resolves the initial playback focus inside the lyrics subtree so the outer
-/// player chrome does not observe progress and rebuild open menus every tick.
+/// 在歌词子树内部解析初始播放焦点，避免外层播放器壳层订阅进度而频繁重建菜单。
 struct DesktopPlaybackPositionedLyricsView: View {
     @Environment(DesktopAppModel.self) private var model
 
@@ -13,9 +12,7 @@ struct DesktopPlaybackPositionedLyricsView: View {
     var isPresented = true
     var keepsPlaybackFocusSynchronized = false
     var visualScale: CGFloat = 1
-    /// Compensates an outer top inset so the focused line stays in Music's
-    /// upper-half pretty-mode focus band instead of drifting down with the
-    /// padded SwiftUI viewport.
+    /// 补偿外层顶部留白抬升量，使全屏歌词焦点行稳定驻留在上半屏黄金视觉带。
     var focusLift: CGFloat = 0
 
     private var effectiveVisualScale: CGFloat {

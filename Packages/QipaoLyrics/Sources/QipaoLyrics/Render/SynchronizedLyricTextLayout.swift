@@ -1,9 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词排版缓存模块（桌面端使用独立实现）
 #if os(iOS)
 import SwiftUI
 
-/// Reuses the complete text/ruby layout during display-clock updates. Playback,
-/// focus, and interaction values do not participate in this bounded cache.
+/// 按量化容器宽度与字体参数缓存整行歌词与注音排版，避免逐帧重建富文本。
 @MainActor
 public struct SynchronizedLyricTextLayout {
     public let synchronizedText: Text
@@ -22,7 +21,7 @@ public struct SynchronizedLyricTextLayout {
         let fontWeight: LyricsFontWeight
         let includesRomanization: Bool
         let showsRomanization: Bool
-        let layoutWidth: CGFloat?
+        let quantizedLayoutWidth: CGFloat?
         let promotedLayoutScale: CGFloat
         let playbackScaleRange: ClosedRange<CGFloat>?
         let romanizationFontWeight: LyricsFontWeight
@@ -35,7 +34,13 @@ public struct SynchronizedLyricTextLayout {
     }
 
     private static var entries: [Key: Entry] = [:]
-    private static let capacity = 256
+    private static var insertionOrder: [Key] = []
+    private static let capacity = 320
+
+    private static func quantizeWidth(_ width: CGFloat?) -> CGFloat? {
+        guard let width, width.isFinite, width > 0 else { return nil }
+        return (width * 2).rounded() / 2
+    }
 
     public static func resolve(
         line: LyricLine,
@@ -51,6 +56,7 @@ public struct SynchronizedLyricTextLayout {
         romanizationFontWeight: LyricsFontWeight,
         minimumWordSpacing: CGFloat
     ) -> SynchronizedLyricTextLayout {
+        let qWidth = quantizeWidth(layoutWidth)
         let key = Key(
             lineID: line.id,
             usesPseudoTiming: usesPseudoTiming,
@@ -59,7 +65,7 @@ public struct SynchronizedLyricTextLayout {
             fontWeight: fontWeight,
             includesRomanization: includesRomanization,
             showsRomanization: showsRomanization,
-            layoutWidth: layoutWidth,
+            quantizedLayoutWidth: qWidth,
             promotedLayoutScale: promotedLayoutScale,
             playbackScaleRange: playbackScaleRange,
             romanizationFontWeight: romanizationFontWeight,
@@ -76,14 +82,18 @@ public struct SynchronizedLyricTextLayout {
             fontWeight: fontWeight,
             includesRomanization: includesRomanization,
             showsRomanization: showsRomanization,
-            layoutWidth: layoutWidth,
+            layoutWidth: qWidth,
             promotedLayoutScale: promotedLayoutScale,
             playbackScaleRange: playbackScaleRange,
             romanizationFontWeight: romanizationFontWeight,
             minimumWordSpacing: minimumWordSpacing
         )
-        if entries[key] == nil, entries.count >= capacity {
-            entries.remove(at: entries.startIndex)
+        if entries[key] == nil {
+            insertionOrder.append(key)
+            if insertionOrder.count > capacity {
+                let evicted = insertionOrder.removeFirst()
+                entries.removeValue(forKey: evicted)
+            }
         }
         entries[key] = Entry(line: line, layout: layout)
         return layout
@@ -103,7 +113,8 @@ public struct SynchronizedLyricTextLayout {
         romanizationFontWeight: LyricsFontWeight,
         minimumWordSpacing: CGFloat
     ) {
-        let pseudoSyllables = usesPseudoTiming
+        let needsPseudo = usesPseudoTiming && line.syllables.isEmpty
+        let pseudoSyllables = needsPseudo
             ? line.makePseudoSyllables()
             : []
         let activeSyllables = line.syllables.isEmpty
@@ -154,24 +165,28 @@ public struct SynchronizedLyricTextLayout {
                 : [:]
         primaryTrailingVisualOverflow =
             primaryHorizontalOffsets.values.max() ?? 0
-        synchronizedText = TimedLyricTextBuilder.text(
-            from: line.syllables,
-            constrainedWidth: timedLayoutWidth,
-            fontSize: fontSize * calculationScale,
-            fontWeight: fontWeight,
-            forcedLineBreakCharacterOffsets: primaryLineBreakOffsets,
-            forcedHorizontalOffsetsByCharacterOffset:
-                primaryHorizontalOffsets
-        )
-        pseudoSynchronizedText = TimedLyricTextBuilder.text(
-            from: pseudoSyllables,
-            constrainedWidth: timedLayoutWidth,
-            fontSize: fontSize * calculationScale,
-            fontWeight: fontWeight,
-            forcedLineBreakCharacterOffsets: primaryLineBreakOffsets,
-            forcedHorizontalOffsetsByCharacterOffset:
-                primaryHorizontalOffsets
-        )
+        synchronizedText = line.syllables.isEmpty
+            ? Text(verbatim: "")
+            : TimedLyricTextBuilder.text(
+                from: line.syllables,
+                constrainedWidth: timedLayoutWidth,
+                fontSize: fontSize * calculationScale,
+                fontWeight: fontWeight,
+                forcedLineBreakCharacterOffsets: primaryLineBreakOffsets,
+                forcedHorizontalOffsetsByCharacterOffset:
+                    primaryHorizontalOffsets
+            )
+        pseudoSynchronizedText = pseudoSyllables.isEmpty
+            ? Text(verbatim: "")
+            : TimedLyricTextBuilder.text(
+                from: pseudoSyllables,
+                constrainedWidth: timedLayoutWidth,
+                fontSize: fontSize * calculationScale,
+                fontWeight: fontWeight,
+                forcedLineBreakCharacterOffsets: primaryLineBreakOffsets,
+                forcedHorizontalOffsetsByCharacterOffset:
+                    primaryHorizontalOffsets
+            )
         layoutStableText = TimedLyricTextBuilder.text(
             from: line.text,
             constrainedWidth: layoutWidth,

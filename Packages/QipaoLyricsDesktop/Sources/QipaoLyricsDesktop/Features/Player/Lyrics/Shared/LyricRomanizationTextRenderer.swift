@@ -1,9 +1,11 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Draws pronunciation as a lightweight karaoke reveal. Ruby text deliberately
-/// omits blur, glow, lift, and scale so only the gray-to-white sweep animates.
+/// 绘制轻量级注音逐字扫光效果，静态缓存双方向遮罩渐变以消除每帧堆分配。
 struct LyricRomanizationTextRenderer: TextRenderer {
+    private static let ltrGradient = Gradient(colors: [.white, .clear])
+    private static let rtlGradient = Gradient(colors: [.clear, .white])
+
     var playbackTime: TimeInterval
     let unplayedOpacity: Double
     let trailingVisualOverflow: CGFloat
@@ -135,7 +137,7 @@ struct LyricRomanizationTextRenderer: TextRenderer {
                 x: frontX,
                 y: bounds.midY
             )
-            gradient = Gradient(colors: [.clear, .white])
+            gradient = Self.rtlGradient
         } else {
             startPoint = CGPoint(
                 x: frontX,
@@ -145,7 +147,7 @@ struct LyricRomanizationTextRenderer: TextRenderer {
                 x: frontX + featherWidth,
                 y: bounds.midY
             )
-            gradient = Gradient(colors: [.white, .clear])
+            gradient = Self.ltrGradient
         }
 
         var playedContext = context

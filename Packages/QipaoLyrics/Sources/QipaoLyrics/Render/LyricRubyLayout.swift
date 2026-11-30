@@ -1,10 +1,9 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端注音对齐分行规划器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 import Support
 
-/// Moves a transliteration run to its mapped logical position without
-/// introducing placeholder whitespace into the attributed string.
+/// 通过自定义水平偏移属性定位注音片段，无需向属性字符串插入占位空格。
 public struct LyricRubyPlacementTextAttribute:
     TextAttribute,
     Hashable,
@@ -13,11 +12,7 @@ public struct LyricRubyPlacementTextAttribute:
     public let horizontalOffset: CGFloat
 }
 
-/// One visual line of the supplemental transliteration stream.
-///
-/// The primary lyric is deliberately not stored here. Apple Music lays the
-/// transliteration out as a separate text line below the primary lyric; the
-/// source text is used only to preserve its mapped width and wrap points.
+/// 表示单行注音视觉流，仅借用原文映射宽度与折行点而不重复存储主歌词视图。
 public struct LyricRubyRow: Identifiable {
     public let id: Int
     public let width: CGFloat
@@ -27,18 +22,12 @@ public struct LyricRubyRow: Identifiable {
     public let hasTimedContent: Bool
 }
 
-/// A single wrap plan shared by the primary and transliteration streams.
-/// Offsets are expressed in Characters of the original lyric, before any
-/// visual newlines are inserted.
+/// 主歌词与注音流共享的折行计划，偏移量按插入视觉换行前的原文字符计。
 public struct LyricRubyLayoutPlan {
     public let rows: [LyricRubyRow]
-    /// `nil` means a single mapped unit is wider than the viewport, so the
-    /// primary text must keep its own Core Text wrapping fallback. An empty
-    /// set is a reliable one-line plan and intentionally suppresses extra
-    /// automatic breaks in the primary stream.
+    /// 为空表示存在超宽单元需回退原生折行，空集合表示单行即可完整容纳无需断行。
     public let sourceLineBreakCharacterOffsets: Set<Int>?
-    /// Horizontal space inserted before a source unit after a wider
-    /// transliteration token expands its mapped source range.
+    /// 较宽注音撑开映射区间后需在后续原文单元前补偿的水平正偏移量。
     public let sourceHorizontalOffsetsByCharacterOffset: [Int: CGFloat]
 }
 
@@ -216,10 +205,7 @@ private struct MeasuredUnit {
     }
 }
 
-/// Builds a logical source row and a separate transliteration row together.
-/// The source cursor only determines wrapping and the row's mapped width. A
-/// pronunciation token itself starts after the previous pronunciation token;
-/// it is never centered or distributed inside the source range.
+/// 同步构建原文逻辑行与独立注音行，注音词紧随前词顺序排布而不居中分散。
 private struct RowBuilder {
     public let id: Int
     public let minimumWordSpacing: CGFloat
@@ -292,8 +278,7 @@ private struct RowBuilder {
         hasPlacedRomanization = true
 
         if nextRomanizationEnd > mappedSourceEnd {
-            // Apple expands an overflowing source span by the overflow plus
-            // the minimum inter-word gap, shifting all later source ranges.
+            // 当注音宽于原文时按溢出量加最小词距扩展原文跨度并顺移后续字符区间。
             sourceEnd = mappedSourceEnd
                 + (nextRomanizationEnd - mappedSourceEnd)
                 + minimumWordSpacing

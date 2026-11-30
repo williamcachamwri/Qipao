@@ -23,8 +23,7 @@ struct LyricsShareSheet: View {
             LyricShareTextActivityItemSource(payload: payload),
         ]
         #else
-        // The song's link and the words themselves, plainly: the desktop's services read the item and
-        // build their own preview, so the per-service shaping the phone needs has no counterpart here.
+        // 向桌面端原生分享面板直接提供歌曲链接与所选歌词文本。
         [payload.songURL as NSURL, payload.originalLyricsText as NSString]
         #endif
     }

@@ -8,9 +8,7 @@ nonisolated struct AppleMusicLyricsTypographyProfile: Equatable, Sendable {
     let largeFontSize: CGFloat
     let extraLargeFontSize: CGFloat
 
-    /// Reconstructed from Music's LyricsX specs builder. Pretty mode keeps
-    /// the lyric type on five discrete width breakpoints instead of scaling
-    /// a single source size continuously.
+    /// 按五个离散视口宽度断点阶梯选取全屏歌词字号与行距，避免连续缩放抖动。
     func primaryFontSize(
         for viewportWidth: CGFloat,
         prettyMode: Bool = true

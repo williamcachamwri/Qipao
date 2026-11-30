@@ -1,7 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Normalized solver inputs used by Music's lyric layer animators.
+/// 经合法性归一化的歌词图层物理弹簧质量、刚度与阻尼输入。
 nonisolated struct LyricPhysicalSpringParameters: Equatable, Sendable {
     let mass: Double
     let stiffness: Double

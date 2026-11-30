@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端全屏同步歌词主视图（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 import Support
@@ -90,8 +90,7 @@ public struct AppleMusicLyricsView: View {
     private let hasRomanizations: Bool
     private let interludeCandidates: [LyricInterlude]
 
-    // The coordinator publishes only vocal-boundary changes, keeping the
-    // scrolling hierarchy independent of the player's progress ticks.
+    // 协调器仅在唱词边界变化时发布更新，使滚动视图层级完全独立于播放进度脉冲。
     @State private var activePlaybackLyricIDs: Set<LyricLine.ID> = []
 
     @State private var scrollPositionID: LyricLine.ID?
@@ -346,9 +345,7 @@ public struct AppleMusicLyricsView: View {
                 fallback: fallbackLyricStride
             )
             #if os(macOS)
-            // Forced, not defaulted: the reference's desktop column has no `.blur` anywhere in
-            // `DesktopLyricsScrollView` — it dims the lines it is not singing and leaves them sharp —
-            // and a stored intensity from the phone would otherwise keep smearing them here.
+            // 桌面环境强制关闭未唱行模糊仅保留明暗景深，移动端按运动配置启用景深模糊。
             let blurIntensity: CGFloat = 0
             #else
             let blurIntensity = appleMusicMotionProfile == nil
@@ -1468,7 +1465,7 @@ public struct AppleMusicLyricsView: View {
                 ofSize: CGFloat(resolvedLyricsFontSize),
                 weight: resolvedLyricsFontWeight.qipaoWeight
             ).qipaoLineHeight
-            // Align the focused row's center with the artwork, as on desktop.
+            // 将当前焦点歌词行的垂直中心与左侧封面视觉中心对齐。
             return min(max(
                 (focusAnchorOffset - focusedHeight * 0.5)
                     / max(viewportHeight - focusedHeight, 1),
@@ -1484,10 +1481,7 @@ public struct AppleMusicLyricsView: View {
                 / viewportHeight
         }
 
-        // Native LyricsSpecs.topRelative(12) first derives the scroll inset
-        // from the complete lyrics viewport, then subtracts the lyric ascender.
-        // SwiftUI's scrollPosition anchor aligns the same unit point in the
-        // row and viewport, so solve that alignment for the row's top edge.
+        // 扣除歌词字体上伸部后换算视口与行高共享的归一化滚动锚点比例。
         let font = QipaoFont.systemFont(
             ofSize: CGFloat(resolvedLyricsFontSize),
             weight: resolvedLyricsFontWeight.qipaoWeight
@@ -2077,8 +2071,7 @@ public struct AppleMusicLyricsView: View {
             ?? scrollPositionID
         let isManualSeekTransition =
             seekFeedback?.lyricID == highlightedLyricID
-        // Apple's manual/forced (kind 1) caller supplies a zero curve input
-        // and resolves to the fixed line-change spring.
+        // 手动或强制跳转路径传入零曲线参数并解析为固定换行物理弹簧。
         let timedWordTransitionSourceDuration = isManualSeekTransition
             ? nil
             : appleMusicTimedWordTransitionSourceDuration(
@@ -2123,8 +2116,7 @@ public struct AppleMusicLyricsView: View {
             return
         }
 
-        // The editable scheme's following-row base delay is independent of
-        // both per-line delay controls, so it can create a real stagger alone.
+        // 可编辑模式下后续行的基础延迟独立于逐行递增延迟，可单独形成错峰层次。
         let hasCascadeStagger =
             settings.effectiveAppleMusicLyricsCascadeDelay > 0
             || settings.effectiveAppleMusicLyricsCascadeDelayIncrease > 0
@@ -2137,8 +2129,7 @@ public struct AppleMusicLyricsView: View {
             return
         }
         guard let nextFocusFrame = lyricGeometryCache.frames[highlightedLyricID] else {
-            // An unmounted target cannot supply geometry until we scroll.
-            // Align it now instead of restarting a wait on every short line.
+            // 目标行尚未挂载测量时立即滚动就位，避免在短句连续切换时反复等待几何回调。
             completeCascadeMovement(to: highlightedLyricID)
             return
         }
@@ -2399,8 +2390,7 @@ public struct AppleMusicLyricsView: View {
                 return (id, lineOrder)
             }
         )
-        // Keep the focus line's start delay unchanged, while grading its
-        // catch-up speed and bounce from the preceding line downward.
+        // 保持焦点行自身起始延迟不变，自前一行向下平滑递减追赶速度与回弹幅度。
         let firstChasingIndex = max(
             highlightedIndex - 1,
             lyrics.startIndex
@@ -2449,9 +2439,7 @@ public struct AppleMusicLyricsView: View {
         )
     }
 
-    /// The time-driven handoff normally starts only after the dots are gone.
-    /// Preserve a fixed copy only for an interrupted/forced handoff that lands
-    /// inside the cue-out window, then move the resident stack underneath it.
+    /// 仅当间奏退场窗口内发生强制打断交接时保留固定圆点叠层，使下方歌词先行归位。
     private func moveFocusFromInterlude(
         to id: LyricLine.ID,
         viewportWidth: CGFloat,
@@ -2479,8 +2467,7 @@ public struct AppleMusicLyricsView: View {
                 withTransaction(retentionTransaction) {
                     retainedInterlude = presentation
                 }
-                // Materialize the fixed copy before the scroll view starts
-                // moving the resident row toward the top mask.
+                // 在滚动视图推动驻留行移向顶部遮罩前预先实例化固定位置的间奏叠层副本。
                 await Task.yield()
                 guard !Task.isCancelled else { return }
             } else {
@@ -2738,12 +2725,7 @@ public struct AppleMusicLyricsView: View {
             let spring = timedWordTransitionSourceDuration.map(
                 profile.dynamicSpring(sourceDuration:)
             ) ?? profile.lineChangeSpring
-            // Apple derives the timed-word source from the final selected
-            // line's start minus the previous next-line's authored end. LRC
-            // and missing-duration rows cannot represent that contract, so
-            // they fall back to the observed fixed line-change spring.
-            // No binary evidence supports carrying a presentation velocity
-            // into this descriptor, therefore its initial velocity is zero.
+            // 依据前后逐字行的真实句间空隙计算动态弹簧，缺省时长行回退固定弹簧且初速置零。
             animations[lyricID] = LyricMovementAnimationConfiguration(
                 delay: line.delay,
                 duration: 0,
@@ -3258,19 +3240,7 @@ public struct AppleMusicLyricsView: View {
         return signedDistance * distanceScale
     }
 
-    /// The reference's desktop column never blurs its un-sung lines — `DesktopLyricsScrollView` has no
-    /// `.blur` in it at all — and the intensity switch above was not enough to prove it, so the radius
-    /// itself is pinned to zero on macOS. The dimming, which is what actually carries the depth here,
-    /// is untouched.
-    /// The smear that survived every intensity gate above.
-    ///
-    /// `SynchronizedLyricText.maximumUnplayedBlurRadius` reads `settings.lyricsBlurIntensity` for
-    /// itself — not the row's intensity, and not the radius the line layer applies — so a stored 0.8
-    /// kept blurring every glyph that has not been sung yet, however the outer line was pinned. The
-    /// reference's desktop column turns this off through `allowsUnplayedBlur`
-    /// (`DesktopLyricLineView.swift:103-104,148`), and its inspector column passes
-    /// `allowsLyricBlur: false` outright; the desktop here does the same, because a wide static
-    /// column reads per-glyph blur as a defect rather than as depth.
+    /// 桌面端静态宽列关闭逐字未唱模糊以避免字形发虚，移动端高对比度模式同样禁用模糊。
     private static func suppressesGlyphBlur(_ phoneRule: Bool) -> Bool {
         #if os(macOS)
         true

@@ -1,8 +1,6 @@
 import CoreGraphics
 
-/// Scroll geometry changes every frame. Keeping it outside Observation lets
-/// motion code sample the latest positions without invalidating the entire
-/// lyrics view on every scroll tick.
+/// 在观察系统外部缓存实时滚动帧几何数据，避免每次滚动采样触发整页歌词重绘。
 @MainActor
 final class AppleMusicLyricsGeometryCache {
     var frames: [LyricLine.ID: CGRect] = [:]

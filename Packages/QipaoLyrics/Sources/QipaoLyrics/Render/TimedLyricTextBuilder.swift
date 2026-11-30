@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端逐字富文本构造器（桌面端使用独立副本）
 #if os(iOS)
 import CoreText
 import SwiftUI
@@ -445,8 +445,7 @@ public enum TimedLyricTextBuilder {
         if usesTimedRunBoundaries,
            containsLatinText,
            containsWordSpacing {
-            // SwiftUI's individually attributed Latin glyph runs measure
-            // wider than Core Text's typesetter near word boundaries.
+            // 单独赋属性的拉丁字符片段在词边界处测量略宽，需预留微幅排版余量。
             safetyMargin = max(
                 constrainedWidth * 0.05,
                 fontSize * 0.5

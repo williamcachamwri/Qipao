@@ -3,12 +3,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Produces the Apple Music-style long-tone emphasis for one lyric glyph.
-///
-/// Glyphs share the timing of their source syllable or word, but receive
-/// staggered animation starts. The final glyph enters just after the first
-/// glyph passes its peak, creating a continuous swell instead of a simultaneous
-/// word-scale pulse.
+/// 为长音词内各字形生成错峰启动的膨胀与辉光包络，呈现自然连贯的声音涌动感。
 enum LyricLongToneEmphasis {
     struct State {
         let isLongTone: Bool

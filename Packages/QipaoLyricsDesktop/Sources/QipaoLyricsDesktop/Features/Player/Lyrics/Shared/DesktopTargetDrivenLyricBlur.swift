@@ -1,10 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Keeps the neighbor-blur presentation outside the per-frame lyric
-/// TimelineViews so their transactions cannot replace an in-flight blur,
-/// passing the animated radius into the row's single `.visualEffect` blur pass
-/// instead of allocating a second stacked offscreen Metal blur texture.
+/// 在逐帧时间线外独立驱动相邻行模糊动画并合并至单次视觉滤镜，节省离屏纹理开销。
 struct DesktopTargetDrivenLyricBlur<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

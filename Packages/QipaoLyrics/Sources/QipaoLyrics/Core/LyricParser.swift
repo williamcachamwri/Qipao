@@ -338,10 +338,7 @@ public enum LyricParser {
         }
     }
 
-    /// Standard secondary lyrics (`tlyric` and `romalrc`) share the ordinary
-    /// LRC timeline while the displayed lyric may use YRC. Match the annotated
-    /// LRC back to YRC by normalized original text first, then use a narrow
-    /// timestamp fallback.
+    /// 优先按归一化原文匹配翻译与注音行，未命中时使用窄时间窗容差回退对齐。
     private static func transferSecondaryLyrics(
         from sourceLines: [LyricLine],
         to targetLines: [LyricLine],
@@ -466,8 +463,7 @@ public enum LyricParser {
         TimeInterval(milliseconds) / 1_000
     }
 
-    /// YRC stores `(start,duration,metadata)` while QQ QRC stores
-    /// `(start,duration)`. Both timelines use absolute millisecond offsets.
+    /// 统一解析绝对毫秒偏移格式的逐字时间轴标签。
     private static let syllableExpression = try! NSRegularExpression(
         pattern: #"\((\d+),(\d+)(?:,[^)]*)?\)"#
     )
@@ -476,13 +472,9 @@ public enum LyricParser {
         pattern: #"\[(\d+):(\d+(?:[\.:]\d+)?)\]"#
     )
 
-    /// Secondary lyric tracks occasionally differ from the YRC line header by
-    /// a few hundred milliseconds. A narrow tolerance preserves alignment
-    /// while avoiding reuse across neighboring lyric lines.
+    /// 允许数百毫秒的窄容差对齐副轨道时间戳，同时防止跨相邻歌词行误复用。
     private static let annotationTolerance: TimeInterval = 0.75
-    /// Apple rejects transliteration lines whose authored start time does not
-    /// match the primary line. Keep a tiny allowance for millisecond parsing,
-    /// then fall back to a static annotation instead of inventing timings.
+    /// 严格校验逐字注音起始时间偏差，超出微小解析容差时回退为静态整行注音。
     private static let romanizationTimingTolerance: TimeInterval = 0.01
     private static let textMatchWindow: TimeInterval = 5
 }

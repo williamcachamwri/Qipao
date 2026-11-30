@@ -1,10 +1,12 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词渲染模块（桌面端使用独立渲染管线）
 #if os(iOS)
 import SwiftUI
 
-/// Draws pronunciation as a lightweight karaoke reveal. Ruby text deliberately
-/// omits blur, glow, lift, and scale so only the gray-to-white sweep animates.
+/// 绘制轻量级注音逐字扫光效果，静态缓存双方向遮罩渐变以消除每帧堆分配。
 public struct LyricRomanizationTextRenderer: TextRenderer {
+    private static let ltrGradient = Gradient(colors: [.white, .clear])
+    private static let rtlGradient = Gradient(colors: [.clear, .white])
+
     public var playbackTime: TimeInterval
     public let unplayedOpacity: Double
     public let focusOpacityEndpoints: LyricFocusOpacityEndpoints?
@@ -142,7 +144,7 @@ public struct LyricRomanizationTextRenderer: TextRenderer {
                 x: frontX,
                 y: bounds.midY
             )
-            gradient = Gradient(colors: [.clear, .white])
+            gradient = Self.rtlGradient
         } else {
             startPoint = CGPoint(
                 x: frontX,
@@ -152,7 +154,7 @@ public struct LyricRomanizationTextRenderer: TextRenderer {
                 x: frontX + featherWidth,
                 y: bounds.midY
             )
-            gradient = Gradient(colors: [.white, .clear])
+            gradient = Self.ltrGradient
         }
 
         var playedContext = context
@@ -175,8 +177,7 @@ public struct LyricRomanizationTextRenderer: TextRenderer {
         LyricHighlightRevealProgress.progress(
             playbackTime: playbackTime,
             timing: timing,
-            // Transliteration shares the source line's progression but never
-            // opts into MeloX's synthetic long-tone emphasis path.
+            // 注音行仅跟随主行进度推进，不启用长音膨胀判定。
             detectionMode: .character,
             durationThreshold: .greatestFiniteMagnitude,
             lineFinishProgressAnimationDuration:

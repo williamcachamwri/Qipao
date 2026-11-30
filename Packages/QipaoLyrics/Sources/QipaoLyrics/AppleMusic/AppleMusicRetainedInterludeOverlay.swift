@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端间奏打断过渡叠层视图（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
@@ -8,8 +8,7 @@ struct AppleMusicRetainedInterludePresentation: Identifiable, Equatable {
     let frame: CGRect
 }
 
-/// Fallback for an interrupted/forced handoff: keeps the instrumental dots at
-/// their viewport position while the lyric stack moves underneath them.
+/// 在间奏被打断强制切行时将三圆点固定于原视口坐标，配合下方歌词列表平滑上移。
 struct AppleMusicRetainedInterludeOverlay: View {
     private let motionProfile = AppleMusicInterludeMotionProfile.iOS26_6
 

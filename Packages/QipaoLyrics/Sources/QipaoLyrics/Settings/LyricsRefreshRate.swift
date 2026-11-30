@@ -24,8 +24,7 @@ private struct EffectiveLyricsRefreshRateKey: EnvironmentKey {
     public static let defaultValue = LyricsRefreshRate.defaultValue
 }
 
-/// Whether the lyrics subtree should still be driven frame by frame. The desktop column reads it to
-/// pause its own `TimelineView`s; it defaults to on, so nothing that does not set it changes.
+/// 控制歌词子树是否开启逐帧驱动，供桌面歌词列按需暂停时间线刷新。
 private struct LyricsRenderingIsActiveKey: EnvironmentKey {
     public static let defaultValue = true
 }

@@ -29,6 +29,7 @@ public struct LyricFocusCascadeTiming: Equatable {
     }
 }
 
+/// 歌词播放时间轴求解器，通过二分检索与单趟扫描零冗余分配定位活跃歌词行。
 public enum LyricPlaybackTimeline {
     public static func position(
         at playbackTime: TimeInterval,
@@ -53,53 +54,84 @@ public enum LyricPlaybackTimeline {
             }
         }
 
-        let latestStartedLyricID = lowerBound > lyrics.startIndex
-            ? lyrics[lyrics.index(before: lowerBound)].id
+        let latestStartedIndex = lowerBound > lyrics.startIndex
+            ? lyrics.index(before: lowerBound)
             : nil
-        var activeLyrics = lyrics[..<lowerBound].filter { line in
-            guard line.time <= playbackTime else { return false }
-            switch line.timingKind {
-            case .precise:
-                guard let duration = line.duration,
-                      duration > 0 else {
-                    return line.id == latestStartedLyricID
+        let latestStartedLyricID = latestStartedIndex.map { lyrics[$0].id }
+
+        var activeLyricIDs: Set<LyricLine.ID> = []
+        var lastPrimaryActiveID: LyricLine.ID?
+        var lastAnyActiveLine: LyricLine?
+        var nextEndTime: TimeInterval?
+
+        if lowerBound > lyrics.startIndex {
+            for idx in lyrics.startIndex..<lowerBound {
+                let line = lyrics[idx]
+                guard line.time <= playbackTime else { continue }
+                let isActive: Bool
+                switch line.timingKind {
+                case .precise:
+                    if let duration = line.duration, duration > 0 {
+                        let end = line.time + duration
+                        isActive = playbackTime < end
+                        if isActive {
+                            if let cur = nextEndTime {
+                                if end < cur { nextEndTime = end }
+                            } else {
+                                nextEndTime = end
+                            }
+                        }
+                    } else {
+                        isActive = (line.id == latestStartedLyricID)
+                    }
+                case .lineSynchronized:
+                    isActive = (line.id == latestStartedLyricID)
                 }
-                return playbackTime < line.time + duration
-            case .lineSynchronized:
-                return line.id == latestStartedLyricID
+
+                if isActive {
+                    activeLyricIDs.insert(line.id)
+                    lastAnyActiveLine = line
+                    if line.agent?.alignment != .flipped {
+                        lastPrimaryActiveID = line.id
+                    }
+                }
             }
         }
-        if activeLyrics.isEmpty,
-           let latestStartedLyricID,
-           let highlightedLine = lyrics[..<lowerBound].last(where: {
-               $0.id == latestStartedLyricID
-           }) {
-            activeLyrics = [highlightedLine]
+
+        if activeLyricIDs.isEmpty,
+           let latestIdx = latestStartedIndex {
+            let fallbackLine = lyrics[latestIdx]
+            activeLyricIDs.insert(fallbackLine.id)
+            lastAnyActiveLine = fallbackLine
+            if fallbackLine.agent?.alignment != .flipped {
+                lastPrimaryActiveID = fallbackLine.id
+            }
         }
-        let highlightedLyricID = activeLyrics.last(where: {
-            $0.agent?.alignment != .flipped
-        })?.id ?? activeLyrics.last.map {
-            inheritedFocusLyricID(
-                for: $0,
-                in: lyrics[..<lowerBound]
-            )
-        } ?? latestStartedLyricID
-        let activeLyricIDs = Set(activeLyrics.map(\.id))
+
+        let highlightedLyricID = lastPrimaryActiveID
+            ?? lastAnyActiveLine.map {
+                inheritedFocusLyricID(
+                    for: $0,
+                    in: lyrics[..<lowerBound]
+                )
+            }
+            ?? latestStartedLyricID
+
         let nextStartTime = lowerBound < lyrics.endIndex
             ? lyrics[lowerBound].time
             : nil
-        let nextEndTime = activeLyrics.compactMap { line -> TimeInterval? in
-            guard line.timingKind == .precise,
-                  let duration = line.duration,
-                  duration > 0 else {
-                return nil
-            }
-            let end = line.time + duration
-            return end > playbackTime ? end : nil
-        }.min()
-        let nextTransitionTime = [nextStartTime, nextEndTime]
-            .compactMap { $0 }
-            .min()
+        let nextTransitionTime: TimeInterval?
+        switch (nextStartTime, nextEndTime) {
+        case let (s?, e?):
+            nextTransitionTime = min(s, e)
+        case let (s?, nil):
+            nextTransitionTime = s
+        case let (nil, e?):
+            nextTransitionTime = e
+        case (nil, nil):
+            nextTransitionTime = nil
+        }
+
         return LyricPlaybackPosition(
             highlightedLyricID: highlightedLyricID,
             activeLyricIDs: activeLyricIDs,
@@ -107,10 +139,7 @@ public enum LyricPlaybackTimeline {
         )
     }
 
-    /// Apple Music keeps overlapping lines in a selected-lines collection.
-    /// A secondary agent that starts while another line is selected joins
-    /// that selection instead of becoming a new scroll focus when the first
-    /// line finishes. A secondary line that starts alone still owns focus.
+    /// 对唱副声部与主声部重叠时继承当前焦点行标识，避免主句结束时发生跳焦。
     private static func inheritedFocusLyricID(
         for target: LyricLine,
         in startedLyrics: ArraySlice<LyricLine>
@@ -252,8 +281,7 @@ public enum LyricPlaybackTimeline {
               availableDuration >= effectiveSnapThreshold else {
             return nil
         }
-        // Finish this cascade before the next lyric takes focus so a dense
-        // timeline cannot leave the lower rows perpetually catching up.
+        // 在下一行接管焦点前收敛当前级联动画，防止快节奏歌词持续积压。
         let availableAnimationDuration = min(
             fullAnimationDuration,
             availableDuration

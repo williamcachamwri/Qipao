@@ -1,8 +1,6 @@
 import NaturalLanguage
 
-/// Produces contiguous character ranges for lyric lift animation blocks.
-/// Tokenizing each whitespace-delimited phrase separately keeps code-switched
-/// lyrics covered when the system tokenizer changes languages within a line.
+/// 按空白分段切分连续字符区间用于抬升动画，兼容单行内多语种混排分词。
 public enum LyricWordSegmenter {
     public static func blockRanges(in text: String) -> [Range<Int>] {
         guard !text.isEmpty else { return [] }
@@ -100,8 +98,7 @@ public enum LyricWordSegmenter {
             return [phraseRange]
         }
 
-        // NLTokenizer omits punctuation. Leading punctuation joins the first
-        // word; punctuation between or after words joins the preceding word.
+        // 分词器忽略标点符号时，前导标点并入首词，词间与行尾标点并入前词。
         var result = [
             phraseRange.lowerBound..<firstRange.upperBound
         ]

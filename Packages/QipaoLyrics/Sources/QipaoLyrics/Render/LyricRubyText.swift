@@ -1,10 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端注音文本视图（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
-/// Renders the supplemental transliteration stream only. The primary lyric is
-/// owned by `SynchronizedLyricText`, keeping its wrapping and animation tree
-/// stable when pronunciation is shown or hidden.
+/// 独立渲染注音文本流，使主歌词在注音显隐切换时保持稳定的折行与动画树。
 public struct LyricRubyText: View {
     public let rows: [LyricRubyRow]
     public let romanizationFontSize: CGFloat
@@ -13,8 +11,7 @@ public struct LyricRubyText: View {
     public let romanizationOpacity: Double
     public let staticRomanizationOpacity: Double
     public let alignment: SynchronizedLyricTextAlignment
-    /// Extra height Apple reserves after each Core Text visual line. The
-    /// parent owns the separate primary-to-transliteration spacing.
+    /// 每条视觉注音行底部预留的附加行高，主歌词与注音层间距由父容器控制。
     public let lineHeightAdjustment: CGFloat
     public let playbackTime: TimeInterval
     public let rendererStyle: LyricGlowTextRenderer.Style

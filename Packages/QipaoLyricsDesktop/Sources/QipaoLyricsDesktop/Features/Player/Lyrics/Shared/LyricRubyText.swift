@@ -10,10 +10,7 @@ struct LyricRubyText: View {
     let romanizationOpacity: Double
     let alignment: SynchronizedLyricTextAlignment
     let annotationSpacing: CGFloat
-    /// Geometry and opacity are intentionally separate. Music.app's LyricsX
-    /// lays out primary/transliteration/translation layers independently;
-    /// retaining this slot prevents a focused-line pronunciation reveal from
-    /// changing the lyric row's anchor.
+    /// 将注音几何占位与可见度解耦，防止焦点行显现注音时改变行锚点引发跳动。
     let annotationLayoutExpansion: CGFloat
     let annotationVisibility: CGFloat
     let playbackTime: TimeInterval
@@ -59,11 +56,7 @@ struct LyricRubyText: View {
                 )
             )
             .foregroundStyle(primaryColor)
-            // Ruby runs are positioned by explicit horizontal offsets, so
-            // they must always start at the row's leading edge. The inherited
-            // trailing alignment would otherwise shift the line to the right
-            // and let the offsets push the final character out of the lyric
-            // panel for right-aligned duet lines.
+            // 注音单元依赖显式水平偏移定位，始终从行首左对齐起排以防右对齐对唱行溢出。
             .multilineTextAlignment(.leading)
             .fixedSize()
             .textRenderer(
@@ -100,9 +93,7 @@ struct LyricRubyText: View {
             .foregroundStyle(
                 primaryColor.opacity(romanizationOpacity)
             )
-            // Same as the primary row: ruby placement owns its horizontal
-            // offsets, so keep line alignment leading to avoid pushing a
-            // trailing-aligned duet row past the panel's right edge.
+            // 注音文本同样固定从行首左对齐起排，由内部水平偏移精确控制对齐位置。
             .multilineTextAlignment(.leading)
             .fixedSize()
             .textRenderer(

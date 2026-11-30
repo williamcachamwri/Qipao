@@ -1,8 +1,6 @@
 import Foundation
 
-/// Reconstructed layout constants for Apple Music's transliteration and
-/// translation layers. These values describe the iOS 26.6 implementation;
-/// they are not public Apple API.
+/// 定义注音与翻译副文本层的行距、底边距与隐藏偏移常量。
 public struct AppleMusicLyricsSupplementalTextProfile: Equatable, Sendable {
     public let transliterationSpacing: Double
     public let transliterationMinimumWordSpacing: Double

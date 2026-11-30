@@ -1,8 +1,6 @@
 import Foundation
 
-/// Pure timing planner for the editable MeloX focus cascade. A valid plan
-/// guarantees finite, nonnegative timings, nondecreasing delays,
-/// nonincreasing durations, and completion within `availableDuration`.
+/// 可配置焦点级联时序规划器，保证各行延迟递增、时长递减且按时收敛。
 public enum LyricFocusCascadePlanner {
     private static let maximumMinimumCatchUpDuration: TimeInterval = 0.18
 

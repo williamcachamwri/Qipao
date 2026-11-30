@@ -3,8 +3,7 @@ import SwiftUI
 public enum NowPlayingPageTransition {
     static let motion = NowPlayingMotionSpec.appleMusic26.page
 
-    /// The curve the portrait cover travels on between the artwork page's frame and the header's,
-    /// which is the one thing outside the package that needs a number from `motion`.
+    /// 竖版封面在封面页与顶部歌曲栏之间过渡所沿用的空间弹簧曲线。
     public static var artworkResizeAnimation: Animation {
         motion.artworkResize.animation
     }

@@ -1,17 +1,30 @@
 import QipaoLyrics
 import CoreGraphics
 
-/// Keeps transient layout measurements out of SwiftUI's invalidation graph.
-///
-/// Lyric frames change continuously while a scroll view moves or its window is
-/// resized. They are inputs to focus calculations, but they are not render
-/// state by themselves, so publishing every measurement would unnecessarily
-/// rebuild the complete lyric hierarchy.
+/// 在观察图外部维护歌词行瞬态几何帧与曲目派生索引，避免滚动测量触发整树重绘。
 @MainActor
 final class DesktopLyricsGeometryCache {
     struct FrameUpdate {
         let frameChanged: Bool
         let layoutHeightChanged: Bool
+    }
+
+    struct DerivedSongSnapshot {
+        let key: DerivedSongKey
+        let interludes: [LyricInterlude]
+        let interludeByID: [LyricInterlude.ID: LyricInterlude]
+        let interludeByDisplayLyricID: [LyricLine.ID: LyricInterlude]
+        let lyricIndexByID: [LyricLine.ID: Int]
+        let hasSyllableSyncedLyrics: Bool
+    }
+
+    struct DerivedSongKey: Equatable {
+        let songID: String?
+        let count: Int
+        let firstID: LyricLine.ID?
+        let lastID: LyricLine.ID?
+        let firstTime: Double?
+        let interludeEnabled: Bool
     }
 
     private(set) var frameByID: [LyricLine.ID: CGRect] = [:]
@@ -22,10 +35,63 @@ final class DesktopLyricsGeometryCache {
     private var lastNotifiedViewportSize: CGSize = .zero
     private var pendingLayoutSynchronization: Task<Void, Never>?
     private var pendingViewportSettlement: Task<Void, Never>?
+    private var cachedDerivedSnapshot: DerivedSongSnapshot?
 
-    /// Returns `true` only for a meaningful change after the initial size has
-    /// been recorded. This lets the view debounce live-resize correction
-    /// without treating its first layout pass as a resize.
+    /// 按曲目签名与间奏开关缓存派生字典与音节标志，消除每次滚动焦点刷新的重复构建。
+    func derivedSnapshot(
+        songID: String?,
+        lyrics: [LyricLine],
+        interludeEnabled: Bool
+    ) -> DerivedSongSnapshot {
+        let key = DerivedSongKey(
+            songID: songID,
+            count: lyrics.count,
+            firstID: lyrics.first?.id,
+            lastID: lyrics.last?.id,
+            firstTime: lyrics.first?.time,
+            interludeEnabled: interludeEnabled
+        )
+        if let existing = cachedDerivedSnapshot, existing.key == key {
+            return existing
+        }
+
+        let interludes = interludeEnabled
+            ? LyricInterludeTimeline.interludes(in: lyrics)
+            : []
+        var interludeByID: [LyricInterlude.ID: LyricInterlude] = [:]
+        interludeByID.reserveCapacity(interludes.count)
+        var interludeByDisplayLyricID: [LyricLine.ID: LyricInterlude] = [:]
+        interludeByDisplayLyricID.reserveCapacity(interludes.count)
+        for interlude in interludes {
+            interludeByID[interlude.id] = interlude
+            interludeByDisplayLyricID[interlude.displayBeforeLyricID] = interlude
+        }
+
+        var lyricIndexByID: [LyricLine.ID: Int] = [:]
+        lyricIndexByID.reserveCapacity(lyrics.count)
+        var hasSyllableSynced = false
+        for (idx, line) in lyrics.enumerated() {
+            if lyricIndexByID[line.id] == nil {
+                lyricIndexByID[line.id] = idx
+            }
+            if !hasSyllableSynced && line.isSyllableSynced {
+                hasSyllableSynced = true
+            }
+        }
+
+        let snapshot = DerivedSongSnapshot(
+            key: key,
+            interludes: interludes,
+            interludeByID: interludeByID,
+            interludeByDisplayLyricID: interludeByDisplayLyricID,
+            lyricIndexByID: lyricIndexByID,
+            hasSyllableSyncedLyrics: hasSyllableSynced
+        )
+        cachedDerivedSnapshot = snapshot
+        return snapshot
+    }
+
+    /// 仅在初始测量完成后视口尺寸发生有意义变化时返回真，用于窗口缩放防抖对齐。
     @discardableResult
     func recordViewportSize(_ size: CGSize) -> Bool {
         guard size.width.isFinite,
@@ -127,6 +193,7 @@ final class DesktopLyricsGeometryCache {
         interludeFrameByID.removeAll(keepingCapacity: true)
         layoutHeightByID.removeAll(keepingCapacity: true)
         annotationHeightByID.removeAll(keepingCapacity: true)
+        cachedDerivedSnapshot = nil
     }
 
     func cancelPendingLayoutSynchronization() {
@@ -139,9 +206,7 @@ final class DesktopLyricsGeometryCache {
         pendingViewportSettlement = nil
     }
 
-    /// Debounces live window-resize events without publishing every viewport
-    /// size through SwiftUI state. The final callback performs one alignment
-    /// after AppKit has stopped changing the window geometry.
+    /// 对实时窗口缩放事件做延迟合并，仅在缩放停止后执行一次焦点重对齐。
     func scheduleViewportSettlement(
         after delay: Duration,
         _ action: @escaping @MainActor () -> Void
@@ -159,10 +224,7 @@ final class DesktopLyricsGeometryCache {
         }
     }
 
-    /// Coalesces layout-derived state changes and runs them after the current
-    /// AppKit layout pass. Updating SwiftUI state directly from a geometry
-    /// callback can recursively enter `layoutSubtreeIfNeeded` while a window
-    /// is being resized.
+    /// 将几何回调触发的状态同步推迟到下一主线程轮次，避免嵌套触发布局传递。
     func scheduleLayoutSynchronization(
         _ action: @escaping @MainActor () -> Void
     ) {

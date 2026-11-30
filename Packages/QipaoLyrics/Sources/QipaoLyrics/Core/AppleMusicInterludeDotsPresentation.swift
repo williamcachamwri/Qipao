@@ -1,9 +1,16 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端间奏圆点呈现模块（桌面端使用独立实现）
 #if os(iOS)
 import CoreGraphics
 import Foundation
 
+/// 纯时钟驱动的间奏圆点动画状态计算器，流式求解过渡值以消除每帧临时数组分配。
 public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
+    private static let hiddenThreeDots = AppleMusicInterludeDotsPresentation(
+        dotOpacities: [0, 0, 0],
+        scale: 1,
+        opacity: 0
+    )
+
     public let dotOpacities: [Double]
     public let scale: CGFloat
     public let opacity: Double
@@ -29,12 +36,16 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
             )
         }
 
-        let dotOpacities = (0..<profile.dotCount).map { dotIndex in
-            fillOpacity(
-                at: playbackTime,
-                dotIndex: dotIndex,
-                timing: timing,
-                profile: profile
+        var dotOpacities: [Double] = []
+        dotOpacities.reserveCapacity(max(profile.dotCount, 0))
+        for dotIndex in 0..<profile.dotCount {
+            dotOpacities.append(
+                fillOpacity(
+                    at: playbackTime,
+                    dotIndex: dotIndex,
+                    timing: timing,
+                    profile: profile
+                )
             )
         }
         let exitStartTime = timing.cueOutTime
@@ -66,8 +77,11 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
     private static func hidden(
         profile: AppleMusicInterludeMotionProfile
     ) -> AppleMusicInterludeDotsPresentation {
-        AppleMusicInterludeDotsPresentation(
-            dotOpacities: Array(repeating: 0, count: profile.dotCount),
+        if profile.dotCount == 3 {
+            return hiddenThreeDots
+        }
+        return AppleMusicInterludeDotsPresentation(
+            dotOpacities: Array(repeating: 0, count: max(profile.dotCount, 0)),
             scale: 1,
             opacity: 0
         )
@@ -100,13 +114,14 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
         } else {
             completedDotCount = profile.dotCount
         }
-        let dotOpacities = (0..<profile.dotCount).map { index -> Double in
+        var dotOpacities: [Double] = []
+        dotOpacities.reserveCapacity(max(profile.dotCount, 0))
+        for index in 0..<profile.dotCount {
             if completedDotCount == 0 {
-                return 0.0
+                dotOpacities.append(0.0)
+            } else {
+                dotOpacities.append(index < completedDotCount ? 1.0 : profile.inactiveDotOpacity)
             }
-            return index < completedDotCount
-                ? 1.0
-                : profile.inactiveDotOpacity
         }
         return AppleMusicInterludeDotsPresentation(
             dotOpacities: dotOpacities,
@@ -121,24 +136,25 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
         timing: AppleMusicInterludeMotionTiming,
         profile: AppleMusicInterludeMotionProfile
     ) -> Double {
-        let events = (1...profile.dotCount).map { completedCount in
-            ScalarTransitionEvent(
-                startTime: timing.fillStartTime
-                    + Double(completedCount - 1)
-                        * timing.fillStageInterval
-                    + Double(dotIndex) * profile.fillStagger,
+        guard profile.dotCount >= 1 else { return 0 }
+        var activeTransition: ScalarTransition?
+        for completedCount in 1...profile.dotCount {
+            let startTime = timing.fillStartTime
+                + Double(completedCount - 1) * timing.fillStageInterval
+                + Double(dotIndex) * profile.fillStagger
+            guard playbackTime >= startTime else {
+                return activeTransition?.value(at: playbackTime) ?? 0
+            }
+            let fromValue = activeTransition?.value(at: startTime) ?? 0
+            activeTransition = ScalarTransition(
+                startTime: startTime,
                 duration: profile.fillAnimationDuration,
-                targetValue: dotIndex < completedCount
-                    ? 1
-                    : profile.inactiveDotOpacity,
+                fromValue: fromValue,
+                toValue: dotIndex < completedCount ? 1 : profile.inactiveDotOpacity,
                 curve: .linear
             )
         }
-        return ScalarTransitionEvent.value(
-            at: playbackTime,
-            initialValue: 0,
-            events: events
-        )
+        return activeTransition?.value(at: playbackTime) ?? 0
     }
 
     private static func cueScale(
@@ -146,11 +162,6 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
         timing: AppleMusicInterludeMotionTiming,
         profile: AppleMusicInterludeMotionProfile
     ) -> CGFloat {
-        let scaleAtCueOut = breathScale(
-            at: timing.cueOutTime,
-            timing: timing,
-            profile: profile
-        )
         guard playbackTime >= timing.cueOutTime else {
             return breathScale(
                 at: playbackTime,
@@ -159,6 +170,11 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
             )
         }
 
+        let scaleAtCueOut = breathScale(
+            at: timing.cueOutTime,
+            timing: timing,
+            profile: profile
+        )
         let peakTransition = ScalarTransition(
             startTime: timing.cueOutTime,
             duration: profile.cuePeakDuration,
@@ -188,6 +204,7 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
         profile: AppleMusicInterludeMotionProfile
     ) -> CGFloat {
         guard timing.breathHalfCycleDuration > 0 else { return 1 }
+        let clampedTime = min(playbackTime, timing.cueOutTime)
         let phaseCount = max(
             Int(
                 ceil(
@@ -202,59 +219,29 @@ public struct AppleMusicInterludeDotsPresentation: Equatable, Sendable {
                 - profile.breathAnimationInset,
             0
         )
-        let events = (0..<phaseCount).map { phase in
-            ScalarTransitionEvent(
-                startTime: timing.startTime
-                    + Double(phase)
-                        * timing.breathHalfCycleDuration
-                    + profile.breathDelay,
+        var activeTransition: ScalarTransition?
+        for phase in 0..<phaseCount {
+            let startTime = timing.startTime
+                + Double(phase) * timing.breathHalfCycleDuration
+                + profile.breathDelay
+            guard clampedTime >= startTime else {
+                return CGFloat(activeTransition?.value(at: clampedTime) ?? 1)
+            }
+            let fromValue = activeTransition?.value(at: startTime) ?? 1
+            let targetValue = Double(
+                phase.isMultiple(of: 2)
+                    ? profile.breathUpperScale
+                    : profile.breathLowerScale
+            )
+            activeTransition = ScalarTransition(
+                startTime: startTime,
                 duration: animationDuration,
-                targetValue: Double(
-                    phase.isMultiple(of: 2)
-                        ? profile.breathUpperScale
-                        : profile.breathLowerScale
-                ),
+                fromValue: fromValue,
+                toValue: targetValue,
                 curve: .easeOut
             )
         }
-        return CGFloat(
-            ScalarTransitionEvent.value(
-                at: min(playbackTime, timing.cueOutTime),
-                initialValue: 1,
-                events: events
-            )
-        )
-    }
-}
-
-private struct ScalarTransitionEvent {
-    public let startTime: TimeInterval
-    public let duration: TimeInterval
-    public let targetValue: Double
-    public let curve: AppleMusicInterludeTimingCurve
-
-    public static func value(
-        at playbackTime: TimeInterval,
-        initialValue: Double,
-        events: [ScalarTransitionEvent]
-    ) -> Double {
-        var activeTransition: ScalarTransition?
-        for event in events {
-            guard playbackTime >= event.startTime else {
-                return activeTransition?.value(at: playbackTime)
-                    ?? initialValue
-            }
-            let fromValue = activeTransition?.value(at: event.startTime)
-                ?? initialValue
-            activeTransition = ScalarTransition(
-                startTime: event.startTime,
-                duration: event.duration,
-                fromValue: fromValue,
-                toValue: event.targetValue,
-                curve: event.curve
-            )
-        }
-        return activeTransition?.value(at: playbackTime) ?? initialValue
+        return CGFloat(activeTransition?.value(at: clampedTime) ?? 1)
     }
 }
 
@@ -282,30 +269,34 @@ private enum AppleMusicInterludeTimingCurve {
     case easeOut
     case cuePeak
 
+    private static let easeInBezier = CubicBezier(
+        firstControlPoint: (0.42, 0),
+        secondControlPoint: (1, 1)
+    )
+    private static let easeOutBezier = CubicBezier(
+        firstControlPoint: (0, 0),
+        secondControlPoint: (0.58, 1)
+    )
+    private static let cuePeakBezier = CubicBezier(
+        firstControlPoint: (0.25, 0.1),
+        secondControlPoint: (0.25, 1)
+    )
+
     public func value(at progress: Double) -> Double {
         switch self {
         case .linear:
             return progress
         case .easeIn:
-            return CubicBezier(
-                firstControlPoint: (0.42, 0),
-                secondControlPoint: (1, 1)
-            ).value(at: progress)
+            return Self.easeInBezier.value(at: progress)
         case .easeOut:
-            return CubicBezier(
-                firstControlPoint: (0, 0),
-                secondControlPoint: (0.58, 1)
-            ).value(at: progress)
+            return Self.easeOutBezier.value(at: progress)
         case .cuePeak:
-            return CubicBezier(
-                firstControlPoint: (0.25, 0.1),
-                secondControlPoint: (0.25, 1)
-            ).value(at: progress)
+            return Self.cuePeakBezier.value(at: progress)
         }
     }
 }
 
-private struct CubicBezier {
+private struct CubicBezier: Sendable {
     public let firstControlPoint: (x: Double, y: Double)
     public let secondControlPoint: (x: Double, y: Double)
 

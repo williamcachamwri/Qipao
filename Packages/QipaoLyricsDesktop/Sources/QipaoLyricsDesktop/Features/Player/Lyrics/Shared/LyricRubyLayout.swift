@@ -176,9 +176,7 @@ enum LyricRubyLayoutPlanner {
     ) -> CGFloat {
         guard !text.isEmpty else { return 0 }
 
-        // Timed lyrics are split into attributed character runs. Measuring
-        // each character mirrors that layout and avoids kerning differences
-        // that could otherwise make adjacent ruby cells overlap.
+        // 按单字符独立测量宽度以对齐逐字属性切片排版，消除字距微差导致的注音重叠。
         return max(
             ceil(
                 text.reduce(CGFloat.zero) { width, character in

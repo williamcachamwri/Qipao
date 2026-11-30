@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词行位移过渡状态机（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
@@ -99,8 +99,7 @@ public struct LyricMovementAnimationConfiguration: Equatable {
     }
 
     fileprivate func scaledTiming(by scale: Double) -> Self {
-        // Keep the solver curve intact. Scaling its display clock also keeps
-        // rendering, interruption sampling and completion on one deadline.
+        // 保持底层弹簧曲线形态不变，通过缩放显示时钟统一渲染、中断采样与收敛期限。
         Self(
             delay: delay * scale,
             duration: duration,

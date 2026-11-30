@@ -2,15 +2,12 @@ import QipaoLyrics
 import CoreGraphics
 import Foundation
 
-/// Geometry and timing recovered from Music 26.6's
-/// `InstrumentalContentLayer` and `LyricsSpecs` implementation.
+/// 定义桌面端间奏三圆点指示器的尺寸、呼吸节奏与退场时序参数。
 nonisolated struct AppleMusicInstrumentalBreakMotionProfile:
     Equatable,
     Sendable
 {
-    /// LyricsX's standard presentation keeps the common LyricsSpecs dot
-    /// geometry. The large Now Playing presentation overrides only these two
-    /// values through its `prettyMode` customizer.
+    /// 标准模式沿用紧凑圆点几何参数，全屏播放页大字模式放大圆点直径与容器高度。
     static let macOS26_6Standard = AppleMusicInstrumentalBreakMotionProfile(
         dotCount: 3,
         dotLength: 12,
@@ -32,7 +29,7 @@ nonisolated struct AppleMusicInstrumentalBreakMotionProfile:
         breathAnimationInset: 0.4
     )
 
-    /// `prettyMode=true` geometry used by the macOS 26 Now Playing page.
+    /// 全屏播放页沉浸模式专用的大尺寸间奏圆点参数。
     static let macOS26_6 = AppleMusicInstrumentalBreakMotionProfile(
         dotCount: 3,
         dotLength: 18,
@@ -78,8 +75,7 @@ nonisolated struct AppleMusicInstrumentalBreakMotionProfile:
             + CGFloat(max(dotCount - 1, 0)) * CGFloat(dotMargin)
     }
 
-    /// The visual exit completes before the following lyric's authored
-    /// timestamp. The 40-point slot remains resident until that timestamp.
+    /// 圆点视觉退场在下一句时间戳前提前完成，驻留插槽保持布局占位直至唱词开始。
     var visualExitDuration: TimeInterval {
         max(
             cuePeakDuration + cueFadeDuration,
@@ -87,8 +83,7 @@ nonisolated struct AppleMusicInstrumentalBreakMotionProfile:
         )
     }
 
-    /// The outer dots use intentionally out-of-bounds anchors: they expand
-    /// away from the center at the cue peak, then collapse inward.
+    /// 外侧圆点采用越界缩放锚点，在提示峰值处向外舒展随后向内收拢淡出。
     func dotAnchorX(at index: Int) -> CGFloat {
         switch index {
         case 0:

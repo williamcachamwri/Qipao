@@ -1,18 +1,18 @@
 import Foundation
 
 public nonisolated enum LyricInterludeTimingSource: Hashable, Sendable {
-    /// YRC supplies an authored line or syllable end time.
+    /// 逐字歌词提供精确的行或音节结束时间戳。
     case precise
 
-    /// LRC only supplies line starts, so the vocal tail is estimated.
+    /// 普通逐行歌词仅含起始时间，唱词尾部时长由估算器保守推导。
     case lineSynchronized
 }
 
 public nonisolated enum LyricInterludeDetectionPolicy: Hashable, Sendable {
-    /// Match Music's authored-timeline path and ignore inferred LRC gaps.
+    /// 仅采信精确逐字时间轴合成间奏，忽略普通逐行歌词推导间隙。
     case preciseTiming
 
-    /// Include LRC gaps whose inferred silent duration reaches the threshold.
+    /// 同时采信精确时间轴与达到最短静音阈值的推导间隙。
     case automatic(minimumInferredGapDuration: TimeInterval)
 }
 
@@ -32,7 +32,7 @@ public struct LyricInterlude: Identifiable, Hashable {
         precedingLyricID == nil
     }
 
-    /// The dots begin their visual exit before the following lyric starts.
+    /// 间奏圆点在下一句歌词正式唱响前提前启动退场动画。
     public var cueOutTime: TimeInterval {
         max(
             startTime,
@@ -54,37 +54,30 @@ public struct LyricInterludePlaybackPosition: Equatable {
         self.nextTransitionTime = nextTransitionTime
     }
 
-    /// The resident 40-point row owns the indicator lifecycle. Its resolved
-    /// dot presentation can already be visually empty near the lyric
-    /// boundary.
+    /// 固定高度驻留行承载间奏指示器生命周期，临近边界时圆点可提前透明。
     public let visibleInterludeID: LyricInterlude.ID?
 
-    /// The slot owns focus until the cue-out animation is visually complete.
+    /// 在圆点退场动画彻底结束前由间奏插槽持续持有滚动焦点。
     public let focusedInterludeID: LyricInterlude.ID?
 
-    /// The lyric promoted after the dots have disappeared, but before its
-    /// authored start timestamp.
+    /// 圆点消失后至下一句起始时间戳前提前接管焦点的目标歌词行。
     public let promotedLyricID: LyricLine.ID?
 
     public let nextTransitionTime: TimeInterval?
 }
 
 public enum LyricInterludeTimeline {
-    /// The recovered animation needs one second before fill begins and the
-    /// final 1.8 seconds for cue-out. Shorter gaps cannot express both stages.
+    /// 间奏动画至少需要前导停顿与退场收尾之和的间隙时长方可完整呈现。
     public static let minimumAnimatedGapDuration: TimeInterval =
         AppleMusicInterludeMotionProfile.iOS26_6.fillLeadInDuration
         + AppleMusicInterludeMotionProfile.iOS26_6.cueOutLeadTime
 
-    /// Build timing candidates once. Presentation policy can then be changed
-    /// without reparsing lyrics or estimating vocal tails on every frame.
+    /// 预先一次性提取间奏候选区间，切换显示策略时无需逐帧重解析歌词。
     public static func candidates(in lyrics: [LyricLine]) -> [LyricInterlude] {
         guard let firstLyric = lyrics.first else { return [] }
 
         var result: [LyricInterlude] = []
-        // NetEase YRC can prepend untimed credit rows at t=0. The first row
-        // with usable content timing is the musical entrance; keep the
-        // instrumental row immediately before that following lyric.
+        // 跳过时间零点的演职员表无时序行，将前奏圆点置于首句正式唱词之前。
         let firstMusicalLyric = lyrics.first {
             contentEndTime(for: $0) != nil
         } ?? firstLyric
@@ -119,10 +112,7 @@ public enum LyricInterludeTimeline {
         return result
     }
 
-    /// The desktop column's policy, matching MeloXDesktop: only authored YRC
-    /// end times may synthesize a break, and the gap must fit the fill lead-in
-    /// plus cue-out. Every accepted candidate mounts a resident 40-point row,
-    /// so an unfiltered gap list inflates the pitch of every lyric pair.
+    /// 桌面歌词列仅对精确逐字时间轴且满足最小时长的间隙挂载驻留间奏行。
     public static func interludes(in lyrics: [LyricLine]) -> [LyricInterlude] {
         candidates(in: lyrics).filter { interlude in
             guard interlude.gapDuration >= minimumAnimatedGapDuration else {
@@ -195,10 +185,7 @@ public enum LyricInterludeTimeline {
 
             if playbackTime < interlude.countdownEndTime {
                 return LyricInterludePlaybackPosition(
-                    // Keep the resident slot identifiable until the authored
-                    // lyric boundary so the view can recognize this as an
-                    // interlude handoff. Its dot presentation is already
-                    // visually empty after `visualEndTime`.
+                    // 在下一句起始边界前保留驻留插槽标识，确保平滑完成间奏到歌词的交接。
                     visibleInterludeID: interlude.id,
                     focusedInterludeID: nil,
                     promotedLyricID: interlude.followingLyricID,
@@ -271,15 +258,21 @@ public enum LyricInterludeTimeline {
             guard duration.isFinite, duration > 0 else { return nil }
             return lyric.time + duration
         }
-        let syllableEndTime = lyric.syllables
-            .lazy
-            .map(\.endTime)
-            .filter(\.isFinite)
-            .max()
+        var syllableEndTime: TimeInterval?
+        for syllable in lyric.syllables where syllable.endTime.isFinite {
+            if let cur = syllableEndTime {
+                if syllable.endTime > cur { syllableEndTime = syllable.endTime }
+            } else {
+                syllableEndTime = syllable.endTime
+            }
+        }
 
-        return [durationEndTime, syllableEndTime]
-            .compactMap { $0 }
-            .max()
+        switch (durationEndTime, syllableEndTime) {
+        case let (d?, s?): return max(d, s)
+        case let (d?, nil): return d
+        case let (nil, s?): return s
+        case (nil, nil): return nil
+        }
     }
 
     private static func normalizedInferredThreshold(

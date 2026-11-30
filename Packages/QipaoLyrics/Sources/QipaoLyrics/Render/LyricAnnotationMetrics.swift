@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词副文本间距常量（桌面端使用独立副本）
 #if os(iOS)
 import CoreGraphics
 

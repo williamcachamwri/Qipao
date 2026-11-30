@@ -7,8 +7,7 @@ public struct LyricRubyUnit: Identifiable, Hashable {
     public let romanizationText: String?
     public let romanizationSyllables: [LyricSyllable]
 
-    /// True only when the service supplied timing for this transliteration.
-    /// Static fallbacks must never fabricate a second per-character timeline.
+    /// 仅当服务端提供真实逐字注音时序时为真，静态回退绝不伪造逐字时间轴。
     public let hasAuthoredRomanizationTiming: Bool
 }
 
@@ -552,7 +551,7 @@ public enum LyricRomanizationAligner {
         } else {
             normalizedRomanization = nil
         }
-        // Never duplicate pure-Latin lyrics (e.g. "Oh Baby" in a mixed C-Pop/K-Pop chorus) above themselves
+        // 纯拉丁字母歌词行不重复生成与其自身相同的顶部注音。
         if let candidate = normalizedRomanization,
            !containsNonLatinScript(originalText),
            normalizedLatin(candidate) == normalizedLatin(originalText) {
@@ -584,8 +583,7 @@ public enum LyricRomanizationAligner {
             return []
         }
 
-        // Match the displayed unit's trimmed text without changing authored
-        // timings or removing spaces between syllables inside the unit.
+        // 对齐修剪后的显示单元文本，同时保留原始时序与词间空格。
         return (first...last).compactMap { index in
             let syllable = syllables[index]
             var text = syllable.text

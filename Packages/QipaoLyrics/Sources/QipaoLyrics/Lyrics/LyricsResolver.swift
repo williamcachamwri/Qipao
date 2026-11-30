@@ -2,9 +2,7 @@ import Foundation
 import Support
 
 public enum LyricsResolver {
-    /// Picks the words to show. `automatic` ranks every source the fetch was allowed to ask by
-    /// quality; a named preference uses only that source, falling back to the pure-music flag alone —
-    /// the reference's `LyricSourceMerger.resolve(_:preference:)` split, with LRCLIB added to the chain.
+    /// 按歌词质量自动优选或按指定来源解析目标歌词，支持纯音乐标记回退。
     public static func resolve(_ sources: LyricRawSources,
                                duration: TimeInterval,
                                preference: LyricSourcePreference = .automatic) -> LyricsPayload? {
@@ -35,7 +33,7 @@ public enum LyricsResolver {
         }
     }
 
-    // MARK: One rung each
+    // MARK: 单一来源解析
 
     private static func amll(_ sources: LyricRawSources, _ duration: TimeInterval) -> LyricsPayload? {
         guard let amll = sources.amllTTML.flatMap(filled),

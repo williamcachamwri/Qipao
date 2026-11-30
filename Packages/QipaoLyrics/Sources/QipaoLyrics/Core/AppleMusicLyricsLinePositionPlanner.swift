@@ -1,14 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词行级联位移规划器（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Pure reconstruction of Apple Music 26.6's line-position cascade.
-///
-/// The source line-view manager only visits mounted rows spanning the union
-/// of the current and target viewports. It assigns order in lyric order for a
-/// forward content-offset change and in reverse lyric order for a negative
-/// change. Whether a row actually receives an animation descriptor remains a
-/// caller concern so an unchanged mounted row still retains its native order.
+/// 遍历当前与目标视口并集内的已挂载歌词行，按滚动方向规划错峰级联延迟。
 public enum AppleMusicLyricsLinePositionPlanner {
     public nonisolated struct PlannedLine<ID: Hashable>: Hashable {
         let id: ID

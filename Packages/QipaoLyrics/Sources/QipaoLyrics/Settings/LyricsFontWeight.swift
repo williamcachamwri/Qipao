@@ -51,8 +51,7 @@ public enum LyricsFontWeight: String, CaseIterable, Identifiable {
 
 #if os(macOS)
     extension LyricsFontWeight {
-        /// The desktop column draws ruby text through Core Text, which wants an `NSFont.Weight`. The
-        /// phone has no AppKit, so this lives behind the same guard as its only caller.
+        /// 将歌词字重映射为桌面端文本排版所需的系统字重。
         public var appKitWeight: NSFont.Weight {
             switch self {
             case .light: .light

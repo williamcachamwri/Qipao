@@ -1,6 +1,4 @@
-// The two activity item sources exist to answer `UIActivityViewController` per service — a subject
-// for mail, a plain string for messages, a preview for Link Presentation. The desktop's picker takes
-// plain items and derives its own previews, so on macOS there is nothing for these to be.
+// 按系统分享服务类型定制歌词标题、纯文本与链接预览数据源。
 #if os(iOS)
 
 import LinkPresentation

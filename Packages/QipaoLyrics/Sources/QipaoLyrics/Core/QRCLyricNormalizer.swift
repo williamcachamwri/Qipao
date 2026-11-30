@@ -1,7 +1,6 @@
 import Foundation
 
-/// Converts QQ's `text(start,duration)` word layout into the NetEase-style
-/// `(start,duration,metadata)text` layout consumed by `LyricParser`.
+/// 将词后括号毫秒时间标签转换为标准词前逐字解析格式。
 public enum QRCLyricNormalizer {
     public static func normalize(_ source: String) -> String {
         source.split(whereSeparator: \.isNewline).compactMap { rawLine in

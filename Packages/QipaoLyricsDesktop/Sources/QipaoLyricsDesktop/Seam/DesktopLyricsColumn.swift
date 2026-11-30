@@ -1,11 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// The one public door into the copied desktop column.
-///
-/// Owns a stable `@State` `DesktopAppModel` instance so `@Environment(DesktopAppModel.self)` identity
-/// never changes across parent re-renders or progress updates, keeping `DesktopLyricsScrollView` and
-/// `DesktopLyricLineView` animations completely uninterrupted at 120Hz.
+/// 桌面同步歌词列公共入口视图，持有稳定状态模型实例以保障高帧率动画零打断。
 public struct DesktopLyricsColumn: View {
     private let compact: Bool
     private let allowsLyricBlur: Bool

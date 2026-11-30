@@ -42,8 +42,7 @@ struct DesktopLyricLineView: View, Equatable {
             ? min(fontSize, 23)
             : fontSize
         let romanizationFontSize: CGFloat = if let motionProfile {
-            // LyricsSpecs wrapper: transliteration font = primary * 0.46
-            // (background-vocal pronunciation would use primary * 0.27).
+            // 沉浸模式下注音字号按主字号的固定比例缩放。
             resolvedFontSize
                 * CGFloat(motionProfile.transliterationFontCoefficient)
         } else {
@@ -161,10 +160,7 @@ struct DesktopLyricLineView: View, Equatable {
                         showsRomanization: showsRomanization,
                         includesRomanization: true,
                         reservesAnnotationSpace: reservesAnnotationSpace,
-                        // LyricsX's primary, transliteration, and translation
-                        // layers all contribute to the selected row's content
-                        // geometry. Keep the desktop reservation in layout
-                        // too; only their visibility changes on focus.
+                        // 主歌词、注音与翻译共同参与行高预留，焦点切换仅改变副文本可见度而不跳动布局。
                         annotationAffectsLayout: true,
                         onAnnotationHeightChange:
                             onAnnotationHeightChange,
@@ -183,9 +179,7 @@ struct DesktopLyricLineView: View, Equatable {
                         visualScaleAnimation: focusScaleAnimation,
                         promotedLayoutScale:
                             motionProfile == nil ? currentLineScale : 1,
-                        // Duet styling is alignment-only. Measuring vocalist
-                        // rows at a narrower width makes them rewrap and
-                        // changes the scroll anchor when focus settles.
+                        // 对唱声部仅做左右对齐区分而不收窄测算宽度，防止焦点落定后意外重折行。
                         layoutWidth: layoutWidth,
                         motionProfile: motionProfile
                     )
@@ -342,12 +336,7 @@ struct DesktopLyricLineView: View, Equatable {
     private func showsLyricTranslation(
         isFocusedLine: Bool
     ) -> Bool {
-        // Music 1.6.6 keeps every line's translation layer mounted and
-        // visible regardless of whether that line has played yet
-        // (MusicDespacitoContentLayer builds `translationLineLayer` whenever
-        // a line has translation text and never keys its opacity on focus).
-        // The user-configurable focused/all-lines switch only applies to the
-        // legacy renderer.
+        // 沉浸模式常驻显示所有存在翻译的副文本层，仅传统模式支持按焦点行显隐。
         if motionProfile != nil {
             return true
         }
@@ -360,8 +349,7 @@ struct DesktopLyricLineView: View, Equatable {
     private func showsLyricRomanization(
         isFocusedLine: Bool
     ) -> Bool {
-        // Same as translations: Music mounts the transliteration layer for
-        // every line that has romanization data, played or not.
+        // 沉浸模式同样常驻挂载所有含注音数据的副文本层。
         if motionProfile != nil {
             return true
         }

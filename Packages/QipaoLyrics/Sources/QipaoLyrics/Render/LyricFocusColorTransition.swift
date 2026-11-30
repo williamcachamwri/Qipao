@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词焦点色彩过渡器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
@@ -16,7 +16,7 @@ public struct LyricFocusColorTransition: Equatable, Identifiable {
 
     public let id: UUID
     public let initialColorProgressByID: [LyricLine.ID: CGFloat]
-    /// Absolute focus-progress velocity in progress units per second.
+    /// 焦点过渡进度的每秒绝对变化速率。
     public let initialColorVelocityByID: [LyricLine.ID: CGFloat]
     public let initialBlurProgressByID: [LyricLine.ID: CGFloat]
     public let destinationLyricID: LyricLine.ID?
@@ -158,8 +158,7 @@ public struct LyricFocusColorTransition: Equatable, Identifiable {
             initialVelocity: initialVelocity,
             time: elapsed
         )
-        // The absolute from/to overload returns progress units per second.
-        // Carry it directly so an interrupted spring remains C1-continuous.
+        // 直接继承被打断弹簧的瞬时进度速率，保证二次启动时速度一阶连续。
         let rawVelocity: Double = spring.velocity(
             fromValue: start,
             toValue: target,
@@ -306,9 +305,7 @@ public struct LyricFocusColorTransition: Equatable, Identifiable {
         }
     }
 
-    /// Core Animation cubic timing functions map elapsed time on the x-axis
-    /// to presentation progress on the y-axis. Invert x with a bounded binary
-    /// search so interrupted focus changes can still be sampled exactly.
+    /// 通过有界二分法反解三次贝塞尔时间曲线横轴，实现任意时刻的精确中断采样。
     private static func cubicBezierProgress(
         _ linearProgress: CGFloat,
         controlPoint1X: CGFloat,

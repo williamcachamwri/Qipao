@@ -2,10 +2,7 @@ import Foundation
 import Observation
 import Support
 
-/// The lyrics half of the reference's settings object, lifted out with its defaults,
-/// its UserDefaults keys and its clamps intact. Each of those numbers is what the copied
-/// renderer reads to decide how big, how bright and how fast a line is, so they are the
-/// reference's numbers rather than approximations of them.
+/// 管理歌词字号、行距、模糊、辉光、注音翻译与刷新率等持久化偏好设置。
 @MainActor
 @Observable
 public final class AppSettings {
@@ -312,8 +309,7 @@ public final class AppSettings {
         }
     }
 
-    /// Which source the words come from. `automatic` asks every source and ranks by quality; a named
-    /// one uses only itself. NetEase is always asked because AMLL keys off its song ID.
+    /// 指定歌词获取来源策略，自动模式按质量排序优选，命名模式仅查询指定源。
     public var lyricsSourcePreference: LyricSourcePreference {
         didSet { defaults.set(lyricsSourcePreference.rawValue, forKey: Key.lyricsSourcePreference) }
     }
@@ -345,14 +341,12 @@ public final class AppSettings {
         }
     }
 
-    /// The frame rate the lyrics column drives its per-line timelines at. The desktop column reads it
-    /// straight off `EnvironmentValues.effectiveLyricsRefreshRate`; the phone has never asked.
+    /// 控制歌词逐行时间线的目标刷新帧率，供桌面端环境值读取并按硬件上限钳制。
     public var lyricsRefreshRate: LyricsRefreshRate {
         didSet { defaults.set(lyricsRefreshRate.rawValue, forKey: Key.lyricsRefreshRate) }
     }
 
-    /// Whether Music counts down the gap between lines with its three dots. The desktop column
-    /// pauses that on request; the phone has never asked, so it keeps the reference default of on.
+    /// 控制是否在长间奏区间展示三圆点倒计时指示器。
     public var lyricsInterludeCountdownEnabled: Bool {
         didSet { defaults.set(lyricsInterludeCountdownEnabled, forKey: Key.lyricsInterludeCountdownEnabled) }
     }

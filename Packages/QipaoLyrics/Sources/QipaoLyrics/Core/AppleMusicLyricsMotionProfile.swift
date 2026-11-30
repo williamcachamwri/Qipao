@@ -1,15 +1,13 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词运动学配置令牌（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Internal reconstruction of motion constants observed in Apple Music 26.6.
-/// Property names describe inferred behavior; they are not public Apple API.
+/// 定义同步歌词焦点定位、模糊过渡与音节抬升的运动学常量。
 public struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     public let firstLineStartOffset: Double
-    /// Percentage of the effective viewport height used for synced-line
-    /// positioning before subtracting the lyric font ascender.
+    /// 同步模式下扣除字形上伸部前的有效视口高度焦点占比。
     public let selectedLineTopRelativePercent: Double
-    /// Static-mode vertical insets; these do not combine with synced mode.
+    /// 静态歌词模式的上下垂直内边距，不与同步模式叠加。
     public let staticTopContentInset: Double
     public let staticBottomContentInset: Double
     public let paragraphSpacing: Double
@@ -29,26 +27,26 @@ public struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     public let increasedContrastSelectedTextOpacity: Double
     public let increasedContrastSelectedUpcomingTextOpacity: Double
     public let increasedContrastDeselectedTextOpacity: Double
-    /// The native line-focus blur animator also drives its brightness filter.
+    /// 行焦点模糊过渡同时联动控制亮度滤镜。
     public let focusBlurTransitionDuration: TimeInterval
     public let focusBlurTransitionControlPoint1X: Double
     public let focusBlurTransitionControlPoint1Y: Double
     public let focusBlurTransitionControlPoint2X: Double
     public let focusBlurTransitionControlPoint2Y: Double
     public let animationHeadstart: TimeInterval
-    /// Timed glyph/syllable emphasis range. Never scale the complete row.
+    /// 逐字音节长音强调的缩放区间，不作用于整行容器。
     public let emphasisScaleRange: ClosedRange<Double>
     public let lineFinishProgressAnimationDuration: TimeInterval
     public let lineProgressionGradientFeather: Double
     public let glowRadius: Double
     public let syllableLift: Double
-    /// Default focus and line-change solver values observed in Lyrics.Specs.
+    /// 默认行焦点切换与滚动的物理弹簧参数。
     public let lineChangeSpring: LyricPhysicalSpringParameters
-    /// Solver values observed on the forced/special line catch-up path.
+    /// 强制追赶与快速换行路径使用的物理弹簧参数。
     public let forcedLineCatchUpSpring: LyricPhysicalSpringParameters
-    /// Translation/transliteration reveal solver values.
+    /// 翻译与注音副文本展开显现的物理弹簧参数。
     public let supplementalTextShowSpring: LyricPhysicalSpringParameters
-    /// Translation/transliteration removal solver values.
+    /// 翻译与注音副文本收起隐藏的物理弹簧参数。
     public let supplementalTextHideSpring: LyricPhysicalSpringParameters
 
     public static let iOS26_6 = Self(

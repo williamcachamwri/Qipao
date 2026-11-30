@@ -1,9 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端物理弹簧参数结构（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Solver inputs for a physical spring. Values are normalized on creation so
-/// animation code never hands non-finite or non-physical inputs to SwiftUI.
+/// 创建时归一化质量、刚度与阻尼参数，防止非有限或非物理数值传入动画引擎。
 public nonisolated struct LyricPhysicalSpringParameters: Equatable, Sendable {
     public let mass: Double
     public let stiffness: Double

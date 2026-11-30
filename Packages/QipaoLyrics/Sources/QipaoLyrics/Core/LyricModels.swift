@@ -17,11 +17,10 @@ public struct LyricSyllable: Identifiable, Hashable, Sendable {
 }
 
 public enum LyricLineTimingKind: Hashable, Sendable {
-    /// The line carries an authored content duration, usually from YRC.
+    /// 携带精确唱词持续时长的逐字同步歌词行。
     case precise
 
-    /// LRC only tells us when this line is replaced by the next one. Its
-    /// inferred display duration must not be treated as sung-content timing.
+    /// 仅标记下一句替换时刻的普通逐行歌词，不将其间隔视为实际演唱时长。
     case lineSynchronized
 }
 

@@ -1,13 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端逐字扫光前锋进度计算器（桌面端使用独立副本）
 #if os(iOS)
 import Foundation
 
-/// Maps playback time to the horizontal lyric highlight front.
-///
-/// Regular glyphs track their timing continuously. A long-held glyph reveals
-/// most of itself quickly, keeps drifting near its trailing edge, then completes
-/// shortly before the next glyph. This avoids leaving a slow syllable visibly
-/// split or frozen for most of its duration.
+/// 映射播放时间至字形水平扫光前锋，长音字形快速扫过主体后缓移收尾以防割裂。
 public enum LyricHighlightRevealProgress {
     public static func progress(
         playbackTime: TimeInterval,

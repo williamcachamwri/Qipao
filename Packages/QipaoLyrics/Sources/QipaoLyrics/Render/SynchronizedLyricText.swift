@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端同步歌词文本视图（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 import Support
@@ -177,10 +177,7 @@ public struct SynchronizedLyricText: View {
         self.suppressesTimedGlyphBlur = suppressesTimedGlyphBlur
         self.isBackgroundVocalPresentation =
             isBackgroundVocalPresentation
-        // `LyricsSpecs.emphasizingScaleRange` belongs to the timed glyph
-        // renderer. It must not become a scale on the complete lyric row.
-        // Whole-line playback scaling remains an explicit opt-in used by
-        // Skyline and floating lyrics only.
+        // 音节强调缩放仅作用于字形渲染器，整行播放缩放仅在显式开启的悬浮场景生效。
         self.playbackScaleRange = playbackScaleRange
         self.playbackScaleStartDelay = playbackScaleStartDelay
 
@@ -432,9 +429,7 @@ public struct SynchronizedLyricText: View {
 
     @ViewBuilder
     private var primaryLyric: some View {
-        // A timed line keeps the same Text and renderer through promotion and
-        // demotion. Exchanging a plain white copy for a timed overlay exposes
-        // an intermediate all-white/all-dim frame under the row's animation.
+        // 逐字行在焦点升降级全程复用同一文本与渲染器，消除切换纯白副本时的闪烁帧。
         if supportsTimedLyrics {
             synchronizedPrimaryLyric
         } else {
@@ -624,9 +619,7 @@ public struct SynchronizedLyricText: View {
 
     private var timedLyricPresentationProgress: Double {
         guard supportsTimedLyrics else { return 0 }
-        // Independent duet vocals have no focus transition of their own.
-        // Keep the focused row's timing opacity on the same continuous
-        // presentation clock as its outer opacity.
+        // 独立对唱副声部无自身焦点过渡，激活时保持完整逐字渲染强度以防透明度跳变。
         if isVocalActive && !isPlaybackLine,
            line.agent?.alignment == .flipped { return 1 }
         if let playbackFocusProgress {
@@ -635,10 +628,7 @@ public struct SynchronizedLyricText: View {
         return usesTimedLyrics ? 1 : 0
     }
 
-    /// Supplemental text follows the row's focus state even when the primary
-    /// lyric has no word-level timing. Translation is a static label in Apple
-    /// Music, so tying its color to `supportsTimedLyrics` makes LRC lines use
-    /// the selected-text color instead of the selected-upcoming color.
+    /// 副文本透明度始终跟随行焦点进度，确保普通逐行歌词的翻译同样呈现选中亮色。
     private var supplementalFocusProgress: Double {
         if isVocalActive && !isPlaybackLine,
            line.agent?.alignment == .flipped { return 1 }
@@ -874,9 +864,7 @@ public struct SynchronizedLyricText: View {
             return 0
         }
         if motionProfile != nil {
-            // Line blur is handled by the outer Apple Music row layer. Keep
-            // the glyph reveal crisp so hidden custom intensity values cannot
-            // leak into the reconstructed preset.
+            // 行级景深模糊由外层容器统一承担，保持字形内部扫光边缘清晰锐利。
             return 0
         }
         return CGFloat(settings.lyricsBlurIntensity) * 0.55 * fontScale
@@ -893,8 +881,7 @@ public struct SynchronizedLyricText: View {
     private var maximumLongSyllableScale: CGFloat {
         guard !accessibilityReduceMotion else { return 1 }
         if let motionProfile {
-            // The authored syllable duration decides whether the long-tone
-            // motion profile applies; no separate emphasis metadata exists.
+            // 直接依据原始音节时长判定是否触发长音膨胀曲线，无需额外元数据标记。
             return CGFloat(
                 motionProfile.emphasisScaleRange.upperBound
             )

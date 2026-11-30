@@ -1,7 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Duration-dependent spring recovered from Music 26.6's LyricsX renderer.
+/// 根据句间空隙时长自适应调整刚度与阻尼的桌面歌词换行物理弹簧。
 nonisolated enum AppleMusicLyricsDynamicSpring {
     private static let minimumSourceDuration: TimeInterval = 0.20
     private static let maximumSourceDuration: TimeInterval = 0.75

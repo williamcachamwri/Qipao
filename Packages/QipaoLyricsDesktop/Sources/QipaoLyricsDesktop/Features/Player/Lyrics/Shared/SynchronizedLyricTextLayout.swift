@@ -1,8 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Reuses the complete text/ruby layout during display-clock updates. Playback,
-/// focus, and interaction values do not participate in this bounded cache.
+/// 按量化容器宽度与字体参数缓存整行歌词与注音排版，避免逐帧重建富文本。
 @MainActor
 struct SynchronizedLyricTextLayout {
     let synchronizedText: Text
@@ -20,7 +19,7 @@ struct SynchronizedLyricTextLayout {
         let fontWeight: LyricsFontWeight
         let includesRomanization: Bool
         let showsRomanization: Bool
-        let layoutWidth: CGFloat?
+        let quantizedLayoutWidth: CGFloat?
         let promotedLayoutScale: CGFloat
         let playbackScaleRange: ClosedRange<CGFloat>?
     }
@@ -31,7 +30,13 @@ struct SynchronizedLyricTextLayout {
     }
 
     private static var entries: [Key: Entry] = [:]
-    private static let capacity = 256
+    private static var insertionOrder: [Key] = []
+    private static let capacity = 320
+
+    private static func quantizeWidth(_ width: CGFloat?) -> CGFloat? {
+        guard let width, width.isFinite, width > 0 else { return nil }
+        return (width * 2).rounded() / 2
+    }
 
     static func resolve(
         line: LyricLine,
@@ -45,6 +50,7 @@ struct SynchronizedLyricTextLayout {
         promotedLayoutScale: CGFloat,
         playbackScaleRange: ClosedRange<CGFloat>?
     ) -> SynchronizedLyricTextLayout {
+        let qWidth = quantizeWidth(layoutWidth)
         let key = Key(
             lineID: line.id,
             usesPseudoTiming: usesPseudoTiming,
@@ -53,7 +59,7 @@ struct SynchronizedLyricTextLayout {
             fontWeight: fontWeight,
             includesRomanization: includesRomanization,
             showsRomanization: showsRomanization,
-            layoutWidth: layoutWidth,
+            quantizedLayoutWidth: qWidth,
             promotedLayoutScale: promotedLayoutScale,
             playbackScaleRange: playbackScaleRange
         )
@@ -68,12 +74,16 @@ struct SynchronizedLyricTextLayout {
             fontWeight: fontWeight,
             includesRomanization: includesRomanization,
             showsRomanization: showsRomanization,
-            layoutWidth: layoutWidth,
+            layoutWidth: qWidth,
             promotedLayoutScale: promotedLayoutScale,
             playbackScaleRange: playbackScaleRange
         )
-        if entries[key] == nil, entries.count >= capacity {
-            entries.remove(at: entries.startIndex)
+        if entries[key] == nil {
+            insertionOrder.append(key)
+            if insertionOrder.count > capacity {
+                let evicted = insertionOrder.removeFirst()
+                entries.removeValue(forKey: evicted)
+            }
         }
         entries[key] = Entry(line: line, layout: layout)
         return layout
@@ -91,7 +101,8 @@ struct SynchronizedLyricTextLayout {
         promotedLayoutScale: CGFloat,
         playbackScaleRange: ClosedRange<CGFloat>?
     ) {
-        let pseudoSyllables = usesPseudoTiming
+        let needsPseudo = usesPseudoTiming && line.syllables.isEmpty
+        let pseudoSyllables = needsPseudo
             ? line.makePseudoSyllables()
             : []
         let activeSyllables = line.syllables.isEmpty
@@ -106,18 +117,22 @@ struct SynchronizedLyricTextLayout {
         let rubyLayoutWidth = timedLayoutWidth.map {
             $0 / calculationScale
         }
-        synchronizedText = TimedLyricTextBuilder.text(
-            from: line.syllables,
-            constrainedWidth: timedLayoutWidth,
-            fontSize: fontSize * calculationScale,
-            fontWeight: fontWeight
-        )
-        pseudoSynchronizedText = TimedLyricTextBuilder.text(
-            from: pseudoSyllables,
-            constrainedWidth: timedLayoutWidth,
-            fontSize: fontSize * calculationScale,
-            fontWeight: fontWeight
-        )
+        synchronizedText = line.syllables.isEmpty
+            ? Text(verbatim: "")
+            : TimedLyricTextBuilder.text(
+                from: line.syllables,
+                constrainedWidth: timedLayoutWidth,
+                fontSize: fontSize * calculationScale,
+                fontWeight: fontWeight
+            )
+        pseudoSynchronizedText = pseudoSyllables.isEmpty
+            ? Text(verbatim: "")
+            : TimedLyricTextBuilder.text(
+                from: pseudoSyllables,
+                constrainedWidth: timedLayoutWidth,
+                fontSize: fontSize * calculationScale,
+                fontWeight: fontWeight
+            )
         layoutStableText = TimedLyricTextBuilder.text(
             from: line.text,
             constrainedWidth: layoutWidth,

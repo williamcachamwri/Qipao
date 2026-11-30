@@ -28,8 +28,7 @@ enum LyricLineFitting {
             width - max(trailingSafety, 0),
             1
         )
-        // A wrapped lyric is one phrase: fit every visual line with the
-        // same scale so shorter lines keep the same glyph size as full lines.
+        // 折行歌词各视觉行共享同一缩小比例，确保短尾行与满宽行字号统一。
         return min(max(availableWidth / widestLine, 0), 1)
     }
 
@@ -50,10 +49,7 @@ enum LyricLineFitting {
 
         let translationX: CGFloat
         if centersLine {
-            // SwiftUI has already positioned centered lines. Re-centering
-            // them against the renderer width applies the alignment twice
-            // and shifts the whole lyric to the right. Preserve that native
-            // center and only scale around it when the line is too wide.
+            // 居中行仅在超宽时围绕原生中心等比缩放，避免重复居中造成整句右偏。
             guard scale < 1 else { return nil }
             translationX = bounds.midX * (1 - scale)
         } else {

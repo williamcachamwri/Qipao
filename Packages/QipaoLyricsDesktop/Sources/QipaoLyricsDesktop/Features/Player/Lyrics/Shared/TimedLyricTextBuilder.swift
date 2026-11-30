@@ -337,8 +337,7 @@ enum TimedLyricTextBuilder {
         if usesTimedRunBoundaries,
            containsLatinText,
            containsWordSpacing {
-            // SwiftUI's individually attributed Latin glyph runs measure
-            // wider than Core Text's typesetter near word boundaries.
+            // 单独赋属性的拉丁字符切片在词边界处测量略宽，需预留微幅安全余量。
             safetyMargin = max(
                 constrainedWidth * 0.05,
                 fontSize * 0.5

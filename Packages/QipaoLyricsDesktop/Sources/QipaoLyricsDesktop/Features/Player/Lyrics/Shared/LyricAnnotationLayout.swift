@@ -1,7 +1,15 @@
 import QipaoLyrics
 import SwiftUI
 
+/// 歌词主文本与翻译注音双层布局容器，缓存子视图测量尺寸避免二次排版测量。
 struct LyricAnnotationLayout: Layout {
+    struct CacheData {
+        var width: CGFloat?
+        var primarySize: CGSize = .zero
+        var annotationSize: CGSize = .zero
+        var hasMeasurement = false
+    }
+
     var expansion: CGFloat
     let spacing: CGFloat
     var constrainedWidth: CGFloat? = nil
@@ -11,17 +19,37 @@ struct LyricAnnotationLayout: Layout {
         set { expansion = newValue }
     }
 
+    func makeCache(subviews: Subviews) -> CacheData {
+        CacheData()
+    }
+
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache: inout CacheData
     ) -> CGSize {
         guard let primaryLyric = subviews.first else {
             return .zero
         }
 
         let childProposal = constrainedProposal(from: proposal)
-        let primarySize = primaryLyric.sizeThatFits(childProposal)
+        let primarySize: CGSize
+        let annotationSize: CGSize
+        if cache.hasMeasurement && cache.width == childProposal.width {
+            primarySize = cache.primarySize
+            annotationSize = cache.annotationSize
+        } else {
+            primarySize = primaryLyric.sizeThatFits(childProposal)
+            // 同时测量折叠态副文本，确保展开动画首帧具备稳定的目标尺寸。
+            annotationSize = subviews.count > 1
+                ? subviews[1].sizeThatFits(childProposal)
+                : .zero
+            cache.width = childProposal.width
+            cache.primarySize = primarySize
+            cache.annotationSize = annotationSize
+            cache.hasMeasurement = true
+        }
+
         guard subviews.count > 1 else {
             return CGSize(
                 width: childProposal.width ?? primarySize.width,
@@ -29,11 +57,6 @@ struct LyricAnnotationLayout: Layout {
             )
         }
 
-        // Measure the collapsed annotation as well so an animated expansion
-        // has a stable destination size on its first frame.
-        let annotationSize = subviews[1].sizeThatFits(
-            childProposal
-        )
         return CGSize(
             width: childProposal.width
                 ?? max(primarySize.width, annotationSize.width),
@@ -46,7 +69,7 @@ struct LyricAnnotationLayout: Layout {
         in bounds: CGRect,
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache: inout CacheData
     ) {
         guard let primaryLyric = subviews.first else { return }
 
@@ -54,7 +77,21 @@ struct LyricAnnotationLayout: Layout {
             width: bounds.width,
             height: nil
         )
-        let primarySize = primaryLyric.sizeThatFits(childProposal)
+        let primarySize: CGSize
+        if cache.hasMeasurement,
+           let cachedW = cache.width,
+           abs(cachedW - bounds.width) <= 0.5 {
+            primarySize = cache.primarySize
+        } else {
+            primarySize = primaryLyric.sizeThatFits(childProposal)
+            cache.width = bounds.width
+            cache.primarySize = primarySize
+            if subviews.count > 1 {
+                cache.annotationSize = subviews[1].sizeThatFits(childProposal)
+            }
+            cache.hasMeasurement = true
+        }
+
         primaryLyric.place(
             at: bounds.origin,
             anchor: .topLeading,

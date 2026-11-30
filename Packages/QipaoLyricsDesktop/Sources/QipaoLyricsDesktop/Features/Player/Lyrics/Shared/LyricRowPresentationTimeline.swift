@@ -1,10 +1,7 @@
 import QipaoLyrics
 import SwiftUI
 
-/// Drives a lyric row's position and focus presentation from one display
-/// clock. Music's LyricsX renderer owns one display-link-backed animator set;
-/// keeping both values on one SwiftUI timeline avoids nested per-frame updates
-/// of the full lyric text subtree.
+/// 由单一显示时钟统一驱动歌词行位移与焦点色彩过渡，避免嵌套逐帧重绘文本子树。
 struct LyricRowPresentationTimeline<Content: View>: View {
     @Environment(\.lyricsRenderingIsActive)
     private var lyricsRenderingIsActive
@@ -21,8 +18,7 @@ struct LyricRowPresentationTimeline<Content: View>: View {
     ) -> Content
 
     var body: some View {
-        // Pausing the existing timeline preserves the text's scale, hover,
-        // and annotation animation state when a transition starts or settles.
+        // 静止态直接暂停时间线而不卸载容器，完整保留文本缩放、悬停与副文本动画状态。
         TimelineView(
             .animation(
                 minimumInterval: effectiveLyricsRefreshRate.minimumInterval,

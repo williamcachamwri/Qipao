@@ -26,16 +26,12 @@ enum DesktopLyricsLayoutMetrics {
         return max(base * compactLineSpacingScale * scale, 16)
     }
 
-    /// Keeps expensive timed-text and ruby layout cache keys stable while a
-    /// window is live-resized. Four-point width steps are visually
-    /// indistinguishable here and avoid rebuilding every visible lyric for
-    /// every single-point resize event.
+    /// 在窗口实时缩放期间按四点步进量化文本排版宽度，避免逐像素重建全部可见歌词排版。
     static func textLayoutWidth(
         viewportWidth: CGFloat,
         compact: Bool
     ) -> CGFloat {
-        // LyricsX installs a 20-point interface inset on both horizontal
-        // edges in both compact and full player presentations.
+        // 紧凑与全屏歌词模式均在左右两侧保留二十点水平内边距。
         let horizontalInset: CGFloat = 40
         let availableWidth = max(viewportWidth - horizontalInset, 1)
         let quantizedWidth = (
@@ -44,8 +40,7 @@ enum DesktopLyricsLayoutMetrics {
         return max(quantizedWidth, 1)
     }
 
-    /// Distance blur only needs a visually stable focal point. Quantizing it
-    /// prevents height-only live-resize events from invalidating every row.
+    /// 对视觉焦点纵坐标按两点步进量化，防止纯高度微调导致所有歌词行重算景深模糊。
     static func visualFocusAnchorY(
         viewportHeight: CGFloat,
         focusPosition: CGFloat

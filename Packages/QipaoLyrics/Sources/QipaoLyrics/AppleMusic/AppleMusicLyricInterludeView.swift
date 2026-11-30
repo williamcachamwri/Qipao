@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端间奏指示器与焦点协调器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
@@ -138,12 +138,15 @@ struct AppleMusicLyricsFocusCoordinator: View {
         } ?? lyricPosition.highlightedLyricID.map {
             AppleMusicLyricsPlaybackFocus.lyric($0)
         }
-        let nextTransitionTime = [
+        let nextTransitionTime: TimeInterval? = switch (
             lyricPosition.nextTransitionTime,
-            interludePosition.nextTransitionTime,
-        ]
-        .compactMap { $0 }
-        .min()
+            interludePosition.nextTransitionTime
+        ) {
+        case let (a?, b?): min(a, b)
+        case let (a?, nil): a
+        case let (nil, b?): b
+        case (nil, nil): nil
+        }
 
         return AppleMusicLyricsPlaybackFocusPosition(
             focus: focus,

@@ -1,9 +1,8 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端歌词富文本拼接器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
-/// Keeps runtime lyric runs in one attributed string. Repeated Text interpolation
-/// nests localization work inside every character and stalls layout on long lines.
+/// 将整行逐字片段合并进单一属性字符串，避免逐字符文本拼接阻塞长句排版。
 public struct LyricAttributedText {
     private var content: AttributedString
 
@@ -30,8 +29,7 @@ public struct LyricAttributedText {
     public var text: Text {
         #if os(macOS)
         if #unavailable(macOS 26) {
-            // macOS 15 supports nonlocalized Text concatenation, but cannot
-            // pass attributed-string keys to TextRenderer yet.
+            // 低版本系统使用非本地化文本拼接回退，高版本直接透传自定义文本渲染属性。
             return content.runs.reduce(Text(verbatim: "")) { result, run in
                 var fragment = Text(verbatim: String(content[run.range].characters))
                 if let timing = run[LyricTimingAttributeKey.self] {

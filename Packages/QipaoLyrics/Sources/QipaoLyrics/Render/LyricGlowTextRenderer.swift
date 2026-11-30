@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column is QipaoLyricsDesktop's own copy
+// 移动端逐字辉光文本渲染器（桌面端使用独立副本）
 #if os(iOS)
 import SwiftUI
 
@@ -17,11 +17,7 @@ public struct LyricTimingTextAttribute: TextAttribute, Hashable, Sendable {
     public let isWhitespace: Bool
 }
 
-/// Absolute alpha endpoints used while a lyric line gains focus. Apple Music
-/// animates the played and upcoming glyph colors on the same line-change
-/// spring. The upcoming renderer sits inside the line's outer opacity, so it
-/// must compensate for that parent alpha instead of multiplying a second
-/// independent fade onto it.
+/// 补偿父级行透明度计算未唱字形的相对不透明度，避免焦点过渡时双重叠乘变暗。
 public struct LyricFocusOpacityEndpoints: Equatable, Sendable {
     public let deselected: Double
     public let selected: Double
@@ -57,12 +53,7 @@ public struct LyricFocusOpacityEndpoints: Equatable, Sendable {
     }
 }
 
-/// Renders timed lyric runs in the coordinates supplied by SwiftUI.
-/// Each glyph keeps its unplayed style while the played style is revealed
-/// horizontally across it. Long tones use a staggered per-character emphasis
-/// envelope: every glyph expands around its own center, blooms, then settles
-/// while the following glyphs enter the same animation. Glow and text stay
-/// composited through all transforms.
+/// 在排版坐标系中绘制逐字水平扫光、上浮与长音错峰膨胀辉光合成效果。
 public struct LyricGlowTextRenderer: TextRenderer {
     public struct Style: Equatable, Sendable {
         let glowRadius: CGFloat
@@ -147,10 +138,7 @@ public struct LyricGlowTextRenderer: TextRenderer {
     public func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         let effectsStrength = effectiveTimingEffectsStrength
         if layoutConfiguration.centersLines {
-            // TextRenderer offsets drawing by its leading display padding.
-            // Left-aligned lyrics have their own inset, but centered Skyline
-            // lyrics need that rasterization-only padding removed so the
-            // visible glyph bounds stay on the SwiftUI layout center.
+            // 居中对齐歌词需抵消文本渲染器的左侧显示内边距，使可见字形严格居中。
             context.translateBy(x: -displayPadding.leading, y: 0)
         }
 
@@ -257,7 +245,25 @@ public struct LyricGlowTextRenderer: TextRenderer {
         )
     }
 
+    private static let cachedLTRGradients: [Gradient] = (0...100).map { step in
+        makeHighlightGradient(reduction: Double(step) / 100.0, layoutDirection: .leftToRight)
+    }
+    private static let cachedRTLGradients: [Gradient] = (0...100).map { step in
+        makeHighlightGradient(reduction: Double(step) / 100.0, layoutDirection: .rightToLeft)
+    }
+
     private func highlightGradient(
+        reduction: Double,
+        layoutDirection: LayoutDirection
+    ) -> Gradient {
+        let clamped = reduction.isFinite ? min(max(reduction, 0), 1) : 0
+        let bucket = min(max(Int((clamped * 100).rounded()), 0), 100)
+        return layoutDirection == .rightToLeft
+            ? Self.cachedRTLGradients[bucket]
+            : Self.cachedLTRGradients[bucket]
+    }
+
+    private static func makeHighlightGradient(
         reduction: Double,
         layoutDirection: LayoutDirection
     ) -> Gradient {

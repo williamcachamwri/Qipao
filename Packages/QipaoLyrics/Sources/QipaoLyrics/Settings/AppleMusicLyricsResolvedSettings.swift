@@ -1,4 +1,4 @@
-// qipao:ios-renderer — the desktop column ships its own AppSettings extension
+// 移动端歌词配置解析扩展（桌面端使用独立配置扩展）
 #if os(iOS)
 import Foundation
 
@@ -32,8 +32,7 @@ extension AppSettings {
         guard let profile = appleMusicLyricsMotionProfile else {
             return lyricsCurrentLineScale
         }
-        // Apple's selected line stays at identity. The profile's 0.98 value
-        // belongs to deselected lines and is applied by the row renderer.
+        // 当前焦点行保持原尺寸，非焦点行的缩小系数由行渲染器统一应用。
         _ = profile
         return 1
     }

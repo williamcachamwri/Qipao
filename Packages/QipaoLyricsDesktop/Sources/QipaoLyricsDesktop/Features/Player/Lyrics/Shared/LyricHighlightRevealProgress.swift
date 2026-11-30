@@ -1,12 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Maps playback time to the horizontal lyric highlight front.
-///
-/// Regular glyphs track their timing continuously. A long-held glyph reveals
-/// most of itself quickly, keeps drifting near its trailing edge, then completes
-/// shortly before the next glyph. This avoids leaving a slow syllable visibly
-/// split or frozen for most of its duration.
+/// 映射播放时间至字形水平扫光前锋，长音快速扫过主体后缓移收尾以避免视觉冻结。
 enum LyricHighlightRevealProgress {
     static func progress(
         playbackTime: TimeInterval,

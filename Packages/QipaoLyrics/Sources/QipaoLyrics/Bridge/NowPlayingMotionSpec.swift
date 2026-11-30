@@ -52,8 +52,7 @@ struct NowPlayingAnimationSpec: Equatable, Sendable {
     }
 
     let curve: Curve
-    /// Curve duration, or the coordinator's settlement horizon for a
-    /// durationless physical spring.
+    /// 返回显式曲线时长或无固定时长物理弹簧的收敛时间窗。
     let duration: TimeInterval
     let delay: TimeInterval
 
@@ -438,7 +437,7 @@ struct NowPlayingMotionSpec: Equatable, Sendable {
                 duration: 0.34,
                 delay: 0.11
             ),
-            // Values recovered from the iOS 26 Music presentation animator.
+            // 全屏播放页呈现与收起转场的物理弹簧与淡入淡出参数。
             lyricsSpatialPresentation: NowPlayingAnimationSpec(
                 .interpolatingSpring(
                     mass: 1,
@@ -475,7 +474,7 @@ struct NowPlayingMotionSpec: Equatable, Sendable {
                 ),
                 duration: 0.18
             ),
-            // Regular Now Playing queue animator recovered from presentQueue.
+            // 播放页待播队列切换的标准转场动画参数。
             queueSpatialPresentation: NowPlayingAnimationSpec(
                 .interpolatingSpring(
                     mass: 1,
@@ -520,8 +519,7 @@ struct NowPlayingMotionSpec: Equatable, Sendable {
             directAlternateContentScale: 0.92,
             lyricsPresentationScale: 0.90,
             queuePresentationScale: 0.90,
-            // The recovered lyrics-mode transform contains scale only. It
-            // does not translate the presented lyrics view vertically.
+            // 歌词页切换变换仅包含缩放分量，不引入纵向平移。
             lyricsTravel: 0,
             queueTravel: 0,
             artworkDetailsTravel: -300,

@@ -1,7 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Plans the forward/reverse mounted-row cascade used by LyricsX.
+/// 为新旧视口并集内的已挂载歌词行规划正向或反向错峰级联延迟。
 nonisolated enum AppleMusicLyricsLinePositionPlanner {
     nonisolated struct PlannedLine<ID: Hashable>: Hashable {
         let id: ID
@@ -31,10 +31,7 @@ nonisolated enum AppleMusicLyricsLinePositionPlanner {
             ? profile.reverseCascadeDelay
             : profile.forwardCascadeDelay
 
-        // Music.app keeps the complete old/new viewport union in the
-        // position-descriptor array. Rows on the trailing side of the
-        // movement origin still animate, but they do not consume stagger
-        // positions before the source and adjacent destination rows.
+        // 保留完整新旧视口并集行参与位移动画，运动起点后方行不占用前方错峰槽位。
         if let animationOriginID,
            let originIndex = mountedIDsInLyricOrder.firstIndex(
                of: animationOriginID

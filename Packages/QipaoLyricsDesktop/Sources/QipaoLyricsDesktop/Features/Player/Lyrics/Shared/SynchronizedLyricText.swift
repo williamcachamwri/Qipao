@@ -317,8 +317,7 @@ struct SynchronizedLyricText: View {
             alignment: alignment.horizontalAlignment,
             spacing: 0
         ) {
-            // Keep the hidden translation mounted so its reveal starts from
-            // an already measured height instead of invalidating the row.
+            // 保持隐藏态翻译视图常驻挂载并预先完成高度测量，避免显现瞬间触发布局失效。
             if hasIncludedTranslation,
                let translation = line.translation {
                 annotationText(
@@ -381,9 +380,7 @@ struct SynchronizedLyricText: View {
 
     @ViewBuilder
     private var primaryLyric: some View {
-        // A timed line keeps the same Text and renderer through promotion and
-        // demotion. Exchanging a plain white copy for a timed overlay exposes
-        // an intermediate all-white/all-dim frame under the row's animation.
+        // 逐字行在焦点升降级全程复用同一文本与渲染器，消除切换纯白副本导致的闪烁帧。
         if supportsTimedLyrics {
             synchronizedPrimaryLyric
         } else {
@@ -440,10 +437,7 @@ struct SynchronizedLyricText: View {
                 + settings.wordByWordLyricsAdvanceTime
                 + (motionProfile?.animationHeadstart ?? 0)
 
-            // Keep timing effects tied to the focus transition. A finished
-            // line fades its played lift back to the baseline as it becomes
-            // the previous line; a hardcoded strength would make that lift
-            // disappear instantly and the lyric visibly jump downward.
+            // 将逐字抬升强度绑定至行焦点过渡进度，使唱完退焦行平滑回落基线而不瞬时下跳。
             Group {
                 if usesRubyLayout {
                     rubyText(
@@ -587,9 +581,7 @@ struct SynchronizedLyricText: View {
 
     private var timedLyricPresentationProgress: Double {
         guard supportsTimedLyrics else { return 0 }
-        // Independent duet vocals have no focus transition of their own.
-        // The focused row must keep using its presentation value when the
-        // vocal clock activates, otherwise its upcoming opacity jumps.
+        // 独立对唱副声部无自身焦点过渡，唱词激活时保持完整渲染强度以防未唱字透明度跳变。
         if isVocalActive && !isPlaybackLine,
            line.agent?.alignment == .flipped { return 1 }
         if let playbackFocusProgress {
@@ -617,10 +609,7 @@ struct SynchronizedLyricText: View {
         .system(size: fontSize, weight: fontWeight.swiftUIWeight)
     }
 
-    /// Keep translations optically stable across focus changes. The row
-    /// reservation in `DesktopLyricLineView` already uses the large
-    /// coefficient for every mounted line, so rendering the same size avoids
-    /// focused/non-focused font jumps without changing row geometry.
+    /// 翻译文本字号在聚焦与非聚焦态保持恒定，消除切行时的副文本字号跳变。
     private var translationFontSize: CGFloat {
         if let motionProfile {
             if isBackgroundVocalPresentation {
@@ -667,8 +656,7 @@ struct SynchronizedLyricText: View {
         return visualScale * relativeScale
     }
 
-    /// Generic LyricsSpecs builder sets `translationSpacing = 7`; the legacy
-    /// editable layout keeps its 4pt annotation gap.
+    /// 沉浸模式采用七点副文本层间距，传统可编辑模式保持四点紧凑间距。
     private var annotationSpacing: CGFloat {
         if let motionProfile {
             return CGFloat(motionProfile.translationSpacing)

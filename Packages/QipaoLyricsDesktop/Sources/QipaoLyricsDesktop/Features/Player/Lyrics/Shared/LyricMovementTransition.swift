@@ -85,8 +85,7 @@ struct LyricMovementAnimationConfiguration: Equatable {
     }
 
     fileprivate func scaledTiming(by scale: Double) -> Self {
-        // Keep the solver curve intact. Scaling its display clock also keeps
-        // rendering, interruption sampling and completion on one deadline.
+        // 保持物理求解器曲线不变，通过缩放显示时钟统一渲染、中断采样与结束时间。
         Self(
             delay: delay * scale,
             duration: duration,
