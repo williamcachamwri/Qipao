@@ -2,13 +2,12 @@ import Testing
 import Foundation
 @testable import TelegramDesignSystem
 
-/// The login motion tokens are transcriptions of specific animation calls in the reference, so
-/// they are asserted against the numbers those calls produce rather than against a feeling.
+/// 校验登录流程错误抖动轨迹、边界钳制与切页位移数值。
 @Suite("Login motion")
 struct TelegramLoginMotionTests {
-    @Test("The wrong-code shake is the keyframe track addShakeAnimation builds")
+    @Test("验证码错误抖动序列与衰减关键帧精确一致")
     func codeShakeTrack() {
-        // amplitude -30, count 6, decay: 0, then -30·sign/(i+1), then back to 0.
+        // 振幅 -30、步数 6 的正负交替衰减关键帧序列。
         #expect(TelegramLoginMotion.codeShake == [0, -30, 15, -10, 7.5, -6, 5, 0])
 
         let samples: [(Double, CGFloat)] = [
@@ -21,7 +20,7 @@ struct TelegramLoginMotionTests {
         }
     }
 
-    @Test("A word or phrase field shakes with the helper's own defaults")
+    @Test("密码输入框错误抖动使用等幅往复关键帧")
     func wordShakeTrack() {
         #expect(TelegramLoginMotion.wordShake == [0, 3, -3, 3, -3, 0])
         #expect(
@@ -29,21 +28,21 @@ struct TelegramLoginMotionTests {
         )
     }
 
-    @Test("A progress outside the track holds the ends")
+    @Test("超出单位区间的归一化进度安全钳制到首尾端点")
     func clamped() {
         #expect(TelegramLoginMotion.shakeOffset(at: -1, offsets: TelegramLoginMotion.codeShake) == 0)
         #expect(TelegramLoginMotion.shakeOffset(at: 4, offsets: TelegramLoginMotion.codeShake) == 0)
         #expect(TelegramLoginMotion.shakeOffset(at: 0.5, offsets: []) == 0)
     }
 
-    @Test("The error line steps out 13 pt once the screen is wider than 320 pt")
+    @Test("屏幕宽度超过 320 点时错误提示行纵向间距增大")
     func errorOffset() {
         #expect(TelegramLoginMotion.errorOffset(screenWidth: 320) == 11)
         #expect(TelegramLoginMotion.errorOffset(screenWidth: 375) == 24)
         #expect(TelegramLoginMotion.errorOffset(screenWidth: 430) == 24)
     }
 
-    @Test("The snapshot hand-over throws the text higher than the field")
+    @Test("页面切换快照中标题上抛幅度大于输入框上抛幅度")
     func handOver() {
         #expect(TelegramLoginMotion.ghostTextOffset == -140)
         #expect(TelegramLoginMotion.ghostFieldOffset == -100)

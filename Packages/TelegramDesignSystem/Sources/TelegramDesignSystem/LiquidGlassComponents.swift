@@ -1,11 +1,10 @@
 import SwiftUI
 
-// MARK: - Liquid Glass Geometry & Optical Tokens
+// MARK: - 液态玻璃几何与光学令牌
 
-/// Optical, layout, and scale tokens unifying Apple Music macOS 26 Tahoe Liquid Glass
-/// with Coda v0.1.4 desktop proportions across Qipao (`气泡音`).
+/// 桌面端液态玻璃控件的尺寸、圆角、缩放与镜面高光令牌。
 public enum QipaoGlassTokens {
-    // MARK: Coda Action Row & Control Proportions
+    // MARK: 操作栏与主按钮比例
     public static let codaPlayMinWidth: CGFloat = 142
     public static let codaPlayHeight: CGFloat = 40
     public static let codaCircleSize: CGFloat = 38
@@ -13,7 +12,7 @@ public enum QipaoGlassTokens {
     public static let codaActionSpacing: CGFloat = 12
     public static let codaActionMaxWidth: CGFloat = 328
 
-    // MARK: Pill & Chip Controls
+    // MARK: 胶囊与标签芯片尺寸
     public static let pillMinHeight: CGFloat = 34
     public static let pillHorizontalPadding: CGFloat = 15
     public static let pillVerticalPadding: CGFloat = 7.5
@@ -21,7 +20,7 @@ public enum QipaoGlassTokens {
     public static let chipHorizontalPadding: CGFloat = 12
     public static let chipVerticalPadding: CGFloat = 5.5
 
-    // MARK: Shared Row, Sidebar & Floating Chrome Radii
+    // MARK: 列表行、侧边栏与悬浮栏圆角
     public static let trackRowArtworkSide: CGFloat = 42
     public static let trackRowArtworkRadius: CGFloat = 8
     public static let trackRowHoverRadius: CGFloat = 10
@@ -32,7 +31,7 @@ public enum QipaoGlassTokens {
     public static let floatingPlayerHeight: CGFloat = 64
     public static let floatingPlayerRadius: CGFloat = 26
 
-    // MARK: Tactile Scale Factors
+    // MARK: 交互触感缩放系数
     public static let buttonHoverScale: CGFloat = 1.02
     public static let buttonPressedScale: CGFloat = 0.96
     public static let iconPressedScale: CGFloat = 0.94
@@ -41,7 +40,7 @@ public enum QipaoGlassTokens {
     public static let cardHoverScale: CGFloat = 1.025
     public static let cardPressedScale: CGFloat = 0.985
 
-    // MARK: Optical Fallback Specular Recipe (macOS 15.0)
+    // MARK: macOS 15 光学材质回退参数
     public static let lightFaceOpacity: Double = 0.10
     public static let darkFaceOpacity: Double = 0.14
     public static let lightSpecularTopOpacity: Double = 0.58
@@ -53,10 +52,9 @@ public enum QipaoGlassTokens {
     public static let specularStrokeWidth: CGFloat = 0.85
 }
 
-// MARK: - Fluid Apple Music & Coda Spring Motion
+// MARK: - 弹性交互动画令牌
 
-/// Spring curves for interactive Liquid Glass controls, hover elevation, and route choreography.
-/// Every helper respects `accessibilityReduceMotion`.
+/// 交互式液态玻璃控件的悬停、按压与路由过渡弹簧参数。
 public enum QipaoGlassMotion {
     public static let pressSpring = Animation.spring(response: 0.24, dampingFraction: 0.74)
     public static let hoverSpring = Animation.spring(response: 0.26, dampingFraction: 0.80)
@@ -65,12 +63,12 @@ public enum QipaoGlassMotion {
     public static let morphSpring = Animation.spring(response: 0.38, dampingFraction: 0.80)
     public static let gearSpinSpring = Animation.spring(response: 0.55, dampingFraction: 0.80)
 
-    /// Returns `nil` when `reduceMotion` is enabled so state updates settle instantaneously without spatial bounce.
+    /// 开启减弱动态效果时返回空动画以消除弹性位移。
     public static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : animation
     }
 
-    /// Computes tactile scale factor for pointer hover and active press states while respecting `reduceMotion`.
+    /// 根据悬停、按压与减弱动态效果设置计算目标缩放比例。
     public static func interactiveScale(
         isHovered: Bool,
         isPressed: Bool,
@@ -85,7 +83,7 @@ public enum QipaoGlassMotion {
     }
 }
 
-// MARK: - Liquid Glass Shape & Prominence Descriptors
+// MARK: - 液态玻璃形状与层级枚举
 
 public enum QipaoGlassShape: Sendable, Equatable {
     case capsule
@@ -100,10 +98,9 @@ public enum QipaoGlassProminence: Sendable, Equatable {
     case tinted(Color)
 }
 
-// MARK: - Grouped Glass Container
+// MARK: - 液态玻璃聚合容器
 
-/// Wraps neighboring Liquid Glass controls in `GlassEffectContainer` on macOS 26.0+
-/// for single-pass optical blending and morphing, with zero-cost passthrough on macOS 15.0.
+/// 在 macOS 26 及以上使用原生玻璃容器融合相邻控件，低版本零开销透传。
 public struct QipaoGlassCluster<Content: View>: View {
     public let spacing: CGFloat
     private let content: Content
@@ -129,7 +126,66 @@ public struct QipaoGlassCluster<Content: View>: View {
     }
 }
 
-// MARK: - Core Liquid Glass Surface Modifier
+// MARK: - 液态玻璃表面修饰器
+
+/// 预缓存回退材质的斜向光泽与镜面描边渐变，消除每次视图求值的堆分配。
+private enum QipaoGlassCachedGradients {
+    static let darkFace = Color.black.opacity(QipaoGlassTokens.darkFaceOpacity)
+    static let lightFace = Color.white.opacity(QipaoGlassTokens.lightFaceOpacity)
+
+    static let darkIdleSheen = makeSheen(top: QipaoGlassTokens.darkDiagonalSheenTop)
+    static let darkHoverSheen = makeSheen(top: QipaoGlassTokens.darkDiagonalSheenTop + 0.07)
+    static let lightIdleSheen = makeSheen(top: QipaoGlassTokens.lightDiagonalSheenTop)
+    static let lightHoverSheen = makeSheen(top: QipaoGlassTokens.lightDiagonalSheenTop + 0.12)
+
+    static let darkIdleRim = makeRim(top: QipaoGlassTokens.darkSpecularTopOpacity)
+    static let darkHoverRim = makeRim(top: QipaoGlassTokens.darkSpecularTopOpacity + 0.12)
+    static let lightIdleRim = makeRim(top: QipaoGlassTokens.lightSpecularTopOpacity)
+    static let lightHoverRim = makeRim(top: QipaoGlassTokens.lightSpecularTopOpacity + 0.12)
+
+    static let artworkDarkRim = LinearGradient(
+        stops: [
+            .init(color: Color.white.opacity(0.24), location: 0.0),
+            .init(color: Color.white.opacity(0.08), location: 0.5),
+            .init(color: Color.white.opacity(0.05), location: 1.0)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    static let artworkLightRim = LinearGradient(
+        stops: [
+            .init(color: Color.black.opacity(0.11), location: 0.0),
+            .init(color: Color.black.opacity(0.06), location: 0.5),
+            .init(color: Color.black.opacity(0.10), location: 1.0)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    private static func makeSheen(top: Double) -> LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.white.opacity(top),
+                Color.white.opacity(QipaoGlassTokens.diagonalSheenBottom)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private static func makeRim(top: Double) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(min(0.85, top)), location: 0.0),
+                .init(color: Color.white.opacity(top * 0.35), location: 0.48),
+                .init(color: Color.white.opacity(QipaoGlassTokens.specularBottomOpacity), location: 1.0)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+}
 
 public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
@@ -222,30 +278,17 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
     @ViewBuilder
     private func fallbackMaterialGlassSurface(_ content: Content) -> some View {
         let isDark = colorScheme == .dark
-        let faceColor = isDark
-            ? Color.black.opacity(QipaoGlassTokens.darkFaceOpacity)
-            : Color.white.opacity(QipaoGlassTokens.lightFaceOpacity)
-        let topSheen = isDark ? QipaoGlassTokens.darkDiagonalSheenTop : QipaoGlassTokens.lightDiagonalSheenTop
-        let hoverBoost = isHovered ? (isDark ? 0.07 : 0.12) : 0.0
-        let diagonalSheen = LinearGradient(
-            colors: [
-                Color.white.opacity(topSheen + hoverBoost),
-                Color.white.opacity(QipaoGlassTokens.diagonalSheenBottom)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        let rimTopOpacity = (isDark ? QipaoGlassTokens.darkSpecularTopOpacity : QipaoGlassTokens.lightSpecularTopOpacity)
-            + (isHovered ? 0.12 : 0.0)
-        let specularRim = LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(min(0.85, rimTopOpacity)), location: 0.0),
-                .init(color: Color.white.opacity(rimTopOpacity * 0.35), location: 0.48),
-                .init(color: Color.white.opacity(QipaoGlassTokens.specularBottomOpacity), location: 1.0)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        let faceColor = isDark ? QipaoGlassCachedGradients.darkFace : QipaoGlassCachedGradients.lightFace
+        let diagonalSheen = if isDark {
+            isHovered ? QipaoGlassCachedGradients.darkHoverSheen : QipaoGlassCachedGradients.darkIdleSheen
+        } else {
+            isHovered ? QipaoGlassCachedGradients.lightHoverSheen : QipaoGlassCachedGradients.lightIdleSheen
+        }
+        let specularRim = if isDark {
+            isHovered ? QipaoGlassCachedGradients.darkHoverRim : QipaoGlassCachedGradients.darkIdleRim
+        } else {
+            isHovered ? QipaoGlassCachedGradients.lightHoverRim : QipaoGlassCachedGradients.lightIdleRim
+        }
         let tintOpacity: Double = (prominence == .prominent) ? (isDark ? 0.82 : 0.88) : (isDark ? 0.22 : 0.16)
         let shadowOpacity: Double = showsShadow && appearsActive
             ? (isHovered ? (isDark ? 0.30 : 0.14) : (isDark ? 0.20 : 0.08))
@@ -354,8 +397,7 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
 }
 
 public extension View {
-    /// Applies Apple Music & Coda Liquid Glass material (`#available(macOS 26.0, *)` `.glassEffect`
-    /// with specular `.ultraThinMaterial` fallback on macOS 15.0).
+    /// 应用自适应液态玻璃表面材质并在低版本回退为镜面毛玻璃。
     func qipaoLiquidGlassSurface(
         shape: QipaoGlassShape = .capsule,
         prominence: QipaoGlassProminence = .regular,
@@ -376,7 +418,7 @@ public extension View {
         )
     }
 
-    /// Convenience overload for continuous rounded-rectangle Liquid Glass cards, bars, and panels.
+    /// 为连续圆角矩形卡片、控制栏与面板应用液态玻璃表面。
     func qipaoLiquidGlassSurface(
         cornerRadius: CGFloat,
         prominence: QipaoGlassProminence = .regular,
@@ -396,9 +438,9 @@ public extension View {
     }
 }
 
-// MARK: - Liquid Glass Button Styles
+// MARK: - 液态玻璃按钮样式
 
-/// Capsule Liquid Glass pill button style for secondary actions, toolbar pills, and sheet buttons.
+/// 用于次级操作、工具栏与弹窗的胶囊形液态玻璃按钮样式。
 public struct QipaoGlassPillButtonStyle: ButtonStyle {
     public var horizontalPadding: CGFloat
     public var verticalPadding: CGFloat
@@ -478,8 +520,7 @@ private struct QipaoGlassPillButtonBody: View {
     }
 }
 
-/// Circular Liquid Glass icon button style matching Coda's `38pt` Follow, Collect, More (`...`),
-/// Settings (`gearshape`), Back (`<`), and media overlay buttons.
+/// 用于关注、收藏、更多、设置与返回的圆形液态玻璃图标按钮样式。
 public struct QipaoGlassCircleButtonStyle: ButtonStyle {
     public var size: CGFloat
     public var tint: Color?
@@ -551,10 +592,7 @@ private struct QipaoGlassCircleButtonBody: View {
     }
 }
 
-/// Coda's iconic wide high-contrast primary `▶ 播放` capsule button style:
-/// inverse high-contrast fill (obsidian capsule with white text in light mode; luminous pearl capsule
-/// with deep ink in dark mode, or crimson accent when `useAccentTint` is true), crowned with a crisp
-/// specular Liquid Glass sheen and snappy `0.96` / `1.02` tactile spring.
+/// 高对比反色填充并带有镜面描边与弹性缩放的主播放胶囊按钮样式。
 public struct QipaoCodaPrimaryPlayButtonStyle: ButtonStyle {
     public var minWidth: CGFloat
     public var height: CGFloat
@@ -637,7 +675,7 @@ private struct QipaoCodaPrimaryPlayButtonBody: View {
     }
 }
 
-/// Compact Liquid Glass filter, tag, and chorus-audition chip button style.
+/// 用于筛选、话题标签与副歌试听的紧凑型液态玻璃芯片按钮样式。
 public struct QipaoGlassChipButtonStyle: ButtonStyle {
     public var isSelected: Bool
     public var tint: Color
@@ -713,7 +751,7 @@ private struct QipaoGlassChipButtonBody: View {
     }
 }
 
-// MARK: - Ergonomic ButtonStyle Dot-Syntax Extensions
+// MARK: - 按钮样式点语法扩展
 
 public extension ButtonStyle where Self == QipaoGlassPillButtonStyle {
     static var qipaoGlassPill: QipaoGlassPillButtonStyle { QipaoGlassPillButtonStyle() }
@@ -762,18 +800,17 @@ public extension ButtonStyle where Self == QipaoGlassChipButtonStyle {
     }
 }
 
-// MARK: - Adaptive System `.glass` / `.glassProminent` Button Helper
+// MARK: - 自适应液态玻璃按钮辅助方法
 
 public extension View {
-    /// Applies SwiftUI's native `.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)` on macOS 26.0+,
-    /// falling back to `QipaoGlassPillButtonStyle` on macOS 15.0.
+    /// 为视图统一绑定胶囊形液态玻璃按钮样式。
     @ViewBuilder
     func qipaoAdaptiveSystemGlassButton(prominent: Bool = false) -> some View {
         self.buttonStyle(QipaoGlassPillButtonStyle(isProminent: prominent))
     }
 }
 
-// MARK: - Spring Hover / Press & Artwork Specular Rim Modifiers
+// MARK: - 悬停抬升与封面镜面内描边修饰器
 
 public struct QipaoSpringHoverModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -813,17 +850,10 @@ public struct QipaoArtworkSpecularRimModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        let isDark = colorScheme == .dark
         let lineWidth = max(0.65, TelegramGeometry.hairline(displayScale: displayScale))
-        let gradient = LinearGradient(
-            stops: [
-                .init(color: isDark ? Color.white.opacity(0.24) : Color.black.opacity(0.11), location: 0.0),
-                .init(color: isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06), location: 0.5),
-                .init(color: isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.10), location: 1.0)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        let gradient = colorScheme == .dark
+            ? QipaoGlassCachedGradients.artworkDarkRim
+            : QipaoGlassCachedGradients.artworkLightRim
 
         content.overlay {
             if isCircular {
@@ -840,7 +870,7 @@ public struct QipaoArtworkSpecularRimModifier: ViewModifier {
 }
 
 public extension View {
-    /// Applies Apple Music spring hover lift and ambient shadow bloom, respecting `accessibilityReduceMotion`.
+    /// 应用弹性悬停抬升与柔和阴影扩散效果。
     func qipaoSpringHoverLift(
         scale: CGFloat = QipaoGlassTokens.cardHoverScale,
         shadowBloom: Bool = true
@@ -848,20 +878,18 @@ public extension View {
         modifier(QipaoSpringHoverModifier(hoverScale: scale, shadowBloom: shadowBloom))
     }
 
-    /// Adds a physical-pixel optical inner rim to album/playlist covers and circular portraits so both
-    /// pure-white covers on light canvases and obsidian covers on dark canvases stay razor-sharp.
+    /// 为专辑封面与圆形头像叠加物理像素级光学内描边。
     func qipaoArtworkSpecularRim(cornerRadius: CGFloat, isCircular: Bool = false) -> some View {
         modifier(QipaoArtworkSpecularRimModifier(cornerRadius: cornerRadius, isCircular: isCircular))
     }
 }
 
-// MARK: - Coda & Apple Music 4-Bar Animated Equalizer Waveform
+// MARK: - 四柱动态均衡器波形视图
 
-/// Composite-only (`scaleEffect(y:anchor:)`) 4-bar equalizer indicator rendered in Coda & Apple Music
-/// track rows when a song is active. Automatically settles to a calm resting chord when paused or
-/// when `accessibilityReduceMotion` is enabled.
+/// 仅做合成层纵向缩放的四柱播放波形，暂停、失焦或减弱动态效果时自动停止刷新。
 public struct QipaoPlayingWaveformView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
 
     public let isPlaying: Bool
     public var tint: Color
@@ -869,9 +897,9 @@ public struct QipaoPlayingWaveformView: View {
     public var barWidth: CGFloat
     public var spacing: CGFloat
 
-    nonisolated private static let restingLevels: [CGFloat] = [0.42, 0.78, 0.56, 0.34]
-    nonisolated private static let frequencies: [Double] = [4.9, 6.3, 5.4, 7.1]
-    nonisolated private static let phases: [Double] = [0.0, 1.35, 2.70, 0.85]
+    nonisolated private static let restingLevels: (CGFloat, CGFloat, CGFloat, CGFloat) = (0.42, 0.78, 0.56, 0.34)
+    nonisolated private static let frequencies: (Double, Double, Double, Double) = (4.9, 6.3, 5.4, 7.1)
+    nonisolated private static let phases: (Double, Double, Double, Double) = (0.0, 1.35, 2.70, 0.85)
 
     public init(
         isPlaying: Bool,
@@ -887,32 +915,54 @@ public struct QipaoPlayingWaveformView: View {
         self.spacing = spacing
     }
 
-    /// Deterministic normalized bar height in `0.22...1.0`, testable without mounting a UI host.
+    /// 计算单根音柱在指定时刻的归一化高度（范围 0.22...1.0）。
     nonisolated public static func barLevel(
         barIndex: Int,
         time: TimeInterval,
         isPlaying: Bool,
         reduceMotion: Bool
     ) -> CGFloat {
-        let clampedIndex = min(max(barIndex, 0), restingLevels.count - 1)
-        guard isPlaying && !reduceMotion else {
-            return restingLevels[clampedIndex]
+        let clampedIndex = min(max(barIndex, 0), 3)
+        let resting: CGFloat
+        let freq: Double
+        let phase: Double
+        switch clampedIndex {
+        case 0:
+            resting = restingLevels.0
+            freq = frequencies.0
+            phase = phases.0
+        case 1:
+            resting = restingLevels.1
+            freq = frequencies.1
+            phase = phases.1
+        case 2:
+            resting = restingLevels.2
+            freq = frequencies.2
+            phase = phases.2
+        default:
+            resting = restingLevels.3
+            freq = frequencies.3
+            phase = phases.3
         }
-        let primary = sin(time * frequencies[clampedIndex] + phases[clampedIndex])
-        let harmonic = cos(time * (frequencies[clampedIndex] * 0.57) + phases[clampedIndex] * 1.4)
+        guard isPlaying && !reduceMotion else {
+            return resting
+        }
+        let primary = sin(time * freq + phase)
+        let harmonic = cos(time * (freq * 0.57) + phase * 1.4)
         let normalized = 0.58 + 0.28 * primary + 0.14 * harmonic
         return CGFloat(min(max(normalized, 0.22), 1.0))
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { context in
-            let timestamp = context.date.timeIntervalSinceReferenceDate
+        let isAnimating = isPlaying && appearsActive && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isAnimating)) { context in
+            let timestamp = isAnimating ? context.date.timeIntervalSinceReferenceDate : 0
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(0..<4, id: \.self) { bar in
                     let level = Self.barLevel(
                         barIndex: bar,
                         time: timestamp,
-                        isPlaying: isPlaying,
+                        isPlaying: isAnimating,
                         reduceMotion: reduceMotion
                     )
                     Capsule(style: .continuous)

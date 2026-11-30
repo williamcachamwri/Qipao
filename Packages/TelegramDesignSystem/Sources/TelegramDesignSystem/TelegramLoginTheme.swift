@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// `theme.list.*` — the colours the authorization screens read. Login is not a chat screen:
-/// `AuthorizationSequenceController` sets its background to `list.plainBackgroundColor` and every node
-/// takes its text from the same block. Sources: `Docs/design-tokens.md`, "Palette — day, `list.*`".
+/// 登录鉴权流程的日间与夜间列表色彩令牌。
 public struct TelegramListPalette: Sendable {
     public let background: Color
     public let primaryText: Color
@@ -14,11 +12,9 @@ public struct TelegramListPalette: Sendable {
     public let separator: Color
     public let checkFill: Color
     public let checkForeground: Color
-    /// `plainBackground` mixed with `disabledText` at 0.15, as `SolidRoundedButtonTheme` does for a
-    /// disabled button: 255·0.85 + 142·0.15 ≈ 238 per channel, so `#eeeeee`.
+    /// 禁用态勾选与圆角按钮混合底色。
     public let disabledCheckFill: Color
-    /// `itemDisclosureActions.constructive.fillColor`, which the code boxes take on for the
-    /// ~0.4 s after an accepted code.
+    /// 验证码校验通过瞬间的正向反馈绿色。
     public let constructive: Color
 
     public init(
@@ -64,11 +60,7 @@ public struct TelegramListPalette: Sendable {
         constructive: Color(rgb: 0x00c900)
     )
 
-    /// The same block in the appearance Qipao ships in: the sequence is the music app's front door, so it
-    /// wears the shell's black (`chatListBackground`, `TelegramPalette.dark`) and accent
-    /// (`MusicTint.accent`, MeloX's `.tint(.red)` in dark) with white type; every other value is the dark
-    /// sibling already in `TelegramPalette.dark`. `disabledCheckFill` derives as the day one does:
-    /// 0·0.85 + 141·0.15 ≈ 21 per channel.
+    /// 夜间鉴权色板（纯黑底色搭配自适应单色强调色）。
     public static let night = TelegramListPalette(
         background: Color(rgb: 0x000000),
         primaryText: Color(rgb: 0xffffff),
@@ -85,15 +77,13 @@ public struct TelegramListPalette: Sendable {
     )
 }
 
-/// Typography of the authorization screens, in Telegram's own weights: `Font.light(30.0)` is the phone
-/// title with the keyboard closed and `Font.bold(28.0)` the same label once it opens, so a single
-/// `.title` would be wrong in both states.
+/// 登录鉴权页面的标题、输入框、等宽验证码与按钮字体令牌。
 public enum TelegramLoginTypography {
     public static let phoneTitleIdle = Font.system(size: 30, weight: .light)
     public static let phoneTitleActive = Font.system(size: 28, weight: .bold)
     public static let title = Font.system(size: 28, weight: .semibold)
     public static let subtitle = Font.system(size: 17, weight: .regular)
-    /// 20 pt is what the dial code, the number and the password are typed at.
+    /// 区号、手机号与密码输入框的标准字号。
     public static let field = Font.system(size: 20, weight: .regular)
     public static let link = Font.system(size: 17, weight: .regular)
     public static let footnote = Font.system(size: 13, weight: .regular)
@@ -102,34 +92,30 @@ public enum TelegramLoginTypography {
     public static let buttonTitle = Font.system(size: 15, weight: .bold, design: .rounded)
 }
 
-/// Geometry of the authorization screens; `Docs/design-tokens.md`, "Login (authorization sequence)"
-/// states the line each number was read from.
+/// 登录鉴权页面的边距、徽章尺寸、输入框高度与验证码方格自适应宽度参数。
 public enum TelegramLoginMetrics {
     public static let horizontalInset: CGFloat = 24
     public static let topInset: CGFloat = 18
-    /// Where the reference stands its 100×100 `IntroPhone` sticker (`AuthorizationSequencePhoneEntryControllerNode.swift:627`,
-    /// `Docs/design-tokens.md:204`); Qipao ships no Lottie, so the app's own mark wears that slot.
+    /// 顶部品牌徽章标准边长。
     public static let crestSide: CGFloat = 100
-    /// Qipao's own: the reference swaps 30 pt light type for 28 pt bold when the keyboard comes up;
-    /// the mark tucks instead, so the field block never has to move.
+    /// 键盘弹出时顶部品牌徽章收起边长。
     public static let crestTuckedSide: CGFloat = 64
-    /// The sequence's own 32 pt rhythm (`subtitleToField` is 30, the password gap 32).
+    /// 徽章、标题、副标题与输入区之间的垂直节奏间距。
     public static let crestToTitle: CGFloat = 32
     public static let titleToSubtitle: CGFloat = 18
     public static let subtitleToField: CGFloat = 30
     public static let fieldToResend: CGFloat = 50
-    /// Gap between the button and the top of the keyboard, or the safe area without one.
+    /// 主按钮距键盘顶部或底部安全区的间距。
     public static let buttonToBottom: CGFloat = 24
     public static let buttonHeight: CGFloat = 50
     public static let buttonCornerRadius: CGFloat = 25
 
     public static let countryRowHeight: CGFloat = 57
     public static let numberRowHeight: CGFloat = 58
-    /// Both rows sit at their own offset, not the content inset: the dial code 18 pt from the screen
-    /// edge, the digits 107 pt, so the columns line up under the mask Telegram draws them with.
+    /// 区号列与手机号数字列的左对齐起始偏移。
     public static let dialCodeLeading: CGFloat = 18
     public static let numberLeading: CGFloat = 107
-    /// The country title is inset a further 16 inside the content band.
+    /// 国家名称文本左缩进。
     public static let countryLeading: CGFloat = 40
     public static let countryChevronWidth: CGFloat = 10
     public static let plainFieldHeight: CGFloat = 44
@@ -141,74 +127,55 @@ public enum TelegramLoginMetrics {
     public static let codeBoxSpacing: CGFloat = 15
     public static let codeBoxCornerRadius: CGFloat = 15
 
-    /// The box size a row of `digits` boxes must use to live inside `available`. The reference picks by
-    /// phone width, but 43 pt boxes 15 apart are 333 pt at six digits and 391 at seven, so a width rule
-    /// alone lets a longer code draw past both edges.
+    /// 根据验证码位数与可用宽度自动选择标准、紧凑或均分方格宽度以防溢出。
     public static func fitCodeBoxWidth(digits: Int, available: CGFloat) -> CGFloat {
         let count = CGFloat(max(digits, 1))
         let spacing = CGFloat(max(digits - 1, 0)) * codeBoxSpacing
         for width in [codeBoxWidth, codeBoxCompactWidth] where count * width + spacing <= available {
             return width
         }
-        // Even the compact row does not fit: share the band out rather than overflow it.
+        // 紧凑尺寸仍放不下时按可用宽度均分并保底最小宽度。
         return max(12, (available - spacing) / count)
     }
 
-    /// The screens run under a transparent navigation bar (`separatorColor` and `opaqueBackgroundColor`
-    /// are both `.clear`, `AuthorizationSequenceController.swift:84`), and the compact code layout pushes
-    /// content below it — `insets.top = navigationBarHeight`
-    /// (`AuthorizationSequenceCodeEntryControllerNode.swift:655`) — which Qipao does on every screen
-    /// offering the back chevron: the 100 pt `IntroMessage` sticker that keeps the reference's wide
-    /// layout clear is an asset this app does not carry.
+    /// 透明顶部导航栏高度。
     public static let navigationBarHeight: CGFloat = 44
-    /// The back button is a 44 pt square at the leading edge; `NavigationBackButtonNode` grows its
-    /// touch area the same way (`hitTestSlop`, `NavigationBackButtonNode.swift:57`).
+    /// 导航栏左上角返回按钮命中边长。
     public static let backButtonSide: CGFloat = 44
 }
 
-/// Motion tokens, read off the reference's animation calls. `kCAMediaTimingFunctionSpring` is not one
-/// curve: `CAAnimationUtils.swift:119-204` routes a 0.5 s animation through a real `CASpringAnimation`
-/// and *every other duration* through the bezier below, so the 0.3 s hand-over is a bezier even though
-/// the call site says "spring".
+/// 登录鉴权流程的切页过渡、错误抖动轨迹与数字弹入动画令牌。
 public enum TelegramLoginMotion {
-    /// `CAMediaTimingFunction(controlPoints: 0.380, 0.700, 0.125, 1.000)` (`CAAnimationUtils.swift:186`).
+    /// 页面交接的三次贝塞尔过渡曲线。
     public static let spring = Animation.timingCurve(0.380, 0.700, 0.125, 1.000, duration: 0.3)
 
-    /// `CAMediaTimingFunctionName.easeInEaseOut`, the default of `animateAlpha` and
-    /// `animateScale` (`CAAnimationUtils.swift:397`, `:401`).
+    /// 透明度与缩放过渡的标准缓入缓出曲线。
     public static func easeInOut(_ duration: Double) -> Animation {
         Animation.timingCurve(0.42, 0.0, 0.58, 1.0, duration: duration)
     }
 
-    /// `make26SpringAnimationImpl` (`UIKitUtils.m:68-77`): mass 1, stiffness 555.027, damping
-    /// 47.118 — ζ = 47.118 / (2·√555.027) = 1.000, ω₀ = √555.027 = 23.559 rad/s, so critically
-    /// damped with a 2π/ω₀ = 0.2667 s response, which is how SwiftUI's `spring(response:)` is fed.
+    /// 临界阻尼弹出弹簧曲线。
     public static let presentation = Animation.spring(response: 0.2667, dampingFraction: 1.0)
 
-    /// The outgoing text block (title + notice) thrown 140 pt up (`PhoneEntryControllerNode.swift:555`).
+    /// 退场标题块向上抛出的纵向位移。
     public static let ghostTextOffset: CGFloat = -140
-    /// The outgoing field block thrown 100 pt up while it shrinks (`:548`).
+    /// 退场输入块向上抛出的纵向位移。
     public static let ghostFieldOffset: CGFloat = -100
-    /// …to 30 % of its size (`:549`).
+    /// 退场输入块缩小终态比例。
     public static let ghostFieldScale: CGFloat = 0.3
-    /// Both snapshots fade in 0.2 s (`:544`, `:551`); the field block's scale takes 0.4 s.
+    /// 退场快照淡出与缩放动画。
     public static let ghostFade = easeInOut(0.2)
     public static let ghostScale = easeInOut(0.4)
-    /// The incoming screen's nodes fade in over 0.3 s (`:569`), as does the first screen
-    /// when the sequence opens (`AuthorizationSequenceController.swift:1367`).
+    /// 入场页面淡入动画。
     public static let fadeIn = easeInOut(0.3)
 
-    /// …and the incoming sticker grows from 30 % of its size through the same 0.3 s
-    /// (`Docs/design-tokens.md:261`).
+    /// 入场品牌徽章起始缩放比例。
     public static let crestFrom: CGFloat = 0.3
 
-    /// Qipao's own: the sequence does not end with a root swap — the last screen lifts off the shell
-    /// already under it. The curve is the reference's `presentation` spring (`CAAnimationUtils.swift:119-204`).
+    /// 登录完成退场放大系数。
     public static let leaveScale: CGFloat = 1.18
 
-    /// Wrong code: the boxes shake. `addShakeAnimation` (`ShakeAnimation.swift:9-39`) builds a keyframe
-    /// animation on `position.x`: 0, then `amplitude · sign · 1/(i+1)` for `count` alternating steps,
-    /// then 0, keyframes evenly spaced over the duration.
+    /// 生成校验失败时的水平往复衰减抖动关键帧序列。
     public static func shakeOffsets(amplitude: CGFloat, count: Int, decay: Bool) -> [CGFloat] {
         var values: [CGFloat] = [0]
         for i in 0..<count {
@@ -220,39 +187,35 @@ public enum TelegramLoginMotion {
         return values
     }
 
-    /// `amplitude: -30, duration: 0.5, count: 6, decay: true` (`AuthorizationSequenceCodeEntryControllerNode.swift:953`).
+    /// 验证码输入错误的衰减抖动序列与时长。
     public static let codeShake = shakeOffsets(amplitude: -30, count: 6, decay: true)
     public static let codeShakeDuration: Double = 0.5
-    /// The word and phrase fields shake with the helper's own defaults (`:919`, `:945`).
+    /// 密码或词组输入错误的等幅抖动序列与时长。
     public static let wordShake = shakeOffsets(amplitude: 3, count: 4, decay: false)
     public static let wordShakeDuration: Double = 0.3
 
-    /// An accepted code pulses once: scale 1 → 1.1 → 1 over 0.4 s (`:1003-1004`).
+    /// 验证码通过时的脉冲放大关键帧与时长。
     public static let successPulse: [CGFloat] = [1.0, 1.1, 1.0]
     public static let successPulseDuration: Double = 0.4
 
-    /// A rejected code stays red for 0.85 s before the boxes are emptied (`CodeInputView.swift:193`).
+    /// 验证码被拒绝后保持红色警示的停留时长。
     public static let failedResetDelay: Double = 0.85
-    /// Box borders cross-fade their colour over 0.15 s linear (`CodeInputView.swift:72`).
+    /// 方格边框颜色线性过渡动画。
     public static let borderColour = Animation.linear(duration: 0.15)
 
-    /// The error line sits 11 pt under the field, plus 13 more once the screen is wider than 320 pt
-    /// (`AuthorizationSequenceCodeEntryControllerNode.swift:967`).
+    /// 根据屏幕宽度计算输入框下方错误提示行的纵向间距。
     public static func errorOffset(screenWidth: CGFloat) -> CGFloat {
         screenWidth > 320 ? 24 : 11
     }
 
-    /// A digit entering its box fades over 0.25 s and rises 35 % of the box height on a spring
-    /// (`CodeInputView.swift:82-86`): `mass 5, stiffness 900, damping 70` (`UIKitUtils.m:86-90`,
-    /// `CAAnimationUtils.swift:338`) — ω₀ = √(900/5) = 13.416 rad/s → response 0.468, ζ = 0.522.
+    /// 单个数字填入方格时的上浮弹簧动画与位移比例。
     public static let digitEnter = Animation.spring(response: 0.4683, dampingFraction: 0.5218)
     public static let digitRiseFraction: CGFloat = 0.35
-    /// A digit leaving its box is snapshotted, faded over 0.2 s and dropped half a box (`CodeInputView.swift:90-95`).
+    /// 单个数字删除退场时的淡出下坠动画与位移比例。
     public static let digitLeave = easeInOut(0.2)
     public static let digitFallFraction: CGFloat = 0.5
 
-    /// `addShakeAnimation` spaces keyframes evenly, so the offset at progress `t` interpolates linearly
-    /// between two neighbours in `offsets`.
+    /// 在均匀分布的关键帧序列中按归一化进度线性插值采样抖动位移。
     public static func shakeOffset(at t: Double, offsets: [CGFloat]) -> CGFloat {
         guard offsets.count > 1 else { return 0 }
         let position = min(max(t, 0), 1) * Double(offsets.count - 1)

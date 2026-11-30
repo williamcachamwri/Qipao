@@ -1,36 +1,32 @@
 import SwiftUI
 
-/// The shell's numbers that are not the music screens'. On iOS 26 the system's `TabView` accessory,
-/// navigation bar and scroll insets do the floating-bar chrome, so only what Qipao still measures
-/// itself is left here.
+/// 主壳层传输控制按钮框尺寸令牌。
 public enum TelegramShellMetrics {
-    /// `buttonSize = CGSize(width: 64.0, height: 64.0)` for the transport row
-    /// (`OverlayAudioPlayerControlsNode.swift:887`).
+    /// 传输控制栏单个按钮的宽高边长。
     public static let transportButton: CGFloat = 64
 }
 
-/// The player bar's fonts, from the calls that set them in `OverlayAudioPlayerControlsNode.swift`.
+/// 播放控制栏时间戳标签字体令牌。
 public enum TelegramShellTypography {
-    /// `Font.medium(12.0)` on both timestamp labels (`:267`, `:270`).
+    /// 播放进度两侧时间戳中等字重字体。
     public static let timestamp = Font.system(size: 12, weight: .medium)
 }
 
-/// Motion lifted from `ChatListBadgeNode.swift` — the bubble Telegram animates into the unread-bubble
-/// slot this app reuses for a track's download state.
+/// 壳层状态角标、封面淡入与路由切换的动画令牌。
 public enum TelegramShellMotion {
-    /// `:205` alpha 0 → 1 and `:206` the position easing in, both 0.15 s.
+    /// 状态角标显现动画。
     public static let appear = Animation.easeInOut(duration: 0.15)
-    /// `:161` alpha 1 → 0, 0.15 s.
+    /// 状态角标淡出动画。
     public static let disappear = Animation.easeInOut(duration: 0.15)
-    /// `:170` scale 1.0 → 0.0001, 0.12 s.
+    /// 状态角标收起缩放动画。
     public static let collapse = Animation.easeInOut(duration: 0.12)
-    /// `:128`/`:134` entrance scale 0.0001 → 1.2, 0.2 s — the overshoot a bubble lands with before it settles at 1.
+    /// 状态角标弹出超调动画。
     public static let pop = Animation.easeOut(duration: 0.2)
-    /// `:206` — a bubble enters from 8 pt above where it rests.
+    /// 状态角标入场起始上移距离。
     public static let slideIn: CGFloat = 8
-    /// An artwork image replacing a placeholder: the same 0.15 s alpha the bubble fades with.
+    /// 封面图像替换占位图的交叉淡入动画。
     public static let crossfade = Animation.easeInOut(duration: 0.15)
-    /// Fluid Apple Music springs for macOS Liquid Glass chrome controls and route hand-offs.
+    /// 桌面壳层液态玻璃控件按压、悬停与路由切换弹簧。
     public static let springPress = QipaoGlassMotion.pressSpring
     public static let springHover = QipaoGlassMotion.hoverSpring
     public static let routeTransition = QipaoGlassMotion.morphSpring

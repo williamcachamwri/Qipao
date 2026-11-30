@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Colour tokens transcribed from the Telegram-iOS reference as *values*; every entry cites the
-/// `file:line` in `Docs/design-tokens.md` and none of its code is copied here. Qipao is a dark app — the
-/// day values are kept because the login screens were measured on the day theme.
+/// 日间与夜间主题色板令牌，供列表、导航栏、搜索框与未读角标复用。
 public struct TelegramPalette: Sendable {
     public let accent: Color
     public let chatListBackground: Color
@@ -23,56 +21,41 @@ public struct TelegramPalette: Sendable {
     public let tabBarIcon: Color
     public let searchInputFill: Color
     public let searchPlaceholder: Color
-    /// `DefaultDayPresentationTheme.swift:452`.
+    /// 搜索框清除按钮墨色。
     public let searchClearButton: Color
-    /// `rootNav.opaqueBackground`, `#f7f7f7` mixed with white at 0.14 → `#f8f8f8` (`:420`).
+    /// 导航栏不透明底色。
     public let navOpaqueBackground: Color
-    /// `messages.mediaActiveControlColor` / `mediaInactiveControlColor` — the audio row's played and idle
-    /// states: day `:632`/`:633`, dark `:559`.
+    /// 音频列表行的播放态与空闲态控制色。
     public let mediaActiveControl: Color
     public let mediaInactiveControl: Color
-    /// The glyph inside those controls, `messages.mediaControlInnerBackgroundColor`: white on a blue
-    /// bubble by day (`:634`), `#262628` on a white one by dark (`:559`).
+    /// 音频控制圆钮内部的符号前景色。
     public let mediaControlGlyph: Color
-    /// `rootNav.blurredBackground` — the bar is a blur, not a fill, so content reads through it (day
-    /// `:419`, dark `:345`). `rootTabBar.backgroundColor` is the same colour in both themes (day `:434`,
-    /// dark `:359`).
+    /// 顶栏与标签栏的毛玻璃叠底色。
     public let barBlurredBackground: Color
-    /// `rootTabBar.selectedIconColor` — by day selection is blue, by dark it is weight and the glass
-    /// capsule alone (day `:437`, dark `:363`).
+    /// 标签栏选中态图标颜色。
     public let tabBarSelectedIcon: Color
-    /// `rootTabBar.textColor` (day `:438`, dark `:364`).
+    /// 标签栏文字颜色。
     public let tabBarText: Color
-    /// `list.modalPlainBackgroundColor` — a pushed screen is a lighter black than the list it
-    /// came from (day `:476`, dark `:416`).
+    /// 推入式二级页面的背景底色。
     public let listModalBackground: Color
-    /// `list.itemPrimaryTextColor` / `itemSecondaryTextColor` (day `:477`/`:478`, dark `:417`/`:418`).
+    /// 列表主标题与副标题文字色。
     public let listPrimaryText: Color
     public let listSecondaryText: Color
-    /// `list.itemDestructiveColor` (day `:482`, dark `:422`).
+    /// 列表破坏性操作警示色。
     public let listDestructive: Color
-    /// `rootNav.segmentedBackgroundColor` / `segmentedForegroundColor` / `segmentedDividerColor`
-    /// (day `:425`, `:426`, `:428`; dark `:351`, `:352`, `:353`).
+    /// 分段选择器的轨道底色、选中滑块色与分割线色。
     public let segmentedFill: Color
     public let segmentedSelected: Color
     public let segmentedDivider: Color
-    /// `chatList.unreadBadgeActiveBackgroundColor` / `…TextColor` (day `:559`/`:560`,
-    /// dark `:499`/`:500`). A dark unread bubble is a white pill with black digits.
+    /// 活跃状态胶囊徽标的底色与文字色。
     public let unreadBadgeFill: Color
     public let unreadBadgeText: Color
-    /// `chatList.unreadBadgeInactiveBackgroundColor` / `…TextColor` (day `:561`/`:562`,
-    /// dark `:501`/`:502`) — the *muted* bubble, which Qipao borrows for a track whose file is not on
-    /// the phone: the photo's grey pill measures `#666666` at 3x with black digits inside.
+    /// 静默状态胶囊徽标的底色与文字色。
     public let unreadBadgeInactiveFill: Color
     public let unreadBadgeInactiveText: Color
-    /// What a Liquid Glass capsule reads as on this screen: the photo's bar and tab capsules measure
-    /// `#3e3e40` inside with a `#686869` rim (`box`/`vedges` at y 172…302 px) — what `glassEffect(.regular)`
-    /// composites to over the app's black. Without Liquid Glass the shell paints this, under a thin
-    /// material.
+    /// 无原生液态玻璃环境时的胶囊回退底色。
     public let glassFallback: Color
-    /// Qipao's own blue, for what the app lights up: a matched run, the playing row, the selected chip,
-    /// the glass capsule's tint. It is Telegram's colour-customised dark accent
-    /// (`DefaultDarkPresentationTheme.swift:7`), so the hue already sits in the theme file.
+    /// 搜索命中高亮与选中芯片的强调蓝色。
     public let highlight: Color
 
     public init(
@@ -159,7 +142,7 @@ public struct TelegramPalette: Sendable {
         self.highlight = highlight
     }
 
-    /// `DefaultDayPresentationTheme.swift` in the reference checkout.
+    /// 浅色日间主题色板。
     public static let day = TelegramPalette(
         accent: Color(rgb: 0x0088ff),
         chatListBackground: Color(rgb: 0xffffff),
@@ -203,10 +186,7 @@ public struct TelegramPalette: Sendable {
         highlight: Color(rgb: 0x0088ff)
     )
 
-    /// `DefaultDarkPresentationTheme.swift` — the mode Qipao ships in. The accent here is white, not blue:
-    /// Telegram's *plain* dark theme makes its accent white (`:344`, `:420`) and `#3e88f7` exists only in
-    /// the colour-customised variant (`:7`). Qipao keeps both — white where Telegram puts white, blue
-    /// where the app lights something up.
+    /// 深色夜间主题色板（纯白主强调色搭配高亮蓝）。
     public static let dark = TelegramPalette(
         accent: Color(rgb: 0xffffff),
         chatListBackground: Color(rgb: 0x000000),
@@ -251,8 +231,7 @@ public struct TelegramPalette: Sendable {
     )
 }
 
-/// Splits a `0xRRGGBB` literal into sRGB components, outside the initialiser so the bit arithmetic is
-/// testable without a UI framework.
+/// 将十六进制颜色字面量拆解为独立可测试的 sRGB 归一化通道分量。
 public struct SRGBComponents: Sendable {
     public let red: Double
     public let green: Double
@@ -268,8 +247,7 @@ public struct SRGBComponents: Sendable {
 }
 
 extension Color {
-    /// Telegram's `UIColor(rgb:)` takes a `UInt32` literal in sRGB, so the same number has to resolve in
-    /// sRGB here: the default `Color(red:…)` is not guaranteed sRGB and shifts every hue slightly.
+    /// 在标准 sRGB 色彩空间下用十六进制整数构造颜色，避免默认色域偏移。
     public init(rgb: UInt32, alpha: Double = 1.0) {
         let c = SRGBComponents(rgb: rgb, alpha: alpha)
         self.init(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)

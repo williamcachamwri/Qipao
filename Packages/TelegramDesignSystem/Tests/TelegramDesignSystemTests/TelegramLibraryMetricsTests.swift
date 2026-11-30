@@ -4,10 +4,9 @@ import Testing
 
 @Suite("TelegramLibraryMetrics")
 struct TelegramLibraryMetricsTests {
-    @Test("the scale is the app's own, which is the source's default")
+    @Test("列表缩放比例在基准字号 17 下保持原值")
     func scale() {
-        // The list was first drawn at the reference phone's `extraSmall` (base 14); the user
-        // directed it larger, so the app sits at the source's own 17 and every ratio is kept.
+        // 列表基准字号固定为 17，所有等比缩放系数保持整数映射。
         #expect(TelegramLibraryMetrics.base == 17)
         #expect(TelegramLibraryMetrics.scaled(16) == 16)
         #expect(TelegramLibraryMetrics.scaled(15) == 15)
@@ -18,70 +17,67 @@ struct TelegramLibraryMetricsTests {
         #expect(TelegramLibraryMetrics.scaled(8) == 8)
     }
 
-    @Test("the art tile is the chat list's own icon slot, centred in the cell")
+    @Test("封面方块在列表行内垂直居中且文本列起点正确")
     func artTile() {
         #expect(TelegramLibraryMetrics.artSide == 60)
-        // `floor((itemHeight − diameter) / 2)`, the way the avatar sits (`ChatListItem.swift:4208`).
+        // 封面在 72 行高内垂直居中，顶部偏移为 6。
         #expect(TelegramLibraryMetrics.artTop == 6)
-        // `avatarLeftInset = 24 + diameter` (`:2574`) plus the 2 pt the content rect carries
-        // (`:4054`): the text column begins at 86.
+        // 左边距、封面宽度与图文间距之和等于文本列起始坐标 86。
         #expect(TelegramLibraryMetrics.textColumnLeft == 86)
         #expect(TelegramLibraryMetrics.leading + TelegramLibraryMetrics.artSide
-            + TelegramLibraryMetrics.artToText == 86, "the text column still begins where the inset says")
+            + TelegramLibraryMetrics.artToText == 86)
         #expect(TelegramLibraryMetrics.artToText == 10)
     }
 
-    @Test("the row keeps the chat list's own anchors")
+    @Test("列表行各纵向锚点与搜索框圆角尺寸准确")
     func anchors() {
-        // `4L − 8` at the line box of 20.
+        // 行框为 20 时总行高为 72。
         #expect(TelegramLibraryMetrics.rowHeight == 72)
         #expect(TelegramLibraryMetrics.titleTop == 8)
         #expect(TelegramLibraryMetrics.dateTop == 10)
         #expect(TelegramLibraryMetrics.titleToPreview == -2)
         #expect(TelegramLibraryMetrics.stateSide == 20)
         #expect(TelegramLibraryMetrics.stateGlyph == 12)
-        // The pill is pinned to the bottom of the content rect.
+        // 状态胶囊贴合内容区底部锚定。
         #expect(abs(TelegramLibraryMetrics.stateTop - 35.0) < 0.01)
         #expect(TelegramLibraryMetrics.searchFieldHeight == 36)
         #expect(TelegramLibraryMetrics.searchCornerRadius == 10.5)
     }
 
-    @Test("album art is darkened by a quarter of the player's own scrim")
+    @Test("专辑封面暗角不透明度为四分之一标准遮罩")
     func scrim() {
-        // 0.3 is what `playerAlbumArt` draws under its controls.
+        // 无悬浮按钮叠层时仅保留轻量暗角。
         #expect(TelegramLibraryMetrics.artScrim == 0.3 / 4.0)
     }
 }
 
 @Suite("TelegramShellMetrics")
 struct TelegramShellMetricsTests {
-    @Test("the player's transport buttons are the kit's own 64 pt boxes")
+    @Test("传输控制按钮尺寸固定为 64 点")
     func transport() {
-        // Everything else the shell used to measure — a floating bar, a header, the clearance a
-        // list kept above the tab bar — is the system's now, so only the transport box is Qipao's
-        // number to hold.
+        // 壳层传输控制圆框保持 64 点标准尺寸。
         #expect(TelegramShellMetrics.transportButton == 64)
     }
 }
 
 @Suite("TelegramTrackGradient")
 struct TelegramTrackGradientTests {
-    @Test("there are seven gradients, as Telegram lists them")
+    @Test("无封面曲目提供七组纵向渐变配色")
     func count() {
         #expect(TelegramTrackGradient.pairs.count == 7)
     }
 
-    @Test("the pick is Telegram's: the id's magnitude modulo seven")
+    @Test("色组索引按数值绝对值对七取模且最小负数安全")
     func pick() {
         #expect(TelegramTrackGradient.index(for: 0) == 0)
         #expect(TelegramTrackGradient.index(for: 6) == 6)
         #expect(TelegramTrackGradient.index(for: 7) == 0)
         #expect(TelegramTrackGradient.index(for: 15) == 1)
-        #expect(TelegramTrackGradient.index(for: -3) == 3, "a negative chat-side id still picks")
-        #expect(TelegramTrackGradient.index(for: .min) == 0, "abs(.min) must not trap")
+        #expect(TelegramTrackGradient.index(for: -3) == 3)
+        #expect(TelegramTrackGradient.index(for: .min) == 0)
     }
 
-    @Test("a track always lands on the same colour")
+    @Test("同一曲目种子始终映射到相同的渐变色组")
     func stable() {
         for seed in [-900_000, 1, 42, 777_777] {
             let value = Int64(seed)

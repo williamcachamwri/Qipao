@@ -2,9 +2,9 @@ import SwiftUI
 import Testing
 @testable import TelegramDesignSystem
 
-@Suite("Liquid Glass Primitives & Coda Tokens")
+@Suite("液态玻璃原语与尺寸令牌测试")
 struct LiquidGlassComponentsTests {
-    @Test("Coda action row and track row artwork proportions match specification")
+    @Test("操作栏与曲目行封面尺寸令牌符合设计规范")
     func codaProportions() {
         #expect(QipaoGlassTokens.codaPlayMinWidth == 142)
         #expect(QipaoGlassTokens.codaPlayHeight == 40)
@@ -16,7 +16,7 @@ struct LiquidGlassComponentsTests {
         #expect(QipaoGlassTokens.sidebarPlaylistArtworkRadius == 6.5)
     }
 
-    @Test("Interactive scale elevates on hover, compresses on press, and locks at 1.0 under Reduce Motion")
+    @Test("交互缩放支持悬停抬升、按压缩小并在减弱动态效果时锁定原尺寸")
     func interactiveScalePhysics() {
         #expect(
             QipaoGlassMotion.interactiveScale(isHovered: false, isPressed: false, reduceMotion: false) == 1.0
@@ -25,12 +25,12 @@ struct LiquidGlassComponentsTests {
             QipaoGlassMotion.interactiveScale(isHovered: true, isPressed: false, reduceMotion: false)
                 == QipaoGlassTokens.buttonHoverScale
         )
-        // Active press takes priority over pointer hover.
+        // 按压状态优先于指针悬停。
         #expect(
             QipaoGlassMotion.interactiveScale(isHovered: true, isPressed: true, reduceMotion: false)
                 == QipaoGlassTokens.buttonPressedScale
         )
-        // Reduce Motion disables spatial bounce completely.
+        // 开启减弱动态效果时完全禁用空间缩放弹性。
         #expect(
             QipaoGlassMotion.interactiveScale(isHovered: true, isPressed: false, reduceMotion: true) == 1.0
         )
@@ -41,7 +41,7 @@ struct LiquidGlassComponentsTests {
         #expect(QipaoGlassMotion.resolve(QipaoGlassMotion.pressSpring, reduceMotion: false) != nil)
     }
 
-    @Test("4-bar equalizer waveform stays within normalized bounds and rests cleanly when paused or reduced")
+    @Test("四柱均衡器波形保持在归一化区间内并在暂停或减弱动态效果时静止")
     func equalizerWaveformLevels() {
         for bar in 0..<4 {
             let pausedA = QipaoPlayingWaveformView.barLevel(barIndex: bar, time: 1.0, isPlaying: false, reduceMotion: false)
@@ -53,7 +53,7 @@ struct LiquidGlassComponentsTests {
             #expect(reducedA == pausedA)
         }
 
-        // While actively playing without Reduce Motion, bars oscillate smoothly within [0.22, 1.0].
+        // 正常播放且未减弱动态效果时音柱在合理区间内平滑律动。
         var distinctSamples = Set<Int>()
         for step in 0..<12 {
             let t = Double(step) * 0.11
@@ -67,7 +67,7 @@ struct LiquidGlassComponentsTests {
     }
 
     @MainActor
-    @Test("Liquid Glass shapes, prominences, and button style configurations initialize cleanly")
+    @Test("液态玻璃形状、层级与按钮样式配置正常初始化")
     func shapeAndButtonStyles() {
         #expect(QipaoGlassShape.capsule != QipaoGlassShape.circle)
         #expect(QipaoGlassShape.roundedRect(cornerRadius: 8) == QipaoGlassShape.roundedRect(cornerRadius: 8))

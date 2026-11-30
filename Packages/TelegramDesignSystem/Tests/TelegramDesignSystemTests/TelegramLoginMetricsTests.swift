@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import TelegramDesignSystem
 
-/// The code row is the one part of the sequence that is made of fixed squares, so it is the part
-/// that can be wider than the phone holding it. These are the numbers it has to respect.
+/// 校验登录验证码方格行在不同位数与容器宽度下的自适应防溢出规则。
 @Suite("Login metrics")
 struct TelegramLoginMetricsTests {
     private let spacing = TelegramLoginMetrics.codeBoxSpacing
@@ -12,9 +11,9 @@ struct TelegramLoginMetricsTests {
         CGFloat(digits) * width + CGFloat(digits - 1) * spacing
     }
 
-    @Test("the reference's full boxes are used whenever the band really fits them")
+    @Test("可用宽度充足时优先采用标准尺寸验证码方格")
     func fullSizeWhenItFits() {
-        // A 390 pt phone has 342 pt of band, and six 43 pt boxes with 15 between them are 333.
+        // 六个 43 点方格含间距共宽 333 点，可完整放入 342 点内容带。
         #expect(TelegramLoginMetrics.fitCodeBoxWidth(digits: 5, available: 342)
             == TelegramLoginMetrics.codeBoxWidth)
         #expect(TelegramLoginMetrics.fitCodeBoxWidth(digits: 6, available: 342)
@@ -22,19 +21,18 @@ struct TelegramLoginMetricsTests {
         #expect(row(6, TelegramLoginMetrics.codeBoxWidth) <= 342)
     }
 
-    @Test("a row that does not fit drops to the compact boxes, and below them if need be")
+    @Test("宽度不足时依次降级为紧凑方格或按可用宽度均分")
     func compactWhenItDoesNot() {
-        // Seven 43 pt boxes are 391 pt, seven 37 pt ones are 349: between those two widths the
-        // compact row is the answer.
+        // 七位验证码在 360 点宽度下刚好命中紧凑方格档位。
         #expect(TelegramLoginMetrics.fitCodeBoxWidth(digits: 7, available: 360)
             == TelegramLoginMetrics.codeBoxCompactWidth)
-        // Past it, the boxes share the band instead of drawing over both edges of the phone.
+        // 更窄宽度下自动等分缩小避免横向裁切。
         let narrowed = TelegramLoginMetrics.fitCodeBoxWidth(digits: 7, available: 342)
         #expect(narrowed < TelegramLoginMetrics.codeBoxCompactWidth)
         #expect(row(7, narrowed) <= 342)
     }
 
-    @Test("whatever the digit count and the band, the row is never wider than the band")
+    @Test("任意验证码位数与常见屏幕宽度组合下总宽均不溢出")
     func neverOverflows() {
         for available in [296.0, 342.0, 375.0, 430.0] {
             for digits in 4...10 {
@@ -46,7 +44,7 @@ struct TelegramLoginMetricsTests {
         }
     }
 
-    @Test("an empty band is still a row of boxes, not a zero or a negative width")
+    @Test("零宽或零位极端输入仍返回合法正数方格宽度")
     func degenerate() {
         #expect(TelegramLoginMetrics.fitCodeBoxWidth(digits: 6, available: 0) == 12)
         #expect(TelegramLoginMetrics.fitCodeBoxWidth(digits: 0, available: 342)

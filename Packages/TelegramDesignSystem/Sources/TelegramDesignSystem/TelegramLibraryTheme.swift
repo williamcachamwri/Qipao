@@ -1,128 +1,100 @@
 import SwiftUI
 
-/// A rule one *physical* pixel wide, how two screens draw it: `separatorHeight =
-/// 1.0 / UIScreen.main.scale` (`ChatListItem.swift:928`), the login screens via `ItemListSeparatorNode`.
-/// A 1 pt rule reads visibly heavier at @3x.
+/// 根据屏幕倍率计算一物理像素宽度的极细分割线高度。
 public enum TelegramGeometry {
     public static func hairline(displayScale: CGFloat) -> CGFloat { 1.0 / max(1.0, displayScale) }
 }
 
-/// Chat-list row geometry at Telegram's default `itemListBaseFontSize` of 17 — the size the source
-/// files are written at, so every number below is the reference's own scaling expression at 17: a
-/// 68 pt pitch, a 60 pt icon, a 16 pt title. The photo's `extraSmall` set (base 14: 56 pitch, 49
-/// icon, 13 title) was superseded by the user's direction to go larger.
+/// 曲库列表行、封面槽位、状态胶囊与搜索栏的几何尺寸令牌。
 public enum TelegramLibraryMetrics {
-    /// `ItemListItem.itemListBaseFontSize` for the default case (`ItemListItem.swift:176-179`);
-    /// the app's own scale since 2026-11-04, by the user's direction.
+    /// 列表排版基准字号。
     public static let base: CGFloat = 17
 
-    /// Telegram's own scaling expression (`ChatListItem.swift:2289-2294`), so each token cites a ratio.
+    /// 按基准字号比例向下取整计算派生尺寸。
     public static func scaled(_ ratio: CGFloat) -> CGFloat { floor(base * ratio / 17.0) }
 
-    /// The title's line box, `scaled(20)` — 20 here, so `4L − 8` gives 72; 16 at the old base 14.
+    /// 标题行框高度。
     public static let lineHeight: CGFloat = scaled(20)
-    /// `titleHeight + 3L − 1 − 3 + 8 × 2 + 1 − 21` (`ChatListItem.swift:4042-4051`), which with
-    /// `titleHeight = L` is `4L − 8` — and `4 × 16 − 8 = 56` is the pitch the photo measures.
+    /// 曲库列表标准行高。
     public static let rowHeight: CGFloat = 4.0 * lineHeight - 8.0
 
-    /// `min(60, floor(base × 60/17))` (`ChatListItem.swift:2559`) — the avatar column, which Qipao
-    /// spends on a cover. The 54 nearby is the inline-navigation scale (`:4212`), not the row's own.
+    /// 列表行封面边长上限。
     public static let artSide: CGFloat = min(60, scaled(60))
-    /// `floor((itemHeight − diameter) / 2)` — how the avatar is centred in the cell (`:4208`).
+    /// 封面在列表行内垂直居中的顶部偏移。
     public static let artTop: CGFloat = floor((rowHeight - artSide) / 2)
-    /// Telegram's own darkening, 0.3, is the scrim `playerAlbumArt` draws under its controls
-    /// (`ChatMessageInteractiveFileNode.swift:1815`); nothing sits on this tile, so a quarter of it.
+    /// 封面暗角薄纱不透明度。
     public static let artScrim: Double = 0.3 / 4.0
-    /// Qipao's own, a third of the tile: the ratio 18 held in the 54 pt column it replaced.
+    /// 封面占位图标尺寸。
     public static let artGlyph: CGFloat = floor(artSide / 3.0)
 
-    /// `avatarLeftEdgeInset` (`:2560`) — the icon column's left edge.
+    /// 封面列左侧外边距。
     public static let leading: CGFloat = 16
-    /// `avatarLeftInset = 24.0 + avatarDiameter` (`:2574`) plus the 2 pt `rawContentRect.origin.x`
-    /// (`:4054`) — where the text column starts. At 17 that is 86 − 60 = 26 of gap; the photo's is 10.
+    /// 文本列起始横坐标与图文间距。
     public static let textColumnLeft: CGFloat = 24 + artSide + 2
     public static let artToText: CGFloat = textColumnLeft - leading - artSide
-    /// `params.rightInset` is zero in the chat list, so `rawContentRect`'s right edge — where the
-    /// timestamp and badge end (`:4556`, `:4625`) and where the rule stops (`:5378`) — is `width − 16`.
+    /// 右侧时间戳与分割线外边距。
     public static let trailing: CGFloat = 16
-    /// `params.width − leftInset − rightInset − 18.0` (`:3673`) — the least the preview may be
-    /// squeezed to before the timestamp is measured against it (`:3849`).
+    /// 副标题与右侧时间戳之间的最小安全间距。
     public static let minGapToTimestamp: CGFloat = 18
 
-    /// `rawContentRect.origin.y = floor(base × 8/17)` with `layoutOffset` at zero (`:4054`).
+    /// 内容矩形顶部偏移。
     public static let contentTop: CGFloat = scaled(8)
-    /// The title is the top of the content rect — 6 pt from the row's top, not centred in it.
+    /// 标题距离行顶部的偏移。
     public static let titleTop: CGFloat = contentTop
-    /// The preview sits two points inside the title's line box (`:4766`).
+    /// 标题与下方预览行之间的紧凑负间距。
     public static let titleToPreview: CGFloat = -2
-    /// `dateFrame.origin.y = contentRect.origin.y + 2.0` (`:4556`).
+    /// 右侧日期与时长标签的顶部偏移。
     public static let dateTop: CGFloat = contentTop + 2
 
-    /// The unread bubble's slot, which carries the download state. `badgeDiameter = floor(base ×
-    /// 20.0/17.0)` (`ChatListItem.swift:2578`, `imageWidth` at `:3677`); a countless bubble is a plain
-    /// square of that side (`ChatListBadgeNode.swift:89`, `:94`). The photo's pill is 48 px = 16 pt tall.
+    /// 下载状态角标槽位边长。
     public static let stateSide: CGFloat = scaled(20)
-    /// `contentRect.maxY − badgeHeight + rightAccessoryVerticalOffset` (`:4614-4625`), the content rect
-    /// `itemHeight − 12 − 9` tall (`:4054`), the offset `floorToPixels(−4 × min(1, base/17))` (`:4613`)
-    /// = 21.7 pt below the row's top, where the photo's pill starts (1415 px − 1349 px ÷ 3). Pinned to
-    /// the content rect's *bottom*, not to the timestamp above it.
+    /// 下载状态角标贴合内容区底部的纵向坐标。
     public static let stateTop: CGFloat = contentTop + (rowHeight - 21.0) - stateSide - 4.0 * base / 17.0
-    /// `badgeFont = semibold(floor(base × 12/17))` (`:2294`) — the size of what sits in the pill,
-    /// whose digits measure 19–20 px of ink.
+    /// 状态胶囊内部图标字号。
     public static let stateGlyph: CGFloat = scaled(12)
 
-    /// Qipao's own — the chat list has no heart to quote from. Two points under the timestamp, which
-    /// shares that line with `regular(14)` (`:2292`); a taller mark reads as the column's subject.
+    /// 收藏心形标记字号。
     public static let favoriteMark: CGFloat = 12
 
     public static let navigationBarHeight: CGFloat = 44
-    /// `SearchBarStyle.height` for `.modern` (`SearchBarNode.swift:859-870`). These five are
-    /// unscaled literals in the source — the search bar keeps its size whatever the text scale is.
+    /// 顶部搜索输入框固定高度。
     public static let searchFieldHeight: CGFloat = 36
-    /// `cornerDiameter / 2.0` (`:848-856`, applied at `:1045`).
+    /// 搜索输入框圆角半径。
     public static let searchCornerRadius: CGFloat = 21.0 / 2.0
-    /// `SearchBarStyle.padding` (`:872-883`).
+    /// 搜索栏水平外边距。
     public static let searchPadding: CGFloat = 10
-    /// The field's bottom sits ten points above the bar's rule, which is what
-    /// `verticalOffset = boundingSize.height − 82.0` works out to (`:1179`, `:1187`).
+    /// 搜索框底部距分割线的间距。
     public static let searchBelow: CGFloat = 10
-    /// Loupe five points inside the pill, text twenty-four (`:1203-1205`, `:1195`, `:1200`).
+    /// 搜索放大镜缩进、图标边长与输入文本左缩进。
     public static let loupeInset: CGFloat = 5
     public static let loupeSide: CGFloat = 14
     public static let fieldTextInset: CGFloat = 24
-    /// The clear button's column (`:1195`).
+    /// 搜索框清除按钮列宽度。
     public static let clearWidth: CGFloat = 27
-    /// The clear button is scaled to 0.2 when hidden and 1.0 when shown, not faded (`:1647`).
+    /// 清除按钮隐藏态的缩放比例。
     public static let clearHiddenScale: CGFloat = 0.2
 }
 
-/// The list's fonts, from the same calls that set them — `floor(base × n/17)` (`:2289-2294`) at the
-/// app's base of 17.
+/// 曲库列表标题、预览、等宽时长、导航栏与搜索框的字体令牌。
 public enum TelegramLibraryTypography {
-    /// `Font.semibold(floor(base × 16/17))` — the peer name (`ChatListItem.swift:2289`), 13 pt.
+    /// 列表行主标题半粗体。
     public static let title = Font.system(size: TelegramLibraryMetrics.scaled(16), weight: .semibold)
-    /// `Font.regular(floor(base × 15/17))` — the preview (`:2290`), 12 pt.
+    /// 列表行副标题常规体。
     public static let preview = Font.system(size: TelegramLibraryMetrics.scaled(15), weight: .regular)
-    /// `Font.regular(floor(base × 14/17))` — the timestamp (`:2292`), 11 pt.
+    /// 时间戳常规体。
     public static let date = Font.system(size: TelegramLibraryMetrics.scaled(14), weight: .regular)
-    /// Tabular digits, as on Telegram's bar title (`ChatTitleView.swift:26`,
-    /// `traits: [.monospacedNumbers]`) and a file's size (`ChatMessageInteractiveFileNode.swift:579`).
+    /// 等宽数字时长字体。
     public static let duration = date.monospacedDigit()
-    /// `Font.with(size: 17, weight: .semibold, traits: [.monospacedNumbers])` — the bar title
-    /// (`ChatTitleView.swift:26`), `regular(13)` under it (`:27`). Qipao's bars follow the photo's large
-    /// centred title instead: see `TelegramBarMetrics`.
+    /// 导航栏主副标题字体。
     public static let barTitle = Font.system(size: 17, weight: .semibold)
     public static let barSubtitle = Font.system(size: 13, weight: .regular)
-    /// `Font.regular(17.0)` for `.modern` (`SearchBarNode.swift:839-846`) — a literal, unscaled.
+    /// 搜索输入框固定字号字体。
     public static let searchField = Font.system(size: 17, weight: .regular)
 }
 
-/// A track with no cover tag still gets colour, the way Telegram colours avatars: seven pairs picked
-/// by id (`abs(id) % gradientColors.count`), drawn vertically, lighter stop on top.
-/// `AvatarNode.swift:322-330` palette, `PeerAvatar.swift:403-424` pick, `:426` the `locations
-/// [1.0, 0.0]` that puts the second colour above the first.
+/// 无封面曲目按稳定数值标识确定性选取的七组纵向渐变配色。
 public enum TelegramTrackGradient {
-    /// `AvatarNode.gradientColors`, in Telegram's order: red, orange, purple, green, cyan, blue, violet.
+    /// 七组自底向顶的柔和双色渐变对。
     public static let pairs: [(bottom: Color, top: Color)] = [
         (Color(rgb: 0xff516a), Color(rgb: 0xff885e)),
         (Color(rgb: 0xffa85c), Color(rgb: 0xffcd6a)),
@@ -133,28 +105,37 @@ public enum TelegramTrackGradient {
         (Color(rgb: 0xd669ed), Color(rgb: 0xe0a2f3))
     ]
 
-    /// Telegram picks by numeric id (`PeerAvatar.swift:403-409`); a track's stable number is the
-    /// message it came from.
+    private static let cachedGradients: [LinearGradient] = pairs.map { pair in
+        LinearGradient(colors: [pair.bottom, pair.top], startPoint: .bottom, endPoint: .top)
+    }
+
+    /// 根据种子的绝对值对七取模计算稳定色组索引。
     public static func index(for seed: Int64) -> Int {
-        // `abs(Int64.min)` traps, so the one value that cannot be made positive is folded down.
+        // 避免最小有符号整数取绝对值溢出。
         let magnitude = seed == .min ? Int64.max : abs(seed)
         return Int(magnitude % Int64(pairs.count))
     }
 
-    /// `locations = [1.0, 0.0]` puts the second colour at the top (`PeerAvatar.swift:426`).
+    /// 返回对应种子的预缓存纵向线性渐变。
     public static func linear(_ seed: Int64) -> LinearGradient {
-        let pair = pairs[index(for: seed)]
-        return LinearGradient(colors: [pair.bottom, pair.top], startPoint: .bottom, endPoint: .top)
+        cachedGradients[index(for: seed)]
     }
 }
 
-/// A thing with no picture, drawn the way Apple Music draws one: a flat tile in the system's
-/// secondary fill and a note in tertiary label at about two-fifths of the side. It replaced Telegram's
-/// avatar gradient, which said nothing about a song.
+/// 封面缺失时的中性渐变占位方块与居中符号视图。
 public struct MissingArtwork: View {
     public let side: CGFloat
-    /// The symbol that names what is missing — a playlist and a song are not the same empty.
+    /// 区分单曲或歌单类型的占位系统符号名。
     public let glyph: String
+
+    private static let tileGradient = LinearGradient(
+        colors: [
+            Color.missingArtworkFill.opacity(1.15),
+            Color.missingArtworkFill.opacity(0.75)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     public init(side: CGFloat, glyph: String = "music.note") {
         self.side = side
@@ -163,14 +144,7 @@ public struct MissingArtwork: View {
 
     public var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color.missingArtworkFill.opacity(1.15),
-                    Color.missingArtworkFill.opacity(0.75)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Self.tileGradient
             Image(systemName: glyph)
                 .font(.system(size: side * 0.40, weight: .medium))
                 .foregroundStyle(Color.missingArtworkGlyph)
@@ -182,8 +156,7 @@ public struct MissingArtwork: View {
 import UIKit
 #endif
 
-/// The placeholder's two colours, named once. They are iOS-only and the package still builds for the
-/// host to run its tests, so the fallback is the same grey in percentages.
+/// 跨平台封面占位底色与前景符号色。
 private extension Color {
     static var missingArtworkFill: Color {
         #if canImport(UIKit)
