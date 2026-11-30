@@ -3,13 +3,11 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Multi-scope Qipao Search Pane (`综合` / `单曲` / `歌单` / `专辑` / `歌手` / `话题` + live `Sug` autocomplete)
-/// upgraded with a Coda-style Liquid Glass capsule search bar, Liquid Glass scope filter chips, and tactile glass cards.
+/// 多维度综合搜索面板（支持综合、单曲、歌单、专辑、歌手、话题与实时联想）。
 struct DesktopSearchPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Namespace private var searchScopeNamespace
@@ -18,7 +16,6 @@ struct DesktopSearchPane: View {
     @State private var scope: QipaoSearchType = .all
     @State private var suggestions: [QipaoSugItem] = []
     @State private var recentQueries: [String] = Self.loadHistory()
-    @State private var hoveredHistoryItem: String?
 
     private static let historyDefaultsKey = "qipao.search.history"
     private static let maxHistoryItems = 12
@@ -34,8 +31,18 @@ struct DesktopSearchPane: View {
     @State private var isLoadingMore = false
     @State private var activeSearchSessionID = UUID().uuidString
 
+    @State private var cachedPool: [any Playable] = []
+    @State private var cachedBrowsePlaylists: [QipaoPlaylist] = []
+    @State private var cachedBrowseAlbums: [QipaoAlbum] = []
+    @State private var cachedBrowseArtists: [QipaoArtist] = []
+    @State private var cachedBrowseHashtags: [QipaoHashtagSearchResult] = []
+
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var discoveryFingerprint: String {
+        "\(catalog.feedTracks.count)|\(catalog.likedTracks.count)|\(catalog.cloudRecentTracks.count)|\(catalog.discoverPlaylists.count)|\(catalog.cloudPlaylists.count)|\(catalog.mixedCollections.count)|\(catalog.recommendedHashtags.count)|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)|\(library.favorites.count)|\(library.recentlyPlayed.count)"
     }
 
     var body: some View {
@@ -44,6 +51,7 @@ struct DesktopSearchPane: View {
             .navigationTitle(Text(tr("搜索")))
             .onAppear {
                 recentQueries = Self.loadHistory()
+                rebuildDiscoveryCaches()
                 DispatchQueue.main.async {
                     isSearchFieldFocused = true
                 }
@@ -51,6 +59,16 @@ struct DesktopSearchPane: View {
                     Task {
                         await catalog.ensureRecommendedHashtagsLoaded()
                     }
+                }
+            }
+            .onChange(of: discoveryFingerprint) { _, _ in
+                if trimmedQuery.isEmpty {
+                    rebuildDiscoveryCaches()
+                }
+            }
+            .onChange(of: trimmedQuery) { _, nextTrimmed in
+                if nextTrimmed.isEmpty {
+                    rebuildDiscoveryCaches()
                 }
             }
             .task(id: trimmedQuery) {
@@ -100,7 +118,7 @@ struct DesktopSearchPane: View {
         #endif
     }
 
-    // MARK: - Coda Liquid Glass Search Capsule & Quick Recognition / AI Actions
+    // MARK: - 顶部胶囊搜索框与识曲/AI快捷入口
 
     private var headerAndSearchBar: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -276,132 +294,79 @@ struct DesktopSearchPane: View {
     }
 
     private var recentSearchHistorySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                Text(tr("搜索历史"))
-                    .font(.system(size: 15.5, weight: .semibold))
-
-                Spacer()
-
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
-                        clearHistory()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(tr("清空"))
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
+        SearchHistoryChipSection(
+            recentQueries: recentQueries,
+            reduceMotion: reduceMotion,
+            onSelectTerm: { term in
+                query = term
+                recordHistory(term)
+                activeSearchSessionID = UUID().uuidString
+                Task { await performImmediateSearch() }
+            },
+            onRemoveTerm: { term in
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
+                    removeHistory(term)
                 }
-                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 10, verticalPadding: 4))
-            }
-
-            SurfaceGlassContainer(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(recentQueries, id: \.self) { term in
-                            HStack(spacing: 5) {
-                                Button {
-                                    query = term
-                                    recordHistory(term)
-                                    activeSearchSessionID = UUID().uuidString
-                                    Task { await performImmediateSearch() }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "clock.arrow.circlepath")
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .foregroundStyle(.secondary)
-                                        Text(term)
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 11, verticalPadding: 5))
-
-                                if hoveredHistoryItem == term {
-                                    Button {
-                                        withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
-                                            removeHistory(term)
-                                        }
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 8.5, weight: .bold))
-                                    }
-                                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
-                                    .help(tr("移除此条记录"))
-                                }
-                            }
-                            .onHover { hovering in
-                                hoveredHistoryItem = hovering ? term : (hoveredHistoryItem == term ? nil : hoveredHistoryItem)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 34)
-                    .padding(.vertical, 3)
+            },
+            onClearAll: {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                    clearHistory()
                 }
-                .padding(.horizontal, -34)
             }
-        }
+        )
     }
 
-    // MARK: - Empty-Query Discovery per Tab
+    // MARK: - 空搜索词状态下的分栏探索内容
 
-    private var browsePlaylists: [QipaoPlaylist] {
-        var seen = Set<String>()
-        var out: [QipaoPlaylist] = []
-        let combined = catalog.discoverPlaylists + catalog.cloudPlaylists + catalog.mixedCollections.compactMap(\.playlist)
-        for pl in combined {
-            if !pl.id.isEmpty, seen.insert(pl.id).inserted {
-                out.append(pl)
+    private func rebuildDiscoveryCaches() {
+        cachedPool = DesktopPanes.all(model)
+
+        var seenPlaylists = Set<String>()
+        var outPlaylists: [QipaoPlaylist] = []
+        let combinedPlaylists = catalog.discoverPlaylists + catalog.cloudPlaylists + catalog.mixedCollections.compactMap(\.playlist)
+        for pl in combinedPlaylists {
+            if !pl.id.isEmpty, seenPlaylists.insert(pl.id).inserted {
+                outPlaylists.append(pl)
             }
         }
-        return out
-    }
+        cachedBrowsePlaylists = outPlaylists
 
-    private var browseAlbums: [QipaoAlbum] {
-        var seen = Set<String>()
-        var out: [QipaoAlbum] = []
+        var seenAlbums = Set<String>()
+        var outAlbums: [QipaoAlbum] = []
         for alb in catalog.mixedCollections.compactMap(\.album) {
-            if !alb.id.isEmpty, seen.insert(alb.id).inserted {
-                out.append(alb)
+            if !alb.id.isEmpty, seenAlbums.insert(alb.id).inserted {
+                outAlbums.append(alb)
             }
         }
         let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
         for trk in allQTracks {
-            if let alb = trk.album, !alb.id.isEmpty, !alb.name.isEmpty, seen.insert(alb.id).inserted {
+            if let alb = trk.album, !alb.id.isEmpty, !alb.name.isEmpty, seenAlbums.insert(alb.id).inserted {
                 var enriched = alb
                 if (enriched.artists ?? []).isEmpty {
                     enriched.artists = trk.artists
                 }
-                out.append(enriched)
+                outAlbums.append(enriched)
             }
         }
-        return out
-    }
+        cachedBrowseAlbums = outAlbums
 
-    private var browseArtists: [QipaoArtist] {
-        var seen = Set<String>()
-        var out: [QipaoArtist] = []
-        let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
+        var seenArtists = Set<String>()
+        var outArtists: [QipaoArtist] = []
         for trk in allQTracks {
             for art in trk.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
-                if seen.insert(art.id).inserted {
-                    out.append(art)
+                if seenArtists.insert(art.id).inserted {
+                    outArtists.append(art)
                 }
             }
         }
-        return out
-    }
+        cachedBrowseArtists = outArtists
 
-    private var browseHashtags: [QipaoHashtagSearchResult] {
-        var seen = Set<String>()
-        var out: [QipaoHashtagSearchResult] = []
+        var seenTags = Set<String>()
+        var outTags: [QipaoHashtagSearchResult] = []
         for info in catalog.recommendedHashtags where !info.text.isEmpty {
             let clean = QipaoSearchService.cleanHashtagToken(info.text)
-            guard !clean.isEmpty, seen.insert(clean.lowercased()).inserted else { continue }
-            out.append(
+            guard !clean.isEmpty, seenTags.insert(clean.lowercased()).inserted else { continue }
+            outTags.append(
                 QipaoHashtagSearchResult(
                     hashtagID: info.id,
                     cleanTitle: clean,
@@ -416,8 +381,8 @@ struct DesktopSearchPane: View {
         for v in videoPool {
             for rawTag in v.extractedHashtags {
                 let clean = QipaoSearchService.cleanHashtagToken(rawTag)
-                guard !clean.isEmpty, seen.insert(clean.lowercased()).inserted else { continue }
-                out.append(
+                guard !clean.isEmpty, seenTags.insert(clean.lowercased()).inserted else { continue }
+                outTags.append(
                     QipaoHashtagSearchResult(
                         hashtagID: nil,
                         cleanTitle: clean,
@@ -427,11 +392,11 @@ struct DesktopSearchPane: View {
                         isOfficialTopic: false
                     )
                 )
-                if out.count >= 30 { break }
+                if outTags.count >= 30 { break }
             }
-            if out.count >= 30 { break }
+            if outTags.count >= 30 { break }
         }
-        return out
+        cachedBrowseHashtags = outTags
     }
 
     private func seeAllHeaderButton(title: String, action: @escaping () -> Void) -> some View {
@@ -464,7 +429,7 @@ struct DesktopSearchPane: View {
     }
 
     @ViewBuilder private var discoveryByScopeContent: some View {
-        let pool = DesktopPanes.all(model)
+        let pool = cachedPool
         switch scope {
         case .all:
             VStack(alignment: .leading, spacing: 28) {
@@ -472,8 +437,8 @@ struct DesktopSearchPane: View {
                     recentSearchHistorySection
                 }
 
-                if !browseHashtags.isEmpty {
-                    trendingHashtagsStrip(Array(browseHashtags.prefix(12)))
+                if !cachedBrowseHashtags.isEmpty {
+                    trendingHashtagsStrip(Array(cachedBrowseHashtags.prefix(12)))
                 }
 
                 if !pool.isEmpty {
@@ -498,25 +463,25 @@ struct DesktopSearchPane: View {
                     }
                 }
 
-                if !browsePlaylists.isEmpty {
+                if !cachedBrowsePlaylists.isEmpty {
                     DesktopShelf(
                         title: tr("热门歌单"),
-                        showsSeeAll: browsePlaylists.count > 6,
+                        showsSeeAll: cachedBrowsePlaylists.count > 6,
                         seeAll: { scope = .playlist }
                     ) {
-                        ForEach(browsePlaylists.prefix(6)) { pl in
+                        ForEach(cachedBrowsePlaylists.prefix(6)) { pl in
                             playlistCard(pl)
                         }
                     }
                 }
 
-                if !browseArtists.isEmpty {
+                if !cachedBrowseArtists.isEmpty {
                     DesktopShelf(
                         title: tr("热门音乐人"),
-                        showsSeeAll: browseArtists.count > 6,
+                        showsSeeAll: cachedBrowseArtists.count > 6,
                         seeAll: { scope = .artist }
                     ) {
-                        ForEach(browseArtists.prefix(6)) { art in
+                        ForEach(cachedBrowseArtists.prefix(6)) { art in
                             artistCard(art)
                         }
                     }
@@ -540,43 +505,43 @@ struct DesktopSearchPane: View {
             }
 
         case .playlist:
-            if browsePlaylists.isEmpty {
+            if cachedBrowsePlaylists.isEmpty {
                 ContentUnavailableView(tr("暂无推荐歌单"), systemImage: "music.note.list")
                     .padding(.top, 50)
             } else {
                 DesktopShelf(title: tr("推荐歌单")) {
-                    ForEach(browsePlaylists) { pl in
+                    ForEach(cachedBrowsePlaylists) { pl in
                         playlistCard(pl)
                     }
                 }
             }
 
         case .album:
-            if browseAlbums.isEmpty {
+            if cachedBrowseAlbums.isEmpty {
                 ContentUnavailableView(tr("暂无推荐专辑"), systemImage: "square.stack")
                     .padding(.top, 50)
             } else {
                 DesktopShelf(title: tr("热门专辑")) {
-                    ForEach(browseAlbums.prefix(24)) { alb in
+                    ForEach(cachedBrowseAlbums.prefix(24)) { alb in
                         albumCard(alb)
                     }
                 }
             }
 
         case .artist:
-            if browseArtists.isEmpty {
+            if cachedBrowseArtists.isEmpty {
                 ContentUnavailableView(tr("暂无推荐音乐人"), systemImage: "music.mic")
                     .padding(.top, 50)
             } else {
                 DesktopShelf(title: tr("热门音乐人")) {
-                    ForEach(browseArtists.prefix(24)) { art in
+                    ForEach(cachedBrowseArtists.prefix(24)) { art in
                         artistCard(art)
                     }
                 }
             }
 
         case .hashtag:
-            if browseHashtags.isEmpty {
+            if cachedBrowseHashtags.isEmpty {
                 ContentUnavailableView(tr("暂无相关话题内容"), systemImage: "number")
                     .padding(.top, 50)
             } else {
@@ -589,7 +554,7 @@ struct DesktopSearchPane: View {
                         alignment: .leading,
                         spacing: 14
                     ) {
-                        ForEach(browseHashtags) { item in
+                        ForEach(cachedBrowseHashtags) { item in
                             hashtagResultCard(item)
                         }
                     }
@@ -598,7 +563,7 @@ struct DesktopSearchPane: View {
         }
     }
 
-    // MARK: - Live Search Results
+    // MARK: - 实时搜索结果列表
 
     private var isCurrentScopeEmpty: Bool {
         switch scope {
@@ -838,7 +803,7 @@ struct DesktopSearchPane: View {
                 if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                    let first = detail.tracks.first {
                     library.upsertQipaoTracks(detail.tracks)
-                    player.play(first, in: detail.tracks)
+                    model.player.play(first, in: detail.tracks)
                 }
             }
         }
@@ -977,7 +942,7 @@ struct DesktopSearchPane: View {
             .padding(.top, 50)
     }
 
-    // MARK: - Search Execution & History
+    // MARK: - 搜索执行与历史记录持久化
 
     private func runFastSuggestionLookup() async {
         let currentQuery = trimmedQuery
@@ -1194,6 +1159,80 @@ struct DesktopSearchPane: View {
         case .artist:
             let existing = Set(artists.map(\.id))
             artists.append(contentsOf: resp.artists.filter { !existing.contains($0.id) })
+        }
+    }
+}
+
+// MARK: - 独立搜索历史胶囊区（隔离悬停刷新）
+
+private struct SearchHistoryChipSection: View {
+    let recentQueries: [String]
+    let reduceMotion: Bool
+    let onSelectTerm: (String) -> Void
+    let onRemoveTerm: (String) -> Void
+    let onClearAll: () -> Void
+
+    @State private var hoveredHistoryItem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                Text(tr("搜索历史"))
+                    .font(.system(size: 15.5, weight: .semibold))
+
+                Spacer()
+
+                Button(action: onClearAll) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(tr("清空"))
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                }
+                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 10, verticalPadding: 4))
+            }
+
+            SurfaceGlassContainer(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(recentQueries, id: \.self) { term in
+                            HStack(spacing: 5) {
+                                Button {
+                                    onSelectTerm(term)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "clock.arrow.circlepath")
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                        Text(term)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 11, verticalPadding: 5))
+
+                                if hoveredHistoryItem == term {
+                                    Button {
+                                        onRemoveTerm(term)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                    }
+                                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
+                                    .help(tr("移除此条记录"))
+                                }
+                            }
+                            .onHover { hovering in
+                                hoveredHistoryItem = hovering ? term : (hoveredHistoryItem == term ? nil : hoveredHistoryItem)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 3)
+                }
+                .padding(.horizontal, -34)
+            }
         }
     }
 }

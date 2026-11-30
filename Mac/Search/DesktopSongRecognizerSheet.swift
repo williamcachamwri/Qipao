@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import os
 import QipaoCore
 import ScreenCaptureKit
 import ShazamKit
@@ -7,7 +8,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - Persisted Recognition History Entry
+// MARK: - 识曲历史记录条目
 
 struct RecognizedSongRecord: Codable, Identifiable, Equatable, Sendable {
     var id: String { "\(title.lowercased())|\(artist.lowercased())" }
@@ -18,7 +19,39 @@ struct RecognizedSongRecord: Codable, Identifiable, Equatable, Sendable {
     let recognizedAt: Date
 }
 
-// MARK: - Native ShazamKit + ScreenCaptureKit / Microphone Recognizer Controller
+// MARK: - 独立声纹电平观测器与采样节流器
+
+@MainActor
+@Observable
+final class SonicPulseMeter {
+    var level: Double = 0
+
+    func update(_ next: Double) {
+        if abs(level - next) >= 0.008 {
+            level = next
+        }
+    }
+}
+
+private final class AudioMeterThrottleGate: @unchecked Sendable {
+    private var lock = os_unfair_lock_s()
+    private var lastTime: TimeInterval = 0
+    private var lastLevel: Double = -1
+
+    func shouldPublish(rms: Double, minInterval: TimeInterval = 1.0 / 24.0) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        guard now - lastTime >= minInterval, abs(rms - lastLevel) >= 0.012 else {
+            return false
+        }
+        lastTime = now
+        lastLevel = rms
+        return true
+    }
+}
+
+// MARK: - 系统内录与麦克风听歌识曲控制器
 
 @MainActor
 @Observable
@@ -54,7 +87,7 @@ final class DesktopSongRecognizerController: NSObject {
 
     var source: CaptureSource = .systemAudio
     var phase: Phase = .idle
-    var liveLevel: Double = 0
+    let meter = SonicPulseMeter()
     var history: [RecognizedSongRecord] = []
 
     private static let historyDefaultsKey = "qipao.shazam.history"
@@ -79,7 +112,7 @@ final class DesktopSongRecognizerController: NSObject {
         stopListening(resetPhase: false)
         self.catalogRef = catalog
         phase = .listening
-        liveLevel = 0.08
+        meter.update(0.08)
 
         let session = SHSession()
         let delegateProxy = ShazamSessionDelegateProxy { [weak self] item in
@@ -130,7 +163,7 @@ final class DesktopSongRecognizerController: NSObject {
 
         shazamSession = nil
         shazamDelegate = nil
-        liveLevel = 0
+        meter.update(0)
         if resetPhase {
             phase = .idle
         }
@@ -141,7 +174,7 @@ final class DesktopSongRecognizerController: NSObject {
         UserDefaults.standard.removeObject(forKey: Self.historyDefaultsKey)
     }
 
-    // MARK: - Capture Pipelines
+    // MARK: - 音频采集与特征匹配管线
 
     private func startSystemAudioCapture(into session: SHSession) async {
         do {
@@ -161,9 +194,11 @@ final class DesktopSongRecognizerController: NSObject {
             config.height = 2
             config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
 
+            let gate = AudioMeterThrottleGate()
             let adapter = SystemAudioStreamAdapter(shazamSession: session) { [weak self] rms in
+                guard gate.shouldPublish(rms: rms) else { return }
                 Task { @MainActor [weak self] in
-                    self?.liveLevel = rms
+                    self?.meter.update(rms)
                 }
             }
             let stream = SCStream(filter: filter, configuration: config, delegate: nil)
@@ -196,11 +231,13 @@ final class DesktopSongRecognizerController: NSObject {
         }
 
         nonisolated(unsafe) let shazamRef = session
+        let gate = AudioMeterThrottleGate()
         input.installTap(onBus: 0, bufferSize: 2_048, format: format) { [weak self] buffer, audioTime in
             shazamRef.matchStreamingBuffer(buffer, at: audioTime)
             let rms = Self.computeBufferRMS(buffer)
+            guard gate.shouldPublish(rms: rms) else { return }
             Task { @MainActor [weak self] in
-                self?.liveLevel = rms
+                self?.meter.update(rms)
             }
         }
 
@@ -332,14 +369,13 @@ private final class SystemAudioStreamAdapter: NSObject, SCStreamOutput, @uncheck
     }
 }
 
-// MARK: - Native Song Recognizer Sheet (`听歌识曲`) with Sonic Pulse Rings & Liquid Glass
+// MARK: - 听歌识曲声波脉冲弹窗视图
 
 struct DesktopSongRecognizerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     @State private var controller = DesktopSongRecognizerController()
 
@@ -360,7 +396,7 @@ struct DesktopSongRecognizerSheet: View {
             .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-                // Header
+                // 顶部标题与音源切换栏
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(tr("听歌识曲"))
@@ -407,7 +443,7 @@ struct DesktopSongRecognizerSheet: View {
 
                 Divider().opacity(0.5)
 
-                // Center Recognition Stage
+                // 中央识曲状态舞台
                 stageContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.08), value: controller.phase)
@@ -432,12 +468,11 @@ struct DesktopSongRecognizerSheet: View {
         switch controller.phase {
         case .idle, .listening:
             let isListening = controller.phase == .listening
-            let pulse = CGFloat(controller.liveLevel)
 
             VStack(spacing: 22) {
                 ZStack {
                     if isListening {
-                        SonicPulseRingsView(level: pulse, reduceMotion: reduceMotion)
+                        SonicPulseRingsView(meter: controller.meter, reduceMotion: reduceMotion)
                     }
 
                     Button {
@@ -523,14 +558,9 @@ struct DesktopSongRecognizerSheet: View {
                         SurfaceGlassContainer(spacing: 10) {
                             HStack(spacing: 10) {
                                 if let track = record.matchedTrack {
-                                    Button {
-                                        library.upsertQipaoTracks([track])
-                                        player.play(track, in: [track])
+                                    RecognizerPlayMatchedButton(track: track) {
                                         dismiss()
-                                    } label: {
-                                        Label(tr("立即播放"), systemImage: "play.fill")
                                     }
-                                    .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 118, height: 34))
 
                                     let liked = library.isFavorite(track.id)
                                     Button {
@@ -629,50 +659,9 @@ struct DesktopSongRecognizerSheet: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(controller.history.prefix(8)) { item in
-                            Button {
-                                if let track = item.matchedTrack {
-                                    library.upsertQipaoTracks([track])
-                                    player.play(track, in: [track])
-                                    dismiss()
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    if let track = item.matchedTrack {
-                                        DesktopArtworkView(track: track, side: 34, cornerRadius: 6)
-                                            .frame(width: 34, height: 34)
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(Color.primary.opacity(0.08))
-                                            .frame(width: 34, height: 34)
-                                            .overlay {
-                                                Image(systemName: "music.note")
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 1.5) {
-                                        Text(item.title)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text(item.artist)
-                                            .font(.system(size: 10.5))
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6.5)
-                                .frame(width: 182, alignment: .leading)
-                                .surfaceLiquidGlass(
-                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous),
-                                    interactive: true,
-                                    shadowRadius: 4,
-                                    shadowY: 2
-                                )
+                            RecognizerHistoryCardButton(item: item) {
+                                dismiss()
                             }
-                            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 11, showsHoverSurface: false))
                         }
                     }
                     .padding(.vertical, 2)
@@ -684,14 +673,95 @@ struct DesktopSongRecognizerSheet: View {
     }
 }
 
-// MARK: - Multi-Ring Sonic Pulse Visualizer
+// MARK: - 独立播放触发叶子按钮（避免识曲主视图订阅播放器时钟）
 
-private struct SonicPulseRingsView: View {
-    let level: CGFloat
-    let reduceMotion: Bool
+private struct RecognizerPlayMatchedButton: View {
+    let track: QipaoTrack
+    let onPlayed: () -> Void
+
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+        Button {
+            library.upsertQipaoTracks([track])
+            player.play(track, in: [track])
+            onPlayed()
+        } label: {
+            Label(tr("立即播放"), systemImage: "play.fill")
+        }
+        .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 118, height: 34))
+    }
+}
+
+private struct RecognizerHistoryCardButton: View {
+    let item: RecognizedSongRecord
+    let onPlayed: () -> Void
+
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+
+    var body: some View {
+        Button {
+            if let track = item.matchedTrack {
+                library.upsertQipaoTracks([track])
+                player.play(track, in: [track])
+                onPlayed()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if let track = item.matchedTrack {
+                    DesktopArtworkView(track: track, side: 34, cornerRadius: 6)
+                        .frame(width: 34, height: 34)
+                } else {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(width: 34, height: 34)
+                        .overlay {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                }
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(item.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(item.artist)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .frame(width: 182, alignment: .leading)
+            .surfaceLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous),
+                interactive: true,
+                shadowRadius: 4,
+                shadowY: 2
+            )
+        }
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 11, showsHoverSurface: false))
+    }
+}
+
+// MARK: - 独立声纹脉冲圆环叶子视图
+
+private struct SonicPulseRingsView: View {
+    let meter: SonicPulseMeter
+    let reduceMotion: Bool
+
+    @Environment(\.appearsActive) private var appearsActive
+
+    var body: some View {
+        let level = CGFloat(meter.level)
+        let isPaused = reduceMotion || !appearsActive
+
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
             let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
             ZStack {
                 ForEach(0..<3, id: \.self) { ring in

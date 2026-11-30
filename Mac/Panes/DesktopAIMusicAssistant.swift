@@ -1,18 +1,18 @@
 import AppKit
+import Combine
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Qipao AI Music Assistant (`汽水 AI 找歌助手` — `/luna/assistant/ai_chat` + Semantic Mood/Scene Curated Mix)
-/// upgraded with Liquid Glass prompt chips, Coda primary capsule generate button, and acoustic generation shimmer.
+/// 气泡音 AI 场景语义找歌助手弹窗视图。
 struct DesktopAIMusicAssistantSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     @State private var promptText = ""
     @State private var isGenerating = false
@@ -32,10 +32,26 @@ struct DesktopAIMusicAssistantSheet: View {
         "适合长途自驾的公路摇滚与欧美独立流行"
     ]
 
+    private static let semanticKeywordMappings: [(keywords: [String], expansions: [String])] = [
+        (["mưa", "rain", "rainy", "雨", "雨夜"], ["雨夜 治愈", "下雨天 慢歌"]),
+        (["buồn", "sad", "emo", "khóc", "heartbreak", "伤感", "失恋", "难过"], ["深夜 伤感", "治愈 抒情"]),
+        (["code", "coding", "học", "study", "focus", "work", "写代码", "学习", "专注", "看书"], ["Lo-Fi 纯音乐", "专注 轻音乐", "Chillhop"]),
+        (["chạy", "gym", "workout", "run", "fitness", "bpm", "健身", "跑步", "夜跑", "运动"], ["健身 高燃 节奏", "跑步 电音 Phonk"]),
+        (["ngủ", "sleep", "insomnia", "thư giãn", "助眠", "睡眠", "睡前"], ["睡前 助眠 轻柔", "环境纯音乐 钢琴"]),
+        (["chill", "cafe", "coffee", "sáng", "morning", "咖啡", "清晨", "慵懒", "周末"], ["慵懒 咖啡馆 爵士", "Indie Pop R&B"]),
+        (["lái xe", "drive", "driving", "road", "自驾", "开车", "兜风", "公路"], ["兜风 公路 摇滚", "Synthwave City Pop"]),
+        (["粤语", "cantopop", "hong kong", "港乐", "港风"], ["粤语经典 港乐", "粤语慢歌"]),
+        (["rap", "hiphop", "hip-hop", "trap", "说唱"], ["中文说唱 Melodic Rap", "Hip-Hop R&B"]),
+        (["rock", "indie", "band", "摇滚", "独立", "乐队"], ["独立摇滚 乐队", "Post-Punk Shoegaze"]),
+        (["usuk", "english", "pop", "欧美"], ["欧美流行 热单", "Indie Pop R&B"]),
+        (["vpop", "việt", "nhạc trẻ", "nhạc việt"], ["Nhạc Việt Chill", "V-Pop Indie"]),
+        (["千禧", "怀旧", "老歌", "2000", "90", "80", "retro"], ["千禧华语金曲", "经典怀旧老歌"])
+    ]
+
     var body: some View {
         let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 0) {
-            // Header
+            // 顶部标题与关闭按钮
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
@@ -67,7 +83,7 @@ struct DesktopAIMusicAssistantSheet: View {
             .padding(.top, 20)
             .padding(.bottom, 16)
 
-            // Liquid Glass Prompt Input Capsule + Coda Primary Generate Button
+            // 胶囊提示词输入栏与主生成按钮
             HStack(spacing: 10) {
                 Image(systemName: "waveform.and.magnifyingglass")
                     .font(.system(size: 14, weight: .semibold))
@@ -125,7 +141,7 @@ struct DesktopAIMusicAssistantSheet: View {
             }
             .padding(.horizontal, 24)
 
-            // Liquid Glass Preset Prompt Chips
+            // 预设灵感词胶囊列表
             SurfaceGlassContainer(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -157,7 +173,7 @@ struct DesktopAIMusicAssistantSheet: View {
 
             Divider().opacity(0.5)
 
-            // Results / Shimmer Area
+            // 歌单编排结果与加载声波区
             if isGenerating {
                 generationShimmerStage
             } else if curatedTracks.isEmpty {
@@ -211,7 +227,7 @@ struct DesktopAIMusicAssistantSheet: View {
 
                                 Button {
                                     if let first = curatedTracks.first {
-                                        player.play(first, in: curatedTracks)
+                                        model.player.play(first, in: curatedTracks)
                                     }
                                 } label: {
                                     Label(tr("播放全部"), systemImage: "play.fill")
@@ -228,7 +244,14 @@ struct DesktopAIMusicAssistantSheet: View {
                     ScrollView {
                         LazyVStack(spacing: 3) {
                             ForEach(Array(curatedTracks.enumerated()), id: \.element.id) { idx, track in
-                                assistantTrackRow(index: idx + 1, track: track)
+                                AssistantCuratedTrackRow(
+                                    index: idx + 1,
+                                    track: track,
+                                    player: model.player,
+                                    reduceMotion: reduceMotion
+                                ) {
+                                    model.player.play(track, in: curatedTracks)
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -246,13 +269,14 @@ struct DesktopAIMusicAssistantSheet: View {
     }
 
     private var generationShimmerStage: some View {
-        VStack(spacing: 18) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-                let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
+        let shouldAnimate = appearsActive && !reduceMotion
+        return VStack(spacing: 18) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldAnimate)) { context in
+                let t = shouldAnimate ? context.date.timeIntervalSinceReferenceDate : 0.5
                 HStack(alignment: .center, spacing: 4) {
                     ForEach(0..<12, id: \.self) { idx in
                         let phase = t * 4.4 + Double(idx) * 0.45
-                        let heightFrac = reduceMotion ? 0.5 : CGFloat(0.25 + 0.75 * abs(sin(phase)))
+                        let heightFrac = shouldAnimate ? CGFloat(0.25 + 0.75 * abs(sin(phase))) : 0.5
                         Capsule()
                             .fill(
                                 LinearGradient(
@@ -272,59 +296,6 @@ struct DesktopAIMusicAssistantSheet: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func assistantTrackRow(index: Int, track: QipaoTrack) -> some View {
-        let isCurrent = player.current?.uniqueId == track.id
-        return Button {
-            player.play(track, in: curatedTracks)
-        } label: {
-            HStack(spacing: 12) {
-                Text(String(format: "%02d", index))
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(isCurrent ? MusicTint.accent : Color.secondary.opacity(0.65))
-                    .frame(width: 22, alignment: .trailing)
-
-                DesktopArtworkView(track: track, side: 40, cornerRadius: 7)
-                    .frame(width: 40, height: 40)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(track.name)
-                            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
-                            .foregroundStyle(isCurrent ? MusicTint.accent : .primary)
-                            .lineLimit(1)
-
-                        if track.isVIPTrack {
-                            QipaoTrackVIPBadge()
-                        }
-                    }
-
-                    Text(track.artistDisplayName)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if isCurrent && player.isPlaying {
-                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion)
-                } else if let secs = track.durationSeconds, secs > 0 {
-                    Text(String(format: "%d:%02d", secs / 60, secs % 60))
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6.5)
-            .background(
-                isCurrent ? MusicTint.accent.opacity(0.09) : Color.clear,
-                in: .rect(cornerRadius: 9, style: .continuous)
-            )
-            .contentShape(.rect)
-        }
-        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 9))
     }
 
     private func submitPrompt(_ raw: String) {
@@ -372,7 +343,7 @@ struct DesktopAIMusicAssistantSheet: View {
         }
     }
 
-    // MARK: - `/luna/assistant/ai_chat` + Multilingual Semantic Curation Pipeline
+    // MARK: - 多语言场景语义检索与歌单编排管线
 
     private func curateTracks(for prompt: String) async -> (tracks: [QipaoTrack], headline: String) {
         struct AIChatProbeResponse: Decodable {
@@ -457,23 +428,7 @@ struct DesktopAIMusicAssistantSheet: View {
         let lower = raw.lowercased()
         var queries: [String] = [raw]
 
-        let mappings: [(keywords: [String], expansions: [String])] = [
-            (["mưa", "rain", "rainy", "雨", "雨夜"], ["雨夜 治愈", "下雨天 慢歌"]),
-            (["buồn", "sad", "emo", "khóc", "heartbreak", "伤感", "失恋", "难过"], ["深夜 伤感", "治愈 抒情"]),
-            (["code", "coding", "học", "study", "focus", "work", "写代码", "学习", "专注", "看书"], ["Lo-Fi 纯音乐", "专注 轻音乐", "Chillhop"]),
-            (["chạy", "gym", "workout", "run", "fitness", "bpm", "健身", "跑步", "夜跑", "运动"], ["健身 高燃 节奏", "跑步 电音 Phonk"]),
-            (["ngủ", "sleep", "insomnia", "thư giãn", "助眠", "睡眠", "睡前"], ["睡前 助眠 轻柔", "环境纯音乐 钢琴"]),
-            (["chill", "cafe", "coffee", "sáng", "morning", "咖啡", "清晨", "慵懒", "周末"], ["慵懒 咖啡馆 爵士", "Indie Pop R&B"]),
-            (["lái xe", "drive", "driving", "road", "自驾", "开车", "兜风", "公路"], ["兜风 公路 摇滚", "Synthwave City Pop"]),
-            (["粤语", "cantopop", "hong kong", "港乐", "港风"], ["粤语经典 港乐", "粤语慢歌"]),
-            (["rap", "hiphop", "hip-hop", "trap", "说唱"], ["中文说唱 Melodic Rap", "Hip-Hop R&B"]),
-            (["rock", "indie", "band", "摇滚", "独立", "乐队"], ["独立摇滚 乐队", "Post-Punk Shoegaze"]),
-            (["usuk", "english", "pop", "欧美"], ["欧美流行 热单", "Indie Pop R&B"]),
-            (["vpop", "việt", "nhạc trẻ", "nhạc việt"], ["Nhạc Việt Chill", "V-Pop Indie"]),
-            (["千禧", "怀旧", "老歌", "2000", "90", "80", "retro"], ["千禧华语金曲", "经典怀旧老歌"])
-        ]
-
-        for entry in mappings {
+        for entry in semanticKeywordMappings {
             if entry.keywords.contains(where: { lower.contains($0) }) {
                 queries.append(contentsOf: entry.expansions)
             }
@@ -514,5 +469,83 @@ struct DesktopAIMusicAssistantSheet: View {
             return modes.first(where: { matchesAny($0, ["专注", "学习", "focus", "study"]) })
         }
         return nil
+    }
+}
+
+// MARK: - 独立推荐结果曲目行叶子视图
+
+private struct AssistantCuratedTrackRow: View {
+    let index: Int
+    let track: QipaoTrack
+    let player: Player
+    let reduceMotion: Bool
+    let onPlay: () -> Void
+
+    @State private var isCurrent = false
+    @State private var isPlaying = false
+
+    var body: some View {
+        Button(action: onPlay) {
+            HStack(spacing: 12) {
+                Text(String(format: "%02d", index))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isCurrent ? MusicTint.accent : Color.secondary.opacity(0.65))
+                    .frame(width: 22, alignment: .trailing)
+
+                DesktopArtworkView(track: track, side: 40, cornerRadius: 7)
+                    .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(track.name)
+                            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
+                            .foregroundStyle(isCurrent ? MusicTint.accent : .primary)
+                            .lineLimit(1)
+
+                        if track.isVIPTrack {
+                            QipaoTrackVIPBadge()
+                        }
+                    }
+
+                    Text(track.artistDisplayName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if isCurrent && isPlaying {
+                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion)
+                } else if let secs = track.durationSeconds, secs > 0 {
+                    Text(String(format: "%d:%02d", secs / 60, secs % 60))
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                isCurrent ? MusicTint.accent.opacity(0.09) : Color.clear,
+                in: .rect(cornerRadius: 9, style: .continuous)
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 9))
+        .onAppear {
+            isCurrent = (player.current?.uniqueId == track.id)
+            isPlaying = player.isPlaying
+        }
+        .onReceive(player.$current) { nextCurrent in
+            let match = (nextCurrent?.uniqueId == track.id)
+            if isCurrent != match {
+                isCurrent = match
+            }
+        }
+        .onReceive(player.$isPlaying.removeDuplicates()) { nextPlaying in
+            if isPlaying != nextPlaying {
+                isPlaying = nextPlaying
+            }
+        }
     }
 }

@@ -1,10 +1,11 @@
 import AppKit
+import Combine
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - #2 Official Qishui Cloud AI Song Creation Studio (`汽水 AI 创作工坊`)
+// MARK: - 云端 AI 歌曲创作工坊弹窗
 
 struct DesktopAICreationStudioSheet: View {
     private enum ComposeMode: String, CaseIterable, Identifiable {
@@ -26,7 +27,6 @@ struct DesktopAICreationStudioSheet: View {
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     @State private var mode: ComposeMode = .inspiration
     @State private var songTitle = ""
@@ -322,7 +322,7 @@ struct DesktopAICreationStudioSheet: View {
                     }
                 }
 
-                // Coda Primary Capsule Generate Button
+                // 主胶囊开始创作按钮
                 Button {
                     Task { await triggerSongGeneration() }
                 } label: {
@@ -346,7 +346,8 @@ struct DesktopAICreationStudioSheet: View {
     }
 
     private var creationsLibraryColumn: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let readyPlayables = playableCreations
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 Text(tr("我的 AI 作品"))
                     .font(.system(size: 14.5, weight: .bold))
@@ -357,11 +358,11 @@ struct DesktopAICreationStudioSheet: View {
 
                 Spacer()
 
-                if !playableCreations.isEmpty {
+                if !readyPlayables.isEmpty {
                     Button {
-                        if let first = playableCreations.first {
-                            library.upsertQipaoTracks(playableCreations)
-                            player.play(first, in: playableCreations)
+                        if let first = readyPlayables.first {
+                            library.upsertQipaoTracks(readyPlayables)
+                            model.player.play(first, in: readyPlayables)
                         }
                     } label: {
                         Label(tr("全部播放"), systemImage: "play.fill")
@@ -390,7 +391,29 @@ struct DesktopAICreationStudioSheet: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(catalog.aiCreations) { item in
-                            aiCreationRow(item)
+                            AICreationLibraryRow(
+                                item: item,
+                                authorName: authorName,
+                                player: model.player,
+                                reduceMotion: reduceMotion,
+                                onPlay: { playCreation(item) },
+                                onInspectLyric: { inspectingLyricItem = item },
+                                onRename: {
+                                    renameInput = item.resolvedTitle
+                                    renameTarget = item
+                                },
+                                onRetry: { Task { await retryCreation(item) } },
+                                onPublish: {
+                                    Task {
+                                        await catalog.publishAICreation(creationID: item.creationID, authorName: authorName)
+                                    }
+                                },
+                                onDelete: {
+                                    Task {
+                                        await catalog.deleteAICreation(creationID: item.creationID)
+                                    }
+                                }
+                            )
                         }
                     }
                     .padding(12)
@@ -399,187 +422,12 @@ struct DesktopAICreationStudioSheet: View {
         }
     }
 
-    private func subtitleForCreation(_ item: QipaoAICreationItem) -> String {
-        if item.isGenerating {
-            if let rolling = item.rollingTexts.first, !rolling.isEmpty {
-                return tr(rolling)
-            }
-            if let desc = item.statusDesc, !desc.isEmpty {
-                return tr(desc)
-            }
-        }
-        if let prompt = item.resolvedPrompt, !prompt.isEmpty {
-            return tr(prompt)
-        }
-        if let desc = item.statusDesc, !desc.isEmpty {
-            return tr(desc)
-        }
-        return tr("汽水 AI 原创音乐")
-    }
-
-    private func aiCreationRow(_ item: QipaoAICreationItem) -> some View {
-        let track = item.asPlayableTrack(fallbackAuthor: authorName)
-        let isCurrent = player.current?.uniqueId == track.uniqueId
-        let durSecs = (item.resolvedDurationMs ?? 0) / 1000
-
-        return HStack(spacing: 12) {
-            ZStack {
-                DesktopArtworkView(url: item.resolvedCoverURL, side: 46, cornerRadius: 8)
-                    .frame(width: 46, height: 46)
-
-                if item.isGenerating {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(.black.opacity(0.52))
-                        .frame(width: 46, height: 46)
-                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion, barColor: .white)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(item.resolvedTitle)
-                        .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
-                        .foregroundStyle(isCurrent ? MusicTint.accent : .primary)
-                        .lineLimit(1)
-
-                    statusBadge(for: item)
-                }
-
-                Text(subtitleForCreation(item))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            if durSecs > 0 {
-                Text(String(format: "%d:%02d", durSecs / 60, durSecs % 60))
-                    .font(.system(size: 11.5).monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            SurfaceGlassContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    if item.isPlayableReady {
-                        Button {
-                            playCreation(item)
-                        } label: {
-                            Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
-                        }
-                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 30, prominent: isCurrent && player.isPlaying))
-                        .help(tr("播放此 AI 作品"))
-                    }
-
-                    Menu {
-                        if item.isPlayableReady {
-                            Button(tr("立即播放"), systemImage: "play.fill") {
-                                playCreation(item)
-                            }
-                        }
-                        Button(tr("查看歌词与创作配方…"), systemImage: "doc.text") {
-                            inspectingLyricItem = item
-                        }
-                        if !item.isGenerating {
-                            Button(tr("重命名作品…"), systemImage: "pencil") {
-                                renameInput = item.resolvedTitle
-                                renameTarget = item
-                            }
-                        }
-                        if item.status == 3 {
-                            Button(tr("重试生成"), systemImage: "arrow.clockwise") {
-                                Task {
-                                    await retryCreation(item)
-                                }
-                            }
-                        }
-                        if item.status == 2 {
-                            Button(tr("发布到汽水个人主页"), systemImage: "paperplane") {
-                                Task {
-                                    await catalog.publishAICreation(creationID: item.creationID, authorName: authorName)
-                                }
-                            }
-                        }
-                        if !item.isGenerating {
-                            Divider()
-                            Button(tr("删除作品"), systemImage: "trash", role: .destructive) {
-                                Task {
-                                    await catalog.deleteAICreation(creationID: item.creationID)
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .frame(width: 28, height: 28)
-                            .contentShape(.rect)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 28, height: 28)
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .background(
-            isCurrent ? MusicTint.accent.opacity(0.10) : Color.primary.opacity(0.03),
-            in: .rect(cornerRadius: 11, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(
-                    isCurrent ? MusicTint.accent.opacity(0.28) : Color.primary.opacity(0.06),
-                    lineWidth: 0.6
-                )
-        }
-        .contentShape(.rect)
-        .onTapGesture(count: 2) {
-            if item.isPlayableReady {
-                playCreation(item)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func statusBadge(for item: QipaoAICreationItem) -> some View {
-        let label: String? = {
-            if item.isGenerating {
-                return tr("编曲生成中")
-            }
-            switch item.status {
-            case 3:
-                return tr("生成失败")
-            case 4:
-                return tr("审核发布中")
-            case 5:
-                return tr("已发布")
-            default:
-                return nil
-            }
-        }()
-
-        if let label {
-            Text(label)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 5.5)
-                .padding(.vertical, 1.5)
-                .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 4, style: .continuous))
-        }
-    }
-
     private func playCreation(_ item: QipaoAICreationItem) {
         catalog.aiCreationService.registerStreams(for: catalog.aiCreations, authorName: authorName)
         let target = item.asPlayableTrack(fallbackAuthor: authorName)
         let queueList = playableCreations.isEmpty ? [target] : playableCreations
         library.upsertQipaoTracks(queueList)
-        player.play(target, in: queueList)
+        model.player.play(target, in: queueList)
     }
 
     private func runLyricEnrich() async {
@@ -658,18 +506,209 @@ struct DesktopAICreationStudioSheet: View {
     }
 }
 
+private struct AICreationLibraryRow: View {
+    let item: QipaoAICreationItem
+    let authorName: String
+    let player: Player
+    let reduceMotion: Bool
+    let onPlay: () -> Void
+    let onInspectLyric: () -> Void
+    let onRename: () -> Void
+    let onRetry: () -> Void
+    let onPublish: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isCurrent = false
+    @State private var isPlaying = false
+
+    private var trackUniqueID: String {
+        item.asPlayableTrack(fallbackAuthor: authorName).uniqueId
+    }
+
+    private var subtitleText: String {
+        if item.isGenerating {
+            if let rolling = item.rollingTexts.first, !rolling.isEmpty {
+                return tr(rolling)
+            }
+            if let desc = item.statusDesc, !desc.isEmpty {
+                return tr(desc)
+            }
+        }
+        if let prompt = item.resolvedPrompt, !prompt.isEmpty {
+            return tr(prompt)
+        }
+        if let desc = item.statusDesc, !desc.isEmpty {
+            return tr(desc)
+        }
+        return tr("汽水 AI 原创音乐")
+    }
+
+    var body: some View {
+        let durSecs = (item.resolvedDurationMs ?? 0) / 1000
+        let targetID = trackUniqueID
+
+        HStack(spacing: 12) {
+            ZStack {
+                DesktopArtworkView(url: item.resolvedCoverURL, side: 46, cornerRadius: 8)
+                    .frame(width: 46, height: 46)
+
+                if item.isGenerating {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(.black.opacity(0.52))
+                        .frame(width: 46, height: 46)
+                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion, barColor: .white)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.resolvedTitle)
+                        .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
+                        .foregroundStyle(isCurrent ? MusicTint.accent : .primary)
+                        .lineLimit(1)
+
+                    statusBadge
+                }
+
+                Text(subtitleText)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if durSecs > 0 {
+                Text(String(format: "%d:%02d", durSecs / 60, durSecs % 60))
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            SurfaceGlassContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    if item.isPlayableReady {
+                        Button(action: onPlay) {
+                            Image(systemName: isCurrent && isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
+                        }
+                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 30, prominent: isCurrent && isPlaying))
+                        .help(tr("播放此 AI 作品"))
+                    }
+
+                    Menu {
+                        if item.isPlayableReady {
+                            Button(tr("立即播放"), systemImage: "play.fill", action: onPlay)
+                        }
+                        Button(tr("查看歌词与创作配方…"), systemImage: "doc.text", action: onInspectLyric)
+                        if !item.isGenerating {
+                            Button(tr("重命名作品…"), systemImage: "pencil", action: onRename)
+                        }
+                        if item.status == 3 {
+                            Button(tr("重试生成"), systemImage: "arrow.clockwise", action: onRetry)
+                        }
+                        if item.status == 2 {
+                            Button(tr("发布到汽水个人主页"), systemImage: "paperplane", action: onPublish)
+                        }
+                        if !item.isGenerating {
+                            Divider()
+                            Button(tr("删除作品"), systemImage: "trash", role: .destructive, action: onDelete)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(
+            isCurrent ? MusicTint.accent.opacity(0.10) : Color.primary.opacity(0.03),
+            in: .rect(cornerRadius: 11, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(
+                    isCurrent ? MusicTint.accent.opacity(0.28) : Color.primary.opacity(0.06),
+                    lineWidth: 0.6
+                )
+        }
+        .contentShape(.rect)
+        .onTapGesture(count: 2) {
+            if item.isPlayableReady {
+                onPlay()
+            }
+        }
+        .onAppear {
+            isCurrent = (player.current?.uniqueId == targetID)
+            isPlaying = player.isPlaying
+        }
+        .onReceive(player.$current) { nextCurrent in
+            let match = (nextCurrent?.uniqueId == targetID)
+            if isCurrent != match {
+                isCurrent = match
+            }
+        }
+        .onReceive(player.$isPlaying.removeDuplicates()) { nextPlaying in
+            if isPlaying != nextPlaying {
+                isPlaying = nextPlaying
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        let label: String? = {
+            if item.isGenerating {
+                return tr("编曲生成中")
+            }
+            switch item.status {
+            case 3:
+                return tr("生成失败")
+            case 4:
+                return tr("审核发布中")
+            case 5:
+                return tr("已发布")
+            default:
+                return nil
+            }
+        }()
+
+        if let label {
+            Text(label)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 1.5)
+                .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 4, style: .continuous))
+        }
+    }
+}
+
 struct AIWaveformShimmerBars: View {
     let isActive: Bool
     let reduceMotion: Bool
     var barColor: Color = MusicTint.accent
 
+    @Environment(\.appearsActive) private var appearsActive
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isActive || reduceMotion)) { context in
+        let shouldAnimate = isActive && appearsActive && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !shouldAnimate)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<4, id: \.self) { idx in
                     let phase = t * 5.2 + Double(idx) * 1.1
-                    let frac: CGFloat = (isActive && !reduceMotion)
+                    let frac: CGFloat = shouldAnimate
                         ? CGFloat(0.32 + 0.68 * abs(sin(phase)))
                         : 0.55
                     Capsule()
@@ -786,13 +825,12 @@ private struct FlowTagWrap<Item: Identifiable, ItemView: View>: View {
     }
 }
 
-// MARK: - #3 Hashtag Topic Community & Radio (`#话题广场`)
+// MARK: - 话题广场与话题电台详情页
 
 struct DesktopHashtagDetailPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     let hashtagID: String?
     let title: String
@@ -800,23 +838,29 @@ struct DesktopHashtagDetailPane: View {
     @State private var resolvedInfo: QipaoHashtagInfo?
     @State private var posts: [QipaoHashtagPost] = []
     @State private var fallbackTracks: [QipaoTrack] = []
+    @State private var cachedPlayableTracks: [QipaoTrack] = []
+    @State private var cachedTrackIndices: [String: Int] = [:]
     @State private var nextCursor = "0"
     @State private var hasMore = false
     @State private var isLoading = true
     @State private var isLoadingMore = false
 
-    private var allPlayableTracks: [QipaoTrack] {
+    private func rebuildPlayableTracksCache() {
         var seen = Set<String>()
         var out: [QipaoTrack] = []
+        var indices: [String: Int] = [:]
         for p in posts {
             if let t = p.track, !t.id.isEmpty, seen.insert(t.id).inserted {
+                indices[t.id] = out.count
                 out.append(t)
             }
         }
         for t in fallbackTracks where !t.id.isEmpty && seen.insert(t.id).inserted {
+            indices[t.id] = out.count
             out.append(t)
         }
-        return out
+        cachedPlayableTracks = out
+        cachedTrackIndices = indices
     }
 
     var body: some View {
@@ -830,7 +874,7 @@ struct DesktopHashtagDetailPane: View {
             }
             return candidate.trimmingCharacters(in: CharacterSet(charactersIn: "#").union(.whitespacesAndNewlines))
         }()
-        let tracks = allPlayableTracks
+        let tracks = cachedPlayableTracks
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
@@ -861,9 +905,9 @@ struct DesktopHashtagDetailPane: View {
                             Button {
                                 let first = tracks[0]
                                 if first.isVideoMedia {
-                                    player.prefersVideoDisplay = true
+                                    model.player.prefersVideoDisplay = true
                                 }
-                                player.play(first, in: tracks)
+                                model.player.play(first, in: tracks)
                             } label: {
                                 Label(tr("播放话题电台"), systemImage: "play.fill")
                             }
@@ -980,7 +1024,7 @@ struct DesktopHashtagDetailPane: View {
             if let track = post.track {
                 DesktopTrackRow(
                     track: track,
-                    index: allTracks.firstIndex(where: { $0.id == track.id }) ?? 0,
+                    index: cachedTrackIndices[track.id] ?? 0,
                     tracks: allTracks,
                     showsArtwork: true
                 )
@@ -1018,6 +1062,8 @@ struct DesktopHashtagDetailPane: View {
            !detail.posts.isEmpty {
             resolvedInfo = detail.hashtagInfo
             posts = detail.posts
+            fallbackTracks = []
+            rebuildPlayableTracksCache()
             nextCursor = detail.nextCursor
             hasMore = detail.hasMore && !detail.nextCursor.isEmpty
             library.upsertQipaoTracks(detail.tracks)
@@ -1031,10 +1077,14 @@ struct DesktopHashtagDetailPane: View {
             recommended: catalog.recommendedHashtags,
             extraVideoPool: videoPool
         ), !bundle.tracks.isEmpty {
+            posts = []
             fallbackTracks = bundle.tracks
+            rebuildPlayableTracksCache()
             library.upsertQipaoTracks(bundle.tracks)
         } else if let searched = try? await catalog.searchService.search(query: cleanQuery, type: .track) {
+            posts = []
             fallbackTracks = searched.tracks
+            rebuildPlayableTracksCache()
             library.upsertQipaoTracks(searched.tracks)
         }
     }
@@ -1056,6 +1106,7 @@ struct DesktopHashtagDetailPane: View {
         let existingIDs = Set(posts.map(\.id))
         let fresh = detail.posts.filter { !existingIDs.contains($0.id) }
         posts.append(contentsOf: fresh)
+        rebuildPlayableTracksCache()
         nextCursor = detail.nextCursor
         hasMore = detail.hasMore && !detail.nextCursor.isEmpty
         library.upsertQipaoTracks(detail.tracks)
@@ -1068,7 +1119,7 @@ struct DesktopHashtagDetailPane: View {
     }
 }
 
-// MARK: - #3 Upgraded `我喜欢的音乐` with Coda Search Pill, Coda Action Row & Liquid Glass Filters
+// MARK: - 我喜欢的音乐面板（缓存曲目与视频筛选结果）
 
 struct DesktopLikedMediaPane: View {
     private enum MediaFilter: String, CaseIterable, Identifiable {
@@ -1089,41 +1140,66 @@ struct DesktopLikedMediaPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var filter: MediaFilter = .all
     @State private var searchQuery = ""
+    @State private var cachedAllFavorites: [any Playable] = []
+    @State private var cachedSongFavorites: [any Playable] = []
+    @State private var cachedSavedVideos: [QipaoTrack] = []
+    @State private var cachedFilteredTracks: [any Playable] = []
+    @State private var cachedFilteredVideos: [QipaoTrack] = []
 
-    private var allFavorites: [any Playable] {
-        DesktopPanes.favorites(model)
+    private var sourceFingerprint: String {
+        "\(library.favorites.count)|\(library.favorites.first?.id ?? "")|\(catalog.likedTracks.count)|\(catalog.likedTracks.first?.id ?? "")|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)"
     }
 
-    private var songFavorites: [any Playable] {
-        allFavorites.filter { !$0.isVideoMedia }
+    private func rebuildSourceMedia() {
+        let all = DesktopPanes.favorites(model)
+        let songs = all.filter { !$0.isVideoMedia }
+        let videos = catalog.savedVideoTracks(library: library)
+        cachedAllFavorites = all
+        cachedSongFavorites = songs
+        cachedSavedVideos = videos
+        applySearchAndFilter(all: all, songs: songs, videos: videos)
     }
 
-    private var savedVideos: [QipaoTrack] {
-        catalog.savedVideoTracks(library: library)
+    private func applySearchAndFilter(
+        all: [any Playable]? = nil,
+        songs: [any Playable]? = nil,
+        videos: [QipaoTrack]? = nil
+    ) {
+        let allPool = all ?? cachedAllFavorites
+        let songPool = songs ?? cachedSongFavorites
+        let videoPool = videos ?? cachedSavedVideos
+        let activeTracks: [any Playable] = (filter == .songs) ? songPool : allPool
+        let trimmedQ = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmedQ.isEmpty {
+            cachedFilteredTracks = activeTracks
+            cachedFilteredVideos = videoPool
+        } else {
+            cachedFilteredTracks = activeTracks.filter {
+                $0.displayTitle.localizedCaseInsensitiveContains(trimmedQ)
+                    || $0.displayPerformer.localizedCaseInsensitiveContains(trimmedQ)
+            }
+            cachedFilteredVideos = videoPool.filter {
+                $0.name.localizedCaseInsensitiveContains(trimmedQ)
+                    || $0.artistDisplayName.localizedCaseInsensitiveContains(trimmedQ)
+            }
+        }
     }
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let activeTracks: [any Playable] = (filter == .songs) ? songFavorites : allFavorites
         let trimmedQ = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filteredList: [any Playable] = trimmedQ.isEmpty ? activeTracks : activeTracks.filter {
-            $0.displayTitle.localizedCaseInsensitiveContains(trimmedQ)
-                || $0.displayPerformer.localizedCaseInsensitiveContains(trimmedQ)
-        }
-        let filteredVideos: [QipaoTrack] = trimmedQ.isEmpty ? savedVideos : savedVideos.filter {
-            $0.name.localizedCaseInsensitiveContains(trimmedQ)
-                || $0.artistDisplayName.localizedCaseInsensitiveContains(trimmedQ)
-        }
+        let filteredList = cachedFilteredTracks
+        let filteredVideos = cachedFilteredVideos
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                // Coda Top In-Playlist Search Pill Bar
-                if allFavorites.count >= 4 || savedVideos.count >= 3 || !trimmedQ.isEmpty {
+                // 顶部歌单内胶囊搜索栏
+                if cachedAllFavorites.count >= 4 || cachedSavedVideos.count >= 3 || !trimmedQ.isEmpty {
                     HStack(spacing: 9) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold))
@@ -1149,7 +1225,7 @@ struct DesktopLikedMediaPane: View {
                     .surfaceLiquidGlass(in: Capsule(), shadowRadius: 6, shadowY: 2)
                 }
 
-                // Header + Coda Signature Action Row
+                // 标题与快捷播放操作行
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .center, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -1157,7 +1233,7 @@ struct DesktopLikedMediaPane: View {
                                 .font(.system(size: 30, weight: .bold))
                                 .kerning(-0.5)
 
-                            Text(tr("\(allFavorites.count) 首红心收藏 · 实时双向同步"))
+                            Text(tr("\(cachedAllFavorites.count) 首红心收藏 · 实时双向同步"))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -1170,8 +1246,8 @@ struct DesktopLikedMediaPane: View {
                                     if !filteredVideos.isEmpty {
                                         Button {
                                             let first = filteredVideos[0]
-                                            player.prefersVideoDisplay = true
-                                            player.play(first, in: filteredVideos)
+                                            model.player.prefersVideoDisplay = true
+                                            model.player.play(first, in: filteredVideos)
                                             withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                                 model.ui.isNowPlayingPresented = true
                                             }
@@ -1183,8 +1259,8 @@ struct DesktopLikedMediaPane: View {
                                 } else if !filteredList.isEmpty {
                                     Button {
                                         if let first = filteredList.first {
-                                            player.setShuffled(true)
-                                            player.play(first, in: filteredList)
+                                            model.player.setShuffled(true)
+                                            model.player.play(first, in: filteredList)
                                         }
                                     } label: {
                                         Image(systemName: "shuffle")
@@ -1195,7 +1271,7 @@ struct DesktopLikedMediaPane: View {
 
                                     Button {
                                         if let first = filteredList.first {
-                                            player.play(first, in: filteredList)
+                                            model.player.play(first, in: filteredList)
                                         }
                                     } label: {
                                         Label(tr("播放"), systemImage: "play.fill")
@@ -1206,16 +1282,16 @@ struct DesktopLikedMediaPane: View {
                         }
                     }
 
-                    // Liquid Glass Filter Chips
+                    // 媒体类型胶囊筛选栏
                     SurfaceGlassContainer(spacing: 8) {
                         HStack(spacing: 8) {
                             ForEach(MediaFilter.allCases) { item in
                                 let selected = (filter == item)
                                 let countLabel: String = {
                                     switch item {
-                                    case .all: return "\(allFavorites.count)"
-                                    case .songs: return "\(songFavorites.count)"
-                                    case .videos: return "\(savedVideos.count)"
+                                    case .all: return "\(cachedAllFavorites.count)"
+                                    case .songs: return "\(cachedSongFavorites.count)"
+                                    case .videos: return "\(cachedSavedVideos.count)"
                                     }
                                 }()
                                 Button {
@@ -1262,8 +1338,8 @@ struct DesktopLikedMediaPane: View {
                         ) {
                             ForEach(filteredVideos) { video in
                                 DesktopVideoCard(track: video) {
-                                    player.prefersVideoDisplay = true
-                                    player.play(video, in: filteredVideos)
+                                    model.player.prefersVideoDisplay = true
+                                    model.player.play(video, in: filteredVideos)
                                     withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                         model.ui.isNowPlayingPresented = true
                                     }
@@ -1301,5 +1377,17 @@ struct DesktopLikedMediaPane: View {
             .padding(.vertical, 26)
         }
         .navigationTitle(Text(tr("我喜欢的音乐")))
+        .onAppear {
+            rebuildSourceMedia()
+        }
+        .onChange(of: sourceFingerprint) { _, _ in
+            rebuildSourceMedia()
+        }
+        .onChange(of: filter) { _, _ in
+            applySearchAndFilter()
+        }
+        .onChange(of: searchQuery) { _, _ in
+            applySearchAndFilter()
+        }
     }
 }
