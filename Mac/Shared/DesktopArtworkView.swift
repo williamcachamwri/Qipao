@@ -4,32 +4,51 @@ import SwiftUI
 import TelegramDesignSystem
 
 struct DesktopArtworkView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let track: (any Playable)?
     let remoteURL: URL?
     var side: CGFloat = 36
     var cornerRadius: CGFloat = MusicArtworkMetrics.radius
+    var showsSpecularRim: Bool = true
 
     @State private var loadedImage: QipaoImage?
     @State private var loadedIdentity: String
 
-    init(track: any Playable, side: CGFloat = 36, cornerRadius: CGFloat = MusicArtworkMetrics.radius) {
+    init(
+        track: any Playable,
+        side: CGFloat = 36,
+        cornerRadius: CGFloat = MusicArtworkMetrics.radius,
+        showsSpecularRim: Bool = true
+    ) {
         self.track = track
         self.remoteURL = nil
         self.side = side
         self.cornerRadius = cornerRadius
+        self.showsSpecularRim = showsSpecularRim
         let identity = Self.makeIdentity(track: track, remoteURL: nil, side: side)
         _loadedImage = State(initialValue: CoverArtwork.shared.cachedImage(for: track, side: side))
         _loadedIdentity = State(initialValue: identity)
     }
 
-    init(url: URL?, side: CGFloat = 36, cornerRadius: CGFloat = MusicArtworkMetrics.radius) {
+    init(
+        url: URL?,
+        side: CGFloat = 36,
+        cornerRadius: CGFloat = MusicArtworkMetrics.radius,
+        showsSpecularRim: Bool = true
+    ) {
         self.track = nil
         self.remoteURL = url
         self.side = side
         self.cornerRadius = cornerRadius
+        self.showsSpecularRim = showsSpecularRim
         let identity = Self.makeIdentity(track: nil, remoteURL: url, side: side)
         _loadedImage = State(initialValue: CoverArtwork.shared.cachedImage(forURL: url, side: side))
         _loadedIdentity = State(initialValue: identity)
+    }
+
+    private var isCircularShape: Bool {
+        side > 0 && cornerRadius >= side * 0.48
     }
 
     var body: some View {
@@ -39,13 +58,14 @@ struct DesktopArtworkView: View {
         let validLoaded = (loadedIdentity == currentIdentity) ? loadedImage : nil
         let displayImage = immediateCachedImage ?? validLoaded
 
-        Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+        placeholderSurface
             .overlay {
                 if let displayImage {
                     Image(qipao: displayImage)
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
+                        .transition(.opacity)
                 } else {
                     Image(systemName: "music.note")
                         .font(.system(size: min(side * 0.36, 48), weight: .medium))
@@ -53,7 +73,11 @@ struct DesktopArtworkView: View {
                 }
             }
             .clipped()
-            .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
+            .modifier(ArtworkClipAndRimModifier(
+                cornerRadius: cornerRadius,
+                isCircular: isCircularShape,
+                showsSpecularRim: showsSpecularRim && cornerRadius > 0
+            ))
             .task(id: currentIdentity) {
                 if let hit = immediateCachedImage {
                     if loadedImage !== hit || loadedIdentity != currentIdentity {
@@ -69,17 +93,32 @@ struct DesktopArtworkView: View {
                 if let track {
                     if let fetched = await CoverArtwork.shared.load(track: track, side: side) {
                         guard !Task.isCancelled else { return }
-                        loadedImage = fetched
-                        loadedIdentity = currentIdentity
+                        withAnimation(reduceMotion ? nil : MusicArtworkMetrics.loadFade) {
+                            loadedImage = fetched
+                            loadedIdentity = currentIdentity
+                        }
                     }
                 } else if let remoteURL {
                     if let fetched = await CoverArtwork.shared.load(url: remoteURL, side: side) {
                         guard !Task.isCancelled else { return }
-                        loadedImage = fetched
-                        loadedIdentity = currentIdentity
+                        withAnimation(reduceMotion ? nil : MusicArtworkMetrics.loadFade) {
+                            loadedImage = fetched
+                            loadedIdentity = currentIdentity
+                        }
                     }
                 }
             }
+    }
+
+    private var placeholderSurface: some View {
+        LinearGradient(
+            colors: [
+                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 1.15),
+                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 0.72)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     private var immediateCachedImage: QipaoImage? {
@@ -106,5 +145,33 @@ struct DesktopArtworkView: View {
             return "u:\(QipaoImageURLBuilder.canonicalCacheKey(for: remoteURL))@\(px)"
         }
         return "none"
+    }
+}
+
+private struct ArtworkClipAndRimModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    let isCircular: Bool
+    let showsSpecularRim: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isCircular {
+            if showsSpecularRim {
+                content
+                    .clipShape(Circle())
+                    .qipaoArtworkSpecularRim(cornerRadius: cornerRadius, isCircular: true)
+            } else {
+                content.clipShape(Circle())
+            }
+        } else {
+            let rect = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            if showsSpecularRim {
+                content
+                    .clipShape(rect)
+                    .qipaoArtworkSpecularRim(cornerRadius: cornerRadius, isCircular: false)
+            } else {
+                content.clipShape(rect)
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import QipaoCore
 import SwiftUI
+import TelegramDesignSystem
 
 /// Official Qipao (`汽水音乐`) vector SVGs and VIP / SVIP badges extracted verbatim
 /// from `packages/renderers/main/src/main.ts` (`CommentVipLogoUrl`, `CommentSvipLogoUrl`, `VipLogoSvg`, `SvipLogoSvg`, `ThumbUpSolidSvg`, `ThumbUpOutlineSvg`).
@@ -103,6 +104,11 @@ struct QipaoCommentVIPBadge: View, Equatable {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 24, height: 14)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
                     .accessibilityLabel("VIP")
             }
         case .svip:
@@ -111,6 +117,11 @@ struct QipaoCommentVIPBadge: View, Equatable {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 30.5, height: 14)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
                     .accessibilityLabel("SVIP")
             }
         }
@@ -119,25 +130,37 @@ struct QipaoCommentVIPBadge: View, Equatable {
 
 /// Official Qipao `TopbarAiSongBadge` / `TrackBadges` AI creation badge (`AI 创作`).
 struct QipaoTrackAIBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     var darkBackground: Bool = false
 
     var body: some View {
+        let isDarkSurface = darkBackground || colorScheme == .dark
         HStack(spacing: 2.5) {
             Image(systemName: "sparkles")
                 .font(.system(size: 8.5, weight: .bold))
             Text(tr("AI 创作"))
                 .font(.system(size: 9.5, weight: .bold))
         }
-        .foregroundStyle(darkBackground ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.55, blue: 0.28))
-        .padding(.horizontal, 5)
+        .foregroundStyle(isDarkSurface ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.52, blue: 0.27))
+        .padding(.horizontal, 5.5)
         .padding(.vertical, 1.5)
         .background(
-            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(darkBackground ? 0.18 : 0.14),
+            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(isDarkSurface ? 0.16 : 0.13),
             in: .capsule
         )
         .overlay {
             Capsule()
-                .strokeBorder(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.34), lineWidth: 0.6)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.45),
+                            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.18)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.65
+                )
         }
         .accessibilityLabel(tr("AI 创作歌曲"))
     }
@@ -145,13 +168,23 @@ struct QipaoTrackAIBadge: View {
 
 /// Official Qipao `TrackBadges` `原唱` pill (`label_info.is_original`).
 struct QipaoTrackOriginalBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let isDark = colorScheme == .dark
         Text(tr("原唱"))
             .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(Color(red: 0.02, green: 0.55, blue: 0.28))
-            .padding(.horizontal, 4.5)
-            .padding(.vertical, 1)
-            .background(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.14), in: .rect(cornerRadius: 3.5, style: .continuous))
+            .foregroundStyle(isDark ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.52, blue: 0.27))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(
+                Color(red: 0.31, green: 0.96, blue: 0.56).opacity(isDark ? 0.15 : 0.13),
+                in: .rect(cornerRadius: 4, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.32), lineWidth: 0.55)
+            }
             .accessibilityLabel(tr("原唱"))
     }
 }
@@ -197,6 +230,17 @@ struct QipaoProfileVIPBadge: View {
                                 endPoint: .bottomTrailing
                             )
                         )
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.14)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.6
+                                )
+                        }
 
                     if let glyph = QipaoNativeSVG.image(key: "svipWordmark", xml: QipaoNativeSVG.svipWordmark, isTemplate: true) {
                         Image(nsImage: glyph)
@@ -215,6 +259,17 @@ struct QipaoProfileVIPBadge: View {
                                 endPoint: .bottom
                             )
                         )
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color(rgb: 0x50F53D).opacity(0.46), Color.white.opacity(0.08)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.6
+                                )
+                        }
 
                     if let glyph = QipaoNativeSVG.image(key: "vipWordmark", xml: QipaoNativeSVG.vipWordmark, isTemplate: true) {
                         Image(nsImage: glyph)
@@ -227,6 +282,7 @@ struct QipaoProfileVIPBadge: View {
                 }
             }
             .frame(width: dims.width, height: dims.height)
+            .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
             .accessibilityLabel(tr(tier == .svip ? "超级会员 SVIP" : "会员 VIP"))
         }
     }
@@ -234,7 +290,10 @@ struct QipaoProfileVIPBadge: View {
 
 /// Official Qipao track-row VIP tag (`[data-v-80668455]` + `VipLogoSvg` `#0DF283`).
 struct QipaoTrackVIPBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let isDark = colorScheme == .dark
         HStack(spacing: 0) {
             if let glyph = QipaoNativeSVG.image(key: "vipWordmark", xml: QipaoNativeSVG.vipWordmark, isTemplate: true) {
                 Image(nsImage: glyph)
@@ -242,15 +301,25 @@ struct QipaoTrackVIPBadge: View {
                     .renderingMode(.template)
                     .scaledToFit()
                     .frame(height: 6.5)
-                    .foregroundStyle(Color(rgb: 0x0DF283))
+                    .foregroundStyle(isDark ? Color(rgb: 0x0DF283) : Color(rgb: 0x027A3C))
             }
         }
         .padding(.horizontal, 4.5)
         .frame(height: 15)
-        .background(Color(rgb: 0x028441).opacity(0.22), in: .rect(cornerRadius: 4, style: .continuous))
+        .background(Color(rgb: 0x028441).opacity(isDark ? 0.22 : 0.14), in: .rect(cornerRadius: 4, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(Color(rgb: 0x0DF283).opacity(0.32), lineWidth: 0.5)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(rgb: 0x0DF283).opacity(isDark ? 0.42 : 0.34),
+                            Color(rgb: 0x0DF283).opacity(0.14)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.55
+                )
         }
         .accessibilityLabel(tr("VIP 专享"))
     }
@@ -258,20 +327,26 @@ struct QipaoTrackVIPBadge: View {
 
 /// Official Qipao comment thumbs-up icon (`ThumbUpSolidSvg` / `ThumbUpOutlineSvg`).
 struct QipaoThumbUpIcon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let isDigged: Bool
     var side: CGFloat = 15
 
     var body: some View {
         let key = isDigged ? "thumbUpSolid" : "thumbUpOutline"
         let xml = isDigged ? QipaoNativeSVG.thumbUpSolid : QipaoNativeSVG.thumbUpOutline
-        if let img = QipaoNativeSVG.image(key: key, xml: xml, isTemplate: true) {
-            Image(nsImage: img)
-                .resizable()
-                .renderingMode(.template)
-                .frame(width: side, height: side)
-        } else {
-            Image(systemName: isDigged ? "hand.thumbsup.fill" : "hand.thumbsup")
-                .font(.system(size: side * 0.8))
+        Group {
+            if let img = QipaoNativeSVG.image(key: key, xml: xml, isTemplate: true) {
+                Image(nsImage: img)
+                    .resizable()
+                    .renderingMode(.template)
+                    .frame(width: side, height: side)
+            } else {
+                Image(systemName: isDigged ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .font(.system(size: side * 0.8))
+            }
         }
+        .scaleEffect(isDigged && !reduceMotion ? 1.04 : 1.0)
+        .animation(QipaoGlassMotion.resolve(QipaoGlassMotion.pressSpring, reduceMotion: reduceMotion), value: isDigged)
     }
 }
