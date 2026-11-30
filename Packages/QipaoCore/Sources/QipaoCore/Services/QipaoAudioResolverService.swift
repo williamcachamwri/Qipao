@@ -1,8 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Thread-safe in-memory registry for inline feed `player_infos` (e.g. long `listen_video` compilations)
-/// and Qishui Cloud AI Song Creations (`preview_url` + `player_infos` + plain `[verse]/[chorus]` lyrics).
+/// 缓存信息流内联播放载荷与智能创作试听流的线程安全内存注册表
 public final class QipaoDirectStreamRegistry: @unchecked Sendable {
     public struct Entry: Sendable {
         public let previewURL: URL?
@@ -45,14 +44,14 @@ public final class QipaoDirectStreamRegistry: @unchecked Sendable {
         return storage[trackID]
     }
 
-    /// Converts structured plain-text AI lyrics (`[intro]\n[verse 1]\n...`) into evenly timed `LyricLine`s.
+    /// 将分段纯文本歌词按歌曲时长均匀切分为带时间轴的歌词行序列
     public static func makeTimedLyricLines(from rawText: String, totalDurationSeconds: Double) -> [LyricLine] {
         let lines = rawText
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { line in
                 guard !line.isEmpty else { return false }
-                // Skip pure section markers like `[intro]`, `[verse 1]`, `[chorus]`, `[outro]`
+                // 跳过方括号包裹的纯段落结构标记行
                 if line.hasPrefix("[") && line.hasSuffix("]") && line.count <= 20 {
                     return false
                 }
@@ -73,11 +72,11 @@ public final class QipaoDirectStreamRegistry: @unchecked Sendable {
     }
 }
 
-/// Resolved, ready-to-play decrypted local audio/video asset + parsed KRC/LRC lyrics for a Qipao track or video.
+/// 已完成解密或流地址解析的可直接播放媒体与逐字歌词结果模型
 public struct ResolvedQipaoPlayback: Sendable {
     public let trackID: String
     public let localFileURL: URL
-    /// Non-empty when streaming a video directly via HTTP Byte-Range / `QipaoCencVideoStreamLoader` without full upfront download.
+    /// 视频走字节区间流式边下边播时使用的候选流地址列表
     public let streamingCandidateURLs: [URL]
     public let streamingCencKeyBytes: Data?
     public let isVideoStream: Bool
@@ -118,9 +117,7 @@ public struct ResolvedQipaoPlayback: Sendable {
     }
 }
 
-/// Resolves `POST /luna/pc/track_v2` (for `track` and `ugc_clip`) and `POST /luna/pc/video_v2` (for `ugc_video` and `mv`),
-/// supports `url_player_info` (`PlayInfoList`) fallbacks, decrypts ISO-BMFF `cenc` AES-128-CTR via `CencMp4Decryptor`,
-/// and caches unencrypted `.m4a` / `.mp4` files for instant native playback.
+/// 解析单曲与视频流接口、执行音频解密并管理本地流缓存的核心服务
 public actor QipaoAudioResolverService {
     public static let shared = QipaoAudioResolverService()
 
@@ -161,7 +158,7 @@ public actor QipaoAudioResolverService {
         return try await task.value
     }
 
-    /// Fetches only lyrics + track metadata from `track_v2` when audio is already cached locally.
+    /// 在音频已缓存本地时仅单独拉取曲目逐字歌词与译文
     public func fetchLyrics(trackID: String, mediaType: String = "track") async throws -> (lines: [LyricLine], isPureMusic: Bool) {
         if let reg = QipaoDirectStreamRegistry.shared.entry(for: trackID),
            let plain = reg.plainLyrics,
@@ -238,7 +235,7 @@ public actor QipaoAudioResolverService {
             return QipaoDirectStreamRegistry.makeTimedLyricLines(from: plain, totalDurationSeconds: dur)
         }()
 
-        // Fast-path for AI Creations (`aicreate_*`) or inline `player_infos`
+        // 智能创作曲目或已注册内联流信息时走内存快路径
         if trackID.hasPrefix("aicreate_"), let registered {
             var aiEntries: [QipaoVideoStreamEntry] = []
             for p in registered.playerInfos {
@@ -286,7 +283,7 @@ public actor QipaoAudioResolverService {
             }
         }
 
-        // Track / ugc_clip path (with automatic fallback to ugc_clip & video_v2 when unknown)
+        // 单曲与片段主路径，未知类型时自动双向回退探测
         let candidateTrackTypes = mediaType == "ugc_clip" ? ["ugc_clip", "track"] : ["track", "ugc_clip"]
         for tType in candidateTrackTypes {
             if let trackBundle = try? await fetchFromTrackV2(trackID: trackID, mediaType: tType),
@@ -295,7 +292,7 @@ public actor QipaoAudioResolverService {
             }
         }
 
-        // Final fallback: ID might be a video (`ugc_video` / `mv`) whose mediaType wasn't tagged upstream
+        // 兜底尝试按音乐视频或短片接口解析未标记媒体类型的曲目编号
         for vType in ["ugc_video", "mv"] {
             if let videoBundle = try? await fetchFromVideoV2(videoID: trackID, videoType: vType),
                !videoBundle.entries.isEmpty {
@@ -303,7 +300,7 @@ public actor QipaoAudioResolverService {
             }
         }
 
-        // Return lyric/meta from track_v2 even if streams were empty so public share fallback can still run
+        // 即使音频流为空也返回歌词与元数据以便后续执行公开分享页回退
         if let bare = try? await fetchFromTrackV2(trackID: trackID, mediaType: mediaType) {
             return bare
         }
@@ -386,7 +383,7 @@ public actor QipaoAudioResolverService {
             return QipaoAudioQuality(rawValue: q)
         }
 
-        // Pick best matching stream entry (for videos, quality strings can be "720p" / "1080p" / "normal" / "high")
+        // 按偏好降级序列匹配最佳音质流条目
         var selectedEntry: QipaoVideoStreamEntry?
         var selectedQuality: QipaoAudioQuality = preferredQuality
         for candidateQuality in preferredQuality.fallbackPreferenceOrder {
@@ -397,7 +394,7 @@ public actor QipaoAudioResolverService {
             }
         }
         if selectedEntry == nil {
-            // For video streams where quality labels are resolution-based, pick highest bitrate
+            // 视频流采用分辨率标签时自动挑选最高码率条目
             selectedEntry = entries.max(by: { ($0.videoMeta?.bitrate ?? 0) < ($1.videoMeta?.bitrate ?? 0) }) ?? entries.first
             if let q = selectedEntry?.videoMeta?.quality, let parsedQ = QipaoAudioQuality(rawValue: q) {
                 selectedQuality = parsedQ
@@ -431,8 +428,7 @@ public actor QipaoAudioResolverService {
         }
 
         if let entry = selectedEntry, !entry.candidateURLs.isEmpty {
-            // Instant HTTP Byte-Range Streaming fast path for videos (`ugc_video` & `mv`):
-            // Avoids downloading 50–200 MB `.mp4` files upfront; streams 1 MiB ranges on demand!
+            // 在线视频直接走一兆字节区间按需流式解密，免除整片预下载等待
             if bundle.isVideo && !persistToDownloads {
                 let cencKey: Data?
                 if let spadeB64 = entry.encryptInfo?.spadeA, !spadeB64.isEmpty,
@@ -462,34 +458,11 @@ public actor QipaoAudioResolverService {
 
             let rawBytes = try await downloadFromCandidateMirrors(entry.candidateURLs)
             let spadeA = (entry.encryptInfo?.encrypt != false) ? entry.encryptInfo?.spadeA : nil
-            try await Task.detached(priority: .utility) {
-                let decryptedBytes: Data
-                if let spadeB64 = spadeA, !spadeB64.isEmpty {
-                    guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
-                        throw QipaoAPIError.decryptionFailed("Unable to decode Spade stream key.")
-                    }
-                    do {
-                        decryptedBytes = try CencMp4Decryptor.decrypt(rawBytes, keyBytes: decodedKey.keyBytes)
-                    } catch {
-                        throw QipaoAPIError.decryptionFailed(String(describing: error))
-                    }
-                } else {
-                    decryptedBytes = rawBytes
-                }
-
-                let tmpFile = targetFile.deletingLastPathComponent()
-                    .appendingPathComponent(".\(targetFile.lastPathComponent).\(UUID().uuidString).tmp")
-                try decryptedBytes.write(to: tmpFile, options: [])
-                if FileManager.default.fileExists(atPath: targetFile.path) {
-                    try? FileManager.default.removeItem(at: targetFile)
-                }
-                do {
-                    try FileManager.default.moveItem(at: tmpFile, to: targetFile)
-                } catch {
-                    try? FileManager.default.removeItem(at: tmpFile)
-                    try decryptedBytes.write(to: targetFile, options: .atomic)
-                }
-            }.value
+            try await Self.decryptAndPersistOffActor(
+                rawBytes: rawBytes,
+                spadeA: spadeA,
+                targetFile: targetFile
+            )
             return ResolvedQipaoPlayback(
                 trackID: trackID,
                 localFileURL: targetFile,
@@ -504,7 +477,7 @@ public actor QipaoAudioResolverService {
             )
         }
 
-        // Direct preview_url fallback for Qishui Cloud AI Song Creations (`studio_api/pipe/audio`)
+        // 智能创作作品回退使用云端直连试听流地址下载
         if let registered = QipaoDirectStreamRegistry.shared.entry(for: trackID),
            let previewURL = registered.previewURL {
             var req = URLRequest(url: previewURL)
@@ -532,7 +505,7 @@ public actor QipaoAudioResolverService {
             }
         }
 
-        // Public Douyin/Qipao share page fallback
+        // 兜底解析公开分享网页提取直连媒体流地址
         if let fallbackURL = try await resolvePublicShareFallbackURL(trackID: trackID) {
             let bytes = try await downloadFromCandidateMirrors([fallbackURL])
             try bytes.write(to: targetFile, options: .atomic)
@@ -551,6 +524,39 @@ public actor QipaoAudioResolverService {
         }
 
         throw QipaoAPIError.noPlayableStream
+    }
+
+    private nonisolated static func decryptAndPersistOffActor(
+        rawBytes: Data,
+        spadeA: String?,
+        targetFile: URL
+    ) async throws {
+        let decryptedBytes: Data
+        if let spadeB64 = spadeA, !spadeB64.isEmpty {
+            guard let decodedKey = SpadeKeyDecoder.decode(spadeB64) else {
+                throw QipaoAPIError.decryptionFailed("Unable to decode Spade stream key.")
+            }
+            do {
+                decryptedBytes = try CencMp4Decryptor.decrypt(rawBytes, keyBytes: decodedKey.keyBytes)
+            } catch {
+                throw QipaoAPIError.decryptionFailed(String(describing: error))
+            }
+        } else {
+            decryptedBytes = rawBytes
+        }
+
+        let tmpFile = targetFile.deletingLastPathComponent()
+            .appendingPathComponent(".\(targetFile.lastPathComponent).\(UUID().uuidString).tmp")
+        try decryptedBytes.write(to: tmpFile, options: [])
+        if FileManager.default.fileExists(atPath: targetFile.path) {
+            try? FileManager.default.removeItem(at: targetFile)
+        }
+        do {
+            try FileManager.default.moveItem(at: tmpFile, to: targetFile)
+        } catch {
+            try? FileManager.default.removeItem(at: tmpFile)
+            try decryptedBytes.write(to: targetFile, options: .atomic)
+        }
     }
 
     private func downloadFromCandidateMirrors(_ urls: [URL]) async throws -> Data {

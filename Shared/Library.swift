@@ -6,7 +6,7 @@ import Support
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Local SQLite library backing offline tracks, favorites, custom playlists, listening stats, and imported audio files.
+// 管理离线曲目、红心收藏、自建歌单、听歌时长与导入音频的本地资料库控制器
 @MainActor
 final class Library: ObservableObject {
     static let shared = Library()
@@ -39,7 +39,7 @@ final class Library: ObservableObject {
     private static let calibratedAnchorDefaultsKey = "qipao.listenSeconds.calibratedAnchorLive"
     private let filename: String
 
-    /// Optional hook wired by `QipaoCatalogController` so heart toggles sync straight to Qipao Cloud (tracks & videos)!
+    // 供云端曲库控制器挂载的红心双向同步回调
     var onCloudFavoriteChanged: ((any Playable, Bool) -> Void)?
 
     init(filename: String = "library.db") {
@@ -71,39 +71,53 @@ final class Library: ObservableObject {
         return dir
     }
 
+    // 刷新本地资料库状态且仅在值变化时发布变更通知
     func refresh() {
-        storeFailure = store.failure
+        let nextFailure = store.failure
+        if storeFailure != nextFailure { storeFailure = nextFailure }
+
         let favs = store.favorites()
-        favorites = favs
+        if favorites != favs { favorites = favs }
         favoriteIDs = Set(favs.map(\.track.uniqueId))
-        playlists = store.playlists()
-        downloadedCount = store.downloadedCount()
-        downloadedBytes = store.downloadedBytes()
-        trackCount = store.trackCount()
-        songsHeardCount = store.songsHeardCount()
-        totalListenTime = max(store.totalListenTime(), liveListenSeconds + pendingUnpublishedListenSeconds)
-        storedTracks = store.tracks()
-        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
+
+        let pls = store.playlists()
+        if playlists != pls { playlists = pls }
+
+        let summary = store.summaryStats()
+        if downloadedCount != summary.downloadedCount { downloadedCount = summary.downloadedCount }
+        if downloadedBytes != summary.downloadedBytes { downloadedBytes = summary.downloadedBytes }
+        if trackCount != summary.trackCount { trackCount = summary.trackCount }
+        if songsHeardCount != summary.songsHeardCount { songsHeardCount = summary.songsHeardCount }
+        let nextListen = max(summary.totalListenTime, liveListenSeconds + pendingUnpublishedListenSeconds)
+        if totalListenTime != nextListen { totalListenTime = nextListen }
+
+        let allTracks = store.tracks()
+        if storedTracks != allTracks { storedTracks = allTracks }
+
+        let recent = store.recentlyPlayed(limit: Self.recentLimit)
+        if recentlyPlayed != recent { recentlyPlayed = recent }
     }
 
     func refreshFavorites() {
-        storeFailure = store.failure
+        let nextFailure = store.failure
+        if storeFailure != nextFailure { storeFailure = nextFailure }
         let favs = store.favorites()
-        favorites = favs
+        if favorites != favs { favorites = favs }
         favoriteIDs = Set(favs.map(\.track.uniqueId))
     }
 
     func verifyFiles() async {
-        let db = self.store
-        let stale = await Task.detached(priority: .utility) { () -> [String] in
-            let missing = db.localPaths()
-                .filter { !FileManager.default.fileExists(atPath: $0.path) }
-                .map(\.uniqueId)
-            for id in missing { db.setLocalPath(nil, uniqueId: id) }
-            return missing
-        }.value
+        let stale = await Self.pruneMissingLocalFilesOffMain(in: store)
         guard !stale.isEmpty else { return }
         refresh()
+    }
+
+    private nonisolated static func pruneMissingLocalFilesOffMain(in db: LibraryStore) async -> [String] {
+        let missing = db.localPaths()
+            .filter { !FileManager.default.fileExists(atPath: $0.path) }
+            .map(\.uniqueId)
+        for id in missing { db.setLocalPath(nil, uniqueId: id) }
+        return missing
     }
 
     func upsertQipaoTracks(_ tracks: [QipaoTrack], syncFavorites: Bool = false) {
@@ -126,41 +140,51 @@ final class Library: ObservableObject {
                 refreshFavorites()
             }
         } else {
-            // Write metadata cache off the main thread at userInitiated QoS to avoid SQLite NSLock priority inversion!
-            Task.detached(priority: .userInitiated) {
-                db.appendTracks(rows)
+            // 后台批量落库曲目元数据，避免主线程锁等待与反转
+            Task(priority: .userInitiated) {
+                await Self.appendTracksOffMain(rows, into: db)
             }
         }
     }
 
-    /// Reconciles local SQLite favorites with the authoritative Qishui Cloud `我喜欢的音乐` list,
-    /// preserving any imported local files (`local:*`) while pruning cloud items unliked on Mobile.
+    private nonisolated static func appendTracksOffMain(_ rows: [StoreTrack], into db: LibraryStore) async {
+        db.appendTracks(rows)
+    }
+
+    // 用内存哈希集合增量对齐汽水云端红心列表，保留本地导入音频
     func reconcileCloudFavorites(_ cloudLiked: [QipaoTrack]) {
         guard !cloudLiked.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970)
         let rows = cloudLiked.enumerated().map { idx, item in
             item.toStoreTrack(date: now - Int64(idx))
         }
+        let cloudSet = Set(cloudLiked.map(\.id))
+        let existingCloudFavIDs = favoriteIDs.filter { !$0.hasPrefix("local:") }
+
+        // 当云端红心集合与本地完全一致时仅在后台更新曲目元数据
+        if existingCloudFavIDs == cloudSet && favorites.filter({ !$0.track.uniqueId.hasPrefix("local:") }).count == cloudSet.count {
+            let db = store
+            Task(priority: .userInitiated) {
+                await Self.appendTracksOffMain(rows, into: db)
+            }
+            return
+        }
+
         let db = store
         db.appendTracks(rows)
-        let cloudSet = Set(cloudLiked.map(\.id))
         var didChange = false
 
-        for existing in favorites {
-            let uid = existing.track.uniqueId
-            guard !uid.hasPrefix("local:") else { continue }
-            if !cloudSet.contains(uid), db.isFavorite(uid) {
-                _ = db.toggleFavorite(uniqueId: uid, segment: nil, at: now)
-                didChange = true
-            }
+        for uid in existingCloudFavIDs where !cloudSet.contains(uid) {
+            db.removeFavorite(uid)
+            didChange = true
         }
-        for (idx, item) in cloudLiked.enumerated() where !cloudSet.isEmpty {
+        for (idx, item) in cloudLiked.enumerated() where !favoriteIDs.contains(item.id) {
             if !db.isFavorite(item.id) {
                 _ = db.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
                 didChange = true
             }
         }
-        if didChange || favorites.count != cloudSet.count {
+        if didChange || existingCloudFavIDs.count != cloudSet.count {
             refreshFavorites()
         }
     }
@@ -183,19 +207,23 @@ final class Library: ObservableObject {
     func notePlayed(_ track: any Playable) {
         let row = StoreTrack(track)
         store.markPlayed(row, at: Int64(Date().timeIntervalSince1970))
-        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
-        songsHeardCount = store.songsHeardCount()
-        totalListenTime = max(store.totalListenTime(), liveListenSeconds)
+        let recent = store.recentlyPlayed(limit: Self.recentLimit)
+        if recentlyPlayed != recent { recentlyPlayed = recent }
+        let summary = store.summaryStats()
+        if songsHeardCount != summary.songsHeardCount { songsHeardCount = summary.songsHeardCount }
+        let nextListen = max(summary.totalListenTime, liveListenSeconds)
+        if totalListenTime != nextListen { totalListenTime = nextListen }
     }
 
     func removeRecent(uniqueId: String) {
         store.clearRecentPlayed(uniqueId: uniqueId)
-        recentlyPlayed = store.recentlyPlayed(limit: Self.recentLimit)
+        let recent = store.recentlyPlayed(limit: Self.recentLimit)
+        if recentlyPlayed != recent { recentlyPlayed = recent }
     }
 
     func clearAllRecent() {
         store.clearRecentPlayed(uniqueId: nil)
-        recentlyPlayed = []
+        if !recentlyPlayed.isEmpty { recentlyPlayed = [] }
     }
 
     func recordListenSeconds(_ seconds: Int) {
@@ -204,13 +232,15 @@ final class Library: ObservableObject {
         pendingUnpublishedListenSeconds += seconds
         let updatedTotalLive = liveListenSeconds + pendingUnpublishedListenSeconds
         let currentMinutes = updatedTotalLive / 60
-        // Flush `@Published` + UserDefaults only when displayed minutes change (every 60s),
-        // eliminating 1Hz global `Library.objectWillChange` broadcasts & SQLite SUM queries!
+        // 仅在分钟跳变或满六十秒时刷新发布属性，杜绝每秒全局重绘风暴
         if currentMinutes != previousMinutes || pendingUnpublishedListenSeconds >= 60 {
             liveListenSeconds = updatedTotalLive
             pendingUnpublishedListenSeconds = 0
             UserDefaults.standard.set(liveListenSeconds, forKey: Self.liveListenDefaultsKey)
-            totalListenTime = max(totalListenTime, liveListenSeconds)
+            let nextTotal = max(totalListenTime, liveListenSeconds)
+            if totalListenTime != nextTotal {
+                totalListenTime = nextTotal
+            }
         }
     }
 
@@ -220,8 +250,8 @@ final class Library: ObservableObject {
 
     func noteServerListenSeconds(_ seconds: Int) {
         guard seconds > 0 else { return }
-        serverSyncedBaseSeconds = seconds
-        serverSyncedAtLiveSeconds = liveListenSeconds
+        if serverSyncedBaseSeconds != seconds { serverSyncedBaseSeconds = seconds }
+        if serverSyncedAtLiveSeconds != liveListenSeconds { serverSyncedAtLiveSeconds = liveListenSeconds }
     }
 
     func effectiveTotalListenSeconds(serverSeconds: Int?, cloudEstimateSeconds: Int) -> Int {
@@ -243,21 +273,22 @@ final class Library: ObservableObject {
 
     func setCalibratedListenDuration(hours: Int, minutes: Int) {
         let clampedSeconds = max(0, hours * 3600 + minutes * 60)
-        calibratedCloudBaseSeconds = clampedSeconds
-        calibratedAtLiveSeconds = liveListenSeconds
+        if calibratedCloudBaseSeconds != clampedSeconds { calibratedCloudBaseSeconds = clampedSeconds }
+        if calibratedAtLiveSeconds != liveListenSeconds { calibratedAtLiveSeconds = liveListenSeconds }
         UserDefaults.standard.set(clampedSeconds, forKey: Self.calibratedBaseDefaultsKey)
         UserDefaults.standard.set(liveListenSeconds, forKey: Self.calibratedAnchorDefaultsKey)
     }
 
     func clearCalibratedListenDuration() {
-        calibratedCloudBaseSeconds = 0
-        calibratedAtLiveSeconds = 0
+        if calibratedCloudBaseSeconds != 0 { calibratedCloudBaseSeconds = 0 }
+        if calibratedAtLiveSeconds != 0 { calibratedAtLiveSeconds = 0 }
         UserDefaults.standard.removeObject(forKey: Self.calibratedBaseDefaultsKey)
         UserDefaults.standard.removeObject(forKey: Self.calibratedAnchorDefaultsKey)
     }
 
-    // MARK: Favorites
+    // MARK: - 红心收藏查询与切换
 
+    // 使用常数时间哈希集合判定曲目红心状态
     func isFavorite(_ uniqueId: String) -> Bool {
         favoriteIDs.contains(uniqueId)
     }
@@ -265,7 +296,6 @@ final class Library: ObservableObject {
     func toggleFavorite(_ track: any Playable) {
         let id = track.uniqueId
         guard !id.isEmpty else { return }
-        let mediaType = track.qipaoMediaType
         let nowFav: Bool
         if favoriteIDs.contains(id) {
             favoriteIDs.remove(id)
@@ -280,24 +310,36 @@ final class Library: ObservableObject {
         let row = StoreTrack(track)
         let db = store
         Task { [weak self] in
-            let (favs, ids, failure) = await Task.detached(priority: .userInitiated) {
-                db.appendTracks([row])
-                let committed = db.toggleFavorite(uniqueId: id, segment: nil)
-                if committed != nowFav {
-                    _ = db.toggleFavorite(uniqueId: id, segment: nil)
-                }
-                let favs = db.favorites()
-                let ids = Set(favs.map(\.track.uniqueId))
-                return (favs, ids, db.failure)
-            }.value
+            let (favs, ids, failure) = await Self.commitFavoriteToggleOffMain(
+                row: row,
+                id: id,
+                expectedFavorite: nowFav,
+                in: db
+            )
             guard let self else { return }
-            self.storeFailure = failure
-            self.favorites = favs
+            if self.storeFailure != failure { self.storeFailure = failure }
+            if self.favorites != favs { self.favorites = favs }
             self.favoriteIDs = ids
         }
     }
 
-    // MARK: Local Playlists
+    private nonisolated static func commitFavoriteToggleOffMain(
+        row: StoreTrack,
+        id: String,
+        expectedFavorite: Bool,
+        in db: LibraryStore
+    ) async -> ([StoredFavorite], Set<String>, String?) {
+        db.appendTracks([row])
+        let committed = db.toggleFavorite(uniqueId: id, segment: nil)
+        if committed != expectedFavorite {
+            _ = db.toggleFavorite(uniqueId: id, segment: nil)
+        }
+        let favs = db.favorites()
+        let ids = Set(favs.map(\.track.uniqueId))
+        return (favs, ids, db.failure)
+    }
+
+    // MARK: - 本地自建歌单
 
     @discardableResult
     func createPlaylist(named name: String) -> StoredPlaylist? {
@@ -334,7 +376,7 @@ final class Library: ObservableObject {
         store.playlistTracks(playlistId: playlistId).first
     }
 
-    // MARK: Local File Import
+    // MARK: - 本地音频导入
 
     func promptImportAudioFiles() async -> Int {
         let panel = NSOpenPanel()
@@ -352,6 +394,7 @@ final class Library: ObservableObject {
     }
 
     func importAudioFiles(urls: [URL]) async {
+        var importedRows: [StoreTrack] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -376,15 +419,19 @@ final class Library: ObservableObject {
                 localPath: dest.path,
                 mimeType: "audio/\(ext)"
             )
-            store.appendTracks([row])
+            importedRows.append(row)
         }
-        refresh()
+        if !importedRows.isEmpty {
+            store.appendTracks(importedRows)
+            refresh()
+        }
     }
 
-    // MARK: Disk & Wipe
+    // MARK: - 磁盘占用与重置
 
     func remeasureDisk() async {
-        disk = await StorageTally.measure()
+        let measured = await StorageTally.measure()
+        if disk != measured { disk = measured }
     }
 
     func clearOfflineDownloads() -> Int {
@@ -408,7 +455,7 @@ final class Library: ObservableObject {
         }
         _ = DiskUsage.clear(QipaoAudioResolverService.offlineDownloadsDirectory)
         _ = QipaoAudioResolverService.clearStreamCache()
-        liveListenSeconds = 0
+        if liveListenSeconds != 0 { liveListenSeconds = 0 }
         UserDefaults.standard.removeObject(forKey: Self.liveListenDefaultsKey)
         store.reopen()
         refresh()

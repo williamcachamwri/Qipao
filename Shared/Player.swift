@@ -10,8 +10,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Isolated `@Observable` progress clock so 5Hz `elapsed` updates ONLY refresh leaf seek-bar views
-/// without firing `Player.objectWillChange` across 200+ track rows, sidebars, and titlebar controllers.
+// 隔离高频进度更新的独立时钟，避免全局播放器通知冲刷整棵视图树
 @MainActor
 @Observable
 final class PlayerProgressClock {
@@ -99,8 +98,7 @@ enum QipaoSleepTimerOption: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Native macOS audio player driving Qipao CENC-decrypted AAC / Lossless FLAC streams via `AVAudioPlayer`,
-/// publishing macOS Now Playing Center metadata, media keys, CoreAudio output device monitoring, and queue persistence.
+// 驱动解密音频与视频流、系统媒体中心、输出设备监听及队列持久化的原生播放器
 @MainActor
 final class Player: ObservableObject {
     enum RepeatMode: String, Equatable, Sendable, Codable {
@@ -111,10 +109,9 @@ final class Player: ObservableObject {
     @Published private(set) var isPlaying = false
     let clock = PlayerProgressClock()
     let elapsedSubject = PassthroughSubject<TimeInterval, Never>()
-    /// Set by `DesktopRootView` via `NSWindow.didChangeOcclusionStateNotification` so background/minimized windows
-    /// do not trigger unnecessary 5Hz `@Observable` SwiftUI progress updates when no external bar needs them.
+    // 主窗口最小化或被遮挡时抑制五赫兹进度通知以节省功耗
     var suppressesMainWindowProgressUpdates = false
-    /// Set by `DesktopDockMiniPlayerController` when Standard/Wide Dock pill is visible and needs progress/clock updates.
+    // 外部程序坞迷你播放器可见时保持进度时钟更新
     var hasExternalProgressObserver = false
     private(set) var elapsed: TimeInterval = 0 {
         didSet {
@@ -126,7 +123,9 @@ final class Player: ObservableObject {
                     clock.elapsedSecond = whole
                 }
             }
-            elapsedSubject.send(elapsed)
+            if abs(elapsed - oldValue) >= 0.025 || elapsed == 0 {
+                elapsedSubject.send(elapsed)
+            }
         }
     }
     @Published private(set) var duration: TimeInterval = 0
@@ -138,9 +137,10 @@ final class Player: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published private(set) var playbackProblem: PlaybackProblem?
 
-    /// Active & user-preferred Qipao audio quality tier (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
+    // 当前选定的用户偏好音质档位
     @Published var preferredQuality: QipaoAudioQuality {
         didSet {
+            guard preferredQuality != oldValue else { return }
             UserDefaults.standard.set(preferredQuality.rawValue, forKey: Self.qualityDefaultsKey)
             if current != nil {
                 reloadCurrentForQualityChange()
@@ -159,14 +159,17 @@ final class Player: ObservableObject {
     @Published private(set) var activeVideoPlayer: AVPlayer?
     @Published private(set) var activeVideoAspectRatio: CGFloat?
     @Published var prefersVideoDisplay = true
-    /// Persistent `闭屏纯听` ("Audio-Only") toggle for `听抖音` so advancing across videos preserves audio-only mode.
+    // 听抖音闭屏纯听开关，跨视频切歌自动保持纯音频状态
     @Published var isPureAudioVideoMode = false {
         didSet {
-            prefersVideoDisplay = !isPureAudioVideoMode
+            let nextPref = !isPureAudioVideoMode
+            if prefersVideoDisplay != nextPref {
+                prefersVideoDisplay = nextPref
+            }
         }
     }
 
-    /// Pitch-preserving playback rate (`0.75x` – `2.0x` via `AVAudioUnitTimePitch`).
+    // 零点七五倍至二倍变速不变调播放速率
     @Published var playbackRate: Float = 1.0 {
         didSet {
             let clamped = min(max(playbackRate, 0.5), 2.5)
@@ -174,9 +177,10 @@ final class Player: ObservableObject {
                 playbackRate = clamped
                 return
             }
+            guard abs(playbackRate - oldValue) > 0.001 else { return }
             if let engine {
                 if isPlaying {
-                    elapsed = engine.currentTime
+                    setElapsedIfNeeded(engine.currentTime, force: true)
                 }
                 lastSampledElapsed = elapsed
                 lastSampledDate = .now
@@ -195,7 +199,7 @@ final class Player: ObservableObject {
     func selectAudioOutputDevice(_ deviceID: AudioDeviceID) {
         if OutputDeviceMonitor.selectDefaultOutputDevice(deviceID) {
             heldOutputDevice = deviceID
-            activeOutputDeviceID = deviceID
+            if activeOutputDeviceID != deviceID { activeOutputDeviceID = deviceID }
             handleSystemOutputDeviceChanged(
                 deviceKey: OutputDeviceMonitor.currentDeviceStorageKey(),
                 deviceName: OutputDeviceMonitor.currentDeviceName()
@@ -228,36 +232,42 @@ final class Player: ObservableObject {
     }
 
     private func handleSystemOutputDeviceChanged(deviceKey: String, deviceName: String) {
-        activeOutputDeviceID = OutputDeviceMonitor.current()
-        activeOutputDeviceName = deviceName
-        activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
-        isCurrentOutputBluetooth = OutputDeviceMonitor.isBluetoothOutputDevice()
+        let curID = OutputDeviceMonitor.current()
+        if activeOutputDeviceID != curID { activeOutputDeviceID = curID }
+        if activeOutputDeviceName != deviceName { activeOutputDeviceName = deviceName }
+        let nextHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+        if abs(activeHardwareSampleRateHz - nextHz) > 0.5 { activeHardwareSampleRateHz = nextHz }
+        let nextBT = OutputDeviceMonitor.isBluetoothOutputDevice()
+        if isCurrentOutputBluetooth != nextBT { isCurrentOutputBluetooth = nextBT }
+
         if isBitPerfectSampleRateEnabled, activeSourceSampleRateHz >= 8_000 {
             let targetSourceHz = activeSourceSampleRateHz
             Task { [weak self] in
                 let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: targetSourceHz)
-                if outcome.deviceHz > 0 {
-                    self?.activeHardwareSampleRateHz = outcome.deviceHz
+                guard let self else { return }
+                if outcome.deviceHz > 0, abs(self.activeHardwareSampleRateHz - outcome.deviceHz) > 0.5 {
+                    self.activeHardwareSampleRateHz = outcome.deviceHz
                 }
             }
         }
         guard rememberEQPerDevice else { return }
         isSwitchingDeviceEQ = true
         defer { isSwitchingDeviceEQ = false }
-        if let savedForDevice = perDeviceEQProfiles[deviceKey] {
+        if let savedForDevice = perDeviceEQProfiles[deviceKey], customEQProfile != savedForDevice {
             customEQProfile = savedForDevice
         }
     }
 
-    /// Real-time `AVAudioEngine` DSP preset (`汽水音效`).
+    // 实时音频引擎汽水音效预设
     @Published var audioEffect: QipaoAudioEffect {
         didSet {
+            guard audioEffect != oldValue else { return }
             UserDefaults.standard.set(audioEffect.rawValue, forKey: Self.audioEffectDefaultsKey)
             engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
         }
     }
 
-    /// Real-time Karaoke Vocal Attenuation (`0.0` = 100% Original Vocal, `1.0` = Maximum Accompaniment / Vocal Cut).
+    // 实时伴奏人声消除强度（零为原唱，一为最大伴奏消音）
     @Published var vocalAttenuation: Float = 0 {
         didSet {
             let clamped = min(max(vocalAttenuation, 0), 1)
@@ -265,6 +275,7 @@ final class Player: ObservableObject {
                 vocalAttenuation = clamped
                 return
             }
+            guard abs(vocalAttenuation - oldValue) > 0.001 else { return }
             engine?.setVocalAttenuation(clamped)
         }
     }
@@ -277,17 +288,19 @@ final class Player: ObservableObject {
         vocalAttenuation = isVocalSingActive ? 0.0 : 0.88
     }
 
-    /// 10-band custom parametric EQ profile (`31Hz .. 16kHz` + Preamp + Bass Boost + Spatial Width).
+    // 十段自定义参量均衡器配置（含前级增益、低音增强与空间宽度）
     @Published var customEQProfile: QipaoCustomEQProfile {
         didSet {
+            guard customEQProfile != oldValue else { return }
             engine?.applyCustomEQProfile(customEQProfile, fallbackEffect: audioEffect)
             persistCustomEQForCurrentDevice()
         }
     }
 
-    /// Automatically remembers and switches 10-band EQ curves for each CoreAudio output device (`AirPods`, `Speakers`, `DAC`).
+    // 按输出音频设备自动记忆并切换十段均衡器曲线
     @Published var rememberEQPerDevice: Bool {
         didSet {
+            guard rememberEQPerDevice != oldValue else { return }
             UserDefaults.standard.set(rememberEQPerDevice, forKey: Self.rememberEQPerDeviceKey)
             if rememberEQPerDevice {
                 persistCustomEQForCurrentDevice()
@@ -297,9 +310,9 @@ final class Player: ObservableObject {
 
     @Published private(set) var activeOutputDeviceName: String = OutputDeviceMonitor.currentDeviceName()
 
-    /// Chorus / highlight segment `(start, duration)` in seconds for the active song.
+    // 当前歌曲的副歌高潮起止时间段（秒）
     @Published private(set) var activeChorus: (start: TimeInterval, duration: TimeInterval)?
-    /// Returns the server chorus segment if available, or a synthesized climax window (`28% .. +30s`) for tracks >= 36s so Chorus Mode & Jump to Chorus always work.
+    // 优先返回云端副歌区间，缺失时为长曲目合成高潮预览窗口
     var effectiveChorus: (start: TimeInterval, duration: TimeInterval)? {
         if let chorus = activeChorus, chorus.duration >= 4 {
             return chorus
@@ -310,13 +323,12 @@ final class Player: ObservableObject {
         let len = min(30.0, max(12.0, d - start - 1.5))
         return (start: start, duration: len)
     }
-    /// When `true` (`副歌巡航`), newly started tracks jump directly into their chorus and advance when the chorus ends.
+    // 开启副歌巡航后切歌直达高潮并在副歌结束时自动切入下一首
     @Published var isChorusPreviewMode = false {
         didSet {
+            guard isChorusPreviewMode != oldValue else { return }
             if isChorusPreviewMode {
-                auditionTrackID = nil
-                auditionWindow = nil
-                auditionRemainingSeconds = 0
+                clearAuditionStateIfNeeded()
                 if let chorus = effectiveChorus {
                     if elapsed < chorus.start || elapsed >= chorus.start + chorus.duration - 0.8 {
                         seek(to: chorus.start)
@@ -329,14 +341,15 @@ final class Player: ObservableObject {
         }
     }
 
-    /// 30-second chorus hook quick audition (`30s 副歌试听`) state for track list rows.
+    // 曲目列表行三十秒副歌快速试听状态
     @Published private(set) var auditionTrackID: String?
     @Published private(set) var auditionWindow: (start: TimeInterval, duration: TimeInterval)?
     @Published private(set) var auditionRemainingSeconds: Int = 0
 
-    /// Endless taste-based autoplay (`无限漫游`) when reaching the end of a queue.
+    // 队列播完后的无限口味漫游续播开关
     @Published var isAutoplayEnabled: Bool {
         didSet {
+            guard isAutoplayEnabled != oldValue else { return }
             UserDefaults.standard.set(isAutoplayEnabled, forKey: Self.autoplayDefaultsKey)
             if isAutoplayEnabled {
                 requestAutoplayExtensionIfNeeded()
@@ -344,21 +357,23 @@ final class Player: ObservableObject {
         }
     }
 
-    /// Physical 33⅓ RPM Vinyl Turntable & Tonearm artwork mode (`黑胶唱机模式`).
+    // 播放页物理转速黑胶唱机封面模式开关
     @Published var isVinylTurntableMode: Bool {
         didSet {
+            guard isVinylTurntableMode != oldValue else { return }
             UserDefaults.standard.set(isVinylTurntableMode, forKey: Self.vinylTurntableDefaultsKey)
         }
     }
 
-    /// Subtle floating hot-comment atmosphere overlay (`气氛弹幕`) on Now Playing.
+    // 播放页热评气氛弹幕浮层开关
     @Published var isDanmakuEnabled: Bool {
         didSet {
+            guard isDanmakuEnabled != oldValue else { return }
             UserDefaults.standard.set(isDanmakuEnabled, forKey: Self.danmakuDefaultsKey)
         }
     }
 
-    /// Equal-power dual-engine crossfade duration in seconds (`0` = off, `2..12`s).
+    // 双引擎等功率交叉淡入淡出秒数（零为关闭）
     @Published var crossfadeSeconds: Double {
         didSet {
             let clamped = min(max(crossfadeSeconds, 0), 12)
@@ -366,6 +381,7 @@ final class Player: ObservableObject {
                 crossfadeSeconds = clamped
                 return
             }
+            guard abs(crossfadeSeconds - oldValue) > 0.001 else { return }
             UserDefaults.standard.set(clamped, forKey: Self.crossfadeDefaultsKey)
             if clamped < 0.5 {
                 cancelActiveCrossfade()
@@ -373,37 +389,42 @@ final class Player: ObservableObject {
         }
     }
 
-    /// Real-time RMS loudness normalization (`音量均衡` / `AVAudioEffectGraphLoudness`).
+    // 实时均方根响度均衡开关
     @Published var isLoudnessNormalizationEnabled: Bool {
         didSet {
+            guard isLoudnessNormalizationEnabled != oldValue else { return }
             UserDefaults.standard.set(isLoudnessNormalizationEnabled, forKey: Self.loudnessNormDefaultsKey)
             engine?.setLoudnessNormalizationEnabled(isLoudnessNormalizationEnabled)
         }
     }
 
-    /// Native CoreAudio Bit-Perfect hardware sample-rate switching (`原生采样率直通`).
-    /// Automatically locks wired / USB DAC nominal sample rate (`44.1`–`384 kHz`) to the active track's native sample rate.
+    // 原生硬件采样率直通开关，自动将有线声卡锁定至音源原生采样率
     @Published var isBitPerfectSampleRateEnabled: Bool {
         didSet {
+            guard isBitPerfectSampleRateEnabled != oldValue else { return }
             UserDefaults.standard.set(isBitPerfectSampleRateEnabled, forKey: Self.bitPerfectSampleRateDefaultsKey)
             if isBitPerfectSampleRateEnabled {
                 if activeSourceSampleRateHz >= 8_000 {
                     let targetHz = activeSourceSampleRateHz
                     Task { [weak self] in
                         let outcome = await OutputDeviceMonitor.applyBitPerfectSampleRate(sourceHz: targetHz)
-                        if outcome.deviceHz > 0 {
-                            self?.activeHardwareSampleRateHz = outcome.deviceHz
+                        guard let self else { return }
+                        if outcome.deviceHz > 0, abs(self.activeHardwareSampleRateHz - outcome.deviceHz) > 0.5 {
+                            self.activeHardwareSampleRateHz = outcome.deviceHz
                         }
                     }
                 }
             } else {
                 OutputDeviceMonitor.restoreBaselineSampleRates()
-                activeHardwareSampleRateHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+                let restoredHz = OutputDeviceMonitor.currentNominalSampleRate() ?? 0
+                if abs(activeHardwareSampleRateHz - restoredHz) > 0.5 {
+                    activeHardwareSampleRateHz = restoredHz
+                }
             }
         }
     }
 
-    /// Sleep Timer (`睡眠定时`) state & live countdown.
+    // 睡眠定时器选项与实时剩余倒计时秒数
     @Published private(set) var sleepTimerOption: QipaoSleepTimerOption = .off
     @Published private(set) var sleepTimerRemainingSeconds: Int?
 
@@ -419,16 +440,16 @@ final class Player: ObservableObject {
         }
     }
 
-    /// Hook invoked when `isAutoplayEnabled` needs personalized continuation tracks.
+    // 无限漫游拉取后续相似推荐曲目的异步回调
     var onRequestAutoplayTracks: (@MainActor (_ seed: any Playable) async -> [any Playable])?
-    /// Hook invoked whenever a track starts so the recommendation controller can record `played_media`.
+    // 曲目开播时通知推荐控制器记录播放曝光的回调
     var onTrackStarted: ((_ track: any Playable) -> Void)?
 
     @Published var volume: Float = 1 {
         didSet {
+            guard abs(volume - oldValue) > 0.0005 else { return }
             engine?.volume = volume
-            publishNowPlaying(elapsed: elapsed)
-            persist()
+            scheduleDebouncedVolumePersist()
         }
     }
 
@@ -457,6 +478,7 @@ final class Player: ObservableObject {
     private var ticker: Timer?
     private var sleepTimerTicker: Timer?
     private var sleepTimerDeadline: Date?
+    private var volumePersistTask: Task<Void, Never>?
     private var autoplayTask: Task<Void, Never>?
     private var isFetchingAutoplay = false
     private var loading: Task<Void, Never>?
@@ -484,7 +506,8 @@ final class Player: ObservableObject {
     }
 
     var upcomingContainsVideoMedia: Bool {
-        upcomingIndices.contains { queue[$0].isVideoMedia }
+        guard index + 1 < queue.count else { return false }
+        return queue[(index + 1)...].contains { $0.isVideoMedia }
     }
 
     var repeatSystemImage: String {
@@ -544,7 +567,8 @@ final class Player: ObservableObject {
             self?.handleSystemOutputDeviceChanged(deviceKey: devKey, deviceName: devName)
         }
         OutputDeviceMonitor.onSampleRateChanged = { [weak self] deviceHz in
-            self?.activeHardwareSampleRateHz = deviceHz
+            guard let self, abs(self.activeHardwareSampleRateHz - deviceHz) > 0.5 else { return }
+            self.activeHardwareSampleRateHz = deviceHz
         }
 
         sessionObservers = [
@@ -559,27 +583,75 @@ final class Player: ObservableObject {
         network.start()
     }
 
-    // MARK: - Playback Entry Points
+    // MARK: - 状态守卫赋值辅助
+
+    private func setElapsedIfNeeded(_ next: TimeInterval, force: Bool = false) {
+        if force || abs(elapsed - next) >= 0.025 {
+            elapsed = next
+        }
+    }
+
+    private func setDurationIfNeeded(_ next: TimeInterval) {
+        if (next == 0 && duration != 0) || abs(duration - next) > 0.05 {
+            duration = next
+        }
+    }
+
+    private func setVideoAspectRatioIfNeeded(_ next: CGFloat?) {
+        switch (activeVideoAspectRatio, next) {
+        case (nil, nil):
+            break
+        case let (a?, b?) where abs(a - b) <= 0.005:
+            break
+        default:
+            activeVideoAspectRatio = next
+        }
+    }
+
+    private func setActiveChorusIfNeeded(_ next: (start: TimeInterval, duration: TimeInterval)?) {
+        switch (activeChorus, next) {
+        case (nil, nil):
+            break
+        case let (a?, b?) where abs(a.start - b.start) <= 0.01 && abs(a.duration - b.duration) <= 0.01:
+            break
+        default:
+            activeChorus = next
+        }
+    }
+
+    private func clearAuditionStateIfNeeded() {
+        if auditionTrackID != nil { auditionTrackID = nil }
+        if auditionWindow != nil { auditionWindow = nil }
+        if auditionRemainingSeconds != 0 { auditionRemainingSeconds = 0 }
+    }
+
+    private func scheduleDebouncedVolumePersist() {
+        volumePersistTask?.cancel()
+        volumePersistTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.persist()
+        }
+    }
+
+    // MARK: - 播放控制入口
 
     func play(_ track: any Playable, in list: [any Playable]) {
-        auditionTrackID = nil
-        auditionWindow = nil
-        auditionRemainingSeconds = 0
+        clearAuditionStateIfNeeded()
         let effectiveList = list.isEmpty ? [track] : list
         source = effectiveList
         queue = effectiveList
-        index = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        let nextIdx = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        if index != nextIdx { index = nextIdx }
         if isShuffled { shuffleAhead() }
         startCurrent(autoPlay: true)
     }
 
-    /// Starts or stops a 30-second chorus highlight audition (`试听副歌`) on a specific track row.
+    // 在指定曲目行上启动或停止三十秒副歌高潮试听
     func toggleChorusAudition(_ track: any Playable, in list: [any Playable]) {
         if auditionTrackID == track.uniqueId {
             if isPlaying {
-                auditionTrackID = nil
-                auditionWindow = nil
-                auditionRemainingSeconds = 0
+                clearAuditionStateIfNeeded()
                 pause()
             } else {
                 resume()
@@ -601,19 +673,19 @@ final class Player: ObservableObject {
 
         auditionTrackID = track.uniqueId
         auditionWindow = guessedChorus
-        auditionRemainingSeconds = max(1, Int(ceil(guessedChorus.duration)))
+        let remSecs = max(1, Int(ceil(guessedChorus.duration)))
+        if auditionRemainingSeconds != remSecs { auditionRemainingSeconds = remSecs }
 
         let effectiveList = list.isEmpty ? [track] : list
         source = effectiveList
         queue = effectiveList
-        index = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        let nextIdx = effectiveList.firstIndex { $0.uniqueId == track.uniqueId } ?? 0
+        if index != nextIdx { index = nextIdx }
         startCurrent(autoPlay: true, initialPosition: guessedChorus.start)
     }
 
     func promoteAuditionToFullPlay() {
-        auditionTrackID = nil
-        auditionWindow = nil
-        auditionRemainingSeconds = 0
+        clearAuditionStateIfNeeded()
     }
 
     func play(at position: Int) {
@@ -665,7 +737,10 @@ final class Player: ObservableObject {
         } else {
             let held = current?.uniqueId
             queue = source
-            if let held { index = queue.firstIndex { $0.uniqueId == held } ?? index }
+            if let held {
+                let nextIdx = queue.firstIndex { $0.uniqueId == held } ?? index
+                if index != nextIdx { index = nextIdx }
+            }
         }
         persist()
     }
@@ -688,14 +763,14 @@ final class Player: ObservableObject {
         let wasPlaying = isPlaying
         if wasPlaying, let engine {
             engine.pause()
-            elapsed = engine.currentTime
+            setElapsedIfNeeded(engine.currentTime, force: true)
         } else {
             engine?.pause()
         }
         lastSampledElapsed = elapsed
         lastSampledDate = .now
-        isPlaying = false
-        isBuffering = false
+        if isPlaying { isPlaying = false }
+        if isBuffering { isBuffering = false }
         heldOutputDevice = nil
         ticker?.invalidate()
         ticker = nil
@@ -713,11 +788,11 @@ final class Player: ObservableObject {
             return
         }
         guard !isPlaying else { return }
-        playbackProblem = nil
+        if playbackProblem != nil { playbackProblem = nil }
         heldOutputDevice = OutputDeviceMonitor.current()
         engine?.volume = volume
         engine?.play()
-        elapsed = engine?.currentTime ?? elapsed
+        setElapsedIfNeeded(engine?.currentTime ?? elapsed, force: true)
         lastSampledElapsed = elapsed
         lastSampledDate = .now
         isPlaying = true
@@ -726,7 +801,7 @@ final class Player: ObservableObject {
     }
 
     func retry() {
-        playbackProblem = nil
+        if playbackProblem != nil { playbackProblem = nil }
         startCurrent(autoPlay: true, initialPosition: elapsed)
     }
 
@@ -736,7 +811,7 @@ final class Player: ObservableObject {
             index += 1
             startCurrent(autoPlay: true)
         } else if repeatMode != .off {
-            index = 0
+            if index != 0 { index = 0 }
             startCurrent(autoPlay: true)
         } else if isAutoplayEnabled, let seed = current ?? queue.last, let provider = onRequestAutoplayTracks {
             guard !isFetchingAutoplay else { return }
@@ -750,7 +825,7 @@ final class Player: ObservableObject {
                 let priorCount = self.queue.count
                 self.appendTracksToQueue(fetched)
                 if self.queue.count > priorCount {
-                    self.index = priorCount
+                    if self.index != priorCount { self.index = priorCount }
                     self.startCurrent(autoPlay: true)
                 } else {
                     self.pause()
@@ -775,14 +850,13 @@ final class Player: ObservableObject {
         prefetchNextTrackIfNeeded()
     }
 
-    /// Replaces upcoming items (`queue[(index + 1)...]`) seamlessly without interrupting the active track,
-    /// or seeds `queue[0]` when nothing is currently loaded.
+    // 无缝替换待播队列后续项且不打断当前正在播放的曲目
     func replaceUpcomingQueue(with newTracks: [any Playable]) {
         guard !newTracks.isEmpty else { return }
         guard let active = current, queue.indices.contains(index) else {
             source = newTracks
             queue = newTracks
-            index = 0
+            if index != 0 { index = 0 }
             startCurrent(autoPlay: isPlaying)
             return
         }
@@ -806,23 +880,25 @@ final class Player: ObservableObject {
     func setSleepTimer(_ option: QipaoSleepTimerOption) {
         sleepTimerTicker?.invalidate()
         sleepTimerTicker = nil
-        sleepTimerOption = option
+        if sleepTimerOption != option { sleepTimerOption = option }
 
         guard let durationSecs = option.durationSeconds else {
             sleepTimerDeadline = nil
-            sleepTimerRemainingSeconds = nil
+            if sleepTimerRemainingSeconds != nil { sleepTimerRemainingSeconds = nil }
             return
         }
 
         let deadline = Date().addingTimeInterval(TimeInterval(durationSecs))
         sleepTimerDeadline = deadline
-        sleepTimerRemainingSeconds = durationSecs
+        if sleepTimerRemainingSeconds != durationSecs { sleepTimerRemainingSeconds = durationSecs }
 
-        sleepTimerTicker = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tickSleepTimer()
             }
         }
+        timer.tolerance = 0.15
+        sleepTimerTicker = timer
     }
 
     private func tickSleepTimer() {
@@ -834,7 +910,7 @@ final class Player: ObservableObject {
         if remaining <= 0 {
             setSleepTimer(.off)
             pause()
-        } else {
+        } else if sleepTimerRemainingSeconds != remaining {
             sleepTimerRemainingSeconds = remaining
         }
     }
@@ -849,7 +925,8 @@ final class Player: ObservableObject {
             index -= 1
             startCurrent(autoPlay: true)
         } else if repeatMode != .off {
-            index = max(queue.count - 1, 0)
+            let lastIdx = max(queue.count - 1, 0)
+            if index != lastIdx { index = lastIdx }
             startCurrent(autoPlay: true)
         } else {
             seek(to: 0)
@@ -858,7 +935,7 @@ final class Player: ObservableObject {
 
     func seek(to time: TimeInterval) {
         let clamped = max(0, min(time, max(duration, time)))
-        elapsed = clamped
+        setElapsedIfNeeded(clamped, force: true)
         lastSampledElapsed = clamped
         lastSampledDate = .now
         if let engine {
@@ -871,7 +948,7 @@ final class Player: ObservableObject {
         persist()
     }
 
-    /// Sub-millisecond extrapolated playback time for 60/120Hz karaoke & floating desktop lyrics.
+    // 为高帧率逐字歌词与桌面歌词外推亚毫秒平滑播放时间
     func smoothPlaybackTime(at date: Date = .now) -> TimeInterval {
         guard isPlaying, engine != nil else { return elapsed }
         let extrapolated = lastSampledElapsed + max(0, date.timeIntervalSince(lastSampledDate)) * Double(playbackRate)
@@ -916,15 +993,18 @@ final class Player: ObservableObject {
         let restoredSource = snap.source.compactMap { byID[$0] }
         source = restoredSource.isEmpty ? restoredQueue : restoredSource
         queue = restoredQueue
-        index = min(max(snap.currentIndex, 0), restoredQueue.count - 1)
-        isShuffled = snap.isShuffled
-        repeatMode = snap.repeatMode
-        volume = snap.volume
+        let nextIdx = min(max(snap.currentIndex, 0), restoredQueue.count - 1)
+        if index != nextIdx { index = nextIdx }
+        if isShuffled != snap.isShuffled { isShuffled = snap.isShuffled }
+        if repeatMode != snap.repeatMode { repeatMode = snap.repeatMode }
+        if abs(volume - snap.volume) > 0.001 { volume = snap.volume }
         let targetProgress = snap.progress
         startCurrent(autoPlay: false, initialPosition: targetProgress)
     }
 
     func stop() {
+        volumePersistTask?.cancel()
+        volumePersistTask = nil
         cancelActiveCrossfade()
         loading?.cancel()
         loading = nil
@@ -935,30 +1015,30 @@ final class Player: ObservableObject {
         ticker = nil
         engine?.stop()
         engine = nil
-        activeVideoPlayer = nil
-        activeVideoAspectRatio = nil
-        activeSourceSampleRateHz = 0
-        activeSourceBitDepth = 0
-        activeChorus = nil
-        current = nil
-        queue = []
+        if activeVideoPlayer != nil { activeVideoPlayer = nil }
+        if activeVideoAspectRatio != nil { activeVideoAspectRatio = nil }
+        if activeSourceSampleRateHz != 0 { activeSourceSampleRateHz = 0 }
+        if activeSourceBitDepth != 0 { activeSourceBitDepth = 0 }
+        if activeChorus != nil { activeChorus = nil }
+        if current != nil { current = nil }
+        if !queue.isEmpty { queue = [] }
         source = []
-        index = 0
-        isPlaying = false
-        isFetchingFile = false
-        isBuffering = false
-        elapsed = 0
-        duration = 0
-        activeQuality = nil
-        activeBitrateKbps = 0
-        activeCodecName = ""
-        activeStreamBytes = 0
+        if index != 0 { index = 0 }
+        if isPlaying { isPlaying = false }
+        if isFetchingFile { isFetchingFile = false }
+        if isBuffering { isBuffering = false }
+        setElapsedIfNeeded(0, force: true)
+        setDurationIfNeeded(0)
+        if activeQuality != nil { activeQuality = nil }
+        if activeBitrateKbps != 0 { activeBitrateKbps = 0 }
+        if !activeCodecName.isEmpty { activeCodecName = "" }
+        if activeStreamBytes != 0 { activeStreamBytes = 0 }
         heldOutputDevice = nil
         PlaybackPersistence.clear()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    // MARK: - Internal Resolution & Lifecycle
+    // MARK: - 内部流解析与播放生命周期
 
     private func reloadCurrentForQualityChange() {
         guard current != nil else { return }
@@ -979,31 +1059,31 @@ final class Player: ObservableObject {
         ticker = nil
         engine?.stop()
         engine = nil
-        activeVideoPlayer = nil
-        activeVideoAspectRatio = track.metadataVideoAspect ?? (track.isVideoMedia ? (16.0 / 9.0) : nil)
-        activeChorus = track.chorusSegment
+        if activeVideoPlayer != nil { activeVideoPlayer = nil }
+        setVideoAspectRatioIfNeeded(track.metadataVideoAspect ?? (track.isVideoMedia ? (16.0 / 9.0) : nil))
+        setActiveChorusIfNeeded(track.chorusSegment)
         crossfadeTriggeredTrackID = nil
 
         let isTrackTransition = (current?.uniqueId != track.uniqueId)
         if isTrackTransition, track.isVideoMedia {
-            prefersVideoDisplay = !isPureAudioVideoMode
+            let nextPref = !isPureAudioVideoMode
+            if prefersVideoDisplay != nextPref { prefersVideoDisplay = nextPref }
         }
         current = track
         pendingSeekDuringLoad = initialPosition > 0 ? initialPosition : nil
-        elapsed = initialPosition
+        setElapsedIfNeeded(initialPosition, force: true)
         lastSampledElapsed = initialPosition
         lastSampledDate = .now
-        duration = Double(track.duration ?? 0)
-        playbackProblem = nil
-        isFetchingFile = true
-        isBuffering = autoPlay
-        isPlaying = autoPlay
+        setDurationIfNeeded(Double(track.duration ?? 0))
+        if playbackProblem != nil { playbackProblem = nil }
+        if !isFetchingFile { isFetchingFile = true }
+        if isBuffering != autoPlay { isBuffering = autoPlay }
+        if isPlaying != autoPlay { isPlaying = autoPlay }
 
         onTrackStarted?(track)
         requestAutoplayExtensionIfNeeded()
         Lyrics.shared.load(track)
-        // Proactively pre-warm high-resolution (`768px`) covers for the upcoming 3 tracks in the queue
-        // so track transitions render the new song's artwork on Frame 0 with 0ms wait!
+        // 预热队列接下来三首歌曲的高清封面以保证切歌首帧瞬时呈现
         if index + 1 < queue.count {
             let upcoming = Array(queue[(index + 1)..<min(index + 4, queue.count)])
             CoverArtwork.shared.prefetch(upcoming, side: 300)
@@ -1020,7 +1100,7 @@ final class Player: ObservableObject {
             let targetID = track.uniqueId
             let targetMediaType = track.qipaoMediaType
 
-            // 1. Check offline local file first when quality matches or file is local import
+            // 本地导入音频直接挂载本地播放引擎
             if let localPath = track.localPath,
                FileManager.default.fileExists(atPath: localPath),
                track.uniqueId.hasPrefix("local:") {
@@ -1034,7 +1114,7 @@ final class Player: ObservableObject {
                 return
             }
 
-            // 2. Resolve & decrypt Qipao CENC audio/video stream (`track_v2` or `video_v2`)
+            // 解析并解密汽水云端加密音频或视频流
             do {
                 let resolved = try await QipaoAudioResolverService.shared.resolvePlayback(
                     trackID: targetID,
@@ -1073,14 +1153,17 @@ final class Player: ObservableObject {
                 self.pendingSeekDuringLoad = nil
                 if let updatedTrack = resolved.trackMetadata {
                     if let updatedAspect = updatedTrack.metadataVideoAspect {
-                        self.activeVideoAspectRatio = updatedAspect
+                        self.setVideoAspectRatioIfNeeded(updatedAspect)
                     }
                     if let updatedChorus = updatedTrack.chorusSegment {
-                        self.activeChorus = updatedChorus
+                        self.setActiveChorusIfNeeded(updatedChorus)
                         if self.auditionTrackID == targetID {
                             let audLen = min(30.0, max(8.0, updatedChorus.duration))
                             self.auditionWindow = (start: updatedChorus.start, duration: audLen)
-                            self.auditionRemainingSeconds = Int(ceil(audLen))
+                            let nextRem = Int(ceil(audLen))
+                            if self.auditionRemainingSeconds != nextRem {
+                                self.auditionRemainingSeconds = nextRem
+                            }
                             resolvedInitialPosition = updatedChorus.start
                         }
                     }
@@ -1116,16 +1199,13 @@ final class Player: ObservableObject {
                     )
                 }
 
-                // Cloud recently played report (fire-and-forget)
-                Task.detached(priority: .utility) {
-                    try? await QipaoAccountService().appendRecentlyPlayed(
-                        trackID: targetID,
-                        mediaType: targetMediaType
-                    )
+                // 后台异步上报云端最近播放记录
+                Task(priority: .utility) {
+                    await Self.reportRecentlyPlayedOffMain(trackID: targetID, mediaType: targetMediaType)
                 }
             } catch {
                 guard !Task.isCancelled, self.current?.uniqueId == targetID else { return }
-                // Fallback to offline copy if available
+                // 在线解析失败时自动回退至本地离线缓存文件
                 if let localPath = track.localPath, FileManager.default.fileExists(atPath: localPath) {
                     await self.mountLocalEngine(
                         path: localPath,
@@ -1136,15 +1216,23 @@ final class Player: ObservableObject {
                     )
                     return
                 }
-                self.isFetchingFile = false
-                self.isBuffering = false
-                self.isPlaying = false
-                self.playbackProblem = PlaybackProblem(
+                if self.isFetchingFile { self.isFetchingFile = false }
+                if self.isBuffering { self.isBuffering = false }
+                if self.isPlaying { self.isPlaying = false }
+                let problem = PlaybackProblem(
                     message: error.localizedDescription,
                     symbol: "wifi.exclamationmark"
                 )
+                if self.playbackProblem != problem { self.playbackProblem = problem }
             }
         }
+    }
+
+    private nonisolated static func reportRecentlyPlayedOffMain(trackID: String, mediaType: String) async {
+        try? await QipaoAccountService().appendRecentlyPlayed(
+            trackID: trackID,
+            mediaType: mediaType
+        )
     }
 
     private func mountStreamingVideoEngine(
@@ -1174,33 +1262,35 @@ final class Player: ObservableObject {
                 self?.handleSongEnded()
             }
             let loadedDur = streamEngine.duration > 0 ? streamEngine.duration : fallbackDur
-            duration = loadedDur
+            setDurationIfNeeded(loadedDur)
             if initialPosition > 0, (loadedDur <= 0 || initialPosition < loadedDur) {
                 streamEngine.currentTime = initialPosition
             }
             engine = streamEngine
-            activeVideoPlayer = streamEngine.videoPlayer
+            if activeVideoPlayer !== streamEngine.videoPlayer {
+                activeVideoPlayer = streamEngine.videoPlayer
+            }
             if let exactAspect = streamEngine.videoAspectRatio {
-                activeVideoAspectRatio = exactAspect
+                setVideoAspectRatioIfNeeded(exactAspect)
             }
             if autoPlay {
                 heldOutputDevice = OutputDeviceMonitor.current()
                 streamEngine.play()
-                elapsed = initialPosition > 0 ? initialPosition : streamEngine.currentTime
+                setElapsedIfNeeded(initialPosition > 0 ? initialPosition : streamEngine.currentTime, force: true)
                 lastSampledElapsed = elapsed
                 lastSampledDate = .now
-                isFetchingFile = false
-                isBuffering = false
-                isPlaying = true
+                if isFetchingFile { isFetchingFile = false }
+                if isBuffering { isBuffering = false }
+                if !isPlaying { isPlaying = true }
                 library.notePlayed(track)
                 armTicker()
             } else {
-                elapsed = initialPosition > 0 ? initialPosition : streamEngine.currentTime
+                setElapsedIfNeeded(initialPosition > 0 ? initialPosition : streamEngine.currentTime, force: true)
                 lastSampledElapsed = elapsed
                 lastSampledDate = .now
-                isFetchingFile = false
-                isBuffering = false
-                isPlaying = false
+                if isFetchingFile { isFetchingFile = false }
+                if isBuffering { isBuffering = false }
+                if isPlaying { isPlaying = false }
             }
             publishNowPlaying(elapsed: elapsed)
             persist()
@@ -1208,7 +1298,7 @@ final class Player: ObservableObject {
             return
         }
 
-        // Automatic fallback: if Range streaming was rejected by all CDN mirrors, download locally and play
+        // 字节区间流不可用时自动下载完整文件后本地播放
         if let downloaded = try? await QipaoAudioResolverService.shared.resolvePlayback(
             trackID: track.uniqueId,
             mediaType: track.qipaoMediaType,
@@ -1226,13 +1316,14 @@ final class Player: ObservableObject {
         }
 
         guard !Task.isCancelled, current?.uniqueId == track.uniqueId else { return }
-        isFetchingFile = false
-        isBuffering = false
-        isPlaying = false
-        playbackProblem = PlaybackProblem(
+        if isFetchingFile { isFetchingFile = false }
+        if isBuffering { isBuffering = false }
+        if isPlaying { isPlaying = false }
+        let problem = PlaybackProblem(
             message: tr("无法打开视频媒体流"),
             symbol: "film.stack"
         )
+        if playbackProblem != problem { playbackProblem = problem }
     }
 
     private func mountLocalEngine(
@@ -1243,8 +1334,7 @@ final class Player: ObservableObject {
         autoPlay: Bool,
         initialPosition: TimeInterval
     ) async {
-        // Open `AVAudioFile` ONCE off the main thread and pre-lock external DAC clock BEFORE AVAudioEngine mounts,
-        // preventing double container parsing, mid-stream reconfiguration clicks, and fractional resampling.
+        // 挂载音频引擎前在后台单次探测容器并预锁定外置声卡采样率
         let openedBox: OpenedAudioFileBox
         if !preferAVPlayer && !path.lowercased().hasSuffix(".mp4") {
             openedBox = await LocalMediaEngineLoader.openAndProbeAudioFile(path: path)
@@ -1274,13 +1364,14 @@ final class Player: ObservableObject {
             initialEffect: audioEffect,
             initialPosition: effectiveStart
         ) else {
-            isFetchingFile = false
-            isBuffering = false
-            isPlaying = false
-            playbackProblem = PlaybackProblem(
+            if isFetchingFile { isFetchingFile = false }
+            if isBuffering { isBuffering = false }
+            if isPlaying { isPlaying = false }
+            let problem = PlaybackProblem(
                 message: tr("无法打开解密后的媒体流"),
                 symbol: "waveform.slash"
             )
+            if playbackProblem != problem { playbackProblem = problem }
             return
         }
         guard !Task.isCancelled, current?.uniqueId == track.uniqueId else {
@@ -1298,12 +1389,14 @@ final class Player: ObservableObject {
         if isCurrentOutputBluetooth != nextBT { isCurrentOutputBluetooth = nextBT }
 
         if track.uniqueId.hasPrefix("local:") {
-            activeQuality = nil
-            activeCodecName = URL(fileURLWithPath: path).pathExtension.uppercased()
+            if activeQuality != nil { activeQuality = nil }
+            let extCodec = URL(fileURLWithPath: path).pathExtension.uppercased()
+            if activeCodecName != extCodec { activeCodecName = extCodec }
             let fSize = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? track.size
-            activeStreamBytes = fSize
+            if activeStreamBytes != fSize { activeStreamBytes = fSize }
             if loaded.duration > 0, fSize > 0 {
-                activeBitrateKbps = Int((Double(fSize) * 8.0 / loaded.duration / 1000.0).rounded())
+                let kbps = Int((Double(fSize) * 8.0 / loaded.duration / 1000.0).rounded())
+                if activeBitrateKbps != kbps { activeBitrateKbps = kbps }
             }
         }
 
@@ -1318,37 +1411,39 @@ final class Player: ObservableObject {
         }
         loaded.prime()
         let loadedDur = loaded.duration > 0 ? loaded.duration : Double(track.duration ?? 0)
-        duration = loadedDur
+        setDurationIfNeeded(loadedDur)
         if effectiveStart > 0, effectiveStart < loaded.duration, !(loaded is TunedAudioSongEngine) {
             loaded.currentTime = effectiveStart
         }
 
         engine = loaded
-        activeVideoPlayer = loaded.videoPlayer
+        if activeVideoPlayer !== loaded.videoPlayer {
+            activeVideoPlayer = loaded.videoPlayer
+        }
         if let exactAspect = loaded.videoAspectRatio {
-            activeVideoAspectRatio = exactAspect
+            setVideoAspectRatioIfNeeded(exactAspect)
         } else if loaded.videoPlayer == nil {
-            activeVideoAspectRatio = nil
+            setVideoAspectRatioIfNeeded(nil)
         }
 
         if autoPlay {
             heldOutputDevice = OutputDeviceMonitor.current()
             loaded.play()
-            elapsed = loaded.currentTime
+            setElapsedIfNeeded(loaded.currentTime, force: true)
             lastSampledElapsed = elapsed
             lastSampledDate = .now
-            isFetchingFile = false
-            isBuffering = false
-            isPlaying = true
+            if isFetchingFile { isFetchingFile = false }
+            if isBuffering { isBuffering = false }
+            if !isPlaying { isPlaying = true }
             library.notePlayed(track)
             armTicker()
         } else {
-            elapsed = loaded.currentTime
+            setElapsedIfNeeded(loaded.currentTime, force: true)
             lastSampledElapsed = elapsed
             lastSampledDate = .now
-            isFetchingFile = false
-            isBuffering = false
-            isPlaying = false
+            if isFetchingFile { isFetchingFile = false }
+            if isBuffering { isBuffering = false }
+            if isPlaying { isPlaying = false }
         }
 
         publishNowPlaying(elapsed: elapsed)
@@ -1395,11 +1490,13 @@ final class Player: ObservableObject {
 
     private func armTicker() {
         ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.20, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tick()
             }
         }
+        timer.tolerance = 0.04
+        ticker = timer
     }
 
     private func rewarmTicker() {
@@ -1414,27 +1511,28 @@ final class Player: ObservableObject {
             pause()
             return
         }
-        elapsed = engine.currentTime
-        lastSampledElapsed = elapsed
+        let nextElapsed = engine.currentTime
+        lastSampledElapsed = nextElapsed
         lastSampledDate = .now
-        if engine.duration > 0, abs(duration - engine.duration) > 0.05 {
-            duration = engine.duration
+        setElapsedIfNeeded(nextElapsed)
+        if engine.duration > 0 {
+            setDurationIfNeeded(engine.duration)
+        }
+        let waitingNow = engine.isWaitingForData
+        if isBuffering != waitingNow {
+            isBuffering = waitingNow
         }
         if let audID = auditionTrackID {
             if current?.uniqueId != audID {
-                auditionTrackID = nil
-                auditionWindow = nil
-                auditionRemainingSeconds = 0
+                clearAuditionStateIfNeeded()
             } else if let win = auditionWindow {
                 let end = win.start + win.duration
-                let rem = max(0, Int(ceil(end - elapsed)))
+                let rem = max(0, Int(ceil(end - nextElapsed)))
                 if auditionRemainingSeconds != rem {
                     auditionRemainingSeconds = rem
                 }
-                if isPlaying, elapsed >= end {
-                    auditionTrackID = nil
-                    auditionWindow = nil
-                    auditionRemainingSeconds = 0
+                if isPlaying, nextElapsed >= end {
+                    clearAuditionStateIfNeeded()
                     pause()
                     return
                 }
@@ -1442,7 +1540,7 @@ final class Player: ObservableObject {
         }
         if isPlaying, isChorusPreviewMode, repeatMode != .one,
            let chorus = effectiveChorus,
-           elapsed >= chorus.start + chorus.duration {
+           nextElapsed >= chorus.start + chorus.duration {
             next()
             return
         }
@@ -1458,24 +1556,23 @@ final class Player: ObservableObject {
            duration >= crossfadeSeconds * 2 + 8,
            let curID = current?.uniqueId,
            crossfadeTriggeredTrackID != curID {
-            let remaining = duration - elapsed
+            let remaining = duration - nextElapsed
             if remaining <= crossfadeSeconds, remaining > 0.25 {
                 crossfadeTriggeredTrackID = curID
                 advanceWithCrossfade(fadeDuration: min(crossfadeSeconds, remaining))
                 return
             }
         }
-        if activeVideoPlayer != nil, let exactAspect = engine.videoAspectRatio, exactAspect != activeVideoAspectRatio {
-            activeVideoAspectRatio = exactAspect
+        if activeVideoPlayer != nil, let exactAspect = engine.videoAspectRatio {
+            setVideoAspectRatioIfNeeded(exactAspect)
         }
-        let sec = Int(elapsed)
+        let sec = Int(nextElapsed)
         if sec != lastPersistedSecond {
             if lastPersistedSecond >= 0, isPlaying {
                 library.recordListenSeconds(1)
             }
             lastPersistedSecond = sec
-            // Persist snapshot every 15s during continuous playback (plus immediately on pause/seek/track change)
-            // and avoid redundant 1Hz XPC calls to MPNowPlayingInfoCenter (macOS extrapolates via PlaybackRate).
+            // 连续播放每十五秒保存一次进度快照，避免每秒跨进程与磁盘写入
             if sec % 15 == 0 {
                 persist()
             }
@@ -1533,18 +1630,29 @@ final class Player: ObservableObject {
         prefetchTask?.cancel()
         let quality = preferredQuality
         let mediaType = upcoming.qipaoMediaType
-        // Defer background prefetch by 1.5s at `.utility` priority so downloading + decrypting 30–120 MB
-        // Lossless / Hi-Res / Spatial tracks never competes with starting the current track or UI animations.
-        prefetchTask = Task.detached(priority: .utility) {
-            try? await Task.sleep(for: .milliseconds(1500))
-            guard !Task.isCancelled else { return }
-            _ = try? await QipaoAudioResolverService.shared.resolvePlayback(
-                trackID: upcomingID,
+        // 延迟一点五秒以低优先级后台预取下一首曲目，避免与当前开播和动画争抢带宽
+        prefetchTask = Task(priority: .utility) {
+            await Self.prefetchUpcomingStreamOffMain(
+                upcomingID: upcomingID,
                 mediaType: mediaType,
-                preferredQuality: quality,
-                persistToDownloads: false
+                quality: quality
             )
         }
+    }
+
+    private nonisolated static func prefetchUpcomingStreamOffMain(
+        upcomingID: String,
+        mediaType: String,
+        quality: QipaoAudioQuality
+    ) async {
+        try? await Task.sleep(for: .milliseconds(1500))
+        guard !Task.isCancelled else { return }
+        _ = try? await QipaoAudioResolverService.shared.resolvePlayback(
+            trackID: upcomingID,
+            mediaType: mediaType,
+            preferredQuality: quality,
+            persistToDownloads: false
+        )
     }
 
     private func shuffleAhead() {
@@ -1560,9 +1668,10 @@ final class Player: ObservableObject {
         queue = order
         if pinAsSource { source = order }
         if let held, let found = order.firstIndex(where: { $0.uniqueId == held }) {
-            index = found
+            if index != found { index = found }
         } else {
-            index = min(index, max(order.count - 1, 0))
+            let clamped = min(index, max(order.count - 1, 0))
+            if index != clamped { index = clamped }
         }
         persist()
     }
@@ -1603,8 +1712,7 @@ final class Player: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    /// Constructed in a `nonisolated` context so MediaPlayer's background `*/accessQueue` can invoke
-    /// `-[MPMediaItemArtwork jpegDataWithSize:]` without triggering a Swift 6 `@MainActor` isolation trap.
+    // 在非隔离上下文构造系统媒体中心封面对象，规避后台渲染队列线程断言
     nonisolated private static func makeNowPlayingArtwork(
         cgImage: CGImage,
         size: CGSize
@@ -1615,8 +1723,7 @@ final class Player: ObservableObject {
         }
     }
 
-    /// Registers `MPRemoteCommandCenter` handlers from a `nonisolated` context so MediaPlayer callbacks
-    /// never carry implicit `@MainActor` runtime assertions if invoked off the main queue.
+    // 在非隔离上下文注册系统远程媒体控制命令回调
     nonisolated private static func installRemoteCommandTargets(
         center: MPRemoteCommandCenter,
         box: WeakPlayerBox

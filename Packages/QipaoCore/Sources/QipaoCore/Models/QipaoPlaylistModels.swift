@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Resource breakdown returned on system/cloud playlists (`resource_cnt`: `track_cnt` + `ugc_video_cnt`).
+/// 云端歌单内含单曲与视频分类计数模型
 public struct QipaoPlaylistResourceCount: Codable, Equatable, Hashable, Sendable {
     public var trackCount: Int?
     public var ugcVideoCount: Int?
@@ -31,11 +31,13 @@ public struct QipaoPlaylistResourceCount: Codable, Equatable, Hashable, Sendable
     }
 
     public var totalCount: Int {
-        (trackCount ?? 0) + (ugcVideoCount ?? 0) + (mvCount ?? 0) + (ugcClipCount ?? 0)
+        let primary = (trackCount ?? 0) + (ugcVideoCount ?? 0)
+        let secondary = (mvCount ?? 0) + (ugcClipCount ?? 0)
+        return primary + secondary
     }
 }
 
-/// Qipao playlist entity (`playlists[]` / `playlist`).
+/// 汽水音乐歌单实体模型
 public struct QipaoPlaylist: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var title: String
@@ -100,8 +102,7 @@ public struct QipaoPlaylist: Codable, Equatable, Hashable, Identifiable, Sendabl
         self.stats = decodedStats
         self.resourceCount = decodedResCnt
 
-        // On `我喜欢的音乐` (`type == 1`), `count_tracks` is a legacy subset counter while `stats.count_visible`
-        // (`resource_cnt.track_cnt + ugc_video_cnt`, e.g. `441 + 54 = 495`) holds the true total visible items on Qishui Mobile.
+        // 我喜欢的音乐以可见资源总数（含单曲与收藏视频）为准，避免旧字段漏计视频
         let resSum = decodedResCnt?.totalCount ?? 0
         let visCnt = decodedStats?.countVisible ?? 0
         let bestVisible = max(visCnt, resSum)
@@ -116,17 +117,17 @@ public struct QipaoPlaylist: Codable, Equatable, Hashable, Identifiable, Sendabl
         urlCover?.resolvedURL(sidePixels: 640)
     }
 
-    /// Qipao marks the user's built-in "我喜欢的音乐" (Liked Songs) playlist with `title == "我喜欢的音乐"` or `type == 1`.
+    /// 判断歌单是否为用户内置的我喜欢的音乐红心歌单
     public var isFavoritePlaylist: Bool {
         title.contains("喜欢") || type == 1
     }
 
-    /// System Douyin-synced playlists (`抖音收藏的音乐` `type == 4` or `抖音收藏` `type == 10`) managed automatically by Douyin sync.
+    /// 判断歌单是否为抖音自动同步的收藏歌单
     public var isSystemSyncedPlaylist: Bool {
         type == 4 || type == 10 || title == "抖音收藏的音乐" || title == "抖音收藏"
     }
 
-    /// Translates built-in system playlist titles (`我喜欢的音乐`, `抖音收藏的音乐`) while preserving user-named playlists.
+    /// 本地化内置系统歌单标题并保留用户自定义歌单原名
     public var localizedTitle: String {
         if title == "我喜欢的音乐" || title == "抖音收藏的音乐" {
             return QipaoL10n.s(title)
@@ -181,7 +182,7 @@ public struct QipaoCreatePlaylistResponse: Codable, Sendable {
     }
 }
 
-/// Collected playlist, album, or artist item returned by `GET /luna/pc/me/collection/mixed` and `GET /luna/pc/user/collection/mixed`.
+/// 用户收藏的歌单、专辑或关注歌手混合条目模型
 public struct QipaoMixedCollectionItem: Codable, Equatable, Identifiable, Sendable {
     public var playlist: QipaoPlaylist?
     public var album: QipaoAlbum?

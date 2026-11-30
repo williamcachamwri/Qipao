@@ -1,21 +1,19 @@
 import Foundation
 import SQLite3
 
-/// A music channel the app has been pointed at.
+// 音乐来源频道记录模型
 public struct StoreChannel: Equatable, Sendable, Identifiable {
     public var id: Int64 { chatId }
     public var chatId: Int64
     public var username: String
     public var title: String
-    /// Whether Qipao indexes this channel. The allow-list can hold any number of them.
+    // 是否纳入本地资料库索引
     public var isIndexed: Bool
-    /// TDLib's row number for the chat's picture (`td_api.tl:326`) — what a download is asked for
-    /// by. `nil` until `getChat` has been read.
+    // 频道头像文件编号
     public var avatarFileId: Int?
-    /// MTProto's identity for the same bytes (`td_api.tl:784`), which the local copy is named after.
-    /// A row number is per-database, so it cannot key a picture that outlives its database.
+    // 频道头像稳定唯一标识
     public var avatarUniqueId: String?
-    /// This app's own copy, so the row draws the picture without asking Telegram again.
+    // 本地已缓存的频道头像路径
     public var avatarPath: String?
 
     public init(chatId: Int64, username: String, title: String, isIndexed: Bool = false,
@@ -31,15 +29,11 @@ public struct StoreChannel: Equatable, Sendable, Identifiable {
     }
 }
 
-/// A playable message, written down.
-///
-/// A snapshot, not a live `TdTrack`: favourites and playlist entries have to survive a re-read, and
-/// `file:id:int32` (`td_api.tl:326`) is per-database — MTProto's `unique_id` is the only stable key.
+// 本地持久化的可播放曲目快照模型
 public struct StoreTrack: Equatable, Sendable, Identifiable {
     public var id: String { uniqueId }
     public var uniqueId: String
-    /// The channel that posted it, or `0` for a file the user brought in — the gap Telegram does not
-    /// number, which is what `isLocal` asks.
+    // 来源会话编号，零表示用户本地导入音频
     public var chatId: Int64
     public var messageId: Int64
     public var fileId: Int
@@ -52,11 +46,9 @@ public struct StoreTrack: Equatable, Sendable, Identifiable {
     public var date: Int64
     public var localPath: String?
     public var miniArtwork: Data?
-    /// The cover's MTProto identity — what a cached picture is filed under, because `coverFileId` is
-    /// only good while the database that made it is.
+    // 封面图片稳定唯一标识或链接
     public var coverUniqueId: String?
-    /// What Telegram said the bytes are. Channel posts so often carry no file name that this is the
-    /// only thing to read the container from; lost, the row is called unstreamable and downloaded whole.
+    // 媒体容器类型与扩展元数据描述串
     public var mimeType: String
 
     public init(uniqueId: String, chatId: Int64, messageId: Int64, fileId: Int,
@@ -80,19 +72,17 @@ public struct StoreTrack: Equatable, Sendable, Identifiable {
         self.mimeType = mimeType
     }
 
-    /// A file the user imported, not a channel post: `fileId` is `0` because TDLib never saw the
-    /// file, the cover comes out of the container, and the bytes stay until the user deletes them.
-    /// Every walk writes under a real `chat_id`, so a re-read never prunes these.
+    // 判断是否为用户手动导入的本地音频文件
     public var isLocal: Bool { chatId == 0 }
 }
 
-/// A list the user made.
+// 用户自建本地歌单模型
 public struct StoredPlaylist: Equatable, Sendable, Identifiable {
     public var id: Int64
     public var name: String
     public var createdAt: Int64
     public var trackCount: Int
-    /// A cover the user chose, written next to the database; `nil` wears the first song's cover.
+    // 用户自定义歌单封面本地路径，为空时回退至首曲封面
     public var coverPath: String?
 
     public init(id: Int64, name: String, createdAt: Int64, trackCount: Int = 0,
@@ -105,11 +95,11 @@ public struct StoredPlaylist: Equatable, Sendable, Identifiable {
     }
 }
 
-/// A song the user kept, optionally only a slice of it.
+// 用户红心收藏曲目及可选选段模型
 public struct StoredFavorite: Equatable, Sendable, Identifiable {
     public var id: String { track.uniqueId }
     public var track: StoreTrack
-    /// The slice kept, in seconds; `nil` means the whole song.
+    // 收藏选段起始秒数，为空表示整首歌曲
     public var start: Int?
     public var end: Int?
     public var createdAt: Int64
@@ -127,28 +117,35 @@ public struct StoredFavorite: Equatable, Sendable, Identifiable {
     }
 }
 
-/// The app's own database, in SQLite: hand-rolled, because five tables and a 50 000-row library
-/// answering "which of these are on the phone" should not carry an ORM. One class, one lock.
+// 基于单锁、预编译语句缓存与覆盖索引的轻量级本地音乐资料库存储
 public final class LibraryStore: @unchecked Sendable {
     public enum Failure: Error, Equatable {
         case cannotOpen(String)
         case statement(String)
     }
 
-    /// `1` is the first schema; a column added later bumps this and the row below it migrates.
+    // 单次聚合读取的资料库标量统计快照
+    public struct SummaryStats: Equatable, Sendable {
+        public let trackCount: Int
+        public let downloadedCount: Int
+        public let downloadedBytes: Int64
+        public let songsHeardCount: Int
+        public let totalListenTime: Int
+    }
+
+    // 数据库结构版本号
     private static let schemaVersion = 7
+    private static let maxCachedStatements = 32
 
     private let lock = NSLock()
     private var handle: OpaquePointer?
+    private var statementCache: [String: OpaquePointer] = [:]
     private let path: String
 
-    /// The last thing the database refused to do, in the app's own words. Without this a store that
-    /// never opened — every read `[]`, every write a no-op — is indistinguishable from an empty
-    /// library. What arrives here is an open that failed and a statement SQLite would not prepare;
-    /// a write refused at step time (disk full) is still dropped quietly rather than reported.
+    // 最近一次数据库打开或预处理失败的可读错误信息
     public private(set) var failure: String?
 
-    /// Opens (and creates if needed) the database at `path`.
+    // 打开或创建指定路径下的本地数据库
     public init(path: String) {
         self.path = path
         open()
@@ -161,21 +158,29 @@ public final class LibraryStore: @unchecked Sendable {
     public func close() {
         lock.lock()
         defer { lock.unlock() }
+        finalizeCachedStatementsLocked()
         if let handle { sqlite3_close_v2(handle) }
         handle = nil
     }
 
-    /// Closes and reopens the same path, so a sign-out can unlink the *file* rather than only its
-    /// rows: the unlink needs no open handle. Comes back as the empty schema a first launch gets.
+    // 关闭并重新初始化数据库句柄以支持登出清理后重建空表
     public func reopen() {
         lock.lock()
         defer { lock.unlock() }
+        finalizeCachedStatementsLocked()
         if let handle { sqlite3_close_v2(handle) }
         handle = nil
         open()
     }
 
-    /// The caller holds the lock.
+    private func finalizeCachedStatementsLocked() {
+        for (_, stmt) in statementCache {
+            sqlite3_finalize(stmt)
+        }
+        statementCache.removeAll(keepingCapacity: false)
+    }
+
+    // 调用方需持有锁，负责初始化连接、页面缓存与表结构索引
     private func open() {
         var opened: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
@@ -187,11 +192,11 @@ public final class LibraryStore: @unchecked Sendable {
         }
         handle = opened
         sqlite3_busy_timeout(opened, 2000)
-        // Whatever the schema work reports is the store's to carry, not the free function's.
+        // 清空进程级历史建表错误缓冲后执行当前连接初始化
         _ = drainSchemaProblems()
         Self.configure(opened)
         Self.createSchema(opened)
-        // A schema that could not be built saves nothing, even though the file opened fine.
+        // 若表结构校验或创建失败则记录可读错误提示
         if let problem = drainSchemaProblems().first {
             failure = QipaoL10n.s("无法初始化本地资料库结构：\(problem)")
         }
@@ -199,6 +204,9 @@ public final class LibraryStore: @unchecked Sendable {
 
     private static func configure(_ handle: OpaquePointer) {
         sqlRun(handle, "PRAGMA journal_mode = WAL")
+        sqlRun(handle, "PRAGMA synchronous = NORMAL")
+        sqlRun(handle, "PRAGMA temp_store = MEMORY")
+        sqlRun(handle, "PRAGMA cache_size = -4096")
         sqlRun(handle, "PRAGMA foreign_keys = ON")
     }
 
@@ -235,7 +243,6 @@ public final class LibraryStore: @unchecked Sendable {
             in_cloud INTEGER NOT NULL DEFAULT 0
         )
         """)
-        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_chat ON track (chat_id, date DESC)")
         sqlRun(handle, """
         CREATE TABLE IF NOT EXISTS favorite (
             unique_id TEXT PRIMARY KEY,
@@ -263,18 +270,20 @@ public final class LibraryStore: @unchecked Sendable {
             FOREIGN KEY (playlist_id) REFERENCES playlist (id) ON DELETE CASCADE
         )
         """)
+        // 建立高频读写与排序过滤所需的局部索引与复合索引
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_chat ON track (chat_id, date DESC)")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_date ON track (date DESC, message_id DESC)")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_last_played ON track (last_played_at DESC) WHERE last_played_at IS NOT NULL")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_play_count ON track (play_count DESC) WHERE play_count > 0")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_local_path ON track (local_path) WHERE local_path IS NOT NULL")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS track_in_cloud ON track (in_cloud, date DESC, message_id DESC) WHERE in_cloud = 1")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS favorite_created ON favorite (created_at DESC)")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS playlist_track_pos ON playlist_track (playlist_id, position)")
+        sqlRun(handle, "CREATE INDEX IF NOT EXISTS playlist_track_uid ON playlist_track (unique_id)")
         sqlRun(handle, "PRAGMA user_version = \(Self.schemaVersion)")
     }
 
-    /// A column added later: `CREATE TABLE IF NOT EXISTS` cannot extend a table an older build already
-    /// made, so each upgrade asks the table what it holds (`hasColumn`) and adds only what is missing —
-    /// probing rather than reading `PRAGMA user_version` is what keeps a brand new database safe, where
-    /// the create above already made these columns and a second one would error.
-    ///
-    /// Versions 2-5: a list's own cover, then the `file_unique_id` a cover or avatar is filed under.
-    /// Version 6: the mime type a container is read from, and the moment a song was last heard.
-    /// Version 7: `in_cloud` — a song can be a channel's post and the account's own file at once, and
-    /// one `chat_id` cannot say both.
+    // 按实际列探测结果补齐旧版数据库缺失字段
     private static func addMissingColumn(_ handle: OpaquePointer) {
         if !hasColumn(handle, table: "playlist", column: "cover_path") {
             sqlRun(handle, "ALTER TABLE playlist ADD COLUMN cover_path TEXT")
@@ -292,58 +301,54 @@ public final class LibraryStore: @unchecked Sendable {
             sqlRun(handle, "ALTER TABLE channel ADD COLUMN avatar_path TEXT")
         }
         if !hasColumn(handle, table: "track", column: "mime_type") {
-            // What the post said the bytes are: the file name is so often absent that guessing the
-            // container wrong costs the song its streaming.
+            // 补齐媒体容器类型与扩展标记列
             sqlRun(handle, "ALTER TABLE track ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''")
         }
         if !hasColumn(handle, table: "track", column: "last_played_at") {
-            // When a song was last heard — the only fact a cache can be pruned by. A post's own date
-            // says only when it was published.
+            // 补齐最近播放时间戳列以驱动历史排序与缓存淘汰
             sqlRun(handle, "ALTER TABLE track ADD COLUMN last_played_at INTEGER")
         }
         if !hasColumn(handle, table: "track", column: "in_cloud") {
-            // Whether the account's own chat holds this song, as its own fact: `chat_id` is the
-            // channel that posted it, so overwriting it takes the song out of that channel's list.
+            // 补齐云端收藏夹归属标记列
             sqlRun(handle, "ALTER TABLE track ADD COLUMN in_cloud INTEGER NOT NULL DEFAULT 0")
         }
         if !hasColumn(handle, table: "track", column: "play_count") {
-            // How many times the listener has pressed play on this song — the only number a
-            // "My Listening Rank" screen can sort by, and the one a profile card quotes as
-            // "N Songs Heard". Default 0 so older rows do not need a backfill.
+            // 补齐累计播放次数列以支持听歌排行统计
             sqlRun(handle, "ALTER TABLE track ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0")
         }
         if !hasColumn(handle, table: "track", column: "first_played_at") {
-            // When the song was heard for the first time: `last_played_at` moves on every play,
-            // so a "past week" filter needs the anchor of the very first listen to decide
-            // whether the row belongs in the window at all.
+            // 补齐首次播放时间戳列以支持近七日排行筛选
             sqlRun(handle, "ALTER TABLE track ADD COLUMN first_played_at INTEGER")
         }
     }
 
-    /// Version 3: `is_selected` could only be true for one row and the allow-list wants a yes per
-    /// channel, so the column keeps its values and takes the new name.
+    // 将旧版单选频道字段平滑迁移为多频道索引标记列
     private static func renameSelectedColumn(_ handle: OpaquePointer) {
-        guard !hasColumn(handle, table: "channel", column: "is_indexed"),
-              hasColumn(handle, table: "channel", column: "is_selected")
+        guard !hasColumn(handle, table: "channel", tableColumn: "is_indexed"),
+              hasColumn(handle, table: "channel", tableColumn: "is_selected")
         else { return }
         sqlRun(handle, "ALTER TABLE channel RENAME COLUMN is_selected TO is_indexed")
     }
 
-    /// The names a table really has, which is the one thing `CREATE TABLE IF NOT EXISTS` cannot
-    /// report about a table an older build already made.
+    // 查询数据表元数据以判断指定列名是否已存在
     private static func hasColumn(_ handle: OpaquePointer, table: String,
                                   column: String) -> Bool {
+        hasColumn(handle, table: table, tableColumn: column)
+    }
+
+    private static func hasColumn(_ handle: OpaquePointer, table: String,
+                                  tableColumn: String) -> Bool {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, "PRAGMA table_info(\(table))", -1, &statement, nil)
                 == SQLITE_OK, let statement else { return false }
         defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW, let pointer = sqlite3_column_text(statement, 1) {
-            if String(cString: pointer) == column { return true }
+            if String(cString: pointer) == tableColumn { return true }
         }
         return false
     }
 
-    // MARK: Channels
+    // MARK: - 频道读写
 
     public func channels() -> [StoreChannel] {
         lock.lock()
@@ -352,30 +357,29 @@ public final class LibraryStore: @unchecked Sendable {
         SELECT chat_id, username, title, is_indexed, avatar_file_id, avatar_unique_id, avatar_path
         FROM channel ORDER BY title COLLATE NOCASE
         """
-        guard let statement = prepare(sql) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var rows: [StoreChannel] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            rows.append(StoreChannel(
-                chatId: sqlite3_column_int64(statement, 0),
-                username: Self.text(statement, 1),
-                title: Self.text(statement, 2),
-                isIndexed: sqlite3_column_int(statement, 3) != 0,
-                avatarFileId: Self.optionalInt(statement, 4),
-                avatarUniqueId: Self.optionalText(statement, 5),
-                avatarPath: Self.optionalText(statement, 6)
-            ))
-        }
-        return rows
+        return withPrepared(sql) { statement in
+            var rows: [StoreChannel] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(StoreChannel(
+                    chatId: sqlite3_column_int64(statement, 0),
+                    username: Self.text(statement, 1),
+                    title: Self.text(statement, 2),
+                    isIndexed: sqlite3_column_int(statement, 3) != 0,
+                    avatarFileId: Self.optionalInt(statement, 4),
+                    avatarUniqueId: Self.optionalText(statement, 5),
+                    avatarPath: Self.optionalText(statement, 6)
+                ))
+            }
+            return rows
+        } ?? []
     }
 
-    /// Remembers a channel, leaving the opt-in exactly as the allow-list put it and any picture
-    /// already recorded — the adding screen knows a cover, not yet whether the bytes landed.
+    // 插入或更新频道元数据并保留已有头像路径与索引开关
     @discardableResult
     public func save(channel: StoreChannel) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             INSERT INTO channel (chat_id, username, title, is_indexed,
                                  avatar_file_id, avatar_unique_id, avatar_path)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -384,56 +388,56 @@ public final class LibraryStore: @unchecked Sendable {
                 avatar_file_id = COALESCE(excluded.avatar_file_id, channel.avatar_file_id),
                 avatar_unique_id = COALESCE(excluded.avatar_unique_id, channel.avatar_unique_id),
                 avatar_path = COALESCE(excluded.avatar_path, channel.avatar_path)
-            """) else { return false }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, channel.chatId)
-        sqlite3_bind_text(statement, 2, channel.username, -1, Self.transient)
-        sqlite3_bind_text(statement, 3, channel.title, -1, Self.transient)
-        sqlite3_bind_int(statement, 4, channel.isIndexed ? 1 : 0)
-        Self.bindOptional(statement, 5, channel.avatarFileId.map(Int64.init))
-        Self.bindOptional(statement, 6, channel.avatarUniqueId)
-        Self.bindOptional(statement, 7, channel.avatarPath)
-        return sqlite3_step(statement) == SQLITE_DONE
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_bind_int64(statement, 1, channel.chatId)
+            sqlite3_bind_text(statement, 2, channel.username, -1, Self.transient)
+            sqlite3_bind_text(statement, 3, channel.title, -1, Self.transient)
+            sqlite3_bind_int(statement, 4, channel.isIndexed ? 1 : 0)
+            Self.bindOptional(statement, 5, channel.avatarFileId.map(Int64.init))
+            Self.bindOptional(statement, 6, channel.avatarUniqueId)
+            Self.bindOptional(statement, 7, channel.avatarPath)
+            return sqlite3_step(statement) == SQLITE_DONE
+        } ?? false
     }
 
-    /// Records a channel's picture as each half is learned. A `nil` leaves its column alone rather
-    /// than clearing it, so recording cannot undo a copy already kept.
+    // 增量更新频道头像字段，空参数不会覆盖已保存的数据
     @discardableResult
     public func setChannelAvatar(chatId: Int64, fileId: Int?, uniqueId: String?,
                                  path: String?) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             UPDATE channel
             SET avatar_file_id = COALESCE(?, avatar_file_id),
                 avatar_unique_id = COALESCE(?, avatar_unique_id),
                 avatar_path = COALESCE(?, avatar_path)
             WHERE chat_id = ?
-            """) else { return false }
-        defer { sqlite3_finalize(statement) }
-        Self.bindOptional(statement, 1, fileId.map(Int64.init))
-        Self.bindOptional(statement, 2, uniqueId)
-        Self.bindOptional(statement, 3, path)
-        sqlite3_bind_int64(statement, 4, chatId)
-        return sqlite3_step(statement) == SQLITE_DONE
+            """
+        return withPrepared(sql) { statement in
+            Self.bindOptional(statement, 1, fileId.map(Int64.init))
+            Self.bindOptional(statement, 2, uniqueId)
+            Self.bindOptional(statement, 3, path)
+            sqlite3_bind_int64(statement, 4, chatId)
+            return sqlite3_step(statement) == SQLITE_DONE
+        } ?? false
     }
 
-    /// Opting a channel into the index, or back out. Every row answers for itself, as an allow-list wants.
+    // 切换指定频道是否纳入本地索引
     public func setChannel(chatId: Int64, indexed: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("UPDATE channel SET is_indexed = ? WHERE chat_id = ?")
-        else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int(statement, 1, indexed ? 1 : 0)
-        sqlite3_bind_int64(statement, 2, chatId)
-        sqlite3_step(statement)
+        _ = withPrepared("UPDATE channel SET is_indexed = ? WHERE chat_id = ?") { statement in
+            sqlite3_bind_int(statement, 1, indexed ? 1 : 0)
+            sqlite3_bind_int64(statement, 2, chatId)
+            sqlite3_step(statement)
+        }
     }
 
     public func removeChannel(chatId: Int64) {
         lock.lock()
         defer { lock.unlock() }
-        // The songs go with it, and anything that pointed at them: an unreachable row never plays.
+        // 在同一事务内移除频道及其关联的曲目、红心与歌单映射
         sqlRun(handle, "BEGIN")
         let owned = "(SELECT unique_id FROM track WHERE chat_id = \(chatId))"
         sqlRun(handle, "DELETE FROM favorite WHERE unique_id IN \(owned)")
@@ -443,32 +447,41 @@ public final class LibraryStore: @unchecked Sendable {
         sqlRun(handle, "COMMIT")
     }
 
-    // MARK: Tracks
+    // MARK: - 曲目读写
 
-    /// Writes a page of the library. The write is an upsert, so a re-stated song keeps the path
-    /// already recorded; a song the page no longer mentions is retired with its channel.
+    // 整页替换指定频道下的曲目列表并保留已缓存的本地路径
     public func replaceTracks(chatId: Int64, tracks: [StoreTrack]) {
         lock.lock()
         defer { lock.unlock() }
         sqlRun(handle, "BEGIN")
-        // Written under the channel being replaced, so a page carrying the wrong `chat_id` cannot
-        // leave a song behind that no channel can reach.
-        for track in tracks {
-            var owned = track
-            owned.chatId = chatId
-            insert(track: owned)
+        _ = withPrepared(Self.upsertTrackSQL) { statement in
+            for track in tracks {
+                var owned = track
+                owned.chatId = chatId
+                Self.bind(track: owned, into: statement)
+                sqlite3_step(statement)
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+            }
         }
-        pruneTracks(chatId: chatId, keeping: tracks.map { $0.uniqueId })
+        pruneTracks(chatId: chatId, keeping: tracks.map(\.uniqueId))
         sqlRun(handle, "COMMIT")
     }
 
-    /// A walk writes pages newest first, so they overlap; the upsert underneath lets an overlap
-    /// update a row without forgetting where its file is.
+    // 单事务复用同一预编译语句批量写入曲目元数据
     public func appendTracks(_ tracks: [StoreTrack]) {
+        guard !tracks.isEmpty else { return }
         lock.lock()
         defer { lock.unlock() }
         sqlRun(handle, "BEGIN")
-        for track in tracks { insert(track: track) }
+        _ = withPrepared(Self.upsertTrackSQL) { statement in
+            for track in tracks {
+                Self.bind(track: track, into: statement)
+                sqlite3_step(statement)
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+            }
+        }
         sqlRun(handle, "COMMIT")
     }
 
@@ -478,74 +491,72 @@ public final class LibraryStore: @unchecked Sendable {
         let sql = chatId == nil
             ? "SELECT \(Self.columns) FROM track ORDER BY date DESC, message_id DESC"
             : "SELECT \(Self.columns) FROM track WHERE chat_id = ? ORDER BY date DESC, message_id DESC"
-        guard let statement = prepare(sql) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        if let chatId { sqlite3_bind_int64(statement, 1, chatId) }
-        var rows: [StoreTrack] = []
-        while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
-        return rows
+        return withPrepared(sql) { statement in
+            if let chatId { sqlite3_bind_int64(statement, 1, chatId) }
+            var rows: [StoreTrack] = []
+            while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
+            return rows
+        } ?? []
     }
 
     public func track(uniqueId: String) -> StoreTrack? {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("SELECT \(Self.columns) FROM track WHERE unique_id = ?")
-        else { return nil }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        return sqlite3_step(statement) == SQLITE_ROW ? Self.read(statement) : nil
+        let sql = "SELECT \(Self.columns) FROM track WHERE unique_id = ?"
+        return withPrepared(sql) { statement -> StoreTrack? in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            return sqlite3_step(statement) == SQLITE_ROW ? Self.read(statement) : nil
+        } ?? nil
     }
 
-    /// The songs the user brought in themselves — the rows no channel answers for.
+    // 读取用户手动导入的全部本地曲目
     public func localTracks() -> [StoreTrack] {
         tracks(chatId: 0)
     }
 
-    /// Retiring a song and everything that pointed at it, as `removeChannel` does per channel. The id
-    /// is bound, not spliced: neither Telegram's bytes nor an import hash belongs in the SQL text.
+    // 参数化删除指定曲目及其收藏和歌单引用
     public func removeTrack(uniqueId: String) {
         lock.lock()
         defer { lock.unlock() }
         sqlRun(handle, "BEGIN")
         for table in ["favorite", "playlist_track", "track"] {
-            guard let statement = prepare("DELETE FROM \(table) WHERE unique_id = ?") else { break }
-            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-            sqlite3_step(statement)
-            sqlite3_finalize(statement)
+            let ok = withPrepared("DELETE FROM \(table) WHERE unique_id = ?") { statement in
+                sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+                sqlite3_step(statement)
+                return true
+            } ?? false
+            if !ok { break }
         }
         sqlRun(handle, "COMMIT")
     }
 
-    /// Where TDLib put the file, so a song that is already downloaded never asks again.
+    // 记录或清空曲目对应的本地离线文件路径
     public func setLocalPath(_ path: String?, uniqueId: String) {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("UPDATE track SET local_path = ? WHERE unique_id = ?")
-        else { return }
-        defer { sqlite3_finalize(statement) }
-        if let path {
-            sqlite3_bind_text(statement, 1, path, -1, Self.transient)
-        } else {
-            sqlite3_bind_null(statement, 1)
+        _ = withPrepared("UPDATE track SET local_path = ? WHERE unique_id = ?") { statement in
+            if let path {
+                sqlite3_bind_text(statement, 1, path, -1, Self.transient)
+            } else {
+                sqlite3_bind_null(statement, 1)
+            }
+            sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
+            sqlite3_step(statement)
         }
-        sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
-        sqlite3_step(statement)
     }
 
-    /// A length the app measured and Telegram never sent. The walk writes `NULL` for every document
-    /// row it re-reads and the upsert's `COALESCE` keeps this instead.
+    // 保存本地探测到的音频时长秒数
     public func setDuration(_ seconds: Int, uniqueId: String) {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("UPDATE track SET duration = ? WHERE unique_id = ?")
-        else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int(statement, 1, Int32(seconds))
-        sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
-        sqlite3_step(statement)
+        _ = withPrepared("UPDATE track SET duration = ? WHERE unique_id = ?") { statement in
+            sqlite3_bind_int(statement, 1, Int32(seconds))
+            sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
+            sqlite3_step(statement)
+        }
     }
 
-    /// Songs with no duration but a file on the phone to read one from, newest first as the list is.
+    // 查询尚未记录时长的曲目列表
     public func unmeasuredTracks(onlyOnDevice: Bool = true) -> [StoreTrack] {
         lock.lock()
         defer { lock.unlock() }
@@ -556,75 +567,68 @@ public final class LibraryStore: @unchecked Sendable {
             ORDER BY date DESC, message_id DESC
             """
             : "SELECT \(Self.columns) FROM track WHERE duration IS NULL ORDER BY date DESC"
-        guard let statement = prepare(sql) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var rows: [StoreTrack] = []
-        while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
-        return rows
+        return withPrepared(sql) { statement in
+            var rows: [StoreTrack] = []
+            while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
+            return rows
+        } ?? []
     }
 
     private func deleteTracks(chatId: Int64) {
-        guard let statement = prepare("DELETE FROM track WHERE chat_id = ?") else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, chatId)
-        sqlite3_step(statement)
+        _ = withPrepared("DELETE FROM track WHERE chat_id = ?") { statement in
+            sqlite3_bind_int64(statement, 1, chatId)
+            sqlite3_step(statement)
+        }
     }
 
-    /// Retires the rows a page did not mention. The list is bound as parameters, not spliced into
-    /// the SQL, so a unique id is never an injection point.
+    // 参数化清理当前页不再包含的旧曲目记录
     private func pruneTracks(chatId: Int64, keeping uniqueIds: [String]) {
         guard !uniqueIds.isEmpty else {
             deleteTracks(chatId: chatId)
             return
         }
         let marks = repeatElement("?", count: uniqueIds.count).joined(separator: ", ")
-        guard let statement = prepare(
-            "DELETE FROM track WHERE chat_id = ? AND unique_id NOT IN (\(marks))") else { return }
+        guard let statement = prepareTransient(
+            "DELETE FROM track WHERE chat_id = ? AND unique_id NOT IN (\(marks))"
+        ) else { return }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_int64(statement, 1, chatId)
-        // Index 1 is the channel, so the list starts at 2 — bound onto 1 would leave a NULL in the
-        // last slot, which makes `NOT IN` match nothing at all.
         for (offset, key) in uniqueIds.enumerated() {
             sqlite3_bind_text(statement, Int32(2 + offset), key, -1, Self.transient)
         }
         sqlite3_step(statement)
     }
 
-    /// Writing a song the walk found, keeping whatever the phone already knew about it.
-    ///
-    /// A song that is also in Saved Messages keeps *that* post's `message_id`, because it is the only
-    /// handle a delete update gives the cloud list; `saveCloud` is the writer allowed to move it, and a
-    /// channel walk that posted the same song elsewhere must not. SQLite takes `--` and `/* */` only, so
-    /// that rule lives here rather than inside the statement, where `//` failed to prepare it.
+    private static let upsertTrackSQL = """
+        INSERT INTO track (\(columns))
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(unique_id) DO UPDATE SET
+            chat_id = excluded.chat_id,
+            message_id = CASE WHEN track.in_cloud = 1 THEN track.message_id
+                              ELSE excluded.message_id END,
+            file_id = excluded.file_id,
+            cover_file_id = COALESCE(excluded.cover_file_id, track.cover_file_id),
+            title = excluded.title,
+            performer = excluded.performer,
+            file_name = excluded.file_name,
+            duration = COALESCE(excluded.duration, track.duration),
+            size = excluded.size,
+            date = excluded.date,
+            local_path = COALESCE(excluded.local_path, track.local_path),
+            mini_artwork = COALESCE(excluded.mini_artwork, track.mini_artwork),
+            cover_unique_id = COALESCE(excluded.cover_unique_id, track.cover_unique_id),
+            mime_type = excluded.mime_type
+        """
+
+    // 写入或合并单首曲目并保留已有离线文件与云端消息编号
     private func insert(track: StoreTrack) {
-        guard let statement = prepare("""
-            INSERT INTO track (\(Self.columns))
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(unique_id) DO UPDATE SET
-                chat_id = excluded.chat_id,
-                message_id = CASE WHEN track.in_cloud = 1 THEN track.message_id
-                                  ELSE excluded.message_id END,
-                file_id = excluded.file_id,
-                cover_file_id = COALESCE(excluded.cover_file_id, track.cover_file_id),
-                title = excluded.title,
-                performer = excluded.performer,
-                file_name = excluded.file_name,
-                duration = COALESCE(excluded.duration, track.duration),
-                size = excluded.size,
-                date = excluded.date,
-                local_path = COALESCE(excluded.local_path, track.local_path),
-                mini_artwork = COALESCE(excluded.mini_artwork, track.mini_artwork),
-                cover_unique_id = COALESCE(excluded.cover_unique_id, track.cover_unique_id),
-                mime_type = excluded.mime_type
-            """) else { return }
-        defer { sqlite3_finalize(statement) }
-        Self.bind(track: track, into: statement)
-        sqlite3_step(statement)
+        _ = withPrepared(Self.upsertTrackSQL) { statement in
+            Self.bind(track: track, into: statement)
+            sqlite3_step(statement)
+        }
     }
 
-    /// The fifteen columns, in `Self.columns` order, bound onto a statement — shared by the walk's
-    /// upsert and the cloud's, which write the same row and disagree only about what they may
-    /// overwrite; a column list kept in two places gets out of order.
+    // 按固定列序绑定曲目十五个字段至预编译语句
     private static func bind(track: StoreTrack, into statement: OpaquePointer) {
         sqlite3_bind_text(statement, 1, track.uniqueId, -1, transient)
         sqlite3_bind_int64(statement, 2, track.chatId)
@@ -649,10 +653,9 @@ public final class LibraryStore: @unchecked Sendable {
         sqlite3_bind_text(statement, 15, track.mimeType, -1, transient)
     }
 
-    // MARK: Favourites
+    // MARK: - 红心收藏
 
-    /// Keeps a song, or the slice of it the user was listening to. Tapping the same heart again
-    /// takes it away. Returns whether it is now a favourite.
+    // 切换曲目或选段的红心收藏状态并返回最新收藏结果
     @discardableResult
     public func toggleFavorite(uniqueId: String, segment: ClosedRange<Int>?,
                                at now: Int64 = Int64(Date().timeIntervalSince1970)) -> Bool {
@@ -662,20 +665,19 @@ public final class LibraryStore: @unchecked Sendable {
             removeFavoriteLocked(uniqueId)
             return false
         }
-        guard let statement = prepare("""
-            INSERT INTO favorite (unique_id, start_seconds, end_seconds, created_at) VALUES (?, ?, ?, ?)
-            """) else { return false }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        if let segment {
-            sqlite3_bind_int(statement, 2, Int32(segment.lowerBound))
-            sqlite3_bind_int(statement, 3, Int32(segment.upperBound))
-        } else {
-            sqlite3_bind_null(statement, 2)
-            sqlite3_bind_null(statement, 3)
-        }
-        sqlite3_bind_int64(statement, 4, now)
-        return sqlite3_step(statement) == SQLITE_DONE
+        let sql = "INSERT INTO favorite (unique_id, start_seconds, end_seconds, created_at) VALUES (?, ?, ?, ?)"
+        return withPrepared(sql) { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            if let segment {
+                sqlite3_bind_int(statement, 2, Int32(segment.lowerBound))
+                sqlite3_bind_int(statement, 3, Int32(segment.upperBound))
+            } else {
+                sqlite3_bind_null(statement, 2)
+                sqlite3_bind_null(statement, 3)
+            }
+            sqlite3_bind_int64(statement, 4, now)
+            return sqlite3_step(statement) == SQLITE_DONE
+        } ?? false
     }
 
     public func isFavorite(_ uniqueId: String) -> Bool {
@@ -684,46 +686,45 @@ public final class LibraryStore: @unchecked Sendable {
         return isFavoriteLocked(uniqueId)
     }
 
-    /// The slice a heart holds for this song, `nil` when the whole song is kept.
+    // 查询指定收藏曲目的起止秒数选段
     public func favoriteSegment(_ uniqueId: String) -> ClosedRange<Int>? {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
-            SELECT start_seconds, end_seconds FROM favorite WHERE unique_id = ?
-            """) else { return nil }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        guard sqlite3_step(statement) == SQLITE_ROW,
-              sqlite3_column_type(statement, 0) != SQLITE_NULL,
-              sqlite3_column_type(statement, 1) != SQLITE_NULL
-        else { return nil }
-        let start = Int(sqlite3_column_int(statement, 0))
-        let end = Int(sqlite3_column_int(statement, 1))
-        guard end > start else { return nil }
-        return start...end
+        let sql = "SELECT start_seconds, end_seconds FROM favorite WHERE unique_id = ?"
+        return withPrepared(sql) { statement -> ClosedRange<Int>? in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            guard sqlite3_step(statement) == SQLITE_ROW,
+                  sqlite3_column_type(statement, 0) != SQLITE_NULL,
+                  sqlite3_column_type(statement, 1) != SQLITE_NULL
+            else { return nil }
+            let start = Int(sqlite3_column_int(statement, 0))
+            let end = Int(sqlite3_column_int(statement, 1))
+            guard end > start else { return nil }
+            return start...end
+        } ?? nil
     }
 
     public func favorites() -> [StoredFavorite] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT f.start_seconds, f.end_seconds, f.created_at, \(Self.aliasedColumns)
             FROM favorite f JOIN track t ON t.unique_id = f.unique_id
             ORDER BY f.created_at DESC
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var rows: [StoredFavorite] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            // The favourite's own three columns come first, then the track's thirteen.
-            let start = sqlite3_column_type(statement, 0) == SQLITE_NULL
-                ? nil : Int(sqlite3_column_int(statement, 0))
-            let end = sqlite3_column_type(statement, 1) == SQLITE_NULL
-                ? nil : Int(sqlite3_column_int(statement, 1))
-            let created = sqlite3_column_int64(statement, 2)
-            let track = Self.read(statement, offset: 3)
-            rows.append(StoredFavorite(track: track, start: start, end: end, createdAt: created))
-        }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            var rows: [StoredFavorite] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let start = sqlite3_column_type(statement, 0) == SQLITE_NULL
+                    ? nil : Int(sqlite3_column_int(statement, 0))
+                let end = sqlite3_column_type(statement, 1) == SQLITE_NULL
+                    ? nil : Int(sqlite3_column_int(statement, 1))
+                let created = sqlite3_column_int64(statement, 2)
+                let track = Self.read(statement, offset: 3)
+                rows.append(StoredFavorite(track: track, start: start, end: end, createdAt: created))
+            }
+            return rows
+        } ?? []
     }
 
     public func removeFavorite(_ uniqueId: String) {
@@ -732,64 +733,61 @@ public final class LibraryStore: @unchecked Sendable {
         removeFavoriteLocked(uniqueId)
     }
 
-    /// Writing a slice onto a favourite that already exists.
+    // 更新已有收藏曲目的选段区间
     @discardableResult
     public func setFavoriteSegment(_ segment: ClosedRange<Int>?, uniqueId: String,
                                    at now: Int64 = Int64(Date().timeIntervalSince1970)) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             INSERT INTO favorite (unique_id, start_seconds, end_seconds, created_at) VALUES (?, ?, ?, ?)
             ON CONFLICT (unique_id) DO UPDATE
             SET start_seconds = excluded.start_seconds, end_seconds = excluded.end_seconds
-            """) else { return false }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        if let segment {
-            sqlite3_bind_int(statement, 2, Int32(segment.lowerBound))
-            sqlite3_bind_int(statement, 3, Int32(segment.upperBound))
-        } else {
-            sqlite3_bind_null(statement, 2)
-            sqlite3_bind_null(statement, 3)
-        }
-        sqlite3_bind_int64(statement, 4, now)
-        return sqlite3_step(statement) == SQLITE_DONE
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            if let segment {
+                sqlite3_bind_int(statement, 2, Int32(segment.lowerBound))
+                sqlite3_bind_int(statement, 3, Int32(segment.upperBound))
+            } else {
+                sqlite3_bind_null(statement, 2)
+                sqlite3_bind_null(statement, 3)
+            }
+            sqlite3_bind_int64(statement, 4, now)
+            return sqlite3_step(statement) == SQLITE_DONE
+        } ?? false
     }
 
     private func isFavoriteLocked(_ uniqueId: String) -> Bool {
-        guard let statement = prepare("SELECT 1 FROM favorite WHERE unique_id = ?") else {
-            return false
-        }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        return sqlite3_step(statement) == SQLITE_ROW
+        withPrepared("SELECT 1 FROM favorite WHERE unique_id = ?") { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            return sqlite3_step(statement) == SQLITE_ROW
+        } ?? false
     }
 
     private func removeFavoriteLocked(_ uniqueId: String) {
-        guard let statement = prepare("DELETE FROM favorite WHERE unique_id = ?") else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        sqlite3_step(statement)
+        _ = withPrepared("DELETE FROM favorite WHERE unique_id = ?") { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            sqlite3_step(statement)
+        }
     }
 
-    // MARK: Playlists
+    // MARK: - 本地歌单
 
-    /// Names are unique, so a duplicate comes back as `nil` and the screen says so.
+    // 创建不重名的本地歌单
     public func createPlaylist(name: String,
                                at now: Int64 = Int64(Date().timeIntervalSince1970)) -> StoredPlaylist? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
-            INSERT INTO playlist (name, created_at) VALUES (?, ?)
-            """) else { return nil }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, trimmed, -1, Self.transient)
-        sqlite3_bind_int64(statement, 2, now)
-        guard sqlite3_step(statement) == SQLITE_DONE else { return nil }
-        return StoredPlaylist(id: sqlite3_last_insert_rowid(handle), name: trimmed,
-                              createdAt: now, trackCount: 0)
+        return withPrepared("INSERT INTO playlist (name, created_at) VALUES (?, ?)") { statement -> StoredPlaylist? in
+            sqlite3_bind_text(statement, 1, trimmed, -1, Self.transient)
+            sqlite3_bind_int64(statement, 2, now)
+            guard sqlite3_step(statement) == SQLITE_DONE else { return nil }
+            return StoredPlaylist(id: sqlite3_last_insert_rowid(handle), name: trimmed,
+                                  createdAt: now, trackCount: 0)
+        } ?? nil
     }
 
     public func renamePlaylist(id: Int64, name: String) -> Bool {
@@ -797,28 +795,24 @@ public final class LibraryStore: @unchecked Sendable {
         guard !trimmed.isEmpty else { return false }
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("UPDATE playlist SET name = ? WHERE id = ?") else {
-            return false
-        }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, trimmed, -1, Self.transient)
-        sqlite3_bind_int64(statement, 2, id)
-        return sqlite3_step(statement) == SQLITE_DONE && sqlite3_changes(handle) > 0
+        return withPrepared("UPDATE playlist SET name = ? WHERE id = ?") { statement in
+            sqlite3_bind_text(statement, 1, trimmed, -1, Self.transient)
+            sqlite3_bind_int64(statement, 2, id)
+            return sqlite3_step(statement) == SQLITE_DONE && sqlite3_changes(handle) > 0
+        } ?? false
     }
 
     public func deletePlaylist(id: Int64) {
         lock.lock()
         defer { lock.unlock() }
         sqlRun(handle, "BEGIN")
-        if let statement = prepare("DELETE FROM playlist_track WHERE playlist_id = ?") {
+        _ = withPrepared("DELETE FROM playlist_track WHERE playlist_id = ?") { statement in
             sqlite3_bind_int64(statement, 1, id)
             sqlite3_step(statement)
-            sqlite3_finalize(statement)
         }
-        if let statement = prepare("DELETE FROM playlist WHERE id = ?") {
+        _ = withPrepared("DELETE FROM playlist WHERE id = ?") { statement in
             sqlite3_bind_int64(statement, 1, id)
             sqlite3_step(statement)
-            sqlite3_finalize(statement)
         }
         sqlRun(handle, "COMMIT")
     }
@@ -826,162 +820,177 @@ public final class LibraryStore: @unchecked Sendable {
     public func playlists() -> [StoredPlaylist] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT p.id, p.name, p.created_at,
                    (SELECT COUNT(*) FROM playlist_track pt WHERE pt.playlist_id = p.id),
                    p.cover_path
             FROM playlist p ORDER BY p.created_at
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var rows: [StoredPlaylist] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            rows.append(StoredPlaylist(
-                id: sqlite3_column_int64(statement, 0),
-                name: Self.text(statement, 1),
-                createdAt: sqlite3_column_int64(statement, 2),
-                trackCount: Int(sqlite3_column_int(statement, 3)),
-                coverPath: sqlite3_column_type(statement, 4) == SQLITE_NULL
-                    ? nil : Self.text(statement, 4)
-            ))
-        }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            var rows: [StoredPlaylist] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(StoredPlaylist(
+                    id: sqlite3_column_int64(statement, 0),
+                    name: Self.text(statement, 1),
+                    createdAt: sqlite3_column_int64(statement, 2),
+                    trackCount: Int(sqlite3_column_int(statement, 3)),
+                    coverPath: sqlite3_column_type(statement, 4) == SQLITE_NULL
+                        ? nil : Self.text(statement, 4)
+                ))
+            }
+            return rows
+        } ?? []
     }
 
-    /// The picture a list wears. `nil` clears it, which puts the list back on its first song's cover.
+    // 更新或清空歌单自定义封面路径
     public func setPlaylistCover(id: Int64, path: String?) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("UPDATE playlist SET cover_path = ? WHERE id = ?") else {
-            return false
-        }
-        defer { sqlite3_finalize(statement) }
-        switch path {
-        case let path?:
-            sqlite3_bind_text(statement, 1, path, -1, Self.transient)
-        case nil:
-            sqlite3_bind_null(statement, 1)
-        }
-        sqlite3_bind_int64(statement, 2, id)
-        return sqlite3_step(statement) == SQLITE_DONE
+        return withPrepared("UPDATE playlist SET cover_path = ? WHERE id = ?") { statement in
+            switch path {
+            case let path?:
+                sqlite3_bind_text(statement, 1, path, -1, Self.transient)
+            case nil:
+                sqlite3_bind_null(statement, 1)
+            }
+            sqlite3_bind_int64(statement, 2, id)
+            return sqlite3_step(statement) == SQLITE_DONE
+        } ?? false
     }
 
-    /// The file a list owns, so the one that replaces it can be thrown away with it.
+    // 读取指定歌单已保存的自定义封面路径
     public func playlistCoverPath(id: Int64) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("SELECT cover_path FROM playlist WHERE id = ?") else {
-            return nil
-        }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, id)
-        guard sqlite3_step(statement) == SQLITE_ROW,
-              sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
-        return Self.text(statement, 0)
+        return withPrepared("SELECT cover_path FROM playlist WHERE id = ?") { statement -> String? in
+            sqlite3_bind_int64(statement, 1, id)
+            guard sqlite3_step(statement) == SQLITE_ROW,
+                  sqlite3_column_type(statement, 0) != SQLITE_NULL else { return nil }
+            return Self.text(statement, 0)
+        } ?? nil
     }
 
-    /// Adding the same song twice is a no-op, so a row's sheet can be tapped twice without the
-    /// playlist growing a duplicate. Returns false when it was already there.
+    // 将曲目幂等追加至指定本地歌单末尾
     @discardableResult
     public func add(track: StoreTrack, to playlistId: Int64,
                     at now: Int64 = Int64(Date().timeIntervalSince1970)) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         insert(track: track)
-        guard let statement = prepare("""
+        let sql = """
             INSERT INTO playlist_track (playlist_id, unique_id, position, added_at)
             VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_track
                            WHERE playlist_id = ?), ?)
             ON CONFLICT (playlist_id, unique_id) DO NOTHING
-            """) else { return false }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, playlistId)
-        sqlite3_bind_text(statement, 2, track.uniqueId, -1, Self.transient)
-        sqlite3_bind_int64(statement, 3, playlistId)
-        sqlite3_bind_int64(statement, 4, now)
-        guard sqlite3_step(statement) == SQLITE_DONE else { return false }
-        return sqlite3_changes(handle) > 0
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_bind_int64(statement, 1, playlistId)
+            sqlite3_bind_text(statement, 2, track.uniqueId, -1, Self.transient)
+            sqlite3_bind_int64(statement, 3, playlistId)
+            sqlite3_bind_int64(statement, 4, now)
+            guard sqlite3_step(statement) == SQLITE_DONE else { return false }
+            return sqlite3_changes(handle) > 0
+        } ?? false
     }
 
     public func removeTrack(uniqueId: String, from playlistId: Int64) {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
-            DELETE FROM playlist_track WHERE playlist_id = ? AND unique_id = ?
-            """) else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, playlistId)
-        sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
-        sqlite3_step(statement)
+        _ = withPrepared("DELETE FROM playlist_track WHERE playlist_id = ? AND unique_id = ?") { statement in
+            sqlite3_bind_int64(statement, 1, playlistId)
+            sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
+            sqlite3_step(statement)
+        }
     }
 
     public func playlists(containing uniqueId: String) -> [Int64] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
-            SELECT playlist_id FROM playlist_track WHERE unique_id = ? ORDER BY playlist_id
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        var ids: [Int64] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            ids.append(sqlite3_column_int64(statement, 0))
-        }
-        return ids
+        let sql = "SELECT playlist_id FROM playlist_track WHERE unique_id = ? ORDER BY playlist_id"
+        return withPrepared(sql) { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            var ids: [Int64] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                ids.append(sqlite3_column_int64(statement, 0))
+            }
+            return ids
+        } ?? []
     }
 
-    /// In the order the user put them in, not the order they were posted.
+    // 按用户排列顺序读取指定歌单内的全部曲目
     public func playlistTracks(playlistId: Int64) -> [StoreTrack] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT \(Self.aliasedColumns)
             FROM playlist_track pt JOIN track t ON t.unique_id = pt.unique_id
             WHERE pt.playlist_id = ?
             ORDER BY pt.position
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int64(statement, 1, playlistId)
-        var rows: [StoreTrack] = []
-        while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_bind_int64(statement, 1, playlistId)
+            var rows: [StoreTrack] = []
+            while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
+            return rows
+        } ?? []
     }
 
-    // MARK: Downloads
+    // MARK: - 离线缓存与统计
 
-    /// Songs whose file is on the phone — what Settings quotes as the offline count.
+    // 单锁聚合读取资料库曲目数、离线统计与累计听歌时长
+    public func summaryStats() -> SummaryStats {
+        lock.lock()
+        defer { lock.unlock() }
+        let sql = """
+            SELECT COUNT(*),
+                   COALESCE(SUM(CASE WHEN local_path IS NOT NULL THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN local_path IS NOT NULL THEN size ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN play_count > 0 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN play_count > 0 AND duration IS NOT NULL THEN play_count * duration ELSE 0 END), 0)
+            FROM track
+            """
+        return withPrepared(sql) { statement in
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                return SummaryStats(trackCount: 0, downloadedCount: 0, downloadedBytes: 0, songsHeardCount: 0, totalListenTime: 0)
+            }
+            return SummaryStats(
+                trackCount: Int(sqlite3_column_int(statement, 0)),
+                downloadedCount: Int(sqlite3_column_int(statement, 1)),
+                downloadedBytes: sqlite3_column_int64(statement, 2),
+                songsHeardCount: Int(sqlite3_column_int(statement, 3)),
+                totalListenTime: Int(sqlite3_column_int(statement, 4))
+            )
+        } ?? SummaryStats(trackCount: 0, downloadedCount: 0, downloadedBytes: 0, songsHeardCount: 0, totalListenTime: 0)
+    }
+
+    // 统计已保存离线路径的曲目数量
     public func downloadedCount() -> Int {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("SELECT COUNT(*) FROM track WHERE local_path IS NOT NULL")
-        else { return 0 }
-        defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        return withPrepared("SELECT COUNT(*) FROM track WHERE local_path IS NOT NULL") { statement in
+            sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        } ?? 0
     }
 
-    /// Every row claiming a file on the phone, as name and path only: a sweep about paths has no
-    /// use for a library's worth of `mini_artwork` blobs.
+    // 仅查询包含本地路径的曲目主键与路径对，跳过缩略图二进制列分配
     public func localPaths() -> [(uniqueId: String, path: String)] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare(
-            "SELECT unique_id, local_path FROM track WHERE local_path IS NOT NULL"
-        ) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var found: [(String, String)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            found.append((Self.text(statement, 0), Self.text(statement, 1)))
-        }
-        return found
+        let sql = "SELECT unique_id, local_path FROM track WHERE local_path IS NOT NULL"
+        return withPrepared(sql) { statement in
+            var found: [(String, String)] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                found.append((Self.text(statement, 0), Self.text(statement, 1)))
+            }
+            return found
+        } ?? []
     }
 
-    /// The moment a song was heard, and the row it was heard from. Written as well as updated: TDLib
-    /// hands over bytes of a Saved Messages post the walk has not listed yet, and an `UPDATE` over no
-    /// row loses it. Only the listener's columns are touched — `mime_type`, `duration` and
-    /// `local_path` stay as the walk put them.
+    // 记录曲目播放时间并递增累计播放次数
     public func markPlayed(_ row: StoreTrack, at seconds: Int64) {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             INSERT INTO track (unique_id, chat_id, message_id, file_id, title, performer,
                                file_name, size, date, last_played_at, play_count, first_played_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
@@ -989,125 +998,116 @@ public final class LibraryStore: @unchecked Sendable {
                 last_played_at = excluded.last_played_at,
                 play_count = play_count + 1,
                 first_played_at = COALESCE(first_played_at, excluded.first_played_at)
-            """) else { return }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, row.uniqueId, -1, Self.transient)
-        sqlite3_bind_int64(statement, 2, row.chatId)
-        sqlite3_bind_int64(statement, 3, row.messageId)
-        sqlite3_bind_int(statement, 4, Int32(row.fileId))
-        sqlite3_bind_text(statement, 5, row.title, -1, Self.transient)
-        sqlite3_bind_text(statement, 6, row.performer, -1, Self.transient)
-        sqlite3_bind_text(statement, 7, row.fileName, -1, Self.transient)
-        sqlite3_bind_int64(statement, 8, row.size)
-        sqlite3_bind_int64(statement, 9, row.date)
-        sqlite3_bind_int64(statement, 10, seconds)
-        sqlite3_bind_int64(statement, 11, seconds)
-        sqlite3_step(statement)
+            """
+        _ = withPrepared(sql) { statement in
+            sqlite3_bind_text(statement, 1, row.uniqueId, -1, Self.transient)
+            sqlite3_bind_int64(statement, 2, row.chatId)
+            sqlite3_bind_int64(statement, 3, row.messageId)
+            sqlite3_bind_int(statement, 4, Int32(row.fileId))
+            sqlite3_bind_text(statement, 5, row.title, -1, Self.transient)
+            sqlite3_bind_text(statement, 6, row.performer, -1, Self.transient)
+            sqlite3_bind_text(statement, 7, row.fileName, -1, Self.transient)
+            sqlite3_bind_int64(statement, 8, row.size)
+            sqlite3_bind_int64(statement, 9, row.date)
+            sqlite3_bind_int64(statement, 10, seconds)
+            sqlite3_bind_int64(statement, 11, seconds)
+            sqlite3_step(statement)
+        }
     }
 
-    /// The songs the phone has heard, most recent first; `limit` because this feeds a shelf of cards.
+    // 利用局部降序索引读取最近播放曲目列表
     public func recentlyPlayed(limit: Int) -> [StoreTrack] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT \(Self.columns) FROM track
             WHERE last_played_at IS NOT NULL
             ORDER BY last_played_at DESC LIMIT ?
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_int(statement, 1, Int32(limit))
-        var rows: [StoreTrack] = []
-        while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_bind_int(statement, 1, Int32(limit))
+            var rows: [StoreTrack] = []
+            rows.reserveCapacity(min(max(limit, 0), 128))
+            while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
+            return rows
+        } ?? []
     }
 
     public func clearRecentPlayed(uniqueId: String? = nil) {
         lock.lock()
         defer { lock.unlock() }
         if let uniqueId {
-            guard let statement = prepare("UPDATE track SET last_played_at = NULL WHERE unique_id = ?") else { return }
-            defer { sqlite3_finalize(statement) }
-            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-            sqlite3_step(statement)
+            _ = withPrepared("UPDATE track SET last_played_at = NULL WHERE unique_id = ?") { statement in
+                sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+                sqlite3_step(statement)
+            }
         } else {
-            guard let statement = prepare("UPDATE track SET last_played_at = NULL WHERE last_played_at IS NOT NULL") else { return }
-            defer { sqlite3_finalize(statement) }
-            sqlite3_step(statement)
+            _ = withPrepared("UPDATE track SET last_played_at = NULL WHERE last_played_at IS NOT NULL") { statement in
+                sqlite3_step(statement)
+            }
         }
     }
 
-    /// The songs the listener has played the most, paired with their count — the data a "My Listening
-    /// Rank" screen sorts by. `week` narrows the window to the last seven days from `first_played_at`,
-    /// so a song first heard a month ago but replayed yesterday still counts; without that anchor the
-    /// filter would have to guess from `last_played_at` alone and include stale favourites.
+    // 读取累计或近七日播放次数最高的曲目排行
     public func topSongs(limit: Int, week: Bool) -> [(StoreTrack, Int)] {
         lock.lock()
         defer { lock.unlock() }
         let whereClause = week
             ? "WHERE play_count > 0 AND first_played_at >= ?"
             : "WHERE play_count > 0"
-        guard let statement = prepare("""
+        let sql = """
             SELECT \(Self.columns), play_count FROM track
             \(whereClause)
             ORDER BY play_count DESC LIMIT ?
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        if week {
-            let weekAgo = Int64(Date().timeIntervalSince1970) - 7 * 24 * 60 * 60
-            sqlite3_bind_int64(statement, 1, weekAgo)
-            sqlite3_bind_int(statement, 2, Int32(limit))
-        } else {
-            sqlite3_bind_int(statement, 1, Int32(limit))
-        }
-        var rows: [(StoreTrack, Int)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            let track = Self.read(statement)
-            let count = Int(sqlite3_column_int(statement, 15))
-            rows.append((track, count))
-        }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            if week {
+                let weekAgo = Int64(Date().timeIntervalSince1970) - 7 * 24 * 60 * 60
+                sqlite3_bind_int64(statement, 1, weekAgo)
+                sqlite3_bind_int(statement, 2, Int32(limit))
+            } else {
+                sqlite3_bind_int(statement, 1, Int32(limit))
+            }
+            var rows: [(StoreTrack, Int)] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let track = Self.read(statement)
+                let count = Int(sqlite3_column_int(statement, 15))
+                rows.append((track, count))
+            }
+            return rows
+        } ?? []
     }
 
-    /// How many distinct songs the listener has pressed play on at least once — the "N Songs Heard"
-    /// number the profile card quotes. A song that was indexed but never opened does not count.
+    // 统计至少播放过一次的不同曲目总数
     public func songsHeardCount() -> Int {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
-            SELECT COUNT(*) FROM track WHERE play_count > 0
-            """) else { return 0 }
-        defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        return withPrepared("SELECT COUNT(*) FROM track WHERE play_count > 0") { statement in
+            sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        } ?? 0
     }
 
-    /// Total seconds the listener has spent playing music: every play of every song, summed.
-    /// `play_count * duration` per row, only where both are known — a song without a measured length
-    /// cannot contribute, and a song never opened has `play_count` 0.
+    // 汇总全部已播放曲目的累计收听总秒数
     public func totalListenTime() -> Int {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT COALESCE(SUM(play_count * duration), 0) FROM track
             WHERE play_count > 0 AND duration IS NOT NULL
-            """) else { return 0 }
-        defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+            """
+        return withPrepared(sql) { statement in
+            sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        } ?? 0
     }
 
-    // MARK: The account's own chat
+    // MARK: - 云端曲库标记
 
-    /// Writing the songs of Saved Messages into the library, marked with `in_cloud`.
-    ///
-    /// An existing row keeps its `chat_id` — a forward into Saved Messages does not move the post —
-    /// and the separate flag is what lets one song stand in its channel's list and in Cloud Music. A
-    /// page answering before TDLib finishes the lookup must not make a column worse, so length, cover
-    /// and the streaming gate's mime type are `COALESCE`d, not replaced. The Saved Messages post id
-    /// itself is always rewritten: it is the only number a delete update speaks, and a row that came in
-    /// from Files carries 0 until this walk gives it one.
+    // 批量写入云端曲目并保留原所属会话与本地缓存信息
     public func saveCloud(_ tracks: [StoreTrack]) {
+        guard !tracks.isEmpty else { return }
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             INSERT INTO track (\(Self.columns), in_cloud)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             ON CONFLICT(unique_id) DO UPDATE SET
@@ -1122,42 +1122,45 @@ public final class LibraryStore: @unchecked Sendable {
                 cover_unique_id = COALESCE(excluded.cover_unique_id, track.cover_unique_id),
                 mime_type = CASE WHEN track.mime_type = '' THEN excluded.mime_type
                                  ELSE track.mime_type END
-            """) else { return }
-        defer { sqlite3_finalize(statement) }
+            """
         sqlRun(handle, "BEGIN")
-        for track in tracks { Self.bind(track: track, into: statement); sqlite3_step(statement) }
+        _ = withPrepared(sql) { statement in
+            for track in tracks {
+                Self.bind(track: track, into: statement)
+                sqlite3_step(statement)
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+            }
+        }
         sqlRun(handle, "COMMIT")
     }
 
-    /// The songs the account's own chat holds, newest post first.
+    // 按日期倒序读取带有云端标记的曲目列表
     public func cloudTracks() -> [StoreTrack] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("""
+        let sql = """
             SELECT \(Self.columns) FROM track WHERE in_cloud = 1
             ORDER BY date DESC, message_id DESC
-            """) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var rows: [StoreTrack] = []
-        while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
-        return rows
+            """
+        return withPrepared(sql) { statement in
+            var rows: [StoreTrack] = []
+            while sqlite3_step(statement) == SQLITE_ROW { rows.append(Self.read(statement)) }
+            return rows
+        } ?? []
     }
 
-    /// Whether the cloud already holds this exact song — the question a second Download asks.
+    // 判断指定曲目是否已带有云端收藏标记
     public func isInCloud(uniqueId: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("SELECT 1 FROM track WHERE unique_id = ? AND in_cloud = 1")
-        else { return false }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
-        return sqlite3_step(statement) == SQLITE_ROW
+        return withPrepared("SELECT 1 FROM track WHERE unique_id = ? AND in_cloud = 1") { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            return sqlite3_step(statement) == SQLITE_ROW
+        } ?? false
     }
 
-    /// Taking the flag off songs the chat no longer holds, within the part of the chat a read saw to its
-    /// bottom. `newerThan` is the oldest message id the walk reached: every row above it is either in
-    /// `keep` or gone, and every row at or below it is something this read never looked at, so it keeps
-    /// its flag. Pass 0 for a read that reached the oldest message in the chat.
+    // 清除指定消息游标以上且不在保留集中的云端标记
     public func clearCloud(newerThan: Int64, except uniqueIds: [String]) {
         lock.lock()
         defer { lock.unlock() }
@@ -1166,12 +1169,7 @@ public final class LibraryStore: @unchecked Sendable {
                                                      .map(\.key))
     }
 
-    /// Taking the flag off the songs posted under the message ids Telegram says are gone.
-    ///
-    /// This is what a delete update can answer with on its own. A Saved Messages chat of a few thousand
-    /// posts is never walked to its end inside one app session, so a rule that waits for a full read
-    /// before it dares to clear anything is a rule that never clears anything — which is how a song
-    /// deleted in Telegram stayed on this list.
+    // 按已删除消息编号批量清除曲目云端标记
     public func clearCloud(messageIds: [Int64]) {
         guard !messageIds.isEmpty else { return }
         lock.lock()
@@ -1181,7 +1179,7 @@ public final class LibraryStore: @unchecked Sendable {
             let chunk = Array(messageIds[index..<min(index + 500, messageIds.count)])
             index += chunk.count
             let marks = repeatElement("?", count: chunk.count).joined(separator: ", ")
-            guard let statement = prepare(
+            guard let statement = prepareTransient(
                 "UPDATE track SET in_cloud = 0 WHERE message_id IN (\(marks))"
             ) else { return }
             for (offset, id) in chunk.enumerated() {
@@ -1192,7 +1190,7 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// The old rule, for the one caller that really does know the whole chat.
+    // 清除不在完整保留集合中的所有云端标记
     public func clearCloud(except uniqueIds: [String]) {
         lock.lock()
         defer { lock.unlock() }
@@ -1207,7 +1205,7 @@ public final class LibraryStore: @unchecked Sendable {
             let chunk = Array(gone[index..<min(index + 500, gone.count)])
             index += chunk.count
             let marks = repeatElement("?", count: chunk.count).joined(separator: ", ")
-            guard let statement = prepare(
+            guard let statement = prepareTransient(
                 "UPDATE track SET in_cloud = 0 WHERE unique_id IN (\(marks))"
             ) else { return }
             for (offset, key) in chunk.enumerated() {
@@ -1218,23 +1216,18 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// The cloud's rows with the message id each was posted under, which is the only number a delete
-    /// update speaks.
+    // 读取当前所有云端曲目的主键与消息编号映射
     private func cloudRowsLocked() -> [(key: String, id: Int64)] {
-        guard let statement = prepare("SELECT unique_id, message_id FROM track WHERE in_cloud = 1")
-        else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var found: [(String, Int64)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            found.append((Self.text(statement, 0), sqlite3_column_int64(statement, 1)))
-        }
-        return found
+        withPrepared("SELECT unique_id, message_id FROM track WHERE in_cloud = 1") { statement in
+            var found: [(String, Int64)] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                found.append((Self.text(statement, 0), sqlite3_column_int64(statement, 1)))
+            }
+            return found
+        } ?? []
     }
 
-    /// Writing or clearing the cloud flag on named songs.
-    ///
-    /// Used by the swipe, which knows exactly which song Telegram just lost and should not wait for a
-    /// page read to agree. Chunked at 500 because SQLite's variable limit is a real number.
+    // 分块更新指定曲目列表的云端标记状态
     public func setCloud(_ on: Bool, uniqueIds: [String]) {
         guard !uniqueIds.isEmpty else { return }
         lock.lock()
@@ -1244,7 +1237,7 @@ public final class LibraryStore: @unchecked Sendable {
             let chunk = Array(uniqueIds[index..<min(index + 500, uniqueIds.count)])
             index += chunk.count
             let marks = repeatElement("?", count: chunk.count).joined(separator: ", ")
-            guard let statement = prepare(
+            guard let statement = prepareTransient(
                 "UPDATE track SET in_cloud = ? WHERE unique_id IN (\(marks))"
             ) else { return }
             sqlite3_bind_int(statement, 1, on ? 1 : 0)
@@ -1256,27 +1249,24 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// What the phone holds per song, in the numbers an eviction decides with. `size` is what the post
-    /// said the file was, not what the directory measures — a per-row `stat` over thousands of files
-    /// is the slow way to ask what the storage screen already answered once a launch.
+    // 读取供缓存淘汰策略评估的曲目体积与最近播放记录
     public func cacheRows() -> [(uniqueId: String, fileId: Int, size: Int64,
                                 isComplete: Bool, lastPlayedAt: Int64?)] {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare(
-            "SELECT unique_id, file_id, size, local_path, last_played_at FROM track"
-        ) else { return [] }
-        defer { sqlite3_finalize(statement) }
-        var found: [(String, Int, Int64, Bool, Int64?)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            let path = sqlite3_column_text(statement, 3)
-            let complete = path != nil && !Self.text(statement, 3).isEmpty
-            let played = sqlite3_column_type(statement, 4) == SQLITE_NULL
-                ? nil : sqlite3_column_int64(statement, 4)
-            found.append((Self.text(statement, 0), Int(sqlite3_column_int(statement, 1)),
-                          sqlite3_column_int64(statement, 2), complete, played))
-        }
-        return found
+        let sql = "SELECT unique_id, file_id, size, local_path, last_played_at FROM track"
+        return withPrepared(sql) { statement in
+            var found: [(String, Int, Int64, Bool, Int64?)] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let path = sqlite3_column_text(statement, 3)
+                let complete = path != nil && !Self.text(statement, 3).isEmpty
+                let played = sqlite3_column_type(statement, 4) == SQLITE_NULL
+                    ? nil : sqlite3_column_int64(statement, 4)
+                found.append((Self.text(statement, 0), Int(sqlite3_column_int(statement, 1)),
+                              sqlite3_column_int64(statement, 2), complete, played))
+            }
+            return found
+        } ?? []
     }
 
     public func trackCount(chatId: Int64? = nil) -> Int {
@@ -1285,26 +1275,23 @@ public final class LibraryStore: @unchecked Sendable {
         let sql = chatId == nil
             ? "SELECT COUNT(*) FROM track"
             : "SELECT COUNT(*) FROM track WHERE chat_id = ?"
-        guard let statement = prepare(sql) else { return 0 }
-        defer { sqlite3_finalize(statement) }
-        if let chatId { sqlite3_bind_int64(statement, 1, chatId) }
-        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        return withPrepared(sql) { statement in
+            if let chatId { sqlite3_bind_int64(statement, 1, chatId) }
+            return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+        } ?? 0
     }
 
-    /// Bytes of audio the phone is holding: TDLib's `document.size` per row, so the file the app asked
-    /// for rather than its state on disk. A row TDLib has evicted has already had `local_path` cleared
-    /// by `verified`.
+    // 汇总所有已缓存本地路径曲目的总字节数
     public func downloadedBytes() -> Int64 {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = prepare("SELECT COALESCE(SUM(size), 0) FROM track WHERE local_path IS NOT NULL")
-        else { return 0 }
-        defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW ? sqlite3_column_int64(statement, 0) : 0
+        let sql = "SELECT COALESCE(SUM(size), 0) FROM track WHERE local_path IS NOT NULL"
+        return withPrepared(sql) { statement in
+            sqlite3_step(statement) == SQLITE_ROW ? sqlite3_column_int64(statement, 0) : 0
+        } ?? 0
     }
 
-    /// Everything on the phone that this app put there: the library rows, the hearts, the lists.
-    /// A logout wipes the cache, and the brief says the session is the only thing Keychain keeps.
+    // 清空本地资料库全部表内容但保留打开的数据库文件与表结构
     public func wipeLibrary() {
         lock.lock()
         defer { lock.unlock() }
@@ -1315,7 +1302,7 @@ public final class LibraryStore: @unchecked Sendable {
         sqlRun(handle, "COMMIT")
     }
 
-    // MARK: Plumbing
+    // MARK: - 底层预编译与字段读取
 
     private static let columns = """
     unique_id, chat_id, message_id, file_id, cover_file_id, title, performer, file_name, \
@@ -1328,20 +1315,50 @@ public final class LibraryStore: @unchecked Sendable {
     t.mime_type
     """
 
-    /// `SQLITE_TRANSIENT` makes SQLite copy what it is bound, so the Swift string behind it can
-    /// go away as soon as the step returns.
+    // 指示数据库引擎在绑定时立即拷贝字符串缓冲
     private static let transient: sqlite3_destructor_type = unsafeBitCast(
         -1, to: sqlite3_destructor_type.self
     )
 
-    private func prepare(_ sql: String) -> OpaquePointer? {
+    // 借用或编译持久化预编译语句并在执行完毕后重置归还缓存池
+    private func withPrepared<T>(_ sql: String, _ body: (OpaquePointer) -> T) -> T? {
+        guard let handle else { return nil }
+        let statement: OpaquePointer
+        if let cached = statementCache.removeValue(forKey: sql) {
+            statement = cached
+        } else {
+            var created: OpaquePointer?
+            let flags = UInt32(SQLITE_PREPARE_PERSISTENT)
+            guard sqlite3_prepare_v3(handle, sql, -1, flags, &created, nil) == SQLITE_OK,
+                  let created
+            else {
+                Self.log(sql, in: handle)
+                failure = QipaoL10n.s("资料库查询预处理失败：\(sql)")
+                return nil
+            }
+            statement = created
+        }
+
+        defer {
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            if statementCache.count < Self.maxCachedStatements, statementCache[sql] == nil {
+                statementCache[sql] = statement
+            } else {
+                sqlite3_finalize(statement)
+            }
+        }
+        return body(statement)
+    }
+
+    // 编译动态变长参数的一次性查询语句
+    private func prepareTransient(_ sql: String) -> OpaquePointer? {
         guard let handle else { return nil }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
               let statement
         else {
             Self.log(sql, in: handle)
-            // Worth reporting: the handle here is an open one, and a closed one failed above.
             failure = QipaoL10n.s("资料库查询预处理失败：\(sql)")
             return nil
         }
@@ -1390,22 +1407,20 @@ public final class LibraryStore: @unchecked Sendable {
         )
     }
 
-    /// A TEXT column that is allowed to be empty. `text(_:_)` answers `""` for a NULL, which would
-    /// read as a real identity and file a picture under nothing.
+    // 读取可空文本列并将空串归一为空值
     private static func optionalText(_ statement: OpaquePointer?, _ index: Int32) -> String? {
         guard let statement, sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         let value = text(statement, index)
         return value.isEmpty ? nil : value
     }
 
-    /// An INTEGER column allowed to be absent — a picture not read yet is not a picture that is zero.
+    // 读取可空整型列
     private static func optionalInt(_ statement: OpaquePointer?, _ index: Int32) -> Int? {
         guard let statement, sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         return Int(sqlite3_column_int(statement, index))
     }
 
-    /// Binding an absent value as `NULL`, which is what the `COALESCE` above reads as "leave the
-    /// column alone" — never as a zero or an empty string.
+    // 将可选字符串绑定为文本或空值
     private static func bindOptional(_ statement: OpaquePointer?, _ index: Int32,
                                      _ value: String?) {
         if let value {
@@ -1415,6 +1430,7 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
+    // 将可选六十四位整数绑定为数值或空值
     private static func bindOptional(_ statement: OpaquePointer?, _ index: Int32,
                                      _ value: Int64?) {
         if let value {
@@ -1425,10 +1441,9 @@ public final class LibraryStore: @unchecked Sendable {
     }
 }
 
-/// Schema and transaction statements run through a free function, so a failure goes into a
-/// process-wide box the store drains when it finishes opening; the lock is because tests share it.
+// 保护并发建表错误缓冲区的进程级互斥锁
 private let schemaProblemsLock = NSLock()
-// Every read and write goes through the lock above, which is what makes the Swift 6 opt-out honest.
+// 由互斥锁严格串行访问的建表错误信息列表
 private nonisolated(unsafe) var schemaProblems: [String] = []
 
 private func drainSchemaProblems() -> [String] {

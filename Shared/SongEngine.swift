@@ -5,8 +5,7 @@ import Foundation
 import QipaoCore
 import Support
 
-/// Audio and video playback engine abstraction over `TunedAudioSongEngine` (`AVAudioEngine` + real-time 6-band EQ + Reverb)
-/// and `AVPlayerSongEngine` (video-muxed `.mp4` MVs, Douyin `ugc_video`s, and fallback containers).
+// 统一封装多段均衡器音频引擎与视频流播放器的底层播放引擎协议
 @MainActor
 protocol SongEngine: AnyObject {
     var duration: TimeInterval { get }
@@ -39,7 +38,6 @@ extension SongEngine {
     var sourceBitDepth: Int { 0 }
 }
 
-@MainActor
 struct OpenedAudioFileBox: @unchecked Sendable {
     let file: AVAudioFile?
     let sampleRateHz: Double
@@ -48,17 +46,18 @@ struct OpenedAudioFileBox: @unchecked Sendable {
 
 @MainActor
 enum LocalMediaEngineLoader {
-    /// Opens `AVAudioFile` once off the main thread and extracts native container format specs (`< 0.5ms`)
-    /// so `OutputDeviceMonitor` can lock the hardware DAC sample rate and hand the open `AVAudioFile` directly to `TunedAudioSongEngine` without double container parsing.
+    // 在后台单次打开音频文件并提取原生采样率与位深规格
     static func openAndProbeAudioFile(path: String) async -> OpenedAudioFileBox {
         let url = URL(fileURLWithPath: path)
-        return await Task.detached(priority: .userInitiated) {
-            guard let file = try? AVAudioFile(forReading: url) else {
-                return OpenedAudioFileBox(file: nil, sampleRateHz: 0, bitDepth: 0)
-            }
-            let specs = Self.extractFormatSpecs(from: file)
-            return OpenedAudioFileBox(file: file, sampleRateHz: specs.sampleRateHz, bitDepth: specs.bitDepth)
-        }.value
+        return await openAudioFileOffMain(url: url)
+    }
+
+    private nonisolated static func openAudioFileOffMain(url: URL) async -> OpenedAudioFileBox {
+        guard let file = try? AVAudioFile(forReading: url) else {
+            return OpenedAudioFileBox(file: nil, sampleRateHz: 0, bitDepth: 0)
+        }
+        let specs = Self.extractFormatSpecs(from: file)
+        return OpenedAudioFileBox(file: file, sampleRateHz: specs.sampleRateHz, bitDepth: specs.bitDepth)
     }
 
     static func probeAudioFormat(path: String) async -> (sampleRateHz: Double, bitDepth: Int) {
@@ -120,10 +119,7 @@ enum LocalMediaEngineLoader {
     }
 }
 
-/// Thread-safe streaming PCM chunk feeder that reads `AVAudioFile` off the main thread
-/// and runs `QipaoVocalKaraokeDSP` (real-time vocal removal + stereo width).
-/// Scales passive chunk sizes proportionally with sample rate (`32,768` at 44.1/48kHz, `65,536` at 88.2/96kHz,
-/// `131,072` at 176.4/192kHz) on `.userInitiated` QoS so 24-bit Hi-Res FLAC decode bursts never preempt UI frames.
+// 按采样率自适应分块读取音频文件并执行伴奏人声消除的后台流式供给器
 private final class TunedAudioDSPFeeder: @unchecked Sendable {
     private static let buffersInFlight = 3
 
@@ -249,8 +245,7 @@ private final class TunedAudioDSPFeeder: @unchecked Sendable {
     }
 }
 
-/// Real-time DSP audio engine powered by `AVAudioEngine` (`AVAudioPlayerNode` -> `AVAudioUnitTimePitch` -> `10-Band AVAudioUnitEQ` -> `AVAudioUnitReverb` -> Output).
-/// Supports zero-latency 10-band parametric EQ, `QipaoAudioEffect` presets, and real-time Vocal Sing cancellation.
+// 支持十段参量均衡、空间混响、变速不变调与人声伴奏切换的实时音频引擎
 @MainActor
 final class TunedAudioSongEngine: SongEngine {
     private static let bandFrequencies: [Float] = QipaoCustomEQProfile.frequencies
@@ -294,8 +289,7 @@ final class TunedAudioSongEngine: SongEngine {
         initialPosition: TimeInterval
     ) {
         let format = audioFile.processingFormat
-        // Multi-channel (>2ch) Spatial / Dolby Atmos / E-AC-3 streams belong on `AVPlayerSongEngine`
-        // so CoreAudio's native hardware spatializer handles them without stereo `AVAudioUnitReverb` thrashing.
+        // 多声道空间音频流交由系统原生空间化播放器处理，避免立体声混响失真
         guard format.channelCount > 0, format.channelCount <= 2 else { return nil }
         let specs = LocalMediaEngineLoader.extractFormatSpecs(from: audioFile)
         let sr = format.sampleRate
@@ -313,7 +307,7 @@ final class TunedAudioSongEngine: SongEngine {
         self.activeEffect = initialEffect
 
         configureEQBands()
-        // Bypass spectral FFT time-pitch vocoder when rate == 1.0 (0% CPU & bit-transparent transients)
+        // 原速播放时旁路频域变调节点以实现零算力损耗与无损瞬态直通
         timePitchNode.bypass = true
         reverbNode.wetDryMix = 0
         reverbNode.bypass = true
@@ -379,18 +373,7 @@ final class TunedAudioSongEngine: SongEngine {
     ) async -> TunedAudioSongEngine? {
         let url = URL(fileURLWithPath: path)
         let handoffIn = AudioFileHandoff(file: preopenedFile, loudnessGainDB: 0)
-        let box = await Task.detached(priority: .userInitiated) {
-            guard let file = handoffIn.file ?? (try? AVAudioFile(forReading: url)) else {
-                return AudioFileHandoff(file: nil, loudnessGainDB: 0)
-            }
-            let ch = file.processingFormat.channelCount
-            if ch == 0 || ch > 2 {
-                return AudioFileHandoff(file: nil, loudnessGainDB: 0)
-            }
-            let gainDB = Self.estimateLoudnessGainDB(for: file)
-            file.framePosition = 0
-            return AudioFileHandoff(file: file, loudnessGainDB: gainDB)
-        }.value
+        let box = await prepareAudioHandoffOffMain(url: url, handoffIn: handoffIn)
         guard let file = box.file else { return nil }
         return TunedAudioSongEngine(
             audioFile: file,
@@ -400,12 +383,28 @@ final class TunedAudioSongEngine: SongEngine {
         )
     }
 
+    private nonisolated static func prepareAudioHandoffOffMain(
+        url: URL,
+        handoffIn: AudioFileHandoff
+    ) async -> AudioFileHandoff {
+        guard let file = handoffIn.file ?? (try? AVAudioFile(forReading: url)) else {
+            return AudioFileHandoff(file: nil, loudnessGainDB: 0)
+        }
+        let ch = file.processingFormat.channelCount
+        if ch == 0 || ch > 2 {
+            return AudioFileHandoff(file: nil, loudnessGainDB: 0)
+        }
+        let gainDB = Self.estimateLoudnessGainDB(for: file)
+        file.framePosition = 0
+        return AudioFileHandoff(file: file, loudnessGainDB: gainDB)
+    }
+
     nonisolated private static func estimateLoudnessGainDB(for file: AVAudioFile) -> Float {
         let total = file.length
         let format = file.processingFormat
         guard total > 4_096, format.channelCount > 0, format.channelCount <= 2 else { return 0 }
         let sampleFrames: AVAudioFrameCount = 8_192
-        // Probe ~1.2s into the track so compressed 24-bit/192kHz FLAC files start instantaneously without linear pre-decode
+        // 采样曲目开头约一点二秒处窗口以极低延迟估算均方根响度补偿值
         let maxOffset = AVAudioFramePosition(min(Double(total) * 0.08, format.sampleRate * 1.2))
         let probeStart = min(max(0, maxOffset), max(0, total - AVAudioFramePosition(sampleFrames)))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: sampleFrames) else { return 0 }
@@ -532,8 +531,7 @@ final class TunedAudioSongEngine: SongEngine {
         let totalGain = min(max(loudness + preamp, -15), 15)
         let bandsActive = anyBandActive ?? eqNode.bands.contains(where: { !$0.bypass && abs($0.gain) > 0.04 })
 
-        // When all 10 EQ bands are flat and `totalGain <= 0.04 dB`, apply exact IEEE-754 linear gain (`10^(dB/20)`)
-        // on `mainMixerNode.outputVolume` so `eqNode.bypass = true` (0% biquad DSP CPU, 100% bit-exact scaling)!
+        // 当十段频带全平坦且无正增益时旁路滤波器，直接由主混音器完成线性增益缩放
         if !bandsActive && totalGain <= 0.04 {
             eqNode.globalGain = 0
             eqNode.bypass = true
@@ -707,13 +705,15 @@ final class FileSongEngine: NSObject, SongEngine, AVAudioPlayerDelegate {
 
     static func load(path: String) async -> FileSongEngine? {
         let url = URL(fileURLWithPath: path)
-        let handoff = await Task.detached(priority: .userInitiated) {
-            FileSongHandoff(player: try? AVAudioPlayer(contentsOf: url))
-        }.value
+        let handoff = await openFilePlayerOffMain(url: url)
         guard let player = handoff.player else { return nil }
         let engine = FileSongEngine(player: player)
         player.delegate = engine
         return engine
+    }
+
+    private nonisolated static func openFilePlayerOffMain(url: URL) async -> FileSongHandoff {
+        FileSongHandoff(player: try? AVAudioPlayer(contentsOf: url))
     }
 
     func applyAudioEffect(_ effect: QipaoAudioEffect) {}
@@ -809,8 +809,7 @@ final class AVPlayerSongEngine: SongEngine {
         self.cachedDurationSeconds = resolvedDuration
         self.cencLoader = cencLoader
 
-        // Push-based CoreMedia periodic time observer (`0.20s`) so `Player.tick()` never synchronously blocks
-        // `@MainActor` on `avPlayer.currentTime()`, `currentItem.duration`, or `presentationSize` mutexes!
+        // 使用零点二秒周期推送观察器并过滤微小抖动，避免主线程同步锁竞争
         self.periodicTimeObserver = avPlayer.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.20, preferredTimescale: 600),
             queue: .main
@@ -818,8 +817,13 @@ final class AVPlayerSongEngine: SongEngine {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if !self.isSeekInFlight, self.pendingSeekSeconds == nil, cmTime.isNumeric {
-                    self.observedTimeSeconds = max(0, CMTimeGetSeconds(cmTime))
-                    self.observedTimeHostDate = .now
+                    let nextSec = max(0, CMTimeGetSeconds(cmTime))
+                    if abs(self.observedTimeSeconds - nextSec) >= 0.01 {
+                        self.observedTimeSeconds = nextSec
+                        self.observedTimeHostDate = .now
+                    } else if self.avPlayer.timeControlStatus == .playing {
+                        self.observedTimeHostDate = .now
+                    }
                 }
                 if self.cachedDurationSeconds <= 0.1,
                    let itemDur = self.avPlayer.currentItem?.duration,
@@ -846,7 +850,7 @@ final class AVPlayerSongEngine: SongEngine {
         }
     }
 
-    /// Streams a remote Qipao MV / Douyin video instantly via HTTP `206` Byte Ranges (and on-the-fly CENC decryption if encrypted).
+    // 通过字节区间请求与实时流式解密即点即播远程视频媒体
     static func loadStreamingVideo(
         trackID: String,
         candidateURLs: [URL],
@@ -860,7 +864,7 @@ final class AVPlayerSongEngine: SongEngine {
             ? .monoStereoAndMultichannel
             : .multichannel
 
-        // 1. Unencrypted MP4: direct native `AVURLAsset` HTTP Range streaming (`~150ms` start)
+        // 未加密视频流直接使用系统原生字节范围播放通路
         if cencKeyBytes == nil {
             let headers: [String: String] = [
                 "User-Agent": QipaoConstants.userAgent,
@@ -886,7 +890,7 @@ final class AVPlayerSongEngine: SongEngine {
             }
         }
 
-        // 2. CENC-encrypted MP4 (or custom header mirror): `QipaoCencVideoStreamLoader` 1 MiB sliding range decryptor
+        // 加密视频流通过一兆滑动窗口资源加载器按需解密播放
         let loader = QipaoCencVideoStreamLoader(candidateURLs: candidateURLs, keyBytes: cencKeyBytes)
         let customURL = QipaoCencVideoStreamLoader.makeStreamingAssetURL(trackID: trackID.isEmpty ? firstURL.lastPathComponent : trackID)
         let asset = AVURLAsset(url: customURL)
@@ -1058,7 +1062,7 @@ final class AVPlayerSongEngine: SongEngine {
         get { desiredRate }
         set {
             desiredRate = min(max(newValue, 0.5), 2.5)
-            // Only engage AudioToolbox time-pitch converter when rate != 1.0!
+            // 仅在倍速偏离原速时启用时域变调算法
             if abs(desiredRate - 1.0) > 0.005 {
                 avPlayer.currentItem?.audioTimePitchAlgorithm = .timeDomain
             }

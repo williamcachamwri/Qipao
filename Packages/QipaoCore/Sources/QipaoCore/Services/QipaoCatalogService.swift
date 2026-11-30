@@ -1,6 +1,6 @@
 import Foundation
 
-/// Album, artist, and favorite-song (`CollectTracks` / `MDeleteCollectedTracks`) catalog endpoints.
+/// 专辑详情、歌手主页、红心同步、分享口令与不感兴趣反馈服务
 public final class QipaoCatalogService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -8,12 +8,12 @@ public final class QipaoCatalogService: Sendable {
         self.client = client
     }
 
-    /// `GET /luna/pc/albums/{album_id}` — fetches album details and tracklist.
+    /// 获取专辑详情与完整曲目列表
     public func getAlbumDetail(albumID: String) async throws -> QipaoAlbumDetailResponse {
         try await client.get("/luna/pc/albums/\(albumID)")
     }
 
-    /// `GET /luna/artists/{artist_id}` — fetches full mobile artist profile (`artist_profile`, `stats.count_collected`, `hot_mvs`), top tracks, and albums.
+    /// 获取歌手完整档案、代表作单曲、专辑与热门音乐短片
     public func getArtistDetail(artistID: String) async throws -> QipaoArtistDetailResponse {
         if let rich: QipaoArtistDetailResponse = try? await client.get("/luna/artists/\(artistID)") {
             return rich
@@ -21,7 +21,7 @@ public final class QipaoCatalogService: Sendable {
         return try await client.get("/luna/pc/artists/\(artistID)")
     }
 
-    /// `GET /luna/pc/artists/{artist_id}/tracks` — fetches paginated songs by an artist (`sortType`: `0` = 最热, `1` = 最新).
+    /// 分页获取歌手名下全部单曲（支持最热与最新排序）
     public func listArtistTracks(
         artistID: String,
         cursor: String = "0",
@@ -38,7 +38,7 @@ public final class QipaoCatalogService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/artists/{artist_id}/albums` — fetches paginated albums by an artist.
+    /// 分页获取歌手名下全部专辑列表
     public func listArtistAlbums(
         artistID: String,
         cursor: String = "0",
@@ -50,7 +50,7 @@ public final class QipaoCatalogService: Sendable {
         )
     }
 
-    /// Normalizes a media type string to Qishui's exact `collection/media` & `playlist/media` wire enum (`track`, `ugc_clip`, `ugc_video`, `mv`).
+    /// 将媒体类型字符串规范化为云端收藏与歌单接口要求的枚举值
     public static func wireMediaType(_ raw: String) -> String {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "ugc_video", "video": return "ugc_video"
@@ -60,7 +60,7 @@ public final class QipaoCatalogService: Sendable {
         }
     }
 
-    /// Likes or unlikes any track, clip, or video (`POST /luna/pc/me/collection/media` & `/delete`) so Qishui Mobile's `我喜欢的音乐` playlist updates immediately.
+    /// 同步单曲、片段或视频红心状态至云端我喜欢的音乐歌单
     public func setTrackLiked(trackID: String, mediaType: String = "track", liked: Bool) async throws {
         guard !trackID.isEmpty else { return }
         let wireType = Self.wireMediaType(mediaType)
@@ -71,19 +71,19 @@ public final class QipaoCatalogService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/collection/album` or `/delete` — collects or uncollects an album on Qipao cloud.
+    /// 收藏或取消收藏云端专辑
     public func setAlbumCollected(albumID: String, collected: Bool) async throws {
         let path = collected ? "/luna/pc/me/collection/album" : "/luna/pc/me/collection/album/delete"
         _ = try await client.postDictionary(path, body: ["album_ids": [albumID]]) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/collection/artist` or `/delete` — follows/collects or unfollows an artist on Qipao cloud.
+    /// 关注或取消关注云端歌手
     public func setArtistCollected(artistID: String, collected: Bool) async throws {
         let path = collected ? "/luna/pc/me/collection/artist" : "/luna/pc/me/collection/artist/delete"
         _ = try await client.postDictionary(path, body: ["artist_ids": [artistID]]) as QipaoEmptyResponse
     }
 
-    /// `GET /luna/pc/share_info` — generates official Qipao share command & URL (`itemType`: `"track"`, `"playlist"`, `"album"`, `"artist"`).
+    /// 生成单曲、歌单、专辑或歌手的官方汽水分享口令与链接
     public func getShareInfo(itemType: String, itemID: String) async throws -> QipaoShareInfoResponse {
         let resp: QipaoShareInfoResponse = try await client.get(
             "/luna/pc/share_info",
@@ -93,7 +93,7 @@ public final class QipaoCatalogService: Sendable {
                 "scene": "pc_share"
             ]
         )
-        Task.detached(priority: .utility) { [client] in
+        Task(priority: .utility) { [client] in
             let _: QipaoEmptyResponse? = try? await client.postDictionary(
                 "/luna/pc/count/shared",
                 body: [
@@ -105,7 +105,7 @@ public final class QipaoCatalogService: Sendable {
         return resp
     }
 
-    /// `POST /luna/dislike` — marks a song or video as disliked (`1`=track, `2`=ugc_video, `3`=mv, `4`=ugc_clip) to train Qipao recommendations.
+    /// 提交单曲或视频不感兴趣反馈以优化个性化推荐模型
     public func dislikeMedia(itemID: String, mediaType: String = "track", authorIDs: [String] = []) async throws {
         let dislikeType: Int = {
             switch mediaType {

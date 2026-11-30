@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Official Qipao (`汽水音乐`) + Douyin (`抖音`) native sticker/emoji definition from `emoji-manifest.json`.
+/// 汽水音乐与抖音原生表情贴纸元数据模型
 public struct QipaoEmojiItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let name: String
     public let resourceName: String
@@ -14,7 +14,7 @@ public struct QipaoEmojiItem: Codable, Equatable, Hashable, Identifiable, Sendab
 
     public var id: String { "\(name):\(resourceName)" }
 
-    /// Bracketed token inserted into comment text, e.g. `"[比心]"` or `"[尴尬流汗]"`.
+    /// 插入评论输入框时使用的方括号表情口令
     public var token: String { "[\(name)]" }
 
     public init(
@@ -77,16 +77,14 @@ private struct DouyinWebEmojiListResponse: Decodable {
     }
 }
 
-/// Tokenized inline segment produced by Qipao's `renderComment` parser (`main.ts:28450-28483`).
+/// 评论富文本分词产出的纯文本、用户提及或表情片段枚举
 public enum QipaoCommentSegment: Equatable, Sendable {
     case text(String)
     case mention(text: String, userID: String?, artistID: String?)
     case emoji(name: String, resourceName: String, aspectRatio: Double)
 }
 
-/// Thread-safe catalog and image loader for 100% of Qipao + Douyin native emojis (`277` bundled PNGs
-/// including `[尴尬流汗]`, `[无语流汗]`, `[星星眼]`, `[发呆]`, `[哭哭]`, `[贴贴]`, `[666]`, etc., plus live runtime
-/// auto-sync from Douyin's master emoji registry so zero `[表情]` tags ever go unmapped).
+/// 线程安全的全量汽水与抖音原生表情贴纸目录及位图加载器
 public final class QipaoEmojiCatalog: @unchecked Sendable {
     public static let shared = QipaoEmojiCatalog()
 
@@ -114,7 +112,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         return storedKeyboardEmojis
     }
 
-    /// Complete deduplicated list of every mapped emoji (both keyboard emojis and hidden/festival emojis).
+    /// 去重合并后的全部键盘表情与隐藏节日表情列表
     public var allUniqueEmojis: [QipaoEmojiItem] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
@@ -155,7 +153,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         refreshDynamicDouyinEmojisIfNeeded()
     }
 
-    /// Canonical Douyin live-room, e-commerce, and legacy comment `[...]` aliases mapped to bundled Douyin/Qipao stickers.
+    /// 抖音直播间、电商及历史评论表情别名到内置贴纸的映射表
     private static let canonicalAliases: [String: String] = [
         "助威": "打call",
         "应援": "打call",
@@ -256,14 +254,13 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         }
     }
 
-    /// Loads the original native PNG for an emoji name (e.g. `"比心"` or `"[尴尬流汗]"`).
+    /// 按表情名称或方括号口令加载原始高清贴纸图像
     public func image(forName rawName: String) -> NSImage? {
         guard let matched = item(forName: rawName) else { return nil }
         return image(forResourceName: matched.resourceName)
     }
 
-    /// Decodes Frame 0 of any PNG/WebP file into an eager 32-bit premultiplied sRGB `NSImage` so Metal/SwiftUI
-    /// never drops indexed-palette or multi-frame WebP textures inside `NSPopover` grids or `Text` attachments.
+    /// 将贴纸首帧预解码为标准预乘位图以避免渲染丢帧或透明异常
     private static func decodeEagerRGBAImage(from fileURL: URL) -> NSImage? {
         guard FileManager.default.fileExists(atPath: fileURL.path),
               let src = CGImageSourceCreateWithURL(fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -355,8 +352,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         return loaded
     }
 
-    /// Background sync against Douyin's live web emoji catalog so any brand-new emoji released in the future
-    /// is automatically cached and mapped without waiting for an app update.
+    /// 后台静默同步抖音线上表情目录以支持新表情免更新渲染
     public func refreshDynamicDouyinEmojisIfNeeded() {
         cacheLock.lock()
         if hasStartedDynamicSync {
@@ -368,7 +364,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         cacheLock.unlock()
 
         let dynDir = dynamicEmojiDirectory
-        Task.detached(priority: .background) { [weak self] in
+        Task(priority: .background) { [weak self] in
             guard let endpoint = URL(string: "https://www.douyin.com/aweme/v1/web/emoji/list") else { return }
             var req = URLRequest(url: endpoint)
             req.timeoutInterval = 8
@@ -468,7 +464,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         return Bundle.module.url(forResource: "QipaoEmojis", withExtension: nil)
     }
 
-    /// Returns a point-sized `NSImage` preserving full Retina bitmap representations for inline `Text("\(Image(nsImage:))")`.
+    /// 生成保留视网膜分辨率的行内图文混排表情图像
     public func inlineImage(forName rawName: String, height: CGFloat) -> NSImage? {
         guard let item = item(forName: rawName) else { return nil }
         let cacheKey = "\(item.resourceName)@\(Int((height * 10).rounded()))"
@@ -493,7 +489,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
         return copy
     }
 
-    /// Tokenizes comment content into plain text, `@mention` links, and `[表情]` stickers using Qipao's exact `renderComment` rules.
+    /// 将评论文本切分为普通文字、用户提及与原生表情贴纸序列
     public func tokenize(
         _ content: String,
         textExtra: [QipaoCommentTextExtra]? = nil
@@ -543,7 +539,7 @@ public final class QipaoEmojiCatalog: @unchecked Sendable {
                 }
             }
 
-            // 0x005B == '[', 0x005D == ']'
+            // 识别左方括号与右方括号编码值
             if utf16[i] == 0x005B {
                 var closeIdx: Int?
                 let maxScan = min(i + 32, utf16.count)
