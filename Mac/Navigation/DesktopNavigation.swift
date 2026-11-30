@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import QipaoCore
+import SwiftUI
 
 enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     case search
@@ -23,32 +24,51 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
         case .listenDouyin: tr("听抖音")
         case .discover: tr("发现")
         case .liked: tr("我喜欢的音乐")
-        case .playlists: tr("歌单")
-        case .downloaded: tr("下载与本地")
-        case .recent: tr("历史播放")
+        case .playlists: tr("我的收藏")
+        case .downloaded: tr("已下载")
+        case .recent: tr("最近播放")
         }
     }
 
     var systemImage: String {
         switch self {
         case .search: "magnifyingglass"
-        case .home: "house"
+        case .home: "house.fill"
         case .stream: "waveform"
-        case .listenDouyin: "play.tv"
-        case .discover: "sparkles.rectangle.stack"
-        case .liked: "heart"
-        case .playlists: "music.note.list"
-        case .downloaded: "arrow.down.circle"
-        case .recent: "clock"
+        case .listenDouyin: "play.tv.fill"
+        case .discover: "safari.fill"
+        case .liked: "heart.fill"
+        case .playlists: "star.fill"
+        case .downloaded: "arrow.down.circle.fill"
+        case .recent: "clock.fill"
         }
     }
 
     var alwaysVisible: Bool {
         switch self {
-        case .search, .home, .stream, .listenDouyin, .discover, .liked, .playlists, .downloaded: true
-        case .recent: false
+        case .search, .home, .stream, .listenDouyin, .discover, .liked, .playlists, .downloaded, .recent:
+            true
         }
     }
+}
+
+/// Identifies the active highlighted row in the floating Liquid Glass sidebar so the
+/// `matchedGeometryEffect` pill glides seamlessly between sections and sidebar playlists.
+enum DesktopSidebarItemID: Hashable {
+    case section(DesktopSection)
+    case cloudPlaylist(String)
+    case localPlaylist(Int64)
+}
+
+/// Shared spring choreography tokens for sidebar selection, route transitions, and window chrome.
+enum DesktopNavigationMotion {
+    static let sidebarSelectionSpring = Animation.spring(response: 0.34, dampingFraction: 0.82)
+    static let gearRotationSpring = Animation.spring(response: 0.55, dampingFraction: 0.80)
+    static let tabSwitchSpring = Animation.spring(response: 0.30, dampingFraction: 0.88)
+    static let routeTransitionSpring = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    static let disclosureSpring = Animation.spring(response: 0.28, dampingFraction: 0.84)
+    static let buttonPressSpring = Animation.spring(duration: 0.14, bounce: 0.12)
+    static let buttonHoverSpring = Animation.spring(duration: 0.18, bounce: 0.0)
 }
 
 enum DesktopRoute: Hashable {
@@ -142,6 +162,8 @@ final class DesktopUIState {
     var showsAICreationStudioSheet = false
     var showsSongRecognizerSheet = false
     var showsListeningReportSheet = false
+    var showsSidebarNewPlaylistSheet = false
+    var showsSidebarExternalImportSheet = false
     var playlistTarget: DesktopPlaylistTarget?
     var posterTarget: DesktopPosterTarget?
     private(set) var retainedInspector: DesktopInspector = .lyrics
@@ -149,7 +171,83 @@ final class DesktopUIState {
     var isMainWindowOccluded = false
     var isWindowFullScreen = false
     var isSidebarCollapsed = false
-    private(set) var tabLeadingInset: CGFloat = 0
+    private(set) var tabLeadingInset: CGFloat = 244
+
+    /// Computes which sidebar item currently owns the sliding Liquid Glass selection pill.
+    func activeSidebarItem(sidebarCloudPlaylistIDs: Set<String>, sidebarLocalPlaylistIDs: Set<Int64>) -> DesktopSidebarItemID? {
+        if isProfilePresented || isSettingsPresented {
+            return nil
+        }
+        if let topRoute = path.last {
+            switch topRoute {
+            case let .cloudPlaylist(pl) where sidebarCloudPlaylistIDs.contains(pl.id):
+                return .cloudPlaylist(pl.id)
+            case let .localPlaylist(id) where sidebarLocalPlaylistIDs.contains(id):
+                return .localPlaylist(id)
+            default:
+                break
+            }
+        }
+        return .section(selection)
+    }
+
+    func selectSidebarSection(_ target: DesktopSection) {
+        isNowPlayingPresented = false
+        if selection == target {
+            path.removeAll()
+            isProfilePresented = false
+            profilePath.removeAll()
+            isSettingsPresented = false
+        } else {
+            selection = target
+        }
+    }
+
+    func openSidebarCloudPlaylist(_ playlist: QipaoPlaylist) {
+        isNowPlayingPresented = false
+        isSettingsPresented = false
+        isProfilePresented = false
+        profilePath.removeAll()
+        let route = DesktopRoute.cloudPlaylist(playlist)
+        if path.count == 1, path.first == route {
+            return
+        }
+        path = [route]
+    }
+
+    func openSidebarLocalPlaylist(_ playlistID: Int64) {
+        isNowPlayingPresented = false
+        isSettingsPresented = false
+        isProfilePresented = false
+        profilePath.removeAll()
+        let route = DesktopRoute.localPlaylist(playlistID)
+        if path.count == 1, path.first == route {
+            return
+        }
+        path = [route]
+    }
+
+    func popIfShowingCloudPlaylist(id playlistID: String) {
+        path.removeAll {
+            if case let .cloudPlaylist(pl) = $0 { return pl.id == playlistID }
+            return false
+        }
+        profilePath.removeAll {
+            if case let .cloudPlaylist(pl) = $0 { return pl.id == playlistID }
+            return false
+        }
+    }
+
+    func popIfShowingLocalPlaylist(id playlistID: Int64) {
+        path.removeAll {
+            if case let .localPlaylist(id) = $0 { return id == playlistID }
+            return false
+        }
+        profilePath.removeAll {
+            if case let .localPlaylist(id) = $0 { return id == playlistID }
+            return false
+        }
+    }
 
     func openLyricPoster(for track: any Playable) {
         posterTarget = DesktopPosterTarget(track: track)

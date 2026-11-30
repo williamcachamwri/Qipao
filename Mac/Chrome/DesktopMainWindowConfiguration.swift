@@ -22,12 +22,21 @@ enum DesktopMainWindowMetrics {
     static let minimumWindowHeight: CGFloat = 651
     static let minimumContentWidth: CGFloat = 1_085
     static let minimumContentHeight: CGFloat = 613
+    /// Floating Coda × Apple Music Liquid Glass sidebar metrics.
+    static let sidebarDefaultWidth: CGFloat = 228
+    static let sidebarMinimumWidth: CGFloat = 212
+    static let sidebarMaximumWidth: CGFloat = 284
+    static let sidebarOuterInset: CGFloat = 8
+    static let sidebarWindowTopInset: CGFloat = 38
+    static let sidebarFullScreenTopInset: CGFloat = 10
+    static let sidebarCornerRadius: CGFloat = 20
     /// Music 1.6.6 grows the ordinary window by exactly 258 points before
     /// mounting the lyrics/up-next inspector.
     static let playerSidePanelWidth: CGFloat = 258
-    static let presentationDuration: TimeInterval = 0.28
-    static let presentationAnimation: Animation = .easeInOut(
-        duration: presentationDuration
+    static let presentationDuration: TimeInterval = 0.34
+    static let presentationAnimation: Animation = .spring(
+        response: 0.34,
+        dampingFraction: 0.86
     )
 
     static func minimumWindowWidth(
@@ -132,6 +141,8 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
             detach()
             guard let validWindow else { return }
             installedWindow = validWindow
+            validWindow.titlebarSeparatorStyle = .none
+            validWindow.isMovableByWindowBackground = false
             playerToolbar.attach(to: validWindow)
             observeFullScreenChanges()
             applyPresentationChangeIfNeeded()

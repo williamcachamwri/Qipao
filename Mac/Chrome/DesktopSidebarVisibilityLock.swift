@@ -241,6 +241,9 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
 
         private func configureWindow() {
             guard let window = installedWindow else { return }
+            if window.titlebarSeparatorStyle != .none {
+                window.titlebarSeparatorStyle = .none
+            }
             window.toolbar?.allowsUserCustomization = false
             removeSidebarToggle(from: window.toolbar)
             if let themeFrame = window.contentView?.superview {

@@ -23,9 +23,15 @@ final class DesktopPlayerToolbarController {
     /// `_NSToolbarFullScreenWindowManager` or orphaning `_NSFullScreenTransitionOverlayWindow`.
     static func requestCleanExitFullScreen() {
         activeController?.prepareForFullScreenExit()
-        let targetWin = activeController?.window
-            ?? NSApp.windows.first(where: { $0.parent == nil && $0.styleMask.contains(.fullScreen) })
-            ?? NSApp.mainWindow
+        let targetWin: NSWindow? = {
+            if let win = activeController?.window {
+                return win
+            }
+            if let fsWin = NSApp.windows.first(where: { $0.parent == nil && $0.styleMask.contains(.fullScreen) }) {
+                return fsWin
+            }
+            return NSApp.mainWindow
+        }()
         guard let targetWin, targetWin.styleMask.contains(.fullScreen) else {
             sweepOrphanedFullScreenOverlayWindows()
             return
@@ -205,6 +211,9 @@ final class DesktopPlayerToolbarController {
         defer { isApplyingChange = false }
 
         let fullScreen = window.styleMask.contains(.fullScreen)
+        if window.titlebarSeparatorStyle != .none {
+            window.titlebarSeparatorStyle = .none
+        }
         if !fullScreen, window.toolbar?.isVisible == false {
             window.toolbar?.isVisible = true
         }
