@@ -1,25 +1,20 @@
 import AppKit
 import AVFoundation
 import Carbon.HIToolbox
+import Combine
 import QipaoLyrics
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Ultra-modern `听抖音` ("Listen Douyin") Cinema & Pure-Audio Stage:
-/// - Living multi-color `MeshGradient` & saturated cover aura extracted from the active Douyin stream cover with silky crossfade
-/// - Concentric Liquid Glass Cinema Stage Card (`cornerRadius: 24`, specular rim, deep ambient shadow)
-///   supporting both inline hardware-decoded video (strictly <= 1 `AVPlayerLayer` process-wide) and 33⅓ RPM vinyl/artwork showcase
-/// - Live audio spectrum bars, synced KRC/LRC lyric & chapter caption line with spring transition, and interactive glass scrubber
-/// - Creator identity capsule (`@creator` + interactive Liquid Glass Follow chip) & Coda/Apple Music Liquid Glass Action Dock
-///   with silky vertical spring transitions, Up/Down keyboard arrow switching, heart ring burst, playlist collect, tabular comments & fullscreen cinema.
+/// 听抖音沉浸式剧场与闭屏纯听主视图。
 struct DesktopListenDouyinPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
 
     @Namespace private var categoryNamespace
     @Namespace private var modeSwitchNamespace
@@ -30,15 +25,28 @@ struct DesktopListenDouyinPane: View {
     @State private var isLoadingModule = false
     @State private var focusedTrackID: String?
     @State private var presentedMixInfo: QipaoDouyinMixInfo?
-    /// `+1` for advancing down to next stream, `-1` for stepping up to previous stream
+    /// 视频流上下切换动画方向标记。
     @State private var stepDirection: CGFloat = 1.0
     @State private var optimisticUserFollows: [String: Bool] = [:]
     @State private var refreshSpinCount = 0
     @State private var keyMonitor: Any?
+    @State private var isPaneMounted = true
+    @State private var activePlayerVideoTrack: QipaoTrack?
+    @State private var activePlayerUniqueID: String?
+    @State private var isPlayerPlaying = false
 
     private static let gridColumns: [GridItem] = [
         GridItem(.adaptive(minimum: 224, maximum: 312), spacing: 20)
     ]
+
+    private var player: Player { model.player }
+
+    private var isPaneActive: Bool {
+        isPaneMounted
+            && appearsActive
+            && !model.ui.isMainWindowOccluded
+            && !model.ui.isNowPlayingPresented
+    }
 
     private var activeFeedTracks: [QipaoTrack] {
         if selectedModule != nil {
@@ -48,24 +56,16 @@ struct DesktopListenDouyinPane: View {
     }
 
     private var stageTrack: QipaoTrack? {
-        if let currentQ = player.current as? QipaoTrack, currentQ.isVideoEntity {
-            return currentQ
+        if let activePlayerVideoTrack {
+            return activePlayerVideoTrack
+        }
+        if let initialQ = player.current as? QipaoTrack, initialQ.isVideoEntity {
+            return initialQ
         }
         if let focusedTrackID, let found = activeFeedTracks.first(where: { $0.id == focusedTrackID }) {
             return found
         }
         return activeFeedTracks.first
-    }
-
-    /// Ensures **at most ONE** `AVPlayerLayer` is mounted in the entire process at any moment.
-    private var shouldMountInlineVideoLayer: Bool {
-        guard let stageTrack else { return false }
-        return player.current?.uniqueId == stageTrack.id
-            && player.activeVideoPlayer != nil
-            && player.prefersVideoDisplay
-            && !player.isPureAudioVideoMode
-            && !model.ui.isNowPlayingPresented
-            && !model.ui.isMainWindowOccluded
     }
 
     private var effectiveModules: [QipaoListenVideoModule] {
@@ -94,20 +94,22 @@ struct DesktopListenDouyinPane: View {
     var body: some View {
         let _ = AppLocalization.shared.language
         let currentStage = stageTrack
+        let currentID = activePlayerUniqueID ?? player.current?.uniqueId
         let isStagePlaying = (currentStage != nil)
-            && (player.current?.uniqueId == currentStage?.id)
-            && player.isPlaying
+            && (currentID == currentStage?.id)
+            && isPlayerPlaying
 
         ZStack(alignment: .top) {
-            // 1. Living Multi-Color Extracted Cover Aura & MeshGradient Backdrop
+            // 封面四象限流光网格与氛围背景
             DouyinLivingStageBackdrop(
                 track: currentStage,
                 isPlaying: isStagePlaying,
+                isPaneActive: isPaneActive,
                 reduceMotion: reduceMotion
             )
             .allowsHitTesting(false)
 
-            // 2. Main Scrollable Stage & Shelves
+            // 主滚动舞台与分类内容区
             douyinScrollContainer
         }
         .navigationTitle(Text(tr("听抖音")))
@@ -124,10 +126,21 @@ struct DesktopListenDouyinPane: View {
             return .handled
         }
         .onAppear {
+            isPaneMounted = true
+            syncPlayerSnapshot(current: player.current, isPlaying: player.isPlaying)
             installArrowKeyMonitor()
         }
         .onDisappear {
+            isPaneMounted = false
             removeArrowKeyMonitor()
+        }
+        .onReceive(player.$current) { nextCurrent in
+            syncPlayerSnapshot(current: nextCurrent, isPlaying: player.isPlaying)
+        }
+        .onReceive(player.$isPlaying.removeDuplicates()) { playing in
+            if isPlayerPlaying != playing {
+                isPlayerPlaying = playing
+            }
         }
         .task {
             await catalog.ensureListenDouyinReady(library: library)
@@ -157,6 +170,20 @@ struct DesktopListenDouyinPane: View {
                 .environmentObject(player)
                 .environmentObject(library)
                 .environmentObject(catalog)
+        }
+    }
+
+    private func syncPlayerSnapshot(current: (any Playable)?, isPlaying: Bool) {
+        let nextID = current?.uniqueId
+        if activePlayerUniqueID != nextID {
+            activePlayerUniqueID = nextID
+        }
+        let nextVideo = (current as? QipaoTrack).flatMap { $0.isVideoEntity ? $0 : nil }
+        if activePlayerVideoTrack?.id != nextVideo?.id {
+            activePlayerVideoTrack = nextVideo
+        }
+        if isPlayerPlaying != isPlaying {
+            isPlayerPlaying = isPlaying
         }
     }
 
@@ -196,7 +223,7 @@ struct DesktopListenDouyinPane: View {
         #endif
     }
 
-    // MARK: - Top Editorial Header & Floating Liquid Glass Mode Controls
+    // MARK: - 顶部标题与收听模式控制栏
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -224,9 +251,13 @@ struct DesktopListenDouyinPane: View {
 
             SurfaceGlassContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    listeningModeSwitch
+                    DouyinListeningModeSwitch(
+                        player: player,
+                        namespace: modeSwitchNamespace,
+                        reduceMotion: reduceMotion
+                    )
 
-                    playbackSpeedMenu
+                    DouyinPlaybackSpeedMenu(player: player)
 
                     Button {
                         refreshSpinCount += 1
@@ -253,98 +284,12 @@ struct DesktopListenDouyinPane: View {
         }
     }
 
-    private var listeningModeSwitch: some View {
-        let isAudioOnly = player.isPureAudioVideoMode
-        return HStack(spacing: 3) {
-            modePillButton(
-                title: tr("视频画面"),
-                symbol: "play.rectangle.fill",
-                isSelected: !isAudioOnly
-            ) {
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08)) {
-                    player.isPureAudioVideoMode = false
-                    player.prefersVideoDisplay = true
-                }
-            }
-
-            modePillButton(
-                title: tr("闭屏纯听"),
-                symbol: "headphones",
-                isSelected: isAudioOnly
-            ) {
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08)) {
-                    player.isPureAudioVideoMode = true
-                    player.prefersVideoDisplay = false
-                }
-            }
-        }
-        .padding(3)
-        .surfaceLiquidGlass(in: Capsule(), shadowRadius: 5, shadowY: 2)
-    }
-
-    private func modePillButton(
-        title: String,
-        symbol: String,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-            }
-            .foregroundStyle(isSelected ? MusicTint.onAccent : Color.secondary)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(MusicTint.accent)
-                        .matchedGeometryEffect(id: "douyinListenModeBg", in: modeSwitchNamespace)
-                }
-            }
-        }
-        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 14, showsHoverSurface: false))
-    }
-
-    private var playbackSpeedMenu: some View {
-        Menu {
-            ForEach(QipaoPlaybackSpeed.allCases) { speed in
-                Button {
-                    player.playbackRate = speed.rawValue
-                } label: {
-                    HStack {
-                        Text(speed.menuTitle)
-                        if abs(player.playbackRate - speed.rawValue) < 0.01 {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "gauge.with.dots.needle.50percent")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text("\(tr("倍速")) \(player.playbackSpeedLabel)")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .padding(.horizontal, 12)
-        .frame(height: 31)
-        .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 4, shadowY: 2)
-    }
-
-    // MARK: - Centerpiece Concentric Liquid Glass Cinema Stage Card (`cornerRadius: 24`)
+    // MARK: - 同心圆角液态玻璃剧场舞台卡片
 
     private func concentricCinemaStageCard(track: QipaoTrack) -> some View {
-        let isCurrentTrack = (player.current?.uniqueId == track.id)
-        let isPlayingThis = isCurrentTrack && player.isPlaying
+        let currentID = activePlayerUniqueID ?? player.current?.uniqueId
+        let isCurrentTrack = (currentID == track.id)
+        let isPlayingThis = isCurrentTrack && isPlayerPlaying
         let isLiked = library.isFavorite(track.uniqueId)
         let chapters = track.resolvedVideoChapters
         let tags = Array(track.extractedHashtags.prefix(5))
@@ -355,11 +300,26 @@ struct DesktopListenDouyinPane: View {
 
         return VStack(spacing: 14) {
             HStack(alignment: .center, spacing: 22) {
-                // Left Concentric Viewport (`cornerRadius: 18` nested inside `24pt` outer glass stage)
-                stageMediaViewport(
+                // 左侧内嵌视频与黑胶封面舞台视口
+                DouyinStageMediaViewport(
                     track: track,
                     isCurrentTrack: isCurrentTrack,
-                    isPlayingThis: isPlayingThis
+                    isPlayingThis: isPlayingThis,
+                    isPaneActive: isPaneActive,
+                    isNowPlayingPresented: model.ui.isNowPlayingPresented,
+                    isMainWindowOccluded: model.ui.isMainWindowOccluded,
+                    player: player,
+                    reduceMotion: reduceMotion,
+                    onTapViewport: {
+                        if isCurrentTrack {
+                            player.toggle()
+                        } else {
+                            playVideoInFeed(track)
+                        }
+                    },
+                    onOpenFullscreen: {
+                        playOrFocus(track, openCinema: true)
+                    }
                 )
                 .id("viewport-\(track.id)")
                 .transition(
@@ -375,7 +335,7 @@ struct DesktopListenDouyinPane: View {
                         )
                 )
 
-                // Right Creator Capsule, Title, Synced Lyric/Caption, Chapters & Coda Action Dock
+                // 右侧创作者胶囊、同步字幕、章节与操作栏
                 VStack(alignment: .leading, spacing: 11) {
                     creatorIdentityAndSwitcherRow(track: track)
 
@@ -389,8 +349,10 @@ struct DesktopListenDouyinPane: View {
 
                         DouyinSyncedCaptionLineView(
                             track: track,
+                            chapters: chapters,
                             isCurrentTrack: isCurrentTrack,
                             isPlaying: isPlayingThis,
+                            isPaneActive: isPaneActive,
                             lyrics: model.lyrics,
                             player: player,
                             reduceMotion: reduceMotion
@@ -501,8 +463,8 @@ struct DesktopListenDouyinPane: View {
 
                     Spacer(minLength: 4)
 
-                    // Coda & Apple Music Liquid Glass Action Dock
-                    codaStageActionDock(
+                    // 剧场底部液态玻璃操作栏
+                    stageActionDock(
                         track: track,
                         isCurrentTrack: isCurrentTrack,
                         isPlayingThis: isPlayingThis,
@@ -513,12 +475,12 @@ struct DesktopListenDouyinPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            // Bottom Interactive Liquid Glass Progress Scrubber
+            // 底部独立进度拖动条叶子视图
             DouyinGlassProgressScrubber(
                 track: track,
                 isCurrentTrack: isCurrentTrack,
                 clock: player.clock,
-                liveDuration: player.duration,
+                player: player,
                 chapters: chapters,
                 reduceMotion: reduceMotion
             ) { targetSeconds in
@@ -537,143 +499,7 @@ struct DesktopListenDouyinPane: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.08), value: track.id)
     }
 
-    // MARK: - Stage Media Viewport (Video Hardware Layer + Vinyl/Artwork Showcase)
-
-    private func stageMediaViewport(
-        track: QipaoTrack,
-        isCurrentTrack: Bool,
-        isPlayingThis: Bool
-    ) -> some View {
-        ZStack {
-            if shouldMountInlineVideoLayer, let avPlayer = player.activeVideoPlayer {
-                DesktopInlineVideoSurface(avPlayer: avPlayer, videoGravity: .resizeAspect)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
-            } else if player.isPureAudioVideoMode {
-                DouyinVinylArtworkShowcase(
-                    track: track,
-                    isPlaying: isPlayingThis,
-                    reduceMotion: reduceMotion
-                )
-            } else {
-                ZStack {
-                    DesktopArtworkView(
-                        url: track.coverURL(sidePixels: 720),
-                        side: 380,
-                        cornerRadius: 0
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .scaleEffect(isPlayingThis && !reduceMotion ? 1.03 : 1.0)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.50, bounce: 0.12), value: isPlayingThis)
-                    .overlay(
-                        LinearGradient(
-                            colors: [.black.opacity(0.22), .clear, .black.opacity(0.46)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                    if !isPlayingThis {
-                        ZStack {
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .frame(width: 54, height: 54)
-                                .overlay {
-                                    Circle()
-                                        .strokeBorder(.white.opacity(0.38), lineWidth: 0.8)
-                                }
-                                .shadow(color: .black.opacity(0.34), radius: 14, y: 5)
-
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                                .offset(x: 1.5)
-                        }
-                    }
-                }
-            }
-
-            // Top-Leading Live Spectrum & Stream Badge + Top-Trailing Fullscreen Button
-            VStack {
-                HStack(spacing: 8) {
-                    DouyinLiveSpectrumPill(
-                        badgeText: track.isLongFormVideo ? tr("长视频") : (track.effectiveMediaType == "mv" ? "MV" : tr("视频")),
-                        isPlaying: isPlayingThis,
-                        reduceMotion: reduceMotion
-                    )
-
-                    if player.isPureAudioVideoMode {
-                        HStack(spacing: 4) {
-                            Image(systemName: "headphones")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(tr("纯听省电"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        .foregroundStyle(.white.opacity(0.94))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(.black.opacity(0.46), in: .capsule)
-                        .overlay {
-                            Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
-                        }
-                    }
-
-                    Spacer()
-
-                    Button {
-                        playOrFocus(track, openCinema: true)
-                    } label: {
-                        HStack(spacing: 4.5) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 10, weight: .bold))
-                            Text(tr("全屏沉浸"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        .foregroundStyle(.white)
-                    }
-                    .buttonStyle(
-                        SurfaceGlassPillButtonStyle(
-                            tint: Color.black.opacity(0.35),
-                            horizontalPadding: 10,
-                            verticalPadding: 4.5,
-                            minHeight: 26
-                        )
-                    )
-                    .help(tr("打开全屏沉浸播放页"))
-                }
-                .padding(12)
-
-                Spacer()
-            }
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-        .frame(minWidth: 316, maxWidth: 468)
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.32), .white.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.26), radius: 16, y: 7)
-        .contentShape(.rect)
-        .onTapGesture {
-            if isCurrentTrack {
-                player.toggle()
-            } else {
-                playVideoInFeed(track)
-            }
-        }
-    }
-
-    // MARK: - Creator Identity Capsule (`avatar + @creator + Liquid Glass Follow Chip`) & Vertical Stream Switcher
+    // MARK: - 创作者身份胶囊与上下切换控制
 
     private func creatorIdentityAndSwitcherRow(track: QipaoTrack) -> some View {
         HStack(spacing: 8) {
@@ -732,7 +558,7 @@ struct DesktopListenDouyinPane: View {
 
             Spacer(minLength: 6)
 
-            // Vertical Prev/Next Stream Switcher Pills
+            // 上下切换视频按钮组
             SurfaceGlassContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     Button {
@@ -757,9 +583,9 @@ struct DesktopListenDouyinPane: View {
         }
     }
 
-    // MARK: - Coda & Apple Music Liquid Glass Action Dock
+    // MARK: - 舞台液态玻璃操作栏
 
-    private func codaStageActionDock(
+    private func stageActionDock(
         track: QipaoTrack,
         isCurrentTrack: Bool,
         isPlayingThis: Bool,
@@ -768,7 +594,7 @@ struct DesktopListenDouyinPane: View {
     ) -> some View {
         SurfaceGlassContainer(spacing: 9) {
             HStack(spacing: 9) {
-                // Coda Wide Capsule Primary Play/Pause Button
+                // 主胶囊播放与暂停按钮
                 Button {
                     if isCurrentTrack {
                         player.toggle()
@@ -787,7 +613,7 @@ struct DesktopListenDouyinPane: View {
                 }
                 .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 124, height: 36))
 
-                // Heart Like Button with Bounce & Ring Burst
+                // 红心收藏与光环动效按钮
                 DouyinHeartBurstButton(
                     isLiked: isLiked,
                     reduceMotion: reduceMotion
@@ -796,7 +622,7 @@ struct DesktopListenDouyinPane: View {
                 }
                 .help(tr(isLiked ? "取消收藏视频" : "喜欢并收藏视频"))
 
-                // Collect to Cloud / Local Playlist Menu Button
+                // 收藏到歌单菜单按钮
                 Menu {
                     DesktopPlaylistMenuItems(track: track)
                 } label: {
@@ -811,7 +637,7 @@ struct DesktopListenDouyinPane: View {
                 .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 5, shadowY: 2)
                 .help(tr("收藏到歌单"))
 
-                // Comments Drawer Button with Tabular Count
+                // 视频评论抽屉按钮
                 Button {
                     if player.current?.uniqueId != track.id {
                         playVideoInFeed(track)
@@ -836,7 +662,7 @@ struct DesktopListenDouyinPane: View {
                 )
                 .help(tr("查看视频热评"))
 
-                // Fullscreen NowPlaying Cinema Button
+                // 全屏沉浸播放页按钮
                 Button {
                     playOrFocus(track, openCinema: true)
                 } label: {
@@ -846,7 +672,7 @@ struct DesktopListenDouyinPane: View {
                 .buttonStyle(SurfaceGlassCircleButtonStyle(size: 36))
                 .help(tr("全屏沉浸播放"))
 
-                // Dislike / Skip Recommendation
+                // 不感兴趣并切换下一条按钮
                 Button {
                     stepDirection = 1.0
                     Task { await catalog.dislike(track, player: player) }
@@ -860,7 +686,7 @@ struct DesktopListenDouyinPane: View {
         }
     }
 
-    // MARK: - Official Douyin Synced Quick-Access Shelf (`抖音同步片单`)
+    // MARK: - 抖音同步片单快捷栏
 
     private var douyinModulesShelf: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -959,7 +785,7 @@ struct DesktopListenDouyinPane: View {
         .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 15, showsHoverSurface: false))
     }
 
-    // MARK: - Module Detail Subview (`我喜欢的` / `我收藏的` / `历史播放`)
+    // MARK: - 同步片单详情子视图
 
     private func moduleCollectionSection(module: QipaoListenVideoModule) -> some View {
         let displayTitle = modulePlaylist?.localizedTitle ?? module.localizedTitle
@@ -1048,7 +874,7 @@ struct DesktopListenDouyinPane: View {
         }
     }
 
-    // MARK: - Category Filter Bar & Adaptive Video Grid
+    // MARK: - 分类筛选栏与自适应视频网格
 
     private var categoryFilterBar: some View {
         SurfaceGlassContainer(spacing: 8) {
@@ -1153,7 +979,8 @@ struct DesktopListenDouyinPane: View {
     }
 
     private func douyinVideoGridItem(_ video: QipaoTrack, in queue: [QipaoTrack]) -> some View {
-        let isPlayingNow = (player.current?.uniqueId == video.id)
+        let currentID = activePlayerUniqueID ?? player.current?.uniqueId
+        let isPlayingNow = (currentID == video.id)
         let firstTag = video.extractedHashtags.first
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -1166,7 +993,8 @@ struct DesktopListenDouyinPane: View {
                 if isPlayingNow {
                     DouyinLiveSpectrumPill(
                         badgeText: tr("正在播放"),
-                        isPlaying: player.isPlaying,
+                        isPlaying: isPlayerPlaying,
+                        isPaneActive: isPaneActive,
                         reduceMotion: reduceMotion,
                         accentFill: true
                     )
@@ -1196,7 +1024,7 @@ struct DesktopListenDouyinPane: View {
         }
     }
 
-    // MARK: - Playback, Creator Follow & Arrow Key Navigation Helpers
+    // MARK: - 播放控制、创作者关注与方向键监听辅助方法
 
     private func canFollowCreator(_ creator: QipaoArtist) -> Bool {
         if creator.isPureUserCreator {
@@ -1352,15 +1180,341 @@ struct DesktopListenDouyinPane: View {
     }
 }
 
-// MARK: - Living Extracted Cover `MeshGradient` & Multi-Layer Aura Backdrop
+// MARK: - 独立顶部收听模式与倍速叶子组件
+
+private struct DouyinListeningModeSwitch: View {
+    let player: Player
+    let namespace: Namespace.ID
+    let reduceMotion: Bool
+
+    @State private var isAudioOnly = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            modePillButton(
+                title: tr("视频画面"),
+                symbol: "play.rectangle.fill",
+                isSelected: !isAudioOnly
+            ) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08)) {
+                    player.isPureAudioVideoMode = false
+                    player.prefersVideoDisplay = true
+                }
+            }
+
+            modePillButton(
+                title: tr("闭屏纯听"),
+                symbol: "headphones",
+                isSelected: isAudioOnly
+            ) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08)) {
+                    player.isPureAudioVideoMode = true
+                    player.prefersVideoDisplay = false
+                }
+            }
+        }
+        .padding(3)
+        .surfaceLiquidGlass(in: Capsule(), shadowRadius: 5, shadowY: 2)
+        .onAppear {
+            isAudioOnly = player.isPureAudioVideoMode
+        }
+        .onReceive(player.$isPureAudioVideoMode.removeDuplicates()) { next in
+            if isAudioOnly != next {
+                isAudioOnly = next
+            }
+        }
+    }
+
+    private func modePillButton(
+        title: String,
+        symbol: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+            }
+            .foregroundStyle(isSelected ? MusicTint.onAccent : Color.secondary)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(MusicTint.accent)
+                        .matchedGeometryEffect(id: "douyinListenModeBg", in: namespace)
+                }
+            }
+        }
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 14, showsHoverSurface: false))
+    }
+}
+
+private struct DouyinPlaybackSpeedMenu: View {
+    let player: Player
+    @State private var currentRate: Float = 1.0
+
+    private var speedLabel: String {
+        QipaoPlaybackSpeed(rawValue: currentRate)?.label ?? String(format: "%.2gx", currentRate)
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(QipaoPlaybackSpeed.allCases) { speed in
+                Button {
+                    player.playbackRate = speed.rawValue
+                } label: {
+                    HStack {
+                        Text(speed.menuTitle)
+                        if abs(currentRate - speed.rawValue) < 0.01 {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "gauge.with.dots.needle.50percent")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("\(tr("倍速")) \(speedLabel)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(height: 31)
+        .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 4, shadowY: 2)
+        .onAppear {
+            currentRate = player.playbackRate
+        }
+        .onReceive(player.$playbackRate.removeDuplicates()) { next in
+            if abs(currentRate - next) > 0.001 {
+                currentRate = next
+            }
+        }
+    }
+}
+
+// MARK: - 独立舞台视频与黑胶视口叶子组件
+
+private struct DouyinStageMediaViewport: View {
+    let track: QipaoTrack
+    let isCurrentTrack: Bool
+    let isPlayingThis: Bool
+    let isPaneActive: Bool
+    let isNowPlayingPresented: Bool
+    let isMainWindowOccluded: Bool
+    let player: Player
+    let reduceMotion: Bool
+    let onTapViewport: () -> Void
+    let onOpenFullscreen: () -> Void
+
+    @State private var activeVideoPlayer: AVPlayer?
+    @State private var prefersVideoDisplay = true
+    @State private var isPureAudioVideoMode = false
+
+    /// 确保全进程同一时刻最多挂载一个内联视频图层。
+    private var shouldMountInlineVideoLayer: Bool {
+        isCurrentTrack
+            && activeVideoPlayer != nil
+            && prefersVideoDisplay
+            && !isPureAudioVideoMode
+            && !isNowPlayingPresented
+            && !isMainWindowOccluded
+    }
+
+    var body: some View {
+        ZStack {
+            if shouldMountInlineVideoLayer, let avPlayer = activeVideoPlayer {
+                DesktopInlineVideoSurface(avPlayer: avPlayer, videoGravity: .resizeAspect)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+            } else if isPureAudioVideoMode {
+                DouyinVinylArtworkShowcase(
+                    track: track,
+                    isPlaying: isPlayingThis,
+                    isPaneActive: isPaneActive,
+                    reduceMotion: reduceMotion
+                )
+            } else {
+                ZStack {
+                    DesktopArtworkView(
+                        url: track.coverURL(sidePixels: 720),
+                        side: 380,
+                        cornerRadius: 0
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .scaleEffect(isPlayingThis && !reduceMotion ? 1.03 : 1.0)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.50, bounce: 0.12), value: isPlayingThis)
+                    .overlay(
+                        LinearGradient(
+                            colors: [.black.opacity(0.22), .clear, .black.opacity(0.46)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    if !isPlayingThis {
+                        ZStack {
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 54, height: 54)
+                                .overlay {
+                                    Circle()
+                                        .strokeBorder(.white.opacity(0.38), lineWidth: 0.8)
+                                }
+                                .shadow(color: .black.opacity(0.34), radius: 14, y: 5)
+
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(x: 1.5)
+                        }
+                    }
+                }
+            }
+
+            // 视口左上角实时频谱徽标与右上角全屏入口
+            VStack {
+                HStack(spacing: 8) {
+                    DouyinLiveSpectrumPill(
+                        badgeText: track.isLongFormVideo ? tr("长视频") : (track.effectiveMediaType == "mv" ? "MV" : tr("视频")),
+                        isPlaying: isPlayingThis,
+                        isPaneActive: isPaneActive,
+                        reduceMotion: reduceMotion
+                    )
+
+                    if isPureAudioVideoMode {
+                        HStack(spacing: 4) {
+                            Image(systemName: "headphones")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(tr("纯听省电"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.94))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(.black.opacity(0.46), in: .capsule)
+                        .overlay {
+                            Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
+                        }
+                    }
+
+                    Spacer()
+
+                    Button(action: onOpenFullscreen) {
+                        HStack(spacing: 4.5) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(tr("全屏沉浸"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(
+                        SurfaceGlassPillButtonStyle(
+                            tint: Color.black.opacity(0.35),
+                            horizontalPadding: 10,
+                            verticalPadding: 4.5,
+                            minHeight: 26
+                        )
+                    )
+                    .help(tr("打开全屏沉浸播放页"))
+                }
+                .padding(12)
+
+                Spacer()
+            }
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .frame(minWidth: 316, maxWidth: 468)
+        .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.32), .white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.8
+                )
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.26), radius: 16, y: 7)
+        .contentShape(.rect)
+        .onTapGesture(perform: onTapViewport)
+        .onAppear {
+            activeVideoPlayer = player.activeVideoPlayer
+            prefersVideoDisplay = player.prefersVideoDisplay
+            isPureAudioVideoMode = player.isPureAudioVideoMode
+        }
+        .onReceive(player.$activeVideoPlayer) { nextPlayer in
+            if activeVideoPlayer !== nextPlayer {
+                activeVideoPlayer = nextPlayer
+            }
+        }
+        .onReceive(player.$prefersVideoDisplay.removeDuplicates()) { nextPref in
+            if prefersVideoDisplay != nextPref {
+                prefersVideoDisplay = nextPref
+            }
+        }
+        .onReceive(player.$isPureAudioVideoMode.removeDuplicates()) { nextPure in
+            if isPureAudioVideoMode != nextPure {
+                isPureAudioVideoMode = nextPure
+            }
+        }
+    }
+}
+
+// MARK: - 封面四象限取色内存缓存与紧凑离屏光栅化流光背景
+
+@MainActor
+private enum DouyinStagePaletteCache {
+    private static let maxEntries = 96
+    private static var storage: [String: [Color]] = [:]
+    private static var order: [String] = []
+
+    static func colors(for url: URL?) -> [Color]? {
+        guard let url else { return nil }
+        let key = QipaoImageURLBuilder.canonicalCacheKey(for: url)
+        return storage[key]
+    }
+
+    static func store(_ colors: [Color], for url: URL) {
+        let key = QipaoImageURLBuilder.canonicalCacheKey(for: url)
+        if storage[key] == nil {
+            order.append(key)
+            if order.count > maxEntries {
+                let evicted = order.removeFirst()
+                storage.removeValue(forKey: evicted)
+            }
+        }
+        storage[key] = colors
+    }
+}
 
 private struct DouyinLivingStageBackdrop: View {
     let track: QipaoTrack?
     let isPlaying: Bool
+    let isPaneActive: Bool
     let reduceMotion: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
     @State private var extractedColors: [Color] = Self.defaultPalette
+
+    private static let canvasWidth: CGFloat = 240
+    private static let canvasHeight: CGFloat = 160
+    private static let auraHeight: CGFloat = 105
+    private static let auraBlurRadius: CGFloat = 20
 
     private static let defaultPalette: [Color] = [
         Color(red: 0.90, green: 0.25, blue: 0.30),
@@ -1372,68 +1526,88 @@ private struct DouyinLivingStageBackdrop: View {
     var body: some View {
         let isDark = colorScheme == .dark
         let key = track?.id ?? "empty"
+        let shouldAnimate = isPlaying && isPaneActive && appearsActive && !reduceMotion
 
-        ZStack(alignment: .top) {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isPlaying || reduceMotion)) { context in
-                let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate * 0.38
-                let dx = Float(sin(t) * 0.12)
-                let dy = Float(cos(t * 0.82) * 0.10)
-                let c0 = extractedColors[0]
-                let c1 = extractedColors[1]
-                let c2 = extractedColors[2]
-                let c3 = extractedColors[3]
-                let canvasBase = Color(nsColor: .windowBackgroundColor)
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Color(nsColor: .windowBackgroundColor)
 
-                MeshGradient(
-                    width: 3,
-                    height: 3,
-                    points: [
-                        SIMD2(0.0, 0.0), SIMD2(0.5 + dx * 0.5, 0.0), SIMD2(1.0, 0.0),
-                        SIMD2(0.0, 0.45 + dy * 0.4), SIMD2(0.5 - dx, 0.42 + dy), SIMD2(1.0, 0.48 - dy * 0.4),
-                        SIMD2(0.0, 1.0), SIMD2(0.5, 1.0), SIMD2(1.0, 1.0)
-                    ],
-                    colors: [
-                        c0.opacity(isDark ? 0.34 : 0.20),
-                        c1.opacity(isDark ? 0.30 : 0.18),
-                        c2.opacity(isDark ? 0.28 : 0.16),
-                        c3.opacity(isDark ? 0.22 : 0.13),
-                        c0.opacity(isDark ? 0.24 : 0.14),
-                        c1.opacity(isDark ? 0.18 : 0.11),
-                        canvasBase.opacity(0.0),
-                        canvasBase.opacity(0.0),
-                        canvasBase.opacity(0.0)
-                    ]
-                )
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !shouldAnimate)) { context in
+                    let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate * 0.38
+                    let dx = Float(sin(t) * 0.12)
+                    let dy = Float(cos(t * 0.82) * 0.10)
+                    let c0 = extractedColors[0]
+                    let c1 = extractedColors[1]
+                    let c2 = extractedColors[2]
+                    let c3 = extractedColors[3]
+                    let canvasBase = Color(nsColor: .windowBackgroundColor)
+
+                    MeshGradient(
+                        width: 3,
+                        height: 3,
+                        points: [
+                            SIMD2(0.0, 0.0), SIMD2(0.5 + dx * 0.5, 0.0), SIMD2(1.0, 0.0),
+                            SIMD2(0.0, 0.45 + dy * 0.4), SIMD2(0.5 - dx, 0.42 + dy), SIMD2(1.0, 0.48 - dy * 0.4),
+                            SIMD2(0.0, 1.0), SIMD2(0.5, 1.0), SIMD2(1.0, 1.0)
+                        ],
+                        colors: [
+                            c0.opacity(isDark ? 0.34 : 0.20),
+                            c1.opacity(isDark ? 0.30 : 0.18),
+                            c2.opacity(isDark ? 0.28 : 0.16),
+                            c3.opacity(isDark ? 0.22 : 0.13),
+                            c0.opacity(isDark ? 0.24 : 0.14),
+                            c1.opacity(isDark ? 0.18 : 0.11),
+                            canvasBase.opacity(0.0),
+                            canvasBase.opacity(0.0),
+                            canvasBase.opacity(0.0)
+                        ]
+                    )
+                }
+                .id("mesh-\(key)")
+                .transition(.opacity)
+
+                if let coverURL = track?.coverURL(sidePixels: 320) {
+                    DesktopArtworkView(url: coverURL, side: 96, cornerRadius: 0, showsSpecularRim: false)
+                        .frame(width: Self.canvasWidth, height: Self.auraHeight)
+                        .scaleEffect(1.32)
+                        .saturation(1.35)
+                        .blur(radius: Self.auraBlurRadius)
+                        .opacity(isDark ? 0.20 : 0.12)
+                        .mask {
+                            LinearGradient(
+                                colors: [.black, .black.opacity(0.45), .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                        .id("aura-\(key)")
+                        .transition(.opacity)
+                }
             }
-            .id("mesh-\(key)")
-            .transition(.opacity)
-
-            if let coverURL = track?.coverURL(sidePixels: 320) {
-                DesktopArtworkView(url: coverURL, side: 240, cornerRadius: 0)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 340)
-                    .scaleEffect(1.32)
-                    .saturation(1.35)
-                    .blur(radius: 64)
-                    .opacity(isDark ? 0.20 : 0.12)
-                    .mask {
-                        LinearGradient(
-                            colors: [.black, .black.opacity(0.45), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                    .id("aura-\(key)")
-                    .transition(.opacity)
-            }
+            .frame(width: Self.canvasWidth, height: Self.canvasHeight)
+            .clipped()
+            .drawingGroup(opaque: true)
+            .scaleEffect(
+                x: max(geo.size.width, 1) / Self.canvasWidth,
+                y: max(geo.size.height, 1) / Self.canvasHeight,
+                anchor: .topLeading
+            )
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .frame(height: 520)
         .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.3, 1, duration: 0.72), value: key)
         .task(id: track?.id ?? "") {
             guard let url = track?.coverURL(sidePixels: 320) else { return }
+            if let cached = DouyinStagePaletteCache.colors(for: url) {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) {
+                    extractedColors = cached
+                }
+                return
+            }
             if let img = await CoverArtwork.shared.load(url: url, side: 96),
                let sampled = Self.sampleQuadrantColors(from: img) {
                 guard !Task.isCancelled else { return }
+                DouyinStagePaletteCache.store(sampled, for: url)
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) {
                     extractedColors = sampled
                 }
@@ -1499,22 +1673,28 @@ private struct DouyinLivingStageBackdrop: View {
     }
 }
 
-// MARK: - Vinyl & Artwork Showcase (`闭屏纯听` Visual Stage)
+// MARK: - 闭屏纯听黑胶封面展示台
 
 private struct DouyinVinylArtworkShowcase: View {
     let track: QipaoTrack
     let isPlaying: Bool
+    let isPaneActive: Bool
     let reduceMotion: Bool
 
+    @Environment(\.appearsActive) private var appearsActive
+
     var body: some View {
+        let shouldSpin = isPlaying && isPaneActive && appearsActive && !reduceMotion
+
         GeometryReader { geo in
             let discSide = min(geo.size.height * 0.76, geo.size.width * 0.52)
 
             ZStack {
                 DesktopArtworkView(
                     url: track.coverURL(sidePixels: 480),
-                    side: 280,
-                    cornerRadius: 0
+                    side: 180,
+                    cornerRadius: 0,
+                    showsSpecularRim: false
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
                 .scaleEffect(1.30)
@@ -1522,13 +1702,13 @@ private struct DouyinVinylArtworkShowcase: View {
                 .blur(radius: 32)
                 .overlay(Color.black.opacity(0.46))
 
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { context in
-                    let angle = (isPlaying && !reduceMotion)
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldSpin)) { context in
+                    let angle = shouldSpin
                         ? (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 14.0) / 14.0) * 360.0
                         : 0.0
 
                     ZStack {
-                        // Outer 33⅓ RPM Vinyl Platter
+                        // 黑胶唱片外盘纹理
                         Circle()
                             .fill(
                                 RadialGradient(
@@ -1555,7 +1735,7 @@ private struct DouyinVinylArtworkShowcase: View {
                             }
                             .shadow(color: .black.opacity(0.48), radius: 18, y: 8)
 
-                        // Center Cover Artwork Label
+                        // 唱片中心封面圆标
                         DesktopArtworkView(
                             url: track.coverURL(sidePixels: 480),
                             side: discSide * 0.56,
@@ -1567,7 +1747,7 @@ private struct DouyinVinylArtworkShowcase: View {
                             Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.7)
                         }
 
-                        // Spindle Center Pin
+                        // 唱片主轴中心轴心
                         Circle()
                             .fill(Color.black.opacity(0.82))
                             .frame(width: 9, height: 9)
@@ -1583,22 +1763,27 @@ private struct DouyinVinylArtworkShowcase: View {
     }
 }
 
-// MARK: - Live Audio Spectrum Pill
+// MARK: - 实时音频频谱状态胶囊
 
 private struct DouyinLiveSpectrumPill: View {
     let badgeText: String
     let isPlaying: Bool
+    let isPaneActive: Bool
     let reduceMotion: Bool
     var accentFill: Bool = false
 
+    @Environment(\.appearsActive) private var appearsActive
+
     var body: some View {
+        let shouldAnimate = isPlaying && isPaneActive && appearsActive && !reduceMotion
+
         HStack(spacing: 6) {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isPlaying || reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !shouldAnimate)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 HStack(alignment: .center, spacing: 2) {
                     ForEach(0..<4, id: \.self) { idx in
                         let phase = t * (4.8 + Double(idx) * 0.9) + Double(idx) * 1.15
-                        let frac: CGFloat = (isPlaying && !reduceMotion)
+                        let frac: CGFloat = shouldAnimate
                             ? CGFloat(0.32 + 0.68 * abs(sin(phase)))
                             : (isPlaying ? 0.65 : 0.28)
                         Capsule()
@@ -1623,18 +1808,28 @@ private struct DouyinLiveSpectrumPill: View {
     }
 }
 
-// MARK: - Synced Lyric / Caption Line with Spring Choreography
+// MARK: - 同步歌词与视频章节字幕叶子视图
 
 private struct DouyinSyncedCaptionLineView: View {
     let track: QipaoTrack
+    let chapters: [QipaoVideoChapter]
     let isCurrentTrack: Bool
     let isPlaying: Bool
+    let isPaneActive: Bool
     @ObservedObject var lyrics: Lyrics
     let player: Player
     let reduceMotion: Bool
 
+    @Environment(\.appearsActive) private var appearsActive
+
+    private var hasDynamicLines: Bool {
+        lyrics.key == track.uniqueId || !lyrics.lines.isEmpty || !chapters.isEmpty
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !isPlaying || !isCurrentTrack)) { context in
+        let shouldTick = isPlaying && isCurrentTrack && isPaneActive && appearsActive && hasDynamicLines
+
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !shouldTick)) { context in
             let lineText = resolvedLine(at: context.date)
             if let lineText, !lineText.isEmpty {
                 HStack(spacing: 6) {
@@ -1669,13 +1864,13 @@ private struct DouyinSyncedCaptionLineView: View {
                 return active
             }
         }
-        if isCurrentTrack, !track.resolvedVideoChapters.isEmpty {
+        if isCurrentTrack, !chapters.isEmpty {
             let elapsed = player.clock.elapsed
-            if let activeChapter = track.resolvedVideoChapters.last(where: { elapsed >= $0.startSeconds }) {
+            if let activeChapter = chapters.last(where: { elapsed >= $0.startSeconds }) {
                 return "\(activeChapter.formattedTimestamp) · \(activeChapter.title)"
             }
         }
-        if let firstChapter = track.resolvedVideoChapters.first {
+        if let firstChapter = chapters.first {
             return "\(firstChapter.formattedTimestamp) · \(firstChapter.title)"
         }
         if let albumSub = track.albumSubtitle, !albumSub.isEmpty {
@@ -1685,19 +1880,20 @@ private struct DouyinSyncedCaptionLineView: View {
     }
 }
 
-// MARK: - Interactive Liquid Glass Progress Scrubber
+// MARK: - 独立播放进度拖动条叶子视图
 
 private struct DouyinGlassProgressScrubber: View {
     let track: QipaoTrack
     let isCurrentTrack: Bool
     let clock: PlayerProgressClock
-    let liveDuration: TimeInterval
+    let player: Player
     let chapters: [QipaoVideoChapter]
     let reduceMotion: Bool
     let onSeek: (TimeInterval) -> Void
 
     @State private var isHovered = false
     @State private var dragFraction: CGFloat?
+    @State private var liveDuration: TimeInterval = 0
 
     private var effectiveDuration: TimeInterval {
         if isCurrentTrack, liveDuration > 0.5 {
@@ -1744,7 +1940,7 @@ private struct DouyinGlassProgressScrubber: View {
                             .frame(width: max(barHeight, fillWidth), height: barHeight)
                     }
 
-                    // Chapter tick markers
+                    // 章节节点刻度标记
                     if total > 1, !chapters.isEmpty {
                         ForEach(chapters) { ch in
                             let chFrac = CGFloat(min(max(ch.startSeconds / total, 0), 1))
@@ -1798,10 +1994,18 @@ private struct DouyinGlassProgressScrubber: View {
                 .frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, 4)
+        .onAppear {
+            liveDuration = player.duration
+        }
+        .onReceive(player.$duration.removeDuplicates()) { nextDuration in
+            if abs(liveDuration - nextDuration) > 0.05 {
+                liveDuration = nextDuration
+            }
+        }
     }
 }
 
-// MARK: - Heart Like Button with Bounce & Subtle Ring Burst
+// MARK: - 红心收藏回弹与光环扩散按钮
 
 private struct DouyinHeartBurstButton: View {
     let isLiked: Bool
