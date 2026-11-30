@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QipaoCore
 import Support
 import SwiftUI
@@ -8,14 +9,10 @@ import UniformTypeIdentifiers
 struct DesktopRootView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QipaoSession
-    @EnvironmentObject private var catalog: QipaoCatalogController
-    @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWindowFullScreen = false
     @State private var isNowPlayingLayerMounted = false
     @State private var isNowPlayingRenderingActive = false
-    @State private var isModePopoverPresented = false
 
     var body: some View {
         @Bindable var ui = model.ui
@@ -47,55 +44,55 @@ struct DesktopRootView: View {
             .sheet(item: $ui.posterTarget) { target in
                 DesktopLyricPosterStudioSheet(track: target.track)
                     .environment(model)
-                    .environmentObject(player)
+                    .environmentObject(model.player)
                     .environmentObject(model.lyrics)
-                    .environmentObject(catalog)
+                    .environmentObject(model.catalog)
                     .environmentObject(model.artwork)
             }
             .sheet(isPresented: $ui.showsOpenLinkSheet) {
                 DesktopOpenShareLinkSheet()
                     .environment(model)
-                    .environmentObject(catalog)
-                    .environmentObject(player)
-                    .environmentObject(library)
+                    .environmentObject(model.catalog)
+                    .environmentObject(model.player)
+                    .environmentObject(model.library)
             }
             .sheet(isPresented: $ui.showsAIAssistantSheet) {
                 DesktopAIMusicAssistantSheet()
                     .environment(model)
-                    .environmentObject(catalog)
-                    .environmentObject(library)
-                    .environmentObject(player)
+                    .environmentObject(model.catalog)
+                    .environmentObject(model.library)
+                    .environmentObject(model.player)
             }
             .sheet(isPresented: $ui.showsAICreationStudioSheet) {
                 DesktopAICreationStudioSheet()
                     .environment(model)
                     .environmentObject(session)
-                    .environmentObject(catalog)
-                    .environmentObject(library)
-                    .environmentObject(player)
+                    .environmentObject(model.catalog)
+                    .environmentObject(model.library)
+                    .environmentObject(model.player)
             }
             .sheet(isPresented: $ui.showsSongRecognizerSheet) {
                 DesktopSongRecognizerSheet()
-                    .environmentObject(catalog)
-                    .environmentObject(library)
-                    .environmentObject(player)
+                    .environmentObject(model.catalog)
+                    .environmentObject(model.library)
+                    .environmentObject(model.player)
             }
             .sheet(isPresented: $ui.showsListeningReportSheet) {
                 DesktopListeningReportSheet()
                     .environment(model)
                     .environmentObject(session)
-                    .environmentObject(catalog)
-                    .environmentObject(library)
-                    .environmentObject(player)
+                    .environmentObject(model.catalog)
+                    .environmentObject(model.library)
+                    .environmentObject(model.player)
                     .environmentObject(model.artwork)
             }
             .onOpenURL { incomingURL in
                 Task {
-                    await catalog.resolveAndOpenShareInput(
+                    await model.catalog.resolveAndOpenShareInput(
                         incomingURL.absoluteString,
                         ui: model.ui,
-                        player: player,
-                        library: library,
+                        player: model.player,
+                        library: model.library,
                         listenTogether: model.listenTogether
                     )
                 }
@@ -132,46 +129,35 @@ struct DesktopRootView: View {
         return ZStack {
             DesktopSidebar()
 
-            if let toast = model.catalog.modeToastMessage {
-                DesktopRootGlassToastPill(text: toast)
-                    .padding(.top, 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .allowsHitTesting(false)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96))
-                    )
-                    .zIndex(1.8)
-            }
+            DesktopRootToastHost(catalog: model.catalog, reduceMotion: reduceMotion)
+                .zIndex(1.8)
 
             DesktopTabBottomPlayer()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .zIndex(0.5)
 
-            // Unified Native Now Playing & Streaming Feed Stage (`漫游`).
-            // Uses 2-phase mount (`isNowPlayingLayerMounted`) so AppKit Liquid Glass views slide off-screen cleanly
-            // before tearing down in a non-animated transaction — never leaving orphaned hit-test layers!
-            GeometryReader { proxy in
-                if ui.isNowPlayingPresented || isNowPlayingLayerMounted {
-                    nowPlayingLayer(
-                        isPresented: ui.isNowPlayingPresented,
-                        isRenderingActive: ui.isNowPlayingPresented && isNowPlayingRenderingActive && !ui.isMainWindowOccluded
-                    )
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .offset(y: ui.isNowPlayingPresented ? 0 : proxy.size.height)
-                    .opacity(ui.isNowPlayingPresented ? 1 : 0)
-                    .allowsHitTesting(ui.isNowPlayingPresented)
-                    .accessibilityHidden(!ui.isNowPlayingPresented)
+            // 二阶段挂载正在播放页，避免玻璃表面卸载时残留点击拦截层。
+            if ui.isNowPlayingPresented || isNowPlayingLayerMounted {
+                let isPresented = ui.isNowPlayingPresented
+                DesktopNowPlayingStageOverlay(
+                    isPresented: isPresented,
+                    isRenderingActive: isPresented && isNowPlayingRenderingActive && !ui.isMainWindowOccluded,
+                    isWindowFullScreen: isWindowFullScreen
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .visualEffect { [isPresented] content, proxy in
+                    content.offset(y: isPresented ? 0 : proxy.size.height)
                 }
+                .opacity(isPresented ? 1 : 0)
+                .ignoresSafeArea()
+                .allowsHitTesting(isPresented)
+                .accessibilityHidden(!isPresented)
+                .zIndex(1)
+                .animation(
+                    reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
+                    value: isPresented
+                )
             }
-            .ignoresSafeArea()
-            .allowsHitTesting(ui.isNowPlayingPresented)
-            .zIndex(1)
-            .animation(
-                reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
-                value: ui.isNowPlayingPresented
-            )
         }
         .toolbar(removing: .sidebarToggle)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -187,9 +173,9 @@ struct DesktopRootView: View {
                 DesktopNowPlayingLeadingAccessoryInstaller(
                     isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
                     isFullScreen: isWindowFullScreen,
-                    catalog: catalog,
-                    player: player,
-                    library: library,
+                    catalog: model.catalog,
+                    player: model.player,
+                    library: model.library,
                     close: {
                         withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                             model.ui.isNowPlayingPresented = false
@@ -200,7 +186,7 @@ struct DesktopRootView: View {
                 DesktopNowPlayingTrailingAccessoryInstaller(
                     isPresented: ui.isNowPlayingPresented && !isWindowFullScreen,
                     isFullScreen: isWindowFullScreen,
-                    player: player
+                    player: model.player
                 )
             }
             .allowsHitTesting(false)
@@ -218,18 +204,115 @@ struct DesktopRootView: View {
             await updateNowPlayingLifecycle(isPresented: ui.isNowPlayingPresented)
         }
         .onChange(of: ui.isMainWindowOccluded, initial: true) { _, occluded in
-            player.suppressesMainWindowProgressUpdates = occluded
+            model.player.suppressesMainWindowProgressUpdates = occluded
         }
         .onChange(of: isWindowFullScreen, initial: true) { _, fullScreen in
             ui.isWindowFullScreen = fullScreen
         }
     }
 
-    private func nowPlayingLayer(isPresented: Bool, isRenderingActive: Bool) -> some View {
+    private func updateNowPlayingLifecycle(isPresented: Bool) async {
+        if isPresented {
+            commitNowPlayingLayerMounted(true)
+            guard await waitForNowPlayingTransition() else { return }
+            guard model.ui.isNowPlayingPresented else { return }
+            commitNowPlayingRenderingActivity(true)
+            return
+        }
+        commitNowPlayingRenderingActivity(false)
+        guard isNowPlayingLayerMounted else { return }
+        if !reduceMotion {
+            try? await Task.sleep(for: .milliseconds(420))
+        } else {
+            await Task.yield()
+        }
+        guard !Task.isCancelled, !model.ui.isNowPlayingPresented else { return }
+        commitNowPlayingLayerMounted(false)
+    }
+
+    private func commitNowPlayingLayerMounted(_ isMounted: Bool) {
+        guard isNowPlayingLayerMounted != isMounted else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isNowPlayingLayerMounted = isMounted
+        }
+    }
+
+    private func waitForNowPlayingTransition() async -> Bool {
+        if reduceMotion {
+            await Task.yield()
+        } else {
+            do {
+                try await Task.sleep(for: DesktopPlayerMotion.nowPlayingContentDelay)
+            } catch {
+                return false
+            }
+        }
+        return !Task.isCancelled
+    }
+
+    private func commitNowPlayingRenderingActivity(_ isActive: Bool) {
+        guard isNowPlayingRenderingActive != isActive else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isNowPlayingRenderingActive = isActive
+        }
+    }
+}
+
+/// 独立顶部轻提示宿主视图，避免目录对象其余属性变更触发根窗口重绘。
+private struct DesktopRootToastHost: View {
+    let catalog: QipaoCatalogController
+    let reduceMotion: Bool
+    @State private var toastMessage: String?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let toast = toastMessage {
+                DesktopRootGlassToastPill(text: toast)
+                    .padding(.top, 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96))
+                    )
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            toastMessage = catalog.modeToastMessage
+        }
+        .onReceive(catalog.$modeToastMessage.removeDuplicates()) { updated in
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                toastMessage = updated
+            }
+        }
+    }
+}
+
+/// 仅在正在播放页挂载时订阅播放器与曲库状态。
+private struct DesktopNowPlayingStageOverlay: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var catalog: QipaoCatalogController
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let isPresented: Bool
+    let isRenderingActive: Bool
+    let isWindowFullScreen: Bool
+
+    @State private var isModePopoverPresented = false
+
+    var body: some View {
         @Bindable var ui = model.ui
         let activeMode = catalog.sceneModes.first { $0.id == catalog.activeSceneModeID }
 
-        return ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
             DesktopNowPlayingBackdrop(track: player.current, isActive: isRenderingActive)
                 .ignoresSafeArea()
 
@@ -439,56 +522,6 @@ struct DesktopRootView: View {
         row
         #endif
     }
-
-    private func updateNowPlayingLifecycle(isPresented: Bool) async {
-        if isPresented {
-            commitNowPlayingLayerMounted(true)
-            guard await waitForNowPlayingTransition() else { return }
-            guard model.ui.isNowPlayingPresented else { return }
-            commitNowPlayingRenderingActivity(true)
-            return
-        }
-        commitNowPlayingRenderingActivity(false)
-        guard isNowPlayingLayerMounted else { return }
-        if !reduceMotion {
-            try? await Task.sleep(for: .milliseconds(420))
-        } else {
-            await Task.yield()
-        }
-        guard !Task.isCancelled, !model.ui.isNowPlayingPresented else { return }
-        commitNowPlayingLayerMounted(false)
-    }
-
-    private func commitNowPlayingLayerMounted(_ isMounted: Bool) {
-        guard isNowPlayingLayerMounted != isMounted else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isNowPlayingLayerMounted = isMounted
-        }
-    }
-
-    private func waitForNowPlayingTransition() async -> Bool {
-        if reduceMotion {
-            await Task.yield()
-        } else {
-            do {
-                try await Task.sleep(for: DesktopPlayerMotion.nowPlayingContentDelay)
-            } catch {
-                return false
-            }
-        }
-        return !Task.isCancelled
-    }
-
-    private func commitNowPlayingRenderingActivity(_ isActive: Bool) {
-        guard isNowPlayingRenderingActive != isActive else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isNowPlayingRenderingActive = isActive
-        }
-    }
 }
 
 struct DesktopTabPage: View {
@@ -555,13 +588,6 @@ struct DesktopTabPage: View {
 
         ZStack(alignment: .trailing) {
             pageContent
-                .onGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.frame(in: .global).minX
-                } action: { edge in
-                    if isSelectedTab, edge > 40 {
-                        ui.setTabLeadingInset(edge)
-                    }
-                }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if isSelectedTab {
                         DesktopTabBottomPlayerInset()
@@ -728,10 +754,7 @@ struct DesktopRouteView: View {
     }
 }
 
-/// Coda × Apple Music Unified-Toolbar Leading Navigation Control:
-/// Circular `<` accent-tinted Liquid Glass button floating in the top-left corner right beside the sidebar.
-/// Uses `DesktopTitlebarButtonEventBridge` because AppKit's `NSTitlebarContainerView` sits above `window.contentView`
-/// in the top `0..52pt` strip and would otherwise swallow `mouseDown` for window-dragging.
+/// 统一工具栏左上角圆形液态玻璃返回按钮，通过事件桥接避免标题栏拖拽吞噬点击。
 private struct DesktopHIGGlassBackButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let isBlockedByOverlay: Bool
@@ -757,7 +780,7 @@ private struct DesktopHIGGlassBackButton: View {
                 )
             }
             .background {
-                // Hidden SwiftUI shortcut responder for `⌘[`
+                // 隐藏快捷键响应按钮
                 Button("", action: action)
                     .keyboardShortcut("[", modifiers: .command)
                     .opacity(0)
@@ -820,8 +843,7 @@ private struct DesktopHIGGlassBackButton: View {
     }
 }
 
-/// Intercepts pointer hover and click events in the `0..52pt` unified titlebar region before `NSTitlebarView`
-/// can consume `leftMouseDown` as a window-drag gesture.
+/// 拦截统一标题栏顶层区域的鼠标悬停与点击，避免左键按下被窗口拖拽抢占。
 private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
     let isEnabled: Bool
     @Binding var isHovered: Bool
@@ -904,7 +926,7 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
             trackingMouseDownInside = false
         }
 
-        /// Returns `true` when the event is consumed by the back button (blocking `NSTitlebarView` window-dragging).
+        /// 当返回按钮消费事件时返回真，阻止标题栏触发窗口拖拽。
         private func handleShouldConsume(_ event: NSEvent) -> Bool {
             guard isEnabled,
                   let view = probeView,
@@ -918,7 +940,7 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
                 return false
             }
 
-            // Fast-path reject for `.mouseMoved` outside the top-left `440×96pt` header zone (avoids coordinate conversion across the whole window)
+            // 指针不在左上角导航热区时快速跳过坐标转换。
             if event.type == .mouseMoved && !trackingMouseDownInside {
                 let winPt = event.locationInWindow
                 if winPt.x > 440 || (win.frame.height - winPt.y) > 96 {

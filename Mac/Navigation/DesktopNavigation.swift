@@ -52,15 +52,14 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Identifies the active highlighted row in the floating Liquid Glass sidebar so the
-/// `matchedGeometryEffect` pill glides seamlessly between sections and sidebar playlists.
+/// 标识悬浮液态玻璃侧边栏当前高亮项，驱动选中胶囊平滑过渡。
 enum DesktopSidebarItemID: Hashable {
     case section(DesktopSection)
     case cloudPlaylist(String)
     case localPlaylist(Int64)
 }
 
-/// Shared spring choreography tokens for sidebar selection, route transitions, and window chrome.
+/// 侧边栏选中、路由切换与窗口控件共享弹性曲线令牌。
 enum DesktopNavigationMotion {
     static let sidebarSelectionSpring = Animation.spring(response: 0.34, dampingFraction: 0.82)
     static let gearRotationSpring = Animation.spring(response: 0.55, dampingFraction: 0.80)
@@ -173,7 +172,7 @@ final class DesktopUIState {
     var isSidebarCollapsed = false
     private(set) var tabLeadingInset: CGFloat = 244
 
-    /// Computes which sidebar item currently owns the sliding Liquid Glass selection pill.
+    /// 计算当前持有侧边栏滑动选中胶囊的条目。
     func activeSidebarItem(sidebarCloudPlaylistIDs: Set<String>, sidebarLocalPlaylistIDs: Set<Int64>) -> DesktopSidebarItemID? {
         if isProfilePresented || isSettingsPresented {
             return nil

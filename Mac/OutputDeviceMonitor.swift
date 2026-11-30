@@ -8,8 +8,7 @@ struct AudioOutputDeviceItem: Identifiable, Equatable, Sendable {
     let isCurrentDefault: Bool
 }
 
-/// CoreAudio output device monitor, live route switcher, and Bit-Perfect hardware nominal sample-rate controller.
-/// Uses event-driven in-memory caching so SwiftUI `Menu` / `Popover` evaluation performs zero `AudioObjectGetPropertyData` IPC calls.
+/// 音频输出设备监听、默认输出路由切换与硬件原生采样率控制器。
 @MainActor
 enum OutputDeviceMonitor {
     private static var isListening = false
@@ -21,14 +20,13 @@ enum OutputDeviceMonitor {
     private static var observedSampleRateDeviceID: AudioDeviceID?
     private static var sampleRateListenerBlock: AudioObjectPropertyListenerBlock?
 
-    /// Remembers the user's original nominal sample rate per device UID before Qipao switches it for the first time,
-    /// allowing clean restoration when Bit-Perfect mode is turned off or when the app quits.
+    /// 按设备唯一标识记录首次切换前的初始硬件采样率，供关闭独占或退出时还原。
     private static var baselineSampleRatesByDeviceKey: [String: (deviceID: AudioDeviceID, rateHz: Double)] = [:]
 
-    /// Invoked on `@MainActor` whenever the system default audio output device changes, passing `(deviceStorageKey, deviceDisplayName)`.
+    /// 系统默认音频输出设备变更时的主线程回调。
     static var onDefaultDeviceChanged: ((_ deviceKey: String, _ deviceName: String) -> Void)?
 
-    /// Invoked on `@MainActor` whenever the active output device's hardware nominal sample rate changes.
+    /// 当前输出设备硬件采样率变更时的主线程回调。
     static var onSampleRateChanged: ((_ deviceHz: Double) -> Void)?
 
     private static func ensureInitialized() {
@@ -128,13 +126,13 @@ enum OutputDeviceMonitor {
         }
     }
 
-    /// Whether `device` is still one of the machine's audio devices.
+    /// 判断指定音频设备是否仍连接在本机中。
     static func isPresent(_ device: AudioDeviceID) -> Bool {
         ensureInitialized()
         return cachedDeviceIDs.contains(device)
     }
 
-    /// The device sound is going to right now.
+    /// 返回当前系统默认音频输出设备标识。
     static func current() -> AudioDeviceID? {
         ensureInitialized()
         return cachedDefaultID
@@ -149,7 +147,7 @@ enum OutputDeviceMonitor {
         return deviceName(cur) ?? tr("系统默认输出")
     }
 
-    /// Stable hardware UID (falling back to device name) used to remember custom 10-band EQ profiles per headphone/speaker.
+    /// 返回当前输出设备稳定存储键，用于按耳机或音箱记忆独立均衡器配置。
     static func currentDeviceStorageKey() -> String {
         ensureInitialized()
         if let cur = cachedDefaultID, let uid = deviceUID(cur), !uid.isEmpty {
@@ -164,7 +162,7 @@ enum OutputDeviceMonitor {
         return cachedOutputDevices
     }
 
-    /// Current hardware nominal sample rate in Hz (e.g. `44100`, `48000`, `96000`, `192000`).
+    /// 返回当前输出设备的硬件标称采样率。
     static func currentNominalSampleRate() -> Double? {
         ensureInitialized()
         if let cachedNominalSampleRate {
@@ -176,8 +174,7 @@ enum OutputDeviceMonitor {
         return rate
     }
 
-    /// Returns `true` when the output device uses Bluetooth / Bluetooth LE transport (e.g. AirPods AAC),
-    /// where wireless codec negotiation is fixed and switching nominal rates could trigger low-fi HFP telephony mode.
+    /// 判断输出设备是否为蓝牙传输，避免切换采样率触发通话窄带模式。
     static func isBluetoothOutputDevice(_ deviceID: AudioDeviceID? = nil) -> Bool {
         ensureInitialized()
         guard let target = deviceID ?? cachedDefaultID else { return false }
@@ -195,7 +192,7 @@ enum OutputDeviceMonitor {
             || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
-    /// Queries the output device's supported nominal sample-rate ranges (`kAudioDevicePropertyAvailableNominalSampleRates`).
+    /// 查询输出设备支持的硬件标称采样率范围列表。
     static func availableSampleRateRanges(for deviceID: AudioDeviceID? = nil) -> [BitPerfectSampleRateMatcher.SampleRateRange] {
         ensureInitialized()
         guard let target = deviceID ?? cachedDefaultID else { return [] }
@@ -219,8 +216,7 @@ enum OutputDeviceMonitor {
         }
     }
 
-    /// Switches the active non-Bluetooth output DAC's hardware nominal sample rate to match `sourceHz`
-    /// and awaits hardware clock lock (up to `~165ms`) so `AVAudioEngine` mounts cleanly with zero glitch.
+    /// 将非蓝牙输出解码器硬件采样率切换至音源频率并等待时钟锁定。
     @discardableResult
     static func applyBitPerfectSampleRate(sourceHz: Double) async -> (deviceHz: Double, didSwitch: Bool) {
         ensureInitialized()
@@ -255,7 +251,7 @@ enum OutputDeviceMonitor {
             return (currentHz, false)
         }
 
-        // Wait briefly for external USB DAC / Built-in CoreAudio clock lock before AVAudioEngine starts.
+        // 短暂等待外置或内置音频硬件时钟完成锁定后再启动引擎。
         var settledHz = currentHz
         for _ in 0..<11 {
             try? await Task.sleep(for: .milliseconds(15))
@@ -271,7 +267,7 @@ enum OutputDeviceMonitor {
         return (settledHz, abs(settledHz - currentHz) >= 1.0)
     }
 
-    /// Restores any output device sample rates modified during the session back to their pre-switch baseline.
+    /// 将会话期间修改过的输出设备采样率恢复至初始基准值。
     static func restoreBaselineSampleRates() {
         guard !baselineSampleRatesByDeviceKey.isEmpty else { return }
         let entries = baselineSampleRatesByDeviceKey

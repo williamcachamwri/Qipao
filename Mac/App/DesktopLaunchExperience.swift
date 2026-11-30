@@ -8,6 +8,7 @@ extension View {
     }
 }
 
+/// 首次激活窗口时检测剪贴板中的汽水分享链接并提示播放。
 private struct DesktopLaunchExperienceModifier: ViewModifier {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -59,9 +60,11 @@ private struct DesktopLaunchExperienceModifier: ViewModifier {
         model.player.play(placeholder, in: [placeholder])
     }
 
+    private static let trackIDRegex = try? NSRegularExpression(pattern: #"track_id=(\d{15,22})"#)
+
     private static func extractQipaoTrackID(from text: String) -> String? {
         guard text.contains("qishui.com") || text.contains("douyin.com") else { return nil }
-        guard let regex = try? NSRegularExpression(pattern: #"track_id=(\d{15,22})"#),
+        guard let regex = trackIDRegex,
               let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) else {
             return nil
         }

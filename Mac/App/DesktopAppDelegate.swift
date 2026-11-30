@@ -39,15 +39,21 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Fires right as the user clicks the Menu Bar so lazy AppKit items (`Window`, `Edit`, `View`, `Help`)
-        // are 100% localized & sanitized before the dropdown renders on screen.
+        // 仅在点击顶部主菜单栏时即时刷新系统惰性菜单项本地化，跳过行内右键上下文菜单。
         menuTrackingObserver = NotificationCenter.default.addObserver(
             forName: NSMenu.didBeginTrackingNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            nonisolated(unsafe) let carried = notification
             MainActor.assumeIsolated {
-                self?.localizeMainMenu()
+                guard let self, let mainMenu = NSApp.mainMenu else { return }
+                if let tracked = carried.object as? NSMenu,
+                   tracked !== mainMenu,
+                   !mainMenu.items.contains(where: { $0.submenu === tracked }) {
+                    return
+                }
+                self.localizeMainMenu()
             }
         }
 
@@ -106,8 +112,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         model.session.shutdown()
     }
 
-    /// Dynamically localizes standard AppKit Menu Bar headers (`Qipao`/`气泡音`, `Edit`, `View`, `Window`, `Help`)
-    /// and every submenu item while hiding unlocalized OS-injected clutter (`AutoFill`, `Move & Resize`, Beta Feedback).
+    /// 动态本地化顶部主菜单与各子菜单标题，并隐藏系统自动注入的冗余菜单项。
     func localizeMainMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
         let appTitle = "气泡音"
@@ -116,7 +121,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         for (index, topItem) in mainMenu.items.enumerated() {
             guard let submenu = topItem.submenu else { continue }
 
-            // 1. Application Menu (Always `气泡音`, verbs localized to active language)
+            // 应用主菜单始终保留品牌名并本地化操作动词。
             if index == 0 {
                 topItem.title = appTitle
                 submenu.title = appTitle
@@ -144,8 +149,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
 
             let rawTitle = topItem.title
 
-            // IMPORTANT: Check `windowsMenu` and `helpMenu` BEFORE `View` because macOS 15/26 Window Tiling
-            // places full-screen tile items inside `NSApp.windowsMenu`!
+            // 优先匹配窗口与帮助菜单，避免系统分屏菜单被误判为显示菜单。
             let isWindowMenu = (submenu === NSApp.windowsMenu) || ["Window", "窗口", "視窗"].contains(rawTitle)
             let isHelpMenu = (submenu === NSApp.helpMenu) || ["Help", "帮助", "輔助說明"].contains(rawTitle)
             let isEditMenu = !isWindowMenu && !isHelpMenu && (
@@ -184,16 +188,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                         default: break
                         }
                     } else {
-                        // Hide OS-injected `AutoFill`, `Writing Tools`, `Start Dictation…`, `Emoji & Symbols`
+                        // 隐藏系统注入的自动填充、听写与表情符号菜单项。
                         sub.isHidden = true
                     }
                 }
                 Self.sanitizeMenuSeparators(in: submenu)
             } else if isViewMenu {
-                // Single unified `Window` menu already holds window sizing; hide redundant 1-item AppKit `View` menu
-                // OR keep it only if it has custom items. Since `Controls` and `Browse` already hold all app views
-                // (`Lyrics`, `Comments`, `Queue`, `Search`, `For You`, `Discover`), hiding the redundant 1-item
-                // system `View` menu eliminates the confusing extra menu while keeping `⌘⌃F` Full Screen inside `Window`!
+                // 隐藏冗余系统显示菜单，全屏切换统一收敛于窗口菜单内。
                 topItem.isHidden = true
             } else if isWindowMenu {
                 topItem.isHidden = false
@@ -203,7 +204,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 for sub in submenu.items where !sub.isSeparatorItem {
                     let t = sub.title
                     if sub.hasSubmenu {
-                        // Hide OS-language `Move & Resize` / `Full Screen Tile` submenus
+                        // 隐藏系统未本地化的窗口平铺与移动缩放子菜单。
                         sub.isHidden = true
                         continue
                     }
@@ -244,7 +245,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                         }
                     }
                 }
-                // Ensure `Enter Full Screen` (`⌃⌘F`) is available directly inside `Window` if not already present
+                // 确保窗口菜单始终包含进入或退出全屏幕命令。
                 if !submenu.items.contains(where: { !$0.isHidden && $0.action == #selector(NSWindow.toggleFullScreen(_:)) }) {
                     let inFS = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
                     let fsItem = NSMenuItem(
@@ -277,7 +278,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Hides leading, trailing, or consecutive duplicate `NSMenuItem.separator()` items after pruning OS clutter.
+    /// 清理裁剪冗余菜单项后遗留的首尾或连续重复分隔线。
     private static func sanitizeMenuSeparators(in menu: NSMenu) {
         var sawVisibleContent = false
         var lastVisibleSeparator: NSMenuItem?

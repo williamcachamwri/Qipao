@@ -2,6 +2,7 @@ import AppKit
 import Support
 import SwiftUI
 
+/// 应用启动入口，初始化首选界面语言后挂载主窗口场景。
 @main
 enum QipaoBootstrap {
     static func main() {

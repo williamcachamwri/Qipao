@@ -3,6 +3,7 @@ import QipaoCore
 import Support
 import SwiftUI
 
+/// 应用主菜单栏命令集合，涵盖播放控制、音效音质、侧栏与页面快捷跳转。
 struct DesktopCommands: Commands {
     let model: DesktopAppModel
 

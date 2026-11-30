@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Desktop root state owner shared across scenes, menu commands, Dock menu, and floating `NSPanel` lyrics.
+/// 桌面端全局根状态容器，统一持有播放器、曲库、菜单栏、程序坞与桌面歌词控制器。
 @MainActor
 @Observable
 final class DesktopAppModel {

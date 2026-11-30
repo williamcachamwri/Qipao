@@ -3,9 +3,7 @@ import SwiftUI
 
 @MainActor
 enum DesktopWindowLifetime {
-    /// Returns `candidate` only when it is actively registered in `NSApplication.shared.windows` and not mid-teardown.
-    /// Prevents `objc_initWeak` (`Cannot form weak reference to instance of class NSWindow`) when SwiftUI runs
-    /// `updateNSView` during `-[NSWindow dealloc]` (`FirstResponderObserver.observeValue` -> `NSHostingView.focusDidChange`).
+    /// 仅在窗口仍存活于应用窗口列表时返回该实例，防止销毁阶段形成弱引用崩溃。
     static func liveWindow(_ candidate: NSWindow?) -> NSWindow? {
         guard let candidate,
               let app = NSApp,
@@ -17,12 +15,12 @@ enum DesktopWindowLifetime {
 }
 
 enum DesktopMainWindowMetrics {
-    /// Minimum window frame matching Screenshot 4 (`1085 × 651` pt) — window cannot shrink below this horizontally or vertically.
+    /// 主窗口最小外框与内容区尺寸约束。
     static let minimumWindowWidth: CGFloat = 1_085
     static let minimumWindowHeight: CGFloat = 651
     static let minimumContentWidth: CGFloat = 1_085
     static let minimumContentHeight: CGFloat = 613
-    /// Floating Coda × Apple Music Liquid Glass sidebar metrics.
+    /// 悬浮液态玻璃侧边栏尺寸与内边距度量。
     static let sidebarDefaultWidth: CGFloat = 228
     static let sidebarMinimumWidth: CGFloat = 212
     static let sidebarMaximumWidth: CGFloat = 284
@@ -30,8 +28,7 @@ enum DesktopMainWindowMetrics {
     static let sidebarWindowTopInset: CGFloat = 38
     static let sidebarFullScreenTopInset: CGFloat = 10
     static let sidebarCornerRadius: CGFloat = 20
-    /// Music 1.6.6 grows the ordinary window by exactly 258 points before
-    /// mounting the lyrics/up-next inspector.
+    /// 打开右侧歌词或队列侧栏时扩展的窗口宽度。
     static let playerSidePanelWidth: CGFloat = 258
     static let presentationDuration: TimeInterval = 0.34
     static let presentationAnimation: Animation = .spring(
@@ -54,12 +51,7 @@ enum DesktopMainWindowMetrics {
     }
 }
 
-/// Keeps the main page width stable while the player side panel is presented.
-///
-/// SwiftUI's inspector consumes space inside the current window. Apple Music
-/// instead grows its window first, then presents the panel in the newly added
-/// trailing area. The probe coordinates the native window frame and reports
-/// full-screen transitions; the panel and its background remain SwiftUI-owned.
+/// 协调主窗口尺寸伸缩、全屏状态与遮挡状态同步。
 struct DesktopMainWindowConfiguration: NSViewRepresentable {
     let isPlayerSidePanelPresented: Bool
     let isPlayerPresented: Bool
@@ -110,6 +102,7 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
         var hasInstalledWindow: Bool { installedWindow != nil }
         private var requestedPresentation = false
         private var appliedPresentation = false
+        private var lastAppliedMinSizePanelState: Bool?
         private var presentationFrameAdjustment: FrameAdjustment?
         private var isApplyingPresentationChange = false
         private var isFullScreen: Binding<Bool>
@@ -157,6 +150,7 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
             fullScreenObservers.removeAll()
             installedWindow = nil
             appliedPresentation = false
+            lastAppliedMinSizePanelState = nil
             presentationFrameAdjustment = nil
         }
 
@@ -183,8 +177,19 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                     queue: .main
                 ) { [weak self] _ in
                     MainActor.assumeIsolated {
+                        self?.lastAppliedMinSizePanelState = nil
                         self?.publishFullScreenState()
                     }
+                }
+            }
+            let screenToken = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.lastAppliedMinSizePanelState = nil
+                    self?.applyMinimumContentSize()
                 }
             }
             let occlusionToken = NotificationCenter.default.addObserver(
@@ -205,13 +210,13 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                     self?.detach()
                 }
             }
-            fullScreenObservers = [willExitToken] + fsTokens + [occlusionToken, closeToken]
+            fullScreenObservers = [willExitToken] + fsTokens + [screenToken, occlusionToken, closeToken]
             publishFullScreenState()
             publishOcclusionState()
         }
 
         private func publishFullScreenState() {
-            // The initial attachment can occur inside a SwiftUI view update.
+            // 延后至主队列下个周期写回状态，避免视图刷新期间同步修改绑定。
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 let full = self.installedWindow?.styleMask.contains(.fullScreen) == true
@@ -246,21 +251,20 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                 if !requestedPresentation {
                     contractIfNeeded(window)
                 }
-                applyMinimumContentSize()
+                if lastAppliedMinSizePanelState != requestedPresentation {
+                    applyMinimumContentSize()
+                }
                 return
             }
 
             let wasPresented = appliedPresentation
-            // `setFrame` performs layout synchronously. Commit the logical
-            // state first so a reentrant SwiftUI update cannot apply the same
-            // expansion or contraction for a second time.
+            // 先提交逻辑状态，防止同步设置窗口尺寸触发重入扩展或收缩。
             appliedPresentation = requestedPresentation
 
             if requestedPresentation {
                 expandIfNeeded(window)
             } else if wasPresented {
-                // Release the expanded minimum before removing the width
-                // that was added for the panel.
+                // 收缩前先恢复常规最小尺寸约束。
                 applyMinimumContentSize()
                 contractIfNeeded(window)
             }
@@ -317,15 +321,14 @@ struct DesktopMainWindowConfiguration: NSViewRepresentable {
                 DesktopMainWindowMetrics.minimumWindowHeight
             )
 
-            // Clear the adjustment before `setFrame` starts a synchronous
-            // layout pass. This prevents the collapsed frame from being
-            // treated as another pending contraction during reentry.
+            // 先清空调整记录再同步更新窗口尺寸，避免重入阶段重复收缩。
             presentationFrameAdjustment = nil
             setFrame(targetFrame, on: window)
         }
 
         private func applyMinimumContentSize() {
             guard let window = installedWindow else { return }
+            lastAppliedMinSizePanelState = requestedPresentation
 
             let requestedWinWidth = DesktopMainWindowMetrics.minimumWindowWidth(
                 isPlayerSidePanelPresented: requestedPresentation
