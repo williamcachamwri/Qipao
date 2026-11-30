@@ -270,10 +270,6 @@ final class DesktopSongRecognizerController: NSObject {
     }
 }
 
-private enum ShazamAssocKeys {
-    nonisolated(unsafe) static var delegateKey: UInt8 = 0
-}
-
 private final class ShazamSessionDelegateProxy: NSObject, SHSessionDelegate, @unchecked Sendable {
     let onMatch: @Sendable (SHMediaItem) -> Void
     let onError: @Sendable (Error) -> Void
@@ -336,7 +332,7 @@ private final class SystemAudioStreamAdapter: NSObject, SCStreamOutput, @uncheck
     }
 }
 
-// MARK: - Native Song Recognizer Sheet (`听歌识曲`)
+// MARK: - Native Song Recognizer Sheet (`听歌识曲`) with Sonic Pulse Rings & Liquid Glass
 
 struct DesktopSongRecognizerSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -350,67 +346,79 @@ struct DesktopSongRecognizerSheet: View {
     var body: some View {
         let _ = AppLocalization.shared.language
 
-        VStack(spacing: 0) {
-            // Header
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("听歌识曲"))
-                        .font(.system(size: 18, weight: .semibold))
+        ZStack {
+            RadialGradient(
+                colors: [
+                    MusicTint.accent.opacity(controller.phase == .listening ? 0.13 : 0.05),
+                    Color.clear
+                ],
+                center: .center,
+                startRadius: 24,
+                endRadius: 280
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
 
-                    Text(tr("播放识别到的音乐（支持抖音、网页、视频背景音乐）即可在数秒内匹配无损音源"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+            VStack(spacing: 0) {
+                // Header
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("听歌识曲"))
+                            .font(.system(size: 18.5, weight: .bold))
 
-                Spacer()
+                        Text(tr("播放识别到的音乐（支持抖音、网页、视频背景音乐）即可在数秒内匹配无损音源"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
 
-                Picker("", selection: Binding(
-                    get: { controller.source },
-                    set: { next in
-                        controller.source = next
-                        if controller.phase == .listening {
-                            controller.startListening(catalog: catalog)
+                    Spacer()
+
+                    Picker("", selection: Binding(
+                        get: { controller.source },
+                        set: { next in
+                            controller.source = next
+                            if controller.phase == .listening {
+                                controller.startListening(catalog: catalog)
+                            }
+                        }
+                    )) {
+                        ForEach(DesktopSongRecognizerController.CaptureSource.allCases) { mode in
+                            Label(mode.title, systemImage: mode.symbol).tag(mode)
                         }
                     }
-                )) {
-                    ForEach(DesktopSongRecognizerController.CaptureSource.allCases) { mode in
-                        Label(mode.title, systemImage: mode.symbol).tag(mode)
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 196)
+
+                    Button {
+                        controller.stopListening()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 28))
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 196)
+                .padding(.horizontal, 22)
+                .padding(.top, 18)
+                .padding(.bottom, 14)
 
-                Button {
-                    controller.stopListening()
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.06), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 8)
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
-
-            Divider().opacity(0.55)
-
-            // Center Recognition Stage
-            stageContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if !controller.history.isEmpty {
                 Divider().opacity(0.5)
-                recentRecognizedStrip
+
+                // Center Recognition Stage
+                stageContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.08), value: controller.phase)
+
+                if !controller.history.isEmpty {
+                    Divider().opacity(0.45)
+                    recentRecognizedStrip
+                }
             }
         }
-        .frame(width: 580, height: 480)
+        .frame(width: 590, height: 492)
         .onAppear {
             controller.startListening(catalog: catalog)
         }
@@ -429,15 +437,7 @@ struct DesktopSongRecognizerSheet: View {
             VStack(spacing: 22) {
                 ZStack {
                     if isListening {
-                        Circle()
-                            .strokeBorder(MusicTint.accent.opacity(0.18), lineWidth: 1.5)
-                            .frame(width: 148 + pulse * 54, height: 148 + pulse * 54)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: pulse)
-
-                        Circle()
-                            .fill(MusicTint.accent.opacity(0.11))
-                            .frame(width: 118 + pulse * 34, height: 118 + pulse * 34)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: pulse)
+                        SonicPulseRingsView(level: pulse, reduceMotion: reduceMotion)
                     }
 
                     Button {
@@ -447,68 +447,68 @@ struct DesktopSongRecognizerSheet: View {
                             controller.startListening(catalog: catalog)
                         }
                     } label: {
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [MusicTint.accent, MusicTint.accent.opacity(0.78)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 92, height: 92)
-                                .shadow(color: MusicTint.accent.opacity(0.36), radius: 18, y: 6)
-
-                            Image(systemName: isListening ? "waveform" : "mic.fill")
-                                .font(.system(size: 32, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .symbolEffect(.variableColor.iterative, isActive: isListening && !reduceMotion)
-                        }
+                        Image(systemName: isListening ? "waveform" : "mic.fill")
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .symbolEffect(.variableColor.iterative, isActive: isListening && !reduceMotion)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(
+                        SurfaceGlassCircleButtonStyle(
+                            size: 94,
+                            tint: MusicTint.accent,
+                            prominent: true
+                        )
+                    )
+                    .shadow(color: MusicTint.accent.opacity(isListening ? 0.38 : 0.20), radius: 22, y: 8)
                 }
-                .frame(width: 210, height: 210)
+                .frame(width: 224, height: 224)
 
-                VStack(spacing: 6) {
+                VStack(spacing: 10) {
                     Text(
                         isListening
                             ? tr(controller.source == .systemAudio ? "正在聆听系统播放的音乐…" : "正在通过麦克风聆听周围音乐…")
-                            : tr("开始识曲")
+                            : tr("轻点开启听歌识曲")
                     )
                     .font(.system(size: 15, weight: .semibold))
 
                     if isListening {
-                        Button(tr("停止聆听")) {
+                        Button {
                             controller.stopListening()
+                        } label: {
+                            Label(tr("停止聆听"), systemImage: "stop.fill")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .padding(.top, 4)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 14, verticalPadding: 5.5, minHeight: 28))
                     }
                 }
             }
 
         case let .matched(record):
             VStack(spacing: 18) {
-                HStack(spacing: 18) {
+                HStack(spacing: 20) {
                     Group {
                         if let track = record.matchedTrack {
-                            DesktopArtworkView(track: track, side: 96, cornerRadius: 12)
+                            DesktopArtworkView(track: track, side: 104, cornerRadius: 14)
                         } else if let urlStr = record.artworkURLString, let url = URL(string: urlStr) {
-                            DesktopArtworkView(url: url, side: 96, cornerRadius: 12)
+                            DesktopArtworkView(url: url, side: 104, cornerRadius: 14)
                         } else {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(Color.primary.opacity(0.08))
                         }
                     }
-                    .frame(width: 96, height: 96)
-                    .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
+                    .frame(width: 104, height: 104)
+                    .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 7) {
                         if record.matchedTrack != nil {
-                            Text(tr("已在曲库找到无损音源"))
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(QipaoBrandTokens.sodaMint)
+                            HStack(spacing: 5) {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(tr("已在曲库找到无损音源"))
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(QipaoBrandTokens.sodaMint)
                         }
 
                         Text(record.matchedTrack?.name ?? record.title)
@@ -520,51 +520,57 @@ struct DesktopSongRecognizerSheet: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
 
-                        HStack(spacing: 10) {
-                            if let track = record.matchedTrack {
-                                Button {
-                                    library.upsertQipaoTracks([track])
-                                    player.play(track, in: [track])
-                                    dismiss()
-                                } label: {
-                                    Label(tr("立即播放"), systemImage: "play.fill")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MusicTint.accent)
+                        SurfaceGlassContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                if let track = record.matchedTrack {
+                                    Button {
+                                        library.upsertQipaoTracks([track])
+                                        player.play(track, in: [track])
+                                        dismiss()
+                                    } label: {
+                                        Label(tr("立即播放"), systemImage: "play.fill")
+                                    }
+                                    .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 118, height: 34))
 
-                                let liked = library.isFavorite(track.id)
-                                Button {
-                                    library.upsertQipaoTracks([track])
-                                    library.toggleFavorite(track)
-                                } label: {
-                                    Image(systemName: liked ? "heart.fill" : "heart")
-                                        .foregroundStyle(liked ? MusicTint.accent : .primary)
+                                    let liked = library.isFavorite(track.id)
+                                    Button {
+                                        library.upsertQipaoTracks([track])
+                                        library.toggleFavorite(track)
+                                    } label: {
+                                        Image(systemName: liked ? "heart.fill" : "heart")
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(liked ? MusicTint.accent : .primary)
+                                            .symbolEffect(.bounce.up.byLayer, options: .speed(1.3), value: liked)
+                                    }
+                                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 34))
                                 }
-                                .buttonStyle(.bordered)
-                            }
 
-                            Button(tr("重新识曲")) {
-                                controller.startListening(catalog: catalog)
+                                Button {
+                                    controller.startListening(catalog: catalog)
+                                } label: {
+                                    Label(tr("重新识曲"), systemImage: "arrow.clockwise")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6, minHeight: 34))
                             }
-                            .buttonStyle(.bordered)
                         }
                         .padding(.top, 4)
                     }
                 }
                 .padding(20)
-                .frame(maxWidth: 480, alignment: .leading)
-                .background(Color.primary.opacity(0.045), in: .rect(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.6)
-                }
+                .frame(maxWidth: 496, alignment: .leading)
+                .surfaceLiquidGlass(
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                    shadowRadius: 16,
+                    shadowY: 7
+                )
             }
             .padding(.horizontal, 24)
 
         case .noMatch:
-            VStack(spacing: 14) {
+            VStack(spacing: 15) {
                 Image(systemName: "waveform.badge.exclamationmark")
-                    .font(.system(size: 34, weight: .regular))
+                    .font(.system(size: 36, weight: .regular))
                     .foregroundStyle(.secondary)
 
                 Text(tr("暂未匹配到结果，请靠近音源或确认正在播放音乐后重试"))
@@ -573,17 +579,18 @@ struct DesktopSongRecognizerSheet: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 36)
 
-                Button(tr("重新识曲")) {
+                Button {
                     controller.startListening(catalog: catalog)
+                } label: {
+                    Label(tr("重新识曲"), systemImage: "waveform")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
+                .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 132, height: 38, usesAccentFill: true))
             }
 
         case let .failed(msg):
-            VStack(spacing: 14) {
+            VStack(spacing: 15) {
                 Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 32))
+                    .font(.system(size: 34))
                     .foregroundStyle(.secondary)
 
                 Text(tr(msg))
@@ -592,11 +599,12 @@ struct DesktopSongRecognizerSheet: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 36)
 
-                Button(tr("重试")) {
+                Button {
                     controller.startListening(catalog: catalog)
+                } label: {
+                    Label(tr("重试"), systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
+                .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 120, height: 38, usesAccentFill: true))
             }
         }
     }
@@ -608,61 +616,99 @@ struct DesktopSongRecognizerSheet: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(tr("清空")) {
+                Button {
                     controller.clearHistory()
+                } label: {
+                    Text(tr("清空"))
+                        .font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 9, verticalPadding: 3))
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(controller.history.prefix(8)) { item in
-                        Button {
-                            if let track = item.matchedTrack {
-                                library.upsertQipaoTracks([track])
-                                player.play(track, in: [track])
-                                dismiss()
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
+            SurfaceGlassContainer(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(controller.history.prefix(8)) { item in
+                            Button {
                                 if let track = item.matchedTrack {
-                                    DesktopArtworkView(track: track, side: 32, cornerRadius: 5)
-                                        .frame(width: 32, height: 32)
-                                } else {
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(Color.primary.opacity(0.08))
-                                        .frame(width: 32, height: 32)
-                                        .overlay {
-                                            Image(systemName: "music.note")
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(.secondary)
-                                        }
+                                    library.upsertQipaoTracks([track])
+                                    player.play(track, in: [track])
+                                    dismiss()
                                 }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if let track = item.matchedTrack {
+                                        DesktopArtworkView(track: track, side: 34, cornerRadius: 6)
+                                            .frame(width: 34, height: 34)
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.primary.opacity(0.08))
+                                            .frame(width: 34, height: 34)
+                                            .overlay {
+                                                Image(systemName: "music.note")
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                    }
 
-                                VStack(alignment: .leading, spacing: 1.5) {
-                                    Text(item.title)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Text(item.artist)
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 1.5) {
+                                        Text(item.title)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(item.artist)
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6.5)
+                                .frame(width: 182, alignment: .leading)
+                                .surfaceLiquidGlass(
+                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous),
+                                    interactive: true,
+                                    shadowRadius: 4,
+                                    shadowY: 2
+                                )
                             }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
-                            .frame(width: 176, alignment: .leading)
-                            .background(Color.primary.opacity(0.045), in: .rect(cornerRadius: 8, style: .continuous))
+                            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 11, showsHoverSurface: false))
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
+    }
+}
+
+// MARK: - Multi-Ring Sonic Pulse Visualizer
+
+private struct SonicPulseRingsView: View {
+    let level: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
+            ZStack {
+                ForEach(0..<3, id: \.self) { ring in
+                    let phase = (t * 0.55 + Double(ring) * 0.33).truncatingRemainder(dividingBy: 1.0)
+                    let baseDiameter = 98.0 + CGFloat(phase) * 114.0 + level * 26.0
+                    let alpha = (1.0 - phase) * 0.36
+
+                    Circle()
+                        .strokeBorder(MusicTint.accent.opacity(alpha), lineWidth: 1.4)
+                        .frame(width: baseDiameter, height: baseDiameter)
+                }
+
+                Circle()
+                    .fill(MusicTint.accent.opacity(0.14))
+                    .frame(width: 116 + level * 42, height: 116 + level * 42)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: level)
+            }
+        }
     }
 }

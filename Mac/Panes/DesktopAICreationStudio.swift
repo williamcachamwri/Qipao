@@ -22,6 +22,7 @@ struct DesktopAICreationStudioSheet: View {
 
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
@@ -38,6 +39,7 @@ struct DesktopAICreationStudioSheet: View {
     @State private var renameTarget: QipaoAICreationItem?
     @State private var renameInput = ""
     @State private var inspectingLyricItem: QipaoAICreationItem?
+    @State private var refreshSpinCount = 0
 
     private var authorName: String {
         session.profile?.displayName ?? "汽水 AI 创作"
@@ -57,19 +59,19 @@ struct DesktopAICreationStudioSheet: View {
         let _ = AppLocalization.shared.language
         VStack(spacing: 0) {
             studioHeader
-            Divider().opacity(0.65)
+            Divider().opacity(0.55)
 
             HStack(spacing: 0) {
                 composerColumn
-                    .frame(width: 396)
+                    .frame(width: 404)
 
-                Divider().opacity(0.65)
+                Divider().opacity(0.55)
 
                 creationsLibraryColumn
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 840, height: 590)
+        .frame(width: 856, height: 604)
         .background(Color(nsColor: .windowBackgroundColor))
         .task {
             if catalog.aiCreations.isEmpty {
@@ -122,7 +124,7 @@ struct DesktopAICreationStudioSheet: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tr("汽水 AI 创作工坊"))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .bold))
 
                 Text(tr("云端人声编曲与写词 · 与汽水音乐 App 实时双向同步"))
                     .font(.system(size: 11.5))
@@ -132,32 +134,45 @@ struct DesktopAICreationStudioSheet: View {
             Spacer()
 
             if let statusBanner, !statusBanner.isEmpty {
-                Text(statusBanner)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion)
+                    Text(statusBanner)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .surfaceLiquidGlass(in: Capsule(), shadowRadius: 3, shadowY: 1)
             }
 
-            Button {
-                Task { await catalog.refreshAICreations(authorName: authorName) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(catalog.isLoadingAICreations)
-            .help(tr("同步云端 AI 作品"))
+            SurfaceGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        refreshSpinCount += 1
+                        Task { await catalog.refreshAICreations(authorName: authorName) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                            .symbolEffect(.rotate, options: .speed(1.3), value: refreshSpinCount)
+                    }
+                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 30))
+                    .disabled(catalog.isLoadingAICreations)
+                    .help(tr("同步云端 AI 作品"))
 
-            Button(tr("完成")) {
-                dismiss()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(tr("完成"))
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 14, verticalPadding: 5.5, minHeight: 30))
+                    .keyboardShortcut(.cancelAction)
+                }
             }
-            .keyboardShortcut(.cancelAction)
-            .controlSize(.small)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 13)
+        .padding(.vertical, 14)
     }
 
     private var composerColumn: some View {
@@ -174,18 +189,26 @@ struct DesktopAICreationStudioSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(tr("歌曲标题（选填）"))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
                     }
                     TextField(tr("留空则由汽水 AI 自动拟题"), text: $songTitle)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .surfaceLiquidGlass(
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                            shadowRadius: 3,
+                            shadowY: 1
+                        )
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(tr("创作灵感与曲风描述"))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text("\(promptText.count)/\(catalog.aiCreationConfig.promptMaxLen)")
@@ -198,11 +221,11 @@ struct DesktopAICreationStudioSheet: View {
                         .scrollContentBackground(.hidden)
                         .padding(8)
                         .frame(minHeight: mode == .inspiration ? 108 : 74, maxHeight: mode == .inspiration ? 128 : 88)
-                        .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 8, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-                        }
+                        .surfaceLiquidGlass(
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous),
+                            shadowRadius: 3,
+                            shadowY: 1
+                        )
                         .overlay(alignment: .topLeading) {
                             if promptText.isEmpty {
                                 Text(tr(catalog.aiCreationConfig.promptPlaceholder))
@@ -218,36 +241,33 @@ struct DesktopAICreationStudioSheet: View {
                 ForEach(catalog.aiCreationConfig.tags) { group in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(group.localizedTitle)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
 
-                        FlowTagWrap(items: group.tagItems, spacing: 6) { tag in
-                            let chosen = selectedTags[group.id] == tag.id
-                            Button {
-                                if chosen {
-                                    selectedTags.removeValue(forKey: group.id)
-                                } else {
-                                    selectedTags[group.id] = tag.id
-                                }
-                            } label: {
-                                Text(tag.localizedText)
-                                    .font(.system(size: 11.5, weight: chosen ? .semibold : .regular))
-                                    .foregroundStyle(chosen ? Color.white : Color.primary.opacity(0.84))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4.5)
-                                    .background(
-                                        chosen ? MusicTint.accent : Color.primary.opacity(0.05),
-                                        in: .capsule
-                                    )
-                                    .overlay {
-                                        Capsule()
-                                            .strokeBorder(
-                                                chosen ? Color.clear : Color.primary.opacity(0.10),
-                                                lineWidth: 0.5
-                                            )
+                        SurfaceGlassContainer(spacing: 6) {
+                            FlowTagWrap(items: group.tagItems, spacing: 6) { tag in
+                                let chosen = selectedTags[group.id] == tag.id
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.06)) {
+                                        if chosen {
+                                            selectedTags.removeValue(forKey: group.id)
+                                        } else {
+                                            selectedTags[group.id] = tag.id
+                                        }
                                     }
+                                } label: {
+                                    Text(tag.localizedText)
+                                        .font(.system(size: 11.5, weight: chosen ? .semibold : .medium))
+                                }
+                                .buttonStyle(
+                                    SurfaceGlassChipButtonStyle(
+                                        isSelected: chosen,
+                                        tint: MusicTint.accent,
+                                        horizontalPadding: 11,
+                                        verticalPadding: 4.5
+                                    )
+                                )
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -256,7 +276,7 @@ struct DesktopAICreationStudioSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(tr("歌词内容"))
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
 
                             Spacer()
@@ -264,7 +284,7 @@ struct DesktopAICreationStudioSheet: View {
                             Button {
                                 Task { await runLyricEnrich() }
                             } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: 4.5) {
                                     if isEnrichingLyrics {
                                         ProgressView().controlSize(.mini)
                                     } else {
@@ -275,8 +295,7 @@ struct DesktopAICreationStudioSheet: View {
                                         .font(.system(size: 11.5, weight: .medium))
                                 }
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 4.5, minHeight: 26))
                             .disabled(isEnrichingLyrics || (promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && lyricText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                         }
 
@@ -285,11 +304,11 @@ struct DesktopAICreationStudioSheet: View {
                             .scrollContentBackground(.hidden)
                             .padding(8)
                             .frame(minHeight: 116, maxHeight: 150)
-                            .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 8, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-                            }
+                            .surfaceLiquidGlass(
+                                in: RoundedRectangle(cornerRadius: 11, style: .continuous),
+                                shadowRadius: 3,
+                                shadowY: 1
+                            )
                             .overlay(alignment: .topLeading) {
                                 if lyricText.isEmpty {
                                     Text(tr(catalog.aiCreationConfig.lyricPlaceholder))
@@ -303,25 +322,23 @@ struct DesktopAICreationStudioSheet: View {
                     }
                 }
 
+                // Coda Primary Capsule Generate Button
                 Button {
                     Task { await triggerSongGeneration() }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         if isGeneratingSong {
-                            ProgressView().controlSize(.small)
+                            AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion, barColor: .white)
                         } else {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                         }
                         Text(tr(isGeneratingSong ? "正在提交云端编曲…" : "开始创作歌曲"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .controlSize(.large)
+                .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 240, height: 42, usesAccentFill: true))
                 .disabled(isGeneratingSong || (promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && lyricText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
             .padding(20)
@@ -330,12 +347,12 @@ struct DesktopAICreationStudioSheet: View {
 
     private var creationsLibraryColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(tr("我的 AI 作品"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .bold))
 
                 Text("\(catalog.aiCreations.count)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
 
                 Spacer()
@@ -348,9 +365,9 @@ struct DesktopAICreationStudioSheet: View {
                         }
                     } label: {
                         Label(tr("全部播放"), systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 108, height: 30))
                 }
             }
             .padding(.horizontal, 18)
@@ -371,7 +388,7 @@ struct DesktopAICreationStudioSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 4) {
+                    LazyVStack(spacing: 6) {
                         ForEach(catalog.aiCreations) { item in
                             aiCreationRow(item)
                         }
@@ -382,6 +399,24 @@ struct DesktopAICreationStudioSheet: View {
         }
     }
 
+    private func subtitleForCreation(_ item: QipaoAICreationItem) -> String {
+        if item.isGenerating {
+            if let rolling = item.rollingTexts.first, !rolling.isEmpty {
+                return rolling
+            }
+            if let desc = item.statusDesc, !desc.isEmpty {
+                return desc
+            }
+        }
+        if let prompt = item.resolvedPrompt, !prompt.isEmpty {
+            return prompt
+        }
+        if let desc = item.statusDesc, !desc.isEmpty {
+            return desc
+        }
+        return tr("汽水 AI 原创音乐")
+    }
+
     private func aiCreationRow(_ item: QipaoAICreationItem) -> some View {
         let track = item.asPlayableTrack(fallbackAuthor: authorName)
         let isCurrent = player.current?.uniqueId == track.uniqueId
@@ -389,16 +424,14 @@ struct DesktopAICreationStudioSheet: View {
 
         return HStack(spacing: 12) {
             ZStack {
-                DesktopArtworkView(url: item.resolvedCoverURL, side: 46, cornerRadius: 7)
+                DesktopArtworkView(url: item.resolvedCoverURL, side: 46, cornerRadius: 8)
                     .frame(width: 46, height: 46)
 
                 if item.isGenerating {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(.black.opacity(0.48))
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(.black.opacity(0.52))
                         .frame(width: 46, height: 46)
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
+                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion, barColor: .white)
                 }
             }
 
@@ -412,11 +445,7 @@ struct DesktopAICreationStudioSheet: View {
                     statusBadge(for: item)
                 }
 
-                Text(
-                    (item.isGenerating ? (item.rollingTexts.first ?? item.statusDesc) : item.resolvedPrompt)
-                        ?? item.statusDesc
-                        ?? tr("汽水 AI 原创音乐")
-                )
+                Text(subtitleForCreation(item))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -430,72 +459,83 @@ struct DesktopAICreationStudioSheet: View {
                     .foregroundStyle(.secondary)
             }
 
-            if item.isPlayableReady {
-                Button {
-                    playCreation(item)
-                } label: {
-                    Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 28, height: 28)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(tr("播放此 AI 作品"))
-            }
+            SurfaceGlassContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    if item.isPlayableReady {
+                        Button {
+                            playCreation(item)
+                        } label: {
+                            Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
+                        }
+                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 30, prominent: isCurrent && player.isPlaying))
+                        .help(tr("播放此 AI 作品"))
+                    }
 
-            Menu {
-                if item.isPlayableReady {
-                    Button(tr("立即播放"), systemImage: "play.fill") {
-                        playCreation(item)
-                    }
-                }
-                Button(tr("查看歌词与创作配方…"), systemImage: "doc.text") {
-                    inspectingLyricItem = item
-                }
-                if !item.isGenerating {
-                    Button(tr("重命名作品…"), systemImage: "pencil") {
-                        renameInput = item.resolvedTitle
-                        renameTarget = item
-                    }
-                }
-                if item.status == 3 {
-                    Button(tr("重试生成"), systemImage: "arrow.clockwise") {
-                        Task {
-                            await retryCreation(item)
+                    Menu {
+                        if item.isPlayableReady {
+                            Button(tr("立即播放"), systemImage: "play.fill") {
+                                playCreation(item)
+                            }
                         }
-                    }
-                }
-                if item.status == 2 {
-                    Button(tr("发布到汽水个人主页"), systemImage: "paperplane") {
-                        Task {
-                            await catalog.publishAICreation(creationID: item.creationID, authorName: authorName)
+                        Button(tr("查看歌词与创作配方…"), systemImage: "doc.text") {
+                            inspectingLyricItem = item
                         }
-                    }
-                }
-                if !item.isGenerating {
-                    Divider()
-                    Button(tr("删除作品"), systemImage: "trash", role: .destructive) {
-                        Task {
-                            await catalog.deleteAICreation(creationID: item.creationID)
+                        if !item.isGenerating {
+                            Button(tr("重命名作品…"), systemImage: "pencil") {
+                                renameInput = item.resolvedTitle
+                                renameTarget = item
+                            }
                         }
+                        if item.status == 3 {
+                            Button(tr("重试生成"), systemImage: "arrow.clockwise") {
+                                Task {
+                                    await retryCreation(item)
+                                }
+                            }
+                        }
+                        if item.status == 2 {
+                            Button(tr("发布到汽水个人主页"), systemImage: "paperplane") {
+                                Task {
+                                    await catalog.publishAICreation(creationID: item.creationID, authorName: authorName)
+                                }
+                            }
+                        }
+                        if !item.isGenerating {
+                            Divider()
+                            Button(tr("删除作品"), systemImage: "trash", role: .destructive) {
+                                Task {
+                                    await catalog.deleteAICreation(creationID: item.creationID)
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.circle)
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 3, shadowY: 1)
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(width: 26, height: 26)
-                    .contentShape(.circle)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
         .background(
-            isCurrent ? MusicTint.accent.opacity(0.08) : Color.primary.opacity(0.03),
-            in: .rect(cornerRadius: 9, style: .continuous)
+            isCurrent ? MusicTint.accent.opacity(0.10) : Color.primary.opacity(0.03),
+            in: .rect(cornerRadius: 11, style: .continuous)
         )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(
+                    isCurrent ? MusicTint.accent.opacity(0.28) : Color.primary.opacity(0.06),
+                    lineWidth: 0.6
+                )
+        }
         .contentShape(.rect)
         .onTapGesture(count: 2) {
             if item.isPlayableReady {
@@ -524,10 +564,11 @@ struct DesktopAICreationStudioSheet: View {
 
         if let (label, tone) = labelAndTone {
             Text(label)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(tone)
-                .padding(.horizontal, 5.5)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 1.5)
+                .background(tone.opacity(0.10), in: .capsule)
                 .overlay {
                     Capsule().strokeBorder(tone.opacity(0.32), lineWidth: 0.6)
                 }
@@ -618,6 +659,30 @@ struct DesktopAICreationStudioSheet: View {
     }
 }
 
+struct AIWaveformShimmerBars: View {
+    let isActive: Bool
+    let reduceMotion: Bool
+    var barColor: Color = MusicTint.accent
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isActive || reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<4, id: \.self) { idx in
+                    let phase = t * 5.2 + Double(idx) * 1.1
+                    let frac: CGFloat = (isActive && !reduceMotion)
+                        ? CGFloat(0.32 + 0.68 * abs(sin(phase)))
+                        : 0.55
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: 2.2, height: max(3, 12 * frac))
+                }
+            }
+            .frame(height: 12)
+        }
+    }
+}
+
 private struct DesktopAICreationLyricDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var catalog: QipaoCatalogController
@@ -635,7 +700,7 @@ private struct DesktopAICreationLyricDetailSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(item.resolvedTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .bold))
                 Spacer()
                 if isLoading {
                     ProgressView().controlSize(.small)
@@ -645,7 +710,7 @@ private struct DesktopAICreationLyricDetailSheet: View {
             if let resolvedPrompt, !resolvedPrompt.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tr("创作灵感与风格"))
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Text(resolvedPrompt)
                         .font(.system(size: 12.5))
@@ -664,22 +729,39 @@ private struct DesktopAICreationLyricDetailSheet: View {
             }
             .frame(maxHeight: 280)
 
-            HStack {
-                Button(tr("带入左侧编辑器复用")) {
-                    onLoadIntoComposer(resolvedPrompt, resolvedLyric, spec?.title ?? item.resolvedTitle)
-                }
-                .buttonStyle(.bordered)
+            SurfaceGlassContainer(spacing: 10) {
+                HStack {
+                    Button {
+                        onLoadIntoComposer(resolvedPrompt, resolvedLyric, spec?.title ?? item.resolvedTitle)
+                    } label: {
+                        Label(tr("带入左侧编辑器复用"), systemImage: "arrow.uturn.backward")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6, minHeight: 31))
 
-                Spacer()
+                    Spacer()
 
-                Button(tr("关闭")) {
-                    dismiss()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(tr("关闭"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .buttonStyle(
+                        SurfaceGlassPillButtonStyle(
+                            prominent: true,
+                            tint: MusicTint.accent,
+                            horizontalPadding: 16,
+                            verticalPadding: 6,
+                            minHeight: 31
+                        )
+                    )
+                    .keyboardShortcut(.defaultAction)
                 }
-                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 440, height: 420)
+        .padding(22)
+        .frame(width: 450, height: 430)
         .task {
             isLoading = true
             defer { isLoading = false }
@@ -700,6 +782,7 @@ private struct FlowTagWrap<Item: Identifiable, ItemView: View>: View {
                     content(item)
                 }
             }
+            .padding(.vertical, 2)
         }
     }
 }
@@ -739,8 +822,15 @@ struct DesktopHashtagDetailPane: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let cleanTitle = (resolvedInfo?.text.isEmpty == false ? resolvedInfo!.text : title)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "#").union(.whitespacesAndNewlines))
+        let cleanTitle: String = {
+            let candidate: String
+            if let text = resolvedInfo?.text, !text.isEmpty {
+                candidate = text
+            } else {
+                candidate = title
+            }
+            return candidate.trimmingCharacters(in: CharacterSet(charactersIn: "#").union(.whitespacesAndNewlines))
+        }()
         let tracks = allPlayableTracks
 
         ScrollView {
@@ -748,9 +838,9 @@ struct DesktopHashtagDetailPane: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(tr("音乐话题"))
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MusicTint.accent)
 
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HStack(alignment: .center, spacing: 14) {
                         Text("#\(cleanTitle)")
                             .font(.system(size: 30, weight: .bold))
 
@@ -778,12 +868,15 @@ struct DesktopHashtagDetailPane: View {
                             } label: {
                                 Label(tr("播放话题电台"), systemImage: "play.fill")
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MusicTint.accent)
+                            .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 136, height: 38))
                         }
                     }
 
-                    if let desc = resolvedInfo?.description ?? resolvedInfo?.prompt,
+                    let topicDesc: String? = {
+                        if let d = resolvedInfo?.description, !d.isEmpty { return d }
+                        return resolvedInfo?.prompt
+                    }()
+                    if let desc = topicDesc,
                        !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(desc)
                             .font(.system(size: 13.5))
@@ -793,14 +886,14 @@ struct DesktopHashtagDetailPane: View {
                 }
                 .padding(.top, 22)
 
-                Divider()
+                Divider().opacity(0.55)
 
                 if isLoading && posts.isEmpty && fallbackTracks.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 52)
                 } else if !posts.isEmpty {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 12) {
                         ForEach(posts) { post in
                             hashtagPostCard(post, in: tracks)
                         }
@@ -815,7 +908,7 @@ struct DesktopHashtagDetailPane: View {
                                 Text(tr(isLoadingMore ? "正在加载…" : "加载更多动态"))
                                     .font(.system(size: 13, weight: .medium))
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 18, verticalPadding: 7, minHeight: 33))
                             .disabled(isLoadingMore)
                             Spacer()
                         }
@@ -866,7 +959,7 @@ struct DesktopHashtagDetailPane: View {
                     Spacer()
 
                     if comment.countDigged > 0 {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 3.5) {
                             Image(systemName: "heart")
                                 .font(.system(size: 10.5))
                             Text("\(comment.countDigged)")
@@ -880,7 +973,7 @@ struct DesktopHashtagDetailPane: View {
             if let bodyText = post.content?.trimmingCharacters(in: .whitespacesAndNewlines), !bodyText.isEmpty {
                 Text(bodyText)
                     .font(.system(size: 13.5))
-                    .foregroundStyle(.primary.opacity(0.90))
+                    .foregroundStyle(.primary.opacity(0.92))
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -895,11 +988,11 @@ struct DesktopHashtagDetailPane: View {
             }
         }
         .padding(14)
-        .background(Color.primary.opacity(0.03), in: .rect(cornerRadius: 11, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
-        }
+        .surfaceLiquidGlass(
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            shadowRadius: 6,
+            shadowY: 3
+        )
     }
 
     private func loadInitialTopic() async {
@@ -932,7 +1025,6 @@ struct DesktopHashtagDetailPane: View {
             return
         }
 
-        // Fallback for arbitrary Douyin/Qishui `#hashtags`: query combined video + track hashtag search
         let cleanQuery = QipaoSearchService.cleanHashtagToken(title)
         let videoPool = catalog.listenDouyinTracks + catalog.videoFeedTracks
         if let bundle = try? await catalog.searchService.searchHashtags(
@@ -949,7 +1041,8 @@ struct DesktopHashtagDetailPane: View {
     }
 
     private func loadMorePosts() async {
-        guard let hid = resolvedInfo?.id ?? hashtagID,
+        let resolvedID = resolvedInfo?.id ?? hashtagID
+        guard let hid = resolvedID,
               !hid.isEmpty,
               hasMore,
               !nextCursor.isEmpty,
@@ -976,7 +1069,7 @@ struct DesktopHashtagDetailPane: View {
     }
 }
 
-// MARK: - #3 Upgraded `我喜欢的音乐` with `全部 · 单曲 · 视频收藏` (`DesktopLikedMediaPane`)
+// MARK: - #3 Upgraded `我喜欢的音乐` with Coda Search Pill, Coda Action Row & Liquid Glass Filters
 
 struct DesktopLikedMediaPane: View {
     private enum MediaFilter: String, CaseIterable, Identifiable {
@@ -1030,88 +1123,126 @@ struct DesktopLikedMediaPane: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(tr("我喜欢的音乐"))
-                            .font(.system(size: 32, weight: .bold))
+                // Coda Top In-Playlist Search Pill Bar
+                if allFavorites.count >= 4 || savedVideos.count >= 3 || !trimmedQ.isEmpty {
+                    HStack(spacing: 9) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+
+                        TextField(tr("在喜欢的音乐中搜索"), text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13.5))
+
+                        if !searchQuery.isEmpty {
+                            Button {
+                                searchQuery = ""
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+                    .surfaceLiquidGlass(in: Capsule(), shadowRadius: 6, shadowY: 2)
+                }
+
+                // Header + Coda Signature Action Row
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .center, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(tr("我喜欢的音乐"))
+                                .font(.system(size: 30, weight: .bold))
+                                .kerning(-0.5)
+
+                            Text(tr("\(allFavorites.count) 首红心收藏 · 实时双向同步"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                        }
 
                         Spacer()
 
-                        if filter == .videos {
-                            if !filteredVideos.isEmpty {
-                                Button {
-                                    let first = filteredVideos[0]
-                                    player.prefersVideoDisplay = true
-                                    player.play(first, in: filteredVideos)
-                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
-                                        model.ui.isNowPlayingPresented = true
+                        SurfaceGlassContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                if filter == .videos {
+                                    if !filteredVideos.isEmpty {
+                                        Button {
+                                            let first = filteredVideos[0]
+                                            player.prefersVideoDisplay = true
+                                            player.play(first, in: filteredVideos)
+                                            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                                model.ui.isNowPlayingPresented = true
+                                            }
+                                        } label: {
+                                            Label(tr("连播视频"), systemImage: "play.fill")
+                                        }
+                                        .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 124, height: 38))
                                     }
-                                } label: {
-                                    Label(tr("连播收藏视频"), systemImage: "play.fill")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MusicTint.accent)
-                            }
-                        } else if !filteredList.isEmpty {
-                            Button {
-                                if let first = filteredList.first {
-                                    player.setShuffled(true)
-                                    player.play(first, in: filteredList)
-                                }
-                            } label: {
-                                Label(tr("随机播放"), systemImage: "shuffle")
-                            }
-                            .buttonStyle(.bordered)
+                                } else if !filteredList.isEmpty {
+                                    Button {
+                                        if let first = filteredList.first {
+                                            player.setShuffled(true)
+                                            player.play(first, in: filteredList)
+                                        }
+                                    } label: {
+                                        Image(systemName: "shuffle")
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                    }
+                                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 38))
+                                    .help(tr("随机播放"))
 
-                            Button {
-                                if let first = filteredList.first {
-                                    player.play(first, in: filteredList)
+                                    Button {
+                                        if let first = filteredList.first {
+                                            player.play(first, in: filteredList)
+                                        }
+                                    } label: {
+                                        Label(tr("播放"), systemImage: "play.fill")
+                                    }
+                                    .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 124, height: 38))
                                 }
-                            } label: {
-                                Label(tr("播放全部"), systemImage: "play.fill")
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MusicTint.accent)
                         }
                     }
 
-                    HStack(spacing: 8) {
-                        ForEach(MediaFilter.allCases) { item in
-                            let selected = (filter == item)
-                            let countLabel: String = {
-                                switch item {
-                                case .all: return "\(allFavorites.count)"
-                                case .songs: return "\(songFavorites.count)"
-                                case .videos: return "\(savedVideos.count)"
+                    // Liquid Glass Filter Chips
+                    SurfaceGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(MediaFilter.allCases) { item in
+                                let selected = (filter == item)
+                                let countLabel: String = {
+                                    switch item {
+                                    case .all: return "\(allFavorites.count)"
+                                    case .songs: return "\(songFavorites.count)"
+                                    case .videos: return "\(savedVideos.count)"
+                                    }
+                                }()
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.06)) {
+                                        filter = item
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(item.label)
+                                            .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                                        Text(countLabel)
+                                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                            .opacity(0.76)
+                                    }
                                 }
-                            }()
-                            Button {
-                                filter = item
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Text(item.label)
-                                        .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-                                    Text(countLabel)
-                                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                        .opacity(0.72)
-                                }
-                                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.82))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(
-                                    selected ? MusicTint.accent : Color.primary.opacity(0.055),
-                                    in: .capsule
+                                .buttonStyle(
+                                    SurfaceGlassChipButtonStyle(
+                                        isSelected: selected,
+                                        tint: MusicTint.accent,
+                                        horizontalPadding: 13,
+                                        verticalPadding: 6
+                                    )
                                 )
                             }
-                            .buttonStyle(.plain)
-                        }
 
-                        Spacer()
-
-                        if allFavorites.count >= 6 || savedVideos.count >= 4 {
-                            TextField(tr("搜索收藏…"), text: $searchQuery)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 190)
+                            Spacer()
                         }
                     }
                 }
@@ -1168,7 +1299,7 @@ struct DesktopLikedMediaPane: View {
                 }
             }
             .padding(.horizontal, 34)
-            .padding(.vertical, 28)
+            .padding(.vertical, 26)
         }
         .navigationTitle(Text(tr("我喜欢的音乐")))
     }

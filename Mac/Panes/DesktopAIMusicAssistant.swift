@@ -4,10 +4,11 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Qipao AI Music Assistant (`汽水 AI 找歌助手` — `/luna/assistant/ai_chat` + Semantic Mood/Scene Curated Mix).
-/// Supports Chinese, English, and Vietnamese natural-language mood, genre, and activity prompts.
+/// Qipao AI Music Assistant (`汽水 AI 找歌助手` — `/luna/assistant/ai_chat` + Semantic Mood/Scene Curated Mix)
+/// upgraded with Liquid Glass prompt chips, Coda primary capsule generate button, and acoustic generation shimmer.
 struct DesktopAIMusicAssistantSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
@@ -35,11 +36,16 @@ struct DesktopAIMusicAssistantSheet: View {
         let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 0) {
             // Header
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tr("气泡音 AI 找歌助手"))
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.primary)
+                    HStack(spacing: 7) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(MusicTint.accent)
+                        Text(tr("气泡音 AI 找歌助手"))
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(.primary)
+                    }
 
                     Text(tr("描述此刻的心情、场景、流派或年代，即时为你编排专属歌单"))
                         .font(.system(size: 12.5))
@@ -52,22 +58,21 @@ struct DesktopAIMusicAssistantSheet: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.06), in: .circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 28))
             }
             .padding(.horizontal, 24)
-            .padding(.top, 22)
+            .padding(.top, 20)
             .padding(.bottom, 16)
 
-            // Prompt Input Bar
+            // Liquid Glass Prompt Input Capsule + Coda Primary Generate Button
             HStack(spacing: 10) {
                 Image(systemName: "waveform.and.magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isInputFocused ? MusicTint.accent : .secondary)
+                    .padding(.leading, 4)
 
                 TextField(
                     tr("例如：适合雨夜读书的柔和钢琴与独立民谣 / Chill late-night R&B…"),
@@ -84,83 +89,89 @@ struct DesktopAIMusicAssistantSheet: View {
                     Button {
                         promptText = ""
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.tertiary)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
                 }
 
                 Button {
                     submitPrompt(promptText)
                 } label: {
-                    Text(tr(isGenerating ? "生成中…" : "生成歌单"))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                    HStack(spacing: 5) {
+                        if isGenerating {
+                            AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion, barColor: .white)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        Text(tr(isGenerating ? "编排中…" : "生成歌单"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .controlSize(.small)
+                .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 108, height: 32, usesAccentFill: true))
                 .disabled(isGenerating || promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .surfaceLiquidGlass(in: Capsule(), shadowRadius: 8, shadowY: 3)
             .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                if isInputFocused {
+                    Capsule()
+                        .strokeBorder(MusicTint.accent.opacity(0.50), lineWidth: 1.0)
+                        .allowsHitTesting(false)
+                }
             }
             .padding(.horizontal, 24)
 
-            // Preset Chips
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Self.presetPrompts, id: \.self) { preset in
-                        Button {
-                            promptText = tr(preset)
-                            submitPrompt(promptText)
-                        } label: {
-                            Text(tr(preset))
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.primary.opacity(0.045), in: .capsule)
-                                .overlay {
-                                    Capsule()
-                                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                                }
+            // Liquid Glass Preset Prompt Chips
+            SurfaceGlassContainer(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Self.presetPrompts, id: \.self) { preset in
+                            let localizedPreset = tr(preset)
+                            let isChosen = activePromptLabel == localizedPreset && !curatedTracks.isEmpty
+                            Button {
+                                promptText = localizedPreset
+                                submitPrompt(promptText)
+                            } label: {
+                                Text(localizedPreset)
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(
+                                SurfaceGlassChipButtonStyle(
+                                    isSelected: isChosen,
+                                    tint: MusicTint.accent,
+                                    horizontalPadding: 11.5,
+                                    verticalPadding: 5.5
+                                )
+                            )
+                            .disabled(isGenerating)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isGenerating)
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
             }
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 0.5)
+            Divider().opacity(0.5)
 
-            // Results Area
+            // Results / Shimmer Area
             if isGenerating {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.regular)
-                    Text(tr("正在理解听歌意图并从汽水曲库甄选单曲…"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                generationShimmerStage
             } else if curatedTracks.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.quarternote.3")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.tertiary)
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(MusicTint.accent.opacity(0.10))
+                            .frame(width: 56, height: 56)
+                        Image(systemName: "music.quarternote.3")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(MusicTint.accent)
+                    }
                     Text(tr("输入任意场景或点选上方灵感词，立即生成可播放的专属歌单"))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -171,7 +182,7 @@ struct DesktopAIMusicAssistantSheet: View {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(assistantHeadline)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
 
@@ -182,38 +193,40 @@ struct DesktopAIMusicAssistantSheet: View {
 
                         Spacer()
 
-                        Button {
-                            saveCuratedPlaylist()
-                        } label: {
-                            Label(
-                                tr(didSavePlaylist ? "已保存至歌单" : (isSavingPlaylist ? "保存中…" : "存为云端歌单")),
-                                systemImage: didSavePlaylist ? "checkmark" : "plus.rectangle.on.folder"
-                            )
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isSavingPlaylist || didSavePlaylist)
+                        SurfaceGlassContainer(spacing: 8) {
+                            HStack(spacing: 8) {
+                                Button {
+                                    saveCuratedPlaylist()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: didSavePlaylist ? "checkmark" : "plus.rectangle.on.folder")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                                        Text(tr(didSavePlaylist ? "已存至歌单" : (isSavingPlaylist ? "保存中…" : "存为云端歌单")))
+                                            .font(.system(size: 12, weight: .medium))
+                                    }
+                                }
+                                .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6, minHeight: 32))
+                                .disabled(isSavingPlaylist || didSavePlaylist)
 
-                        Button {
-                            if let first = curatedTracks.first {
-                                player.play(first, in: curatedTracks)
+                                Button {
+                                    if let first = curatedTracks.first {
+                                        player.play(first, in: curatedTracks)
+                                    }
+                                } label: {
+                                    Label(tr("播放全部"), systemImage: "play.fill")
+                                }
+                                .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 112, height: 32))
                             }
-                        } label: {
-                            Label(tr("播放全部"), systemImage: "play.fill")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(MusicTint.accent)
-                        .controlSize(.small)
                     }
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
 
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(height: 0.5)
+                    Divider().opacity(0.45)
 
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: 3) {
                             ForEach(Array(curatedTracks.enumerated()), id: \.element.id) { idx, track in
                                 assistantTrackRow(index: idx + 1, track: track)
                             }
@@ -224,12 +237,41 @@ struct DesktopAIMusicAssistantSheet: View {
                 }
             }
         }
-        .frame(width: 630, height: 530)
+        .frame(width: 644, height: 540)
         .onAppear {
             DispatchQueue.main.async {
                 isInputFocused = true
             }
         }
+    }
+
+    private var generationShimmerStage: some View {
+        VStack(spacing: 18) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+                let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
+                HStack(alignment: .center, spacing: 4) {
+                    ForEach(0..<12, id: \.self) { idx in
+                        let phase = t * 4.4 + Double(idx) * 0.45
+                        let heightFrac = reduceMotion ? 0.5 : CGFloat(0.25 + 0.75 * abs(sin(phase)))
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [MusicTint.accent, MusicTint.accent.opacity(0.45)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .frame(width: 3.5, height: max(6, 30 * heightFrac))
+                    }
+                }
+                .frame(height: 32)
+            }
+
+            Text(tr("正在理解听歌意图并从汽水曲库甄选单曲…"))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func assistantTrackRow(index: Int, track: QipaoTrack) -> some View {
@@ -243,13 +285,13 @@ struct DesktopAIMusicAssistantSheet: View {
                     .foregroundStyle(isCurrent ? MusicTint.accent : Color.secondary.opacity(0.65))
                     .frame(width: 22, alignment: .trailing)
 
-                DesktopArtworkView(track: track, side: 38, cornerRadius: 6)
-                    .frame(width: 38, height: 38)
+                DesktopArtworkView(track: track, side: 40, cornerRadius: 7)
+                    .frame(width: 40, height: 40)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(track.name)
-                            .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
+                            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
                             .foregroundStyle(isCurrent ? MusicTint.accent : .primary)
                             .lineLimit(1)
 
@@ -266,21 +308,23 @@ struct DesktopAIMusicAssistantSheet: View {
 
                 Spacer()
 
-                if let secs = track.durationSeconds, secs > 0 {
+                if isCurrent && player.isPlaying {
+                    AIWaveformShimmerBars(isActive: true, reduceMotion: reduceMotion)
+                } else if let secs = track.durationSeconds, secs > 0 {
                     Text(String(format: "%d:%02d", secs / 60, secs % 60))
                         .font(.system(size: 11.5).monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 6.5)
             .background(
-                isCurrent ? MusicTint.accent.opacity(0.08) : Color.clear,
-                in: .rect(cornerRadius: 8, style: .continuous)
+                isCurrent ? MusicTint.accent.opacity(0.09) : Color.clear,
+                in: .rect(cornerRadius: 9, style: .continuous)
             )
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 9))
     }
 
     private func submitPrompt(_ raw: String) {
@@ -292,12 +336,14 @@ struct DesktopAIMusicAssistantSheet: View {
 
         Task {
             let result = await curateTracks(for: trimmed)
-            curatedTracks = result.tracks
-            assistantHeadline = result.headline
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.30, bounce: 0.04)) {
+                curatedTracks = result.tracks
+                assistantHeadline = result.headline
+                isGenerating = false
+            }
             if !result.tracks.isEmpty {
                 library.upsertQipaoTracks(result.tracks)
             }
-            isGenerating = false
         }
     }
 
@@ -352,7 +398,6 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        // 1. Probe Qipao's `/luna/assistant/ai_chat` endpoint first
         var serverReply: String?
         if let aiResp: AIChatProbeResponse = try? await QipaoHTTPClient.shared.postDictionary(
             "/luna/assistant/ai_chat",
@@ -367,7 +412,6 @@ struct DesktopAIMusicAssistantSheet: View {
             serverReply = aiResp.reply ?? aiResp.message
         }
 
-        // 2. Semantic query expansion across Chinese, English, and Vietnamese mood/genre tokens
         let queries = Self.semanticSearchQueries(for: prompt)
         let searchService = catalog.searchService
         await withTaskGroup(of: [QipaoTrack].self) { group in
@@ -382,7 +426,6 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        // 3. Match a Qipao SceneMode if applicable for authentic taste alignment
         if let matchedMode = Self.matchingSceneMode(for: prompt, in: catalog.sceneModes) {
             if let modeTracks = try? await catalog.feedService.fetchFeedSongTab(
                 count: 10,
@@ -393,7 +436,6 @@ struct DesktopAIMusicAssistantSheet: View {
             }
         }
 
-        // 4. Taste expansion via `GetRelatedMedia` on the strongest seed track
         if collected.count < 20, let topSeed = collected.first {
             if let related = try? await catalog.feedService.fetchRelatedTracks(seedTrackID: topSeed.id) {
                 appendUnique(related)

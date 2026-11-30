@@ -3,9 +3,8 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Multi-scope Qipao Search Pane (`综合` / `单曲` / `歌单` / `专辑` / `歌手` + live `Sug` autocomplete).
-/// Uses an inline search field and underline tab strip below the window drag area so every tab responds reliably
-/// both before and after typing a query.
+/// Multi-scope Qipao Search Pane (`综合` / `单曲` / `歌单` / `专辑` / `歌手` / `话题` + live `Sug` autocomplete)
+/// upgraded with a Coda-style Liquid Glass capsule search bar, Liquid Glass scope filter chips, and tactile glass cards.
 struct DesktopSearchPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
@@ -13,6 +12,7 @@ struct DesktopSearchPane: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Namespace private var searchScopeNamespace
     @FocusState private var isSearchFieldFocused: Bool
     @State private var query = ""
     @State private var scope: QipaoSearchType = .all
@@ -40,11 +40,34 @@ struct DesktopSearchPane: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        ScrollView {
+        searchScrollContainer
+            .navigationTitle(Text(tr("搜索")))
+            .onAppear {
+                recentQueries = Self.loadHistory()
+                DispatchQueue.main.async {
+                    isSearchFieldFocused = true
+                }
+                if catalog.recommendedHashtags.isEmpty {
+                    Task {
+                        await catalog.ensureRecommendedHashtagsLoaded()
+                    }
+                }
+            }
+            .task(id: trimmedQuery) {
+                await runFastSuggestionLookup()
+            }
+            .task(id: "\(trimmedQuery)|\(scope.rawValue)") {
+                await runDebouncedSearch()
+            }
+    }
+
+    @ViewBuilder
+    private var searchScrollContainer: some View {
+        let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerAndSearchBar
 
-                scopeTabStrip
+                scopeChipStrip
 
                 if !suggestions.isEmpty && !trimmedQuery.isEmpty {
                     suggestionStrip
@@ -63,39 +86,32 @@ struct DesktopSearchPane: View {
             }
             .padding(.horizontal, 34)
             .padding(.top, 24)
-            .padding(.bottom, 32)
+            .padding(.bottom, 36)
         }
-        .navigationTitle(Text(tr("搜索")))
-        .onAppear {
-            recentQueries = Self.loadHistory()
-            DispatchQueue.main.async {
-                isSearchFieldFocused = true
-            }
-            if catalog.recommendedHashtags.isEmpty {
-                Task {
-                    await catalog.ensureRecommendedHashtagsLoaded()
-                }
-            }
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            scroll.scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            scroll
         }
-        .task(id: trimmedQuery) {
-            await runFastSuggestionLookup()
-        }
-        .task(id: "\(trimmedQuery)|\(scope.rawValue)") {
-            await runDebouncedSearch()
-        }
+        #else
+        scroll
+        #endif
     }
 
-    // MARK: - Inline Search Field & Scope Tabs
+    // MARK: - Coda Liquid Glass Search Capsule & Quick Recognition / AI Actions
 
     private var headerAndSearchBar: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
             Text(tr("搜索"))
                 .font(.system(size: 28, weight: .bold))
+                .kerning(-0.5)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(isSearchFieldFocused ? MusicTint.accent : .secondary)
 
                 TextField(tr("搜索歌曲、歌手、专辑、歌单、#话题"), text: $query)
                     .textFieldStyle(.plain)
@@ -109,79 +125,109 @@ struct DesktopSearchPane: View {
 
                 if !query.isEmpty {
                     Button {
-                        query = ""
-                        suggestions = []
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+                            query = ""
+                            suggestions = []
+                        }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.tertiary)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
                     .help(tr("清空搜索词"))
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: 420, minHeight: 34, maxHeight: 34)
-            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 14)
+            .frame(maxWidth: 460, minHeight: 38, maxHeight: 38)
+            .surfaceLiquidGlass(in: Capsule(), shadowRadius: 7, shadowY: 3)
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        isSearchFieldFocused ? MusicTint.accent.opacity(0.55) : Color.primary.opacity(0.08),
-                        lineWidth: isSearchFieldFocused ? 1 : 0.5
-                    )
+                if isSearchFieldFocused {
+                    Capsule()
+                        .strokeBorder(MusicTint.accent.opacity(0.55), lineWidth: 1.0)
+                        .allowsHitTesting(false)
+                }
             }
 
             Spacer(minLength: 0)
 
-            Button {
-                model.ui.showsSongRecognizerSheet = true
-            } label: {
-                Label(tr("听歌识曲"), systemImage: "waveform.circle")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+            SurfaceGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        model.ui.showsSongRecognizerSheet = true
+                    } label: {
+                        Label(tr("听歌识曲"), systemImage: "waveform.circle")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6.5, minHeight: 34))
 
-            Button {
-                model.ui.showsAIAssistantSheet = true
-            } label: {
-                Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
+                    Button {
+                        model.ui.showsAIAssistantSheet = true
+                    } label: {
+                        Label(tr("AI 找歌"), systemImage: "sparkles")
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .buttonStyle(
+                        SurfaceGlassPillButtonStyle(
+                            prominent: true,
+                            tint: MusicTint.accent,
+                            horizontalPadding: 14,
+                            verticalPadding: 6.5,
+                            minHeight: 34
+                        )
+                    )
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
         }
     }
 
-    private var scopeTabStrip: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 24) {
-                ForEach(QipaoSearchType.allCases) { tab in
-                    let isSelected = scope == tab
-                    Button {
-                        guard scope != tab else { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                            scope = tab
+    private var scopeChipStrip: some View {
+        SurfaceGlassContainer(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(QipaoSearchType.allCases) { tab in
+                        let isSelected = scope == tab
+                        Button {
+                            guard scope != tab else { return }
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.08)) {
+                                scope = tab
+                            }
+                        } label: {
+                            HStack(spacing: 5.5) {
+                                Image(systemName: Self.scopeSymbol(for: tab))
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(tab.displayTitle)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            }
+                            .matchedGeometryEffect(
+                                id: tab.rawValue,
+                                in: searchScopeNamespace,
+                                isSource: false
+                            )
                         }
-                    } label: {
-                        VStack(spacing: 8) {
-                            Text(tab.displayTitle)
-                                .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-
-                            Capsule()
-                                .fill(isSelected ? MusicTint.accent : Color.clear)
-                                .frame(width: 20, height: 2.5)
-                        }
-                        .padding(.top, 4)
-                        .contentShape(.rect)
+                        .buttonStyle(
+                            SurfaceGlassChipButtonStyle(
+                                isSelected: isSelected,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 14,
+                                verticalPadding: 6.5
+                            )
+                        )
                     }
-                    .buttonStyle(.plain)
                 }
-
-                Spacer(minLength: 0)
+                .padding(.vertical, 2)
             }
+        }
+    }
 
-            Divider()
-                .opacity(0.6)
+    private static func scopeSymbol(for tab: QipaoSearchType) -> String {
+        switch tab {
+        case .all: return "sparkle.magnifyingglass"
+        case .track: return "music.note"
+        case .playlist: return "music.note.list"
+        case .album: return "square.stack"
+        case .artist: return "music.mic"
+        case .hashtag: return "number"
         }
     }
 
@@ -191,39 +237,35 @@ struct DesktopSearchPane: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.tertiary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(suggestions.prefix(10)) { item in
-                        Button {
-                            applySuggestedItem(item)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: Self.sugSymbol(for: item.contentType))
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(MusicTint.accent)
+            SurfaceGlassContainer(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions.prefix(10)) { item in
+                            Button {
+                                applySuggestedItem(item)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: Self.sugSymbol(for: item.contentType))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(MusicTint.accent)
 
-                                Text(item.suggestion)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(.primary)
+                                    Text(item.suggestion)
+                                        .font(.system(size: 12.5, weight: .medium))
 
-                                if let badge = Self.sugBadge(for: item.contentType) {
-                                    Text(badge)
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 4.5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 3.5, style: .continuous))
+                                    if let badge = Self.sugBadge(for: item.contentType) {
+                                        Text(badge)
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.primary.opacity(0.07), in: .capsule)
+                                    }
                                 }
                             }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5.5)
-                            .background(Color.primary.opacity(0.055), in: .capsule)
-                            .overlay {
-                                Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
-                            }
+                            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 12, verticalPadding: 5.5))
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }
@@ -231,76 +273,80 @@ struct DesktopSearchPane: View {
 
     private var recentSearchHistorySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(tr("搜索历史"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
 
                 Spacer()
 
-                Button(tr("清空")) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
                         clearHistory()
                     }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(tr("清空"))
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 10, verticalPadding: 4))
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(recentQueries, id: \.self) { term in
-                        HStack(spacing: 5) {
-                            Button {
-                                query = term
-                                recordHistory(term)
-                                activeSearchSessionID = UUID().uuidString
-                                Task { await performImmediateSearch() }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(.secondary)
-                                    Text(term)
-                                        .font(.system(size: 12.5))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-
-                            if hoveredHistoryItem == term {
+            SurfaceGlassContainer(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(recentQueries, id: \.self) { term in
+                            HStack(spacing: 5) {
                                 Button {
-                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                                        removeHistory(term)
-                                    }
+                                    query = term
+                                    recordHistory(term)
+                                    activeSearchSessionID = UUID().uuidString
+                                    Task { await performImmediateSearch() }
                                 } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.secondary)
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "clock.arrow.circlepath")
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                        Text(term)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .lineLimit(1)
+                                    }
                                 }
-                                .buttonStyle(.plain)
-                                .help(tr("移除此条记录"))
+                                .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 11, verticalPadding: 5))
+
+                                if hoveredHistoryItem == term {
+                                    Button {
+                                        withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
+                                            removeHistory(term)
+                                        }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                    }
+                                    .buttonStyle(SurfaceGlassCircleButtonStyle(size: 20))
+                                    .help(tr("移除此条记录"))
+                                }
                             }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5.5)
-                        .background(Color.primary.opacity(0.055), in: .capsule)
-                        .onHover { hovering in
-                            hoveredHistoryItem = hovering ? term : (hoveredHistoryItem == term ? nil : hoveredHistoryItem)
+                            .onHover { hovering in
+                                hoveredHistoryItem = hovering ? term : (hoveredHistoryItem == term ? nil : hoveredHistoryItem)
+                            }
                         }
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }
     }
 
-    // MARK: - Empty-Query Discovery per Tab (Every Tab Works Immediately)
+    // MARK: - Empty-Query Discovery per Tab
 
     private var browsePlaylists: [QipaoPlaylist] {
         var seen = Set<String>()
         var out: [QipaoPlaylist] = []
-        for pl in catalog.discoverPlaylists + catalog.cloudPlaylists + catalog.mixedCollections.compactMap(\.playlist) {
+        let combined = catalog.discoverPlaylists + catalog.cloudPlaylists + catalog.mixedCollections.compactMap(\.playlist)
+        for pl in combined {
             if !pl.id.isEmpty, seen.insert(pl.id).inserted {
                 out.append(pl)
             }
@@ -317,11 +363,11 @@ struct DesktopSearchPane: View {
             }
         }
         let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
-        for tr in allQTracks {
-            if let alb = tr.album, !alb.id.isEmpty, !alb.name.isEmpty, seen.insert(alb.id).inserted {
+        for trk in allQTracks {
+            if let alb = trk.album, !alb.id.isEmpty, !alb.name.isEmpty, seen.insert(alb.id).inserted {
                 var enriched = alb
                 if (enriched.artists ?? []).isEmpty {
-                    enriched.artists = tr.artists
+                    enriched.artists = trk.artists
                 }
                 out.append(enriched)
             }
@@ -333,8 +379,8 @@ struct DesktopSearchPane: View {
         var seen = Set<String>()
         var out: [QipaoArtist] = []
         let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
-        for tr in allQTracks {
-            for art in tr.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
+        for trk in allQTracks {
+            for art in trk.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
                 if seen.insert(art.id).inserted {
                     out.append(art)
                 }
@@ -382,6 +428,35 @@ struct DesktopSearchPane: View {
         return out
     }
 
+    private func seeAllHeaderButton(title: String, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center) {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.primary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(MusicTint.accent)
+                }
+            }
+            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 8, showsHoverSurface: false))
+
+            Spacer()
+
+            Button(action: action) {
+                HStack(spacing: 3.5) {
+                    Text(tr("查看全部"))
+                        .font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(MusicTint.accent)
+                }
+            }
+            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 10, verticalPadding: 4))
+        }
+    }
+
     @ViewBuilder private var discoveryByScopeContent: some View {
         let pool = DesktopPanes.all(model)
         switch scope {
@@ -397,16 +472,20 @@ struct DesktopSearchPane: View {
 
                 if !pool.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(tr("大家都在听"))
-                                .font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Button(tr("查看全部")) { scope = .track }
-                                .buttonStyle(.link)
-                                .controlSize(.small)
+                        seeAllHeaderButton(title: tr("大家都在听")) {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                                scope = .track
+                            }
                         }
-                        LazyVStack(spacing: 2) {
-                            ForEach(Array(pool.prefix(8).enumerated()), id: \.element.uniqueId) { idx, item in
+
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(minimum: 260), spacing: 24),
+                                GridItem(.flexible(minimum: 260), spacing: 24)
+                            ],
+                            spacing: 4
+                        ) {
+                            ForEach(Array(pool.prefix(10).enumerated()), id: \.element.uniqueId) { idx, item in
                                 DesktopTrackRow(track: item, index: idx, tracks: pool, showsArtwork: true)
                             }
                         }
@@ -445,7 +524,7 @@ struct DesktopSearchPane: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(tr("热门单曲"))
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 18, weight: .bold))
                     LazyVStack(spacing: 2) {
                         ForEach(Array(pool.prefix(40).enumerated()), id: \.element.uniqueId) { idx, item in
                             DesktopTrackRow(track: item, index: idx, tracks: pool, showsArtwork: true)
@@ -497,7 +576,7 @@ struct DesktopSearchPane: View {
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(tr("热门话题"))
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
 
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 14)],
@@ -541,13 +620,8 @@ struct DesktopSearchPane: View {
                 VStack(alignment: .leading, spacing: 28) {
                     if !hashtags.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(tr("相关话题"))
-                                    .font(.system(size: 16, weight: .semibold))
-                                Spacer()
-                                Button(tr("查看全部")) { scope = .hashtag }
-                                    .buttonStyle(.link)
-                                    .controlSize(.small)
+                            seeAllHeaderButton(title: tr("相关话题")) {
+                                scope = .hashtag
                             }
                             LazyVGrid(
                                 columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 12)],
@@ -575,15 +649,16 @@ struct DesktopSearchPane: View {
 
                     if !tracks.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(tr("单曲"))
-                                    .font(.system(size: 16, weight: .semibold))
-                                Spacer()
-                                Button(tr("查看全部")) { scope = .track }
-                                    .buttonStyle(.link)
-                                    .controlSize(.small)
+                            seeAllHeaderButton(title: tr("热门单曲")) {
+                                scope = .track
                             }
-                            LazyVStack(spacing: 2) {
+                            LazyVGrid(
+                                columns: [
+                                    GridItem(.flexible(minimum: 260), spacing: 24),
+                                    GridItem(.flexible(minimum: 260), spacing: 24)
+                                ],
+                                spacing: 4
+                            ) {
                                 ForEach(Array(tracks.prefix(10).enumerated()), id: \.element.id) { idx, track in
                                     DesktopTrackRow(track: track, index: idx, tracks: tracks, showsArtwork: true)
                                 }
@@ -681,7 +756,7 @@ struct DesktopSearchPane: View {
                     if !hashtags.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(tr("相关话题"))
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 17, weight: .bold))
 
                             LazyVGrid(
                                 columns: [GridItem(.adaptive(minimum: 240, maximum: 360), spacing: 14)],
@@ -698,7 +773,7 @@ struct DesktopSearchPane: View {
                     if !tracks.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(tr("单曲"))
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 17, weight: .bold))
                             LazyVStack(spacing: 2) {
                                 ForEach(Array(tracks.prefix(24).enumerated()), id: \.element.id) { idx, track in
                                     DesktopTrackRow(track: track, index: idx, tracks: tracks, showsArtwork: true)
@@ -726,13 +801,18 @@ struct DesktopSearchPane: View {
                 Button {
                     Task { await loadMoreResults() }
                 } label: {
-                    if isLoadingMore {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text(tr("加载更多"))
+                    HStack(spacing: 6) {
+                        if isLoadingMore {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        Text(tr(isLoadingMore ? "正在加载…" : "加载更多"))
+                            .font(.system(size: 13, weight: .medium))
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 18, verticalPadding: 7, minHeight: 33))
                 .disabled(isLoadingMore)
                 Spacer()
             }
@@ -781,39 +861,30 @@ struct DesktopSearchPane: View {
 
     private func trendingHashtagsStrip(_ items: [QipaoHashtagSearchResult]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(tr("热门话题"))
-                    .font(.system(size: 15.5, weight: .semibold))
-                Spacer()
-                Button(tr("查看全部")) { scope = .hashtag }
-                    .buttonStyle(.link)
-                    .controlSize(.small)
+            seeAllHeaderButton(title: tr("热门话题")) {
+                scope = .hashtag
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(items) { item in
-                        Button {
-                            catalog.openHashtagTopic(item.cleanTitle, knownID: item.hashtagID, ui: model.ui)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text("#")
-                                    .font(.system(size: 12.5, weight: .bold))
-                                    .foregroundStyle(MusicTint.accent)
-                                Text(QipaoL10n.currentLanguage() == .zhHant ? QipaoL10n.toTraditionalChinese(item.cleanTitle) : item.cleanTitle)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
+            SurfaceGlassContainer(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(items) { item in
+                            Button {
+                                catalog.openHashtagTopic(item.cleanTitle, knownID: item.hashtagID, ui: model.ui)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text("#")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundStyle(MusicTint.accent)
+                                    Text(QipaoL10n.currentLanguage() == .zhHant ? QipaoL10n.toTraditionalChinese(item.cleanTitle) : item.cleanTitle)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .lineLimit(1)
+                                }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.primary.opacity(0.055), in: .capsule)
-                            .overlay {
-                                Capsule().strokeBorder(Color.primary.opacity(0.075), lineWidth: 0.5)
-                            }
+                            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 12.5, verticalPadding: 6))
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
             }
         }
@@ -834,13 +905,13 @@ struct DesktopSearchPane: View {
         } label: {
             HStack(spacing: 12) {
                 if let coverURL = item.coverURL {
-                    DesktopArtworkView(url: coverURL, side: 44, cornerRadius: 9)
-                        .frame(width: 44, height: 44)
+                    DesktopArtworkView(url: coverURL, side: 46, cornerRadius: 10)
+                        .frame(width: 46, height: 46)
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(MusicTint.accent.opacity(0.11))
-                            .frame(width: 44, height: 44)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(MusicTint.accent.opacity(0.14))
+                            .frame(width: 46, height: 46)
                         Image(systemName: "number")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(MusicTint.accent)
@@ -857,9 +928,9 @@ struct DesktopSearchPane: View {
                         Text(tr(item.isOfficialTopic ? "官方话题" : "抖音话题"))
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
+                            .padding(.horizontal, 5.5)
                             .padding(.vertical, 1.5)
-                            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 4, style: .continuous))
+                            .background(Color.primary.opacity(0.065), in: .capsule)
                     }
 
                     if let displaySubtitle, !displaySubtitle.isEmpty {
@@ -878,18 +949,19 @@ struct DesktopSearchPane: View {
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(MusicTint.accent.opacity(0.85))
             }
-            .padding(11)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 11, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.075), lineWidth: 0.5)
-            }
+            .surfaceLiquidGlass(
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                interactive: true,
+                shadowRadius: 6,
+                shadowY: 3
+            )
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 14, showsHoverSurface: false))
     }
 
     private var emptyResultView: some View {
