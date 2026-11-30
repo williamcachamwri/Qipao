@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test-and-build:
-    name: Swift 6 Tests & Release Build (macOS arm64)
+    name: Swift 6 Tests & Universal Release Build (arm64 + x86_64)
     runs-on: macos-15
     env:
       CI: "true"
@@ -71,8 +71,8 @@ jobs:
             -project Qipao.xcodeproj \
             -scheme Qipao \
             -configuration Release \
-            -destination 'platform=macOS,arch=arm64' \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
+            -destination 'generic/platform=macOS' \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             build

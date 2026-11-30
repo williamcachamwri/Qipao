@@ -12,6 +12,7 @@ options:
 
 settings:
   base:
+    ARCHS: "$(ARCHS_STANDARD)"
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     DEAD_CODE_STRIPPING: YES
@@ -21,6 +22,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.2.4"
     CURRENT_PROJECT_VERSION: "9000204"
+    QIPAO_SU_FEED_URL: "https://github.com/williamcachamwri/Qipao/releases/latest/download/appcast.xml"
     LD_RUNPATH_SEARCH_PATHS:
       - "$(inherited)"
       - "@executable_path/../Frameworks"
@@ -66,7 +68,7 @@ targets:
         CFBundleName: 气泡音
         CFBundleDisplayName: 气泡音
         LSHasLocalizedDisplayName: false
-        SUFeedURL: "https://github.com/williamcachamwri/Qipao/releases/latest/download/appcast.xml"
+        SUFeedURL: "$(QIPAO_SU_FEED_URL)"
         SUPublicEDKey: "As5+rnr61weduwlgZpo4hXFF2WE3iXK1NbLf9rofS/c="
         SUEnableAutomaticChecks: true
         SUEnableInstallerLauncherService: false
@@ -91,7 +93,11 @@ targets:
         script: |
           DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Frameworks"
           mkdir -p "$DEST"
-          cp -f "$SRCROOT/Frameworks/libMetaSecML.dylib" "$DEST/libMetaSecML.dylib"
+          if [[ "$ARCHS" == "arm64" || "$ARCHS" == "x86_64" ]] && lipo -archs "$SRCROOT/Frameworks/libMetaSecML.dylib" | grep -qw "$ARCHS"; then
+            lipo "$SRCROOT/Frameworks/libMetaSecML.dylib" -thin "$ARCHS" -output "$DEST/libMetaSecML.dylib"
+          else
+            cp -f "$SRCROOT/Frameworks/libMetaSecML.dylib" "$DEST/libMetaSecML.dylib"
+          fi
           chmod 755 "$DEST/libMetaSecML.dylib"
 
 schemes:

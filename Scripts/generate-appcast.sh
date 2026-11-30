@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_YML="$ROOT_DIR/project.yml"
-APPCAST_PATH="$ROOT_DIR/appcast.xml"
+APPCAST_PATH="${5:-$ROOT_DIR/appcast.xml}"
 
 if [[ -f "$HOME/.config/qipao/signing.env" && -z "${SPARKLE_EDDSA_PRIVATE_KEY:-}" ]]; then
   # shellcheck disable=SC1090
@@ -79,6 +79,7 @@ if not filtered:
     filtered = git_out(["log", "-n", "6", "--no-merges", "--format=%h|%s"]).splitlines()
 
 scope_labels = {
+    "mac": "桌面架构",
     "player": "播放内核",
     "audio": "音频引擎",
     "sparkle": "自动更新",

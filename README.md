@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/williamcachamwri/Qipao?label=release&color=111111)](https://github.com/williamcachamwri/Qipao/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%2015.0%2B-111111)](https://github.com/williamcachamwri/Qipao)
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://swift.org)
-[![Arch](https://img.shields.io/badge/arch-Apple%20Silicon%20(arm64)-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
+[![Arch](https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
 [![CI](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml/badge.svg)](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml)
 [![Sparkle](https://img.shields.io/badge/updater-Sparkle%202%20(EdDSA)-111111)](appcast.xml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
@@ -116,7 +116,7 @@
 ## 安装与构建
 
 ### 下载安装包
-1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下载最新版本的 **`气泡音`** 安装包（`.dmg` 或 `.zip`）。
+1. 前往 [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases) 下载对应芯片架构的最新版本 **`气泡音`** 安装包（Apple Silicon 选 `macos-arm64`，Intel 芯片选 `macos-x86_64`，提供 `.dmg` 或 `.zip`）。
 2. 将 **`气泡音.app`** 拖入 `/Applications`（应用程序）文件夹。
 3. 由于本项目采用开源无证书（Ad-Hoc）签名分发，首次打开前请在终端执行一次以下命令解除 Gatekeeper 隔离标记：
 
@@ -147,10 +147,14 @@ make install
 
 ```bash
 # 升级补丁号 (patch)、次版本号 (minor)、主版本号 (major) 或指定版本号
-make bump VERSION=0.2.4
+make bump VERSION=0.2.5
+
+# 分别构建 Apple Silicon (arm64) 与 Intel (x86_64) 独立安装包
+make release
 
 # 根据打包产物生成带 EdDSA 签名的 Sparkle appcast.xml
-./Scripts/generate-appcast.sh 0.2.4 9000204 dist/气泡音-0.2.4-macos-arm64.zip
+./Scripts/generate-appcast.sh 0.2.5 9000205 dist/Qipao-0.2.5-macos-arm64.zip "" appcast.xml
+./Scripts/generate-appcast.sh 0.2.5 9000205 dist/Qipao-0.2.5-macos-x86_64.zip "" dist/appcast-x86_64.xml
 ```
 
 ---
@@ -167,7 +171,7 @@ Qipao/
 │   ├── QipaoLyricsDesktop/     # NSPanel 跨空间鼠标穿透 120Hz 桌面悬浮卡拉 OK 歌词
 │   ├── TelegramDesignSystem/   # 流体动画弹簧曲线、色彩令牌与液态玻璃材质修饰器
 │   └── Support/                # SQLite WAL 本地曲库、图像下采样缓存与简 / 繁 / 英三语实时热切换引擎
-├── Frameworks/                 # 原生 arm64 libMetaSecML.dylib 安全签名动态库与 Sparkle.framework
+├── Frameworks/                 # 原生通用架构 (arm64 + x86_64) libMetaSecML.dylib 安全签名动态库与 Sparkle.framework
 ├── Scripts/                    # SemVer 版本号自增脚本与 Sparkle EdDSA appcast 生成器
 └── appcast.xml                 # Sparkle 2.0 自动更新发布订阅源
 ```

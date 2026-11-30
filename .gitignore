@@ -17,3 +17,7 @@ session-cookies.json
 Config/*.xcconfig
 !Config/*.example.xcconfig
 .derivedData/
+
+# Local iOS project & release build outputs
+iOS/
+dist/

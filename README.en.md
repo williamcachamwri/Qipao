@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/williamcachamwri/Qipao?label=release&color=111111)](https://github.com/williamcachamwri/Qipao/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%2015.0%2B-111111)](https://github.com/williamcachamwri/Qipao)
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](https://swift.org)
-[![Arch](https://img.shields.io/badge/arch-Apple%20Silicon%20(arm64)-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
+[![Arch](https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-111111?logo=apple&logoColor=white)](https://github.com/williamcachamwri/Qipao/releases)
 [![CI](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml/badge.svg)](https://github.com/williamcachamwri/Qipao/actions/workflows/ci.yml)
 [![Sparkle](https://img.shields.io/badge/updater-Sparkle%202%20(EdDSA)-111111)](appcast.xml)
 [![License](https://img.shields.io/badge/license-GPL--3.0-111111)](LICENSE)
@@ -116,7 +116,7 @@
 ## Installation
 
 ### Download Release
-1. Download the latest **`气泡音`** installer (`.dmg` or `.zip`) from [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases).
+1. Download the latest **`气泡音`** installer matching your Mac (`macos-arm64` for Apple Silicon or `macos-x86_64` for Intel, available as `.dmg` or `.zip`) from [**GitHub Releases**](https://github.com/williamcachamwri/Qipao/releases).
 2. Drag **`气泡音.app`** into `/Applications`.
 3. Because builds are ad-hoc signed without an Apple Developer ID certificate, clear Gatekeeper quarantine once before first launch:
 
@@ -147,10 +147,14 @@ make install
 
 ```bash
 # Bump patch, minor, major, or explicit X.Y.Z
-make bump VERSION=0.2.4
+make bump VERSION=0.2.5
 
-# Generate EdDSA-signed Sparkle appcast.xml for a packaged archive
-./Scripts/generate-appcast.sh 0.2.4 9000204 dist/气泡音-0.2.4-macos-arm64.zip
+# Build standalone Apple Silicon (arm64) & Intel (x86_64) release packages
+make release
+
+# Generate EdDSA-signed Sparkle appcasts for both architectures
+./Scripts/generate-appcast.sh 0.2.5 9000205 dist/Qipao-0.2.5-macos-arm64.zip "" appcast.xml
+./Scripts/generate-appcast.sh 0.2.5 9000205 dist/Qipao-0.2.5-macos-x86_64.zip "" dist/appcast-x86_64.xml
 ```
 
 ---
@@ -167,7 +171,7 @@ Qipao/
 │   ├── QipaoLyricsDesktop/     # NSPanel click-through 120Hz Desktop Floating Karaoke Lyrics
 │   ├── TelegramDesignSystem/   # Design tokens, spring motion curves & Liquid Glass surface modifiers
 │   └── Support/                # SQLite WAL store, ImageIO downsampled cache & live 3-language localization engine
-├── Frameworks/                 # Native arm64 libMetaSecML.dylib bridge & Sparkle.framework
+├── Frameworks/                 # Universal (arm64 + x86_64) libMetaSecML.dylib bridge & Sparkle.framework
 ├── Scripts/                    # SemVer bump-version.sh & EdDSA Sparkle generate-appcast.sh
 └── appcast.xml                 # Sparkle 2.0 release feed
 ```
