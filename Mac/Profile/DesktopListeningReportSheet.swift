@@ -820,7 +820,7 @@ private struct SonicAuraExportCard: View {
 
                     Spacer()
 
-                    Text("气泡音")
+                    Text(QipaoL10n.s("气泡音", language: language))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.68))
                 }

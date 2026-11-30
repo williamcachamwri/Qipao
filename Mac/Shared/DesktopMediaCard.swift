@@ -85,7 +85,7 @@ struct DesktopMediaCard: View {
                     Button(action: playAction) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 15.5, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MusicTint.onAccent)
                             .offset(x: 1.0)
                             .frame(width: 40, height: 40)
                             .qipaoLiquidGlassSurface(

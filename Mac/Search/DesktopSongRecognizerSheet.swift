@@ -449,7 +449,7 @@ struct DesktopSongRecognizerSheet: View {
                     } label: {
                         Image(systemName: isListening ? "waveform" : "mic.fill")
                             .font(.system(size: 34, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MusicTint.onAccent)
                             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                             .symbolEffect(.variableColor.iterative, isActive: isListening && !reduceMotion)
                     }

@@ -120,7 +120,6 @@ struct DesktopFloatingLyricsView: View {
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
                 }
                 .buttonStyle(SurfaceGlassCircleButtonStyle(size: 27, prominent: true, onDarkBackdrop: true))

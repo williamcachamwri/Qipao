@@ -50,7 +50,16 @@ struct DesktopNowPlayingWindow: View {
             }
         }
         .onAppear {
-            installEventMonitors()
+            if isActive {
+                installEventMonitors()
+            }
+        }
+        .onChange(of: isActive) { _, active in
+            if active {
+                installEventMonitors()
+            } else {
+                removeEventMonitors()
+            }
         }
         .onDisappear {
             removeEventMonitors()
@@ -173,13 +182,13 @@ struct DesktopNowPlayingWindow: View {
             ZStack {
                 if isSelected {
                     Capsule()
-                        .fill(MusicTint.accent.opacity(0.86))
+                        .fill(Color.white.opacity(0.92))
                         .matchedGeometryEffect(id: "nowPlayingSwitcherPill", in: switcherNamespace)
                 }
 
                 Image(systemName: systemImage)
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.78))
+                    .foregroundStyle(isSelected ? Color(rgb: 0x0D0E11) : Color.white.opacity(0.78))
             }
             .frame(width: 36, height: 30)
             .contentShape(.capsule)

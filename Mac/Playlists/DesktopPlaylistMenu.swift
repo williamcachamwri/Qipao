@@ -219,40 +219,23 @@ struct DesktopNewPlaylistSheet: View {
         isDisabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if isProminent {
-                Button(action: action) {
-                    buttonLabel(title: title, systemImage: systemImage, prominentFallback: false)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(MusicTint.accent)
-                .disabled(isDisabled)
-            } else {
-                Button(action: action) {
-                    buttonLabel(title: title, systemImage: systemImage, prominentFallback: false)
-                }
-                .buttonStyle(.glass)
-                .disabled(isDisabled)
-            }
+        if isProminent {
+            fallbackButton(
+                title: title,
+                systemImage: systemImage,
+                isProminent: true,
+                isDisabled: isDisabled,
+                action: action
+            )
         } else {
             fallbackButton(
                 title: title,
                 systemImage: systemImage,
-                isProminent: isProminent,
+                isProminent: false,
                 isDisabled: isDisabled,
                 action: action
             )
         }
-        #else
-        fallbackButton(
-            title: title,
-            systemImage: systemImage,
-            isProminent: isProminent,
-            isDisabled: isDisabled,
-            action: action
-        )
-        #endif
     }
 
     private func buttonLabel(title: String, systemImage: String?, prominentFallback: Bool) -> some View {
@@ -263,8 +246,10 @@ struct DesktopNewPlaylistSheet: View {
             }
             Text(title)
                 .font(.system(size: 12.5, weight: prominentFallback ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .foregroundStyle(prominentFallback ? Color.white : Color.primary)
+        .foregroundStyle(prominentFallback ? MusicTint.onAccent : Color.primary)
         .padding(.horizontal, 8)
         .frame(minHeight: 24)
     }

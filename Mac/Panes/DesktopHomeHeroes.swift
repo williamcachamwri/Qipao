@@ -98,25 +98,26 @@ struct DesktopHomeHeroes: View {
                 Text(tr("为你精选"))
                     .font(.system(size: 19, weight: .bold))
 
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Self.minimumCardWidth, maximum: 264), spacing: Self.spacing)],
-                    alignment: .leading,
-                    spacing: Self.spacing
-                ) {
-                    ForEach(Array(actions.enumerated()), id: \.element.id) { idx, action in
-                        DesktopHeroCard(action: action, width: nil) {
-                            perform(action)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Self.spacing) {
+                        ForEach(Array(actions.enumerated()), id: \.element.id) { idx, action in
+                            DesktopHeroCard(action: action, width: 228) {
+                                perform(action)
+                            }
+                            .opacity(appeared ? 1.0 : 0.0)
+                            .offset(y: appeared || reduceMotion ? 0 : 12)
+                            .animation(
+                                reduceMotion
+                                    ? nil
+                                    : .spring(duration: 0.42, bounce: 0.12).delay(Double(idx) * 0.035),
+                                value: appeared
+                            )
                         }
-                        .opacity(appeared ? 1.0 : 0.0)
-                        .offset(y: appeared || reduceMotion ? 0 : 12)
-                        .animation(
-                            reduceMotion
-                                ? nil
-                                : .spring(duration: 0.42, bounce: 0.12).delay(Double(idx) * 0.035),
-                            value: appeared
-                        )
                     }
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 4)
                 }
+                .padding(.horizontal, -34)
             }
             .onAppear {
                 appeared = true
@@ -176,12 +177,13 @@ struct DesktopHeroCard: View {
     @State private var isHovered = false
 
     var body: some View {
+        let cardWidth: CGFloat = width ?? 228
+        let cardHeight: CGFloat = (cardWidth * 4.0 / 3.0).rounded()
+
         Button(action: perform) {
             ZStack(alignment: .bottomLeading) {
-                GeometryReader { box in
-                    background(height: box.size.height)
-                }
-                .aspectRatio(3 / 4, contentMode: .fit)
+                background(height: cardHeight)
+                    .frame(width: cardWidth, height: cardHeight)
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -205,14 +207,16 @@ struct DesktopHeroCard: View {
                     HStack(alignment: .bottom, spacing: 10) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(action.title)
-                                .font(.system(size: 24, weight: .bold))
+                                .font(.system(size: 19.5, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.82)
 
                             Text(action.subtitle)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.88))
                                 .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Spacer(minLength: 4)
@@ -233,7 +237,9 @@ struct DesktopHeroCard: View {
                     }
                 }
                 .padding(20)
+                .frame(width: cardWidth, height: cardHeight, alignment: .bottomLeading)
             }
+            .frame(width: cardWidth, height: cardHeight)
             .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)

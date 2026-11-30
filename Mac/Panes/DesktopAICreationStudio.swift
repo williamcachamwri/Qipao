@@ -402,17 +402,17 @@ struct DesktopAICreationStudioSheet: View {
     private func subtitleForCreation(_ item: QipaoAICreationItem) -> String {
         if item.isGenerating {
             if let rolling = item.rollingTexts.first, !rolling.isEmpty {
-                return rolling
+                return tr(rolling)
             }
             if let desc = item.statusDesc, !desc.isEmpty {
-                return desc
+                return tr(desc)
             }
         }
         if let prompt = item.resolvedPrompt, !prompt.isEmpty {
-            return prompt
+            return tr(prompt)
         }
         if let desc = item.statusDesc, !desc.isEmpty {
-            return desc
+            return tr(desc)
         }
         return tr("汽水 AI 原创音乐")
     }
@@ -512,14 +512,14 @@ struct DesktopAICreationStudioSheet: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .frame(width: 30, height: 30)
-                            .contentShape(.circle)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
-                    .fixedSize()
-                    .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 3, shadowY: 1)
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(.secondary)
                 }
             }
         }
@@ -546,32 +546,31 @@ struct DesktopAICreationStudioSheet: View {
 
     @ViewBuilder
     private func statusBadge(for item: QipaoAICreationItem) -> some View {
-        let labelAndTone: (String, Color)? = {
+        let label: String? = {
             if item.isGenerating {
-                return (tr("编曲生成中"), .orange)
+                return tr("编曲生成中")
             }
             switch item.status {
             case 3:
-                return (tr("生成失败"), .red)
+                return tr("生成失败")
             case 4:
-                return (tr("审核发布中"), .secondary)
+                return tr("审核发布中")
             case 5:
-                return (tr("已发布"), .secondary)
+                return tr("已发布")
             default:
                 return nil
             }
         }()
 
-        if let (label, tone) = labelAndTone {
+        if let label {
             Text(label)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(tone)
-                .padding(.horizontal, 6)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 5.5)
                 .padding(.vertical, 1.5)
-                .background(tone.opacity(0.10), in: .capsule)
-                .overlay {
-                    Capsule().strokeBorder(tone.opacity(0.32), lineWidth: 0.6)
-                }
+                .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 4, style: .continuous))
         }
     }
 

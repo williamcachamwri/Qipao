@@ -86,7 +86,7 @@ struct DesktopSearchPane: View {
             }
             .padding(.horizontal, 34)
             .padding(.top, 24)
-            .padding(.bottom, 36)
+            .padding(.bottom, 88)
         }
 
         #if compiler(>=6.2)
@@ -215,8 +215,10 @@ struct DesktopSearchPane: View {
                         )
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.horizontal, 34)
+                .padding(.vertical, 3)
             }
+            .padding(.horizontal, -34)
         }
     }
 
@@ -265,8 +267,10 @@ struct DesktopSearchPane: View {
                             .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 12, verticalPadding: 5.5))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 3)
                 }
+                .padding(.horizontal, -34)
             }
         }
     }
@@ -334,8 +338,10 @@ struct DesktopSearchPane: View {
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 3)
                 }
+                .padding(.horizontal, -34)
             }
         }
     }
@@ -884,8 +890,10 @@ struct DesktopSearchPane: View {
                             .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 12.5, verticalPadding: 6))
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 3)
                 }
+                .padding(.horizontal, -34)
             }
         }
     }

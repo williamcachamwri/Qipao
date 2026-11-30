@@ -114,14 +114,12 @@ struct DesktopLoginView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .contentShape(.capsule)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 26)
             .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 4, shadowY: 2)
             .help(tr("界面语言"))
         }
@@ -134,7 +132,7 @@ struct DesktopLoginView: View {
 
     private var editorialHeader: some View {
         VStack(spacing: 7) {
-            Text("气泡音")
+            Text(tr("气泡音"))
                 .font(.system(size: 24, weight: .semibold))
                 .kerning(-0.6)
                 .foregroundStyle(.primary)

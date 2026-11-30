@@ -332,8 +332,8 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 }
             }
 
-            // Do not recurse into the main splitView content hierarchy (`NSSplitView`), only titlebar & toolbar chrome!
-            if view is NSSplitView {
+            // Do not recurse into the main contentView or splitView hierarchy, only titlebar & toolbar chrome!
+            if view === installedWindow?.contentView || view is NSSplitView {
                 return
             }
             for subview in view.subviews {

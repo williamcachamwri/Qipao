@@ -1736,13 +1736,13 @@ struct DesktopUserDetail: View {
                                 }
                             } label: {
                                 Image(systemName: "ellipsis")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 14, weight: .semibold))
                                     .frame(width: 40, height: 40)
                                     .contentShape(.circle)
                             }
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
-                            .fixedSize()
+                            .frame(width: 40, height: 40)
                             .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 5, shadowY: 2)
                         }
                     }
@@ -2204,7 +2204,7 @@ private struct DesktopEditProfileSheet: View {
 
                         Image(systemName: "camera.fill")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MusicTint.onAccent)
                             .frame(width: 22, height: 22)
                             .background(MusicTint.accent, in: .circle)
                             .overlay {

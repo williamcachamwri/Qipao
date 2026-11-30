@@ -141,9 +141,7 @@ struct DesktopTrackRow: View {
             }
         )
         .onHover { hovering in
-            withAnimation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion)) {
-                isHovered = hovering
-            }
+            isHovered = hovering
         }
         .contextMenu { rowMenuContent }
     }
@@ -202,15 +200,9 @@ struct DesktopTrackRow: View {
                     }
                 }
                 .frame(width: 28, height: 28)
+                .contentShape(.rect)
             }
-            .buttonStyle(
-                QipaoGlassCircleButtonStyle(
-                    size: 28,
-                    tint: isCurrent ? MusicTint.accent : nil,
-                    isSelected: isCurrent && isHovered,
-                    showsShadow: false
-                )
-            )
+            .buttonStyle(QipaoTactileRowIconButtonStyle())
             .help(localized("播放《%@》", track.displayTitle))
         }
     }
@@ -225,25 +217,24 @@ struct DesktopTrackRow: View {
 
             if allowsOverlayPlay && isHovered {
                 RoundedRectangle(cornerRadius: artRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.32))
+                    .fill(Color.black.opacity(0.38))
+                    .frame(width: artSide, height: artSide)
                     .allowsHitTesting(false)
 
                 Button {
                     triggerPlayOrToggle()
                 } label: {
                     Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .offset(x: (isCurrent && player.isPlaying) ? 0 : 0.8)
-                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: artSide, height: artSide)
+                        .contentShape(.rect)
                 }
-                .buttonStyle(QipaoGlassCircleButtonStyle(size: 26, showsShadow: false))
+                .buttonStyle(QipaoTactileRowIconButtonStyle())
                 .help(localized("播放《%@》", track.displayTitle))
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
         .frame(width: artSide, height: artSide)
-        .scaleEffect(isHovered && !reduceMotion ? 1.028 : 1.0)
     }
 
     private var titleAndMetadataColumn: some View {
@@ -256,20 +247,15 @@ struct DesktopTrackRow: View {
 
                 if isCurrent && isHovered {
                     QipaoPlayingWaveformView(isPlaying: player.isPlaying, height: 11, barWidth: 2.0, spacing: 1.6)
-                        .transition(.opacity)
                 }
 
-                if track.isVideoMedia {
-                    Text(track.qipaoMediaType == "mv" ? "MV" : tr("视频"))
-                        .font(.system(size: 9.5, weight: .semibold))
+                if track.qipaoMediaType == "mv" {
+                    Text("MV")
+                        .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .qipaoLiquidGlassSurface(
-                            cornerRadius: 4.5,
-                            prominence: .clear,
-                            showsShadow: false
-                        )
+                        .padding(.horizontal, 4)
+                        .frame(height: 13.5)
+                        .background(Color.primary.opacity(0.09), in: .rect(cornerRadius: 3, style: .continuous))
                 }
 
                 if track.isVIPTrack {
@@ -278,8 +264,6 @@ struct DesktopTrackRow: View {
 
                 if track.isAITrack {
                     QipaoTrackAIBadge()
-                } else if track.isOriginalTrack {
-                    QipaoTrackOriginalBadge()
                 }
             }
 
@@ -301,78 +285,49 @@ struct DesktopTrackRow: View {
 
     @ViewBuilder
     private var trailingActionsAndDuration: some View {
-        QipaoGlassCluster(spacing: 6) {
-            HStack(spacing: 6) {
-                if !isPicking && (isHovered || isAuditioning) {
-                    if showsArtwork {
-                        Button {
-                            triggerPlayOrToggle()
-                        } label: {
-                            Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .offset(x: (isCurrent && player.isPlaying) ? 0 : 0.6)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                        .buttonStyle(
-                            QipaoGlassCircleButtonStyle(
-                                size: 28,
-                                tint: isCurrent ? MusicTint.accent : nil,
-                                isSelected: isCurrent,
-                                showsShadow: false
-                            )
-                        )
-                        .help(localized("播放《%@》", track.displayTitle))
+        HStack(spacing: 8) {
+            if !isPicking && (isHovered || isAuditioning) {
+                Button {
+                    player.toggleChorusAudition(track, in: tracks)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-
-                    Button {
-                        player.toggleChorusAudition(track, in: tracks)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
-                                .font(.system(size: 9, weight: .bold))
-                                .contentTransition(.symbolEffect(.replace))
-                            Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .contentTransition(.numericText())
-                        }
-                    }
-                    .buttonStyle(
-                        QipaoGlassChipButtonStyle(
-                            isSelected: isAuditioning,
-                            tint: MusicTint.accent,
-                            horizontalPadding: 8.5,
-                            verticalPadding: 3.5
-                        )
+                    .foregroundStyle(isAuditioning ? MusicTint.onAccent : Color.secondary)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(
+                        isAuditioning ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.08)),
+                        in: .capsule
                     )
-                    .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
                 }
+                .buttonStyle(QipaoTactileRowIconButtonStyle())
+                .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
+            }
 
-                if !isPicking && (isHovered || isKept) {
-                    Button {
-                        library.toggleFavorite(track)
-                    } label: {
-                        Image(systemName: isKept ? "heart.fill" : "heart")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(isKept ? MusicTint.accent : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(
-                        QipaoGlassCircleButtonStyle(
-                            size: 28,
-                            tint: isKept ? MusicTint.accent : nil,
-                            isSelected: isKept,
-                            showsShadow: false
-                        )
-                    )
-                    .symbolEffect(.bounce, options: reduceMotion ? .nonRepeating : .default, value: isKept)
-                    .help(isKept ? tr("取消喜欢") : tr("喜欢"))
+            if !isPicking && (isHovered || isKept) {
+                Button {
+                    library.toggleFavorite(track)
+                } label: {
+                    Image(systemName: isKept ? "heart.fill" : "heart")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(isKept ? Color.primary : Color.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(.circle)
                 }
+                .buttonStyle(QipaoTactileRowIconButtonStyle())
+                .symbolEffect(.bounce, options: reduceMotion ? .nonRepeating : .default, value: isKept)
+                .help(isKept ? tr("取消喜欢") : tr("喜欢"))
+            }
 
-                if !isPicking && isHovered {
-                    rowMenu
-                        .transition(.opacity)
-                }
-
+            if !isPicking && isHovered {
+                rowMenu
+            } else {
                 trailingWaveformOrDuration
             }
         }
@@ -399,23 +354,10 @@ struct DesktopTrackRow: View {
         let radius = QipaoGlassTokens.trackRowHoverRadius
         if isSelected {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(MusicTint.accent.opacity(0.11))
-                .qipaoLiquidGlassSurface(
-                    cornerRadius: radius,
-                    prominence: .tinted(MusicTint.accent),
-                    tint: MusicTint.accent,
-                    isHovered: isHovered,
-                    showsShadow: false
-                )
+                .fill(Color.primary.opacity(0.10))
         } else if isHovered {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
-                .qipaoLiquidGlassSurface(
-                    cornerRadius: radius,
-                    prominence: .clear,
-                    isHovered: true,
-                    showsShadow: false
-                )
+                .fill(Color.primary.opacity(0.05))
         } else {
             Color.clear
         }
@@ -426,22 +368,15 @@ struct DesktopTrackRow: View {
             rowMenuContent
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 28, height: 28)
-                .contentShape(.circle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isMenuHovered ? .primary : .secondary)
+                .frame(width: 38, height: 28, alignment: .trailing)
+                .contentShape(.rect)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .qipaoLiquidGlassSurface(
-            shape: .circle,
-            prominence: .regular,
-            interactive: true,
-            isHovered: isMenuHovered,
-            showsShadow: false
-        )
-        .scaleEffect(isMenuHovered && !reduceMotion ? QipaoGlassTokens.buttonHoverScale : 1.0)
+        .tint(.primary)
         .onHover { isMenuHovered = $0 }
     }
 
@@ -582,5 +517,16 @@ struct DesktopTrackRow: View {
         guard time.isFinite else { return "0:00" }
         let seconds = max(Int(time), 0)
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+private struct QipaoTactileRowIconButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
+            .opacity(configuration.isPressed ? 0.72 : 1.0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.16, bounce: 0.0), value: configuration.isPressed)
     }
 }

@@ -1,32 +1,29 @@
 import QipaoCore
-import Support
 import SwiftUI
 import TelegramDesignSystem
 
 enum DesktopBottomPlayerMetrics {
-    static let outerWidth: CGFloat = 860
-    static let minimumWidth: CGFloat = 680
-    static let maximumWidth: CGFloat = 940
-    static let outerHeight: CGFloat = 62
-    static let horizontalInset: CGFloat = 12
-    static let transportWidth: CGFloat = 110
-    static let clusterSpacing: CGFloat = 12
-    static let trailingControlSpacing: CGFloat = 5
-    static let regularGlobalInsetHeight: CGFloat = 78
-    static let issueGlobalInsetHeight: CGFloat = 108
-    static let cornerRadius: CGFloat = 24
+    static let outerWidth: CGFloat = 758
+    static let outerHeight: CGFloat = 54
+    static let horizontalInset: CGFloat = 9
+    static let transportWidth: CGFloat = 148
+    static let clusterSpacing: CGFloat = 9
+    static let trailingControlSpacing: CGFloat = 2
+    static let regularGlobalInsetHeight: CGFloat = 70
+    static let issueGlobalInsetHeight: CGFloat = 100
+    static let cornerRadius: CGFloat = 27
 }
 
 enum DesktopPlayerMotion {
     static let nowPlayingContentDelay: Duration = .milliseconds(300)
     static let playbackSymbolSpeed = 2.0
-    static let artworkHover = Animation.spring(response: 0.26, dampingFraction: 0.76)
-    static let artworkRest = Animation.spring(response: 0.22, dampingFraction: 0.84)
-    static let progressExpand = Animation.spring(response: 0.26, dampingFraction: 0.78)
-    static let progressCollapse = Animation.spring(response: 0.28, dampingFraction: 0.84)
-    static let progressPress = Animation.spring(response: 0.20, dampingFraction: 0.74)
-    static let volumeExpand = Animation.spring(response: 0.30, dampingFraction: 0.80)
-    static let volumeCollapse = Animation.spring(response: 0.28, dampingFraction: 0.84)
+    static let artworkHover = Animation.spring(duration: 0.26, bounce: 0.12)
+    static let artworkRest = Animation.smooth(duration: 0.18)
+    static let progressExpand = Animation.smooth(duration: 0.13)
+    static let progressCollapse = Animation.smooth(duration: 0.17)
+    static let progressPress = Animation.spring(duration: 0.20, bounce: 0.12)
+    static let volumeExpand = Animation.easeInOut(duration: 0.25)
+    static let volumeCollapse = Animation.easeInOut(duration: 0.25)
     static let nowPlayingPresentation = Animation.spring(duration: 0.40, bounce: 0.0)
 
     static func progress(expanded: Bool) -> Animation {
@@ -46,25 +43,19 @@ struct DesktopTabBottomPlayer: View {
     var body: some View {
         let isHiddenByNowPlaying = model.ui.isNowPlayingPresented
 
-        if player.current != nil, !isHiddenByNowPlaying {
+        if player.current != nil {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 DesktopBottomPlayer()
-                    .frame(
-                        minWidth: DesktopBottomPlayerMetrics.minimumWidth,
-                        maxWidth: DesktopBottomPlayerMetrics.maximumWidth
-                    )
+                    .frame(width: DesktopBottomPlayerMetrics.outerWidth)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
-            .padding(.leading, 16 + model.ui.tabLeadingInset)
-            .padding(.trailing, 16 + reservedTrailingWidth)
+            .padding(.leading, 24 + model.ui.tabLeadingInset)
+            .padding(.trailing, 24 + reservedTrailingWidth)
             .padding(.bottom, 10)
-            .transition(
-                reduceMotion
-                    ? .opacity
-                    : .opacity.combined(with: .offset(y: 20)).combined(with: .scale(scale: 0.97, anchor: .bottom))
-            )
+            .opacity(isHiddenByNowPlaying ? 0 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isHiddenByNowPlaying)
             .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
                        value: model.ui.inspector != nil)
         }
@@ -89,133 +80,53 @@ struct DesktopTabBottomPlayerInset: View {
     }
 }
 
-/// Floating Liquid Glass Bottom Mini-Player Bar fusing Coda v0.1.4's horizontal dock layout
-/// (`Artwork + Title/Artist` → `Wide Scrubber 0:15 —— −5:21` → `Heart + Transport + Circular Studio/Inspector`)
-/// with Apple Music macOS 26 Tahoe Liquid Glass and subtle cover-artwork ambient tinting.
 struct DesktopBottomPlayer: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-
     @State private var isVolumeExpanded = false
     @State private var showsAudioStudioPopover = false
     @State private var showsListenTogetherPopover = false
-    @State private var showsMenuListenTogetherPopover = false
-    @State private var favoriteBounceTrigger = 0
-    @State private var ambientPalette: ArtworkDetailPalette?
-
-    private var paletteKey: String? {
-        guard let track = player.current else { return nil }
-        return "\(track.uniqueId)|\(track.coverUniqueId ?? "")"
-    }
-
-    private var resolvedAmbientTint: Color? {
-        let pal = paletteKey.flatMap { ArtworkFluidPaletteStore.shared.cached(for: $0) } ?? ambientPalette
-        return pal?.ambientGlowColor
-    }
 
     var body: some View {
-        let glowTint = resolvedAmbientTint
-        surfacedPlayer(ambientTint: glowTint)
-            .shadow(
-                color: (glowTint ?? .black).opacity(colorScheme == .dark ? 0.18 : 0.10),
-                radius: 18,
-                y: 8
-            )
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.75), value: paletteKey)
-            .task(id: paletteKey) {
-                await refreshAmbientTint()
-            }
+        surfacedPlayer
+            .shadow(color: .black.opacity(0.12), radius: 14, y: 7)
     }
 
     @ViewBuilder
-    private func surfacedPlayer(ambientTint: Color?) -> some View {
+    private var surfacedPlayer: some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            let base: Glass = .regular
-            let tinted = ambientTint.map { base.tint($0.opacity(0.11)) } ?? base
-            GlassEffectContainer(spacing: 5) {
-                playerContent
-                    .background {
-                        if let ambientTint {
-                            LinearGradient(
-                                colors: [
-                                    ambientTint.opacity(colorScheme == .dark ? 0.12 : 0.07),
-                                    .clear,
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .clipShape(.rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius, style: .continuous))
-                        }
-                    }
-                    .glassEffect(
-                        tinted,
-                        in: .rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius)
-                    )
-            }
+            playerContent
+                .background {
+                    Color.clear
+                        .glassEffect(
+                            .regular,
+                            in: .rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius, style: .continuous)
+                        )
+                        .allowsHitTesting(false)
+                }
         } else {
-            fallbackPlayerSurface(ambientTint: ambientTint)
+            fallbackPlayerSurface
         }
         #else
-        fallbackPlayerSurface(ambientTint: ambientTint)
+        fallbackPlayerSurface
         #endif
     }
 
-    private func fallbackPlayerSurface(ambientTint: Color?) -> some View {
-        let radius = DesktopBottomPlayerMetrics.cornerRadius
-        let isDark = colorScheme == .dark
-        return playerContent
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(.regularMaterial)
-
-                    if let ambientTint {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        ambientTint.opacity(isDark ? 0.16 : 0.09),
-                                        ambientTint.opacity(0.02),
-                                        .clear,
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    .white.opacity(isDark ? 0.11 : 0.48),
-                                    .white.opacity(0.01),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                }
-            }
+    private var fallbackPlayerSurface: some View {
+        playerContent
+            .background(
+                .regularMaterial,
+                in: .rect(cornerRadius: DesktopBottomPlayerMetrics.cornerRadius, style: .continuous)
+            )
             .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(isDark ? 0.30 : 0.65),
-                                (ambientTint ?? .white).opacity(isDark ? 0.12 : 0.24),
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.75
-                    )
+                RoundedRectangle(
+                    cornerRadius: DesktopBottomPlayerMetrics.cornerRadius,
+                    style: .continuous
+                )
+                .stroke(.white.opacity(0.32), lineWidth: 0.65)
             }
     }
 
@@ -228,106 +139,60 @@ struct DesktopBottomPlayer: View {
                         .lineLimit(1)
                     Spacer()
                     Button(tr("重试")) { player.retry() }
-                        .buttonStyle(
-                            PlayerGlassCapsuleButtonStyle(
-                                tint: MusicTint.accent,
-                                horizontalPadding: 10,
-                                verticalPadding: 3
-                            )
-                        )
+                        .buttonStyle(QipaoGlassChipButtonStyle(isSelected: false, horizontalPadding: 10, verticalPadding: 3))
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
             }
 
-            HStack(spacing: 10) {
-                // 1. Left: Cover Thumbnail (with hover expand) + Title / Artist
+            HStack(spacing: 0) {
+                DesktopPlaybackControls()
+                    .frame(width: DesktopBottomPlayerMetrics.transportWidth)
+
+                Color.clear.frame(width: DesktopBottomPlayerMetrics.clusterSpacing)
+
                 if let track = player.current {
                     DesktopBottomMetadataSlot(track: track)
-                        .frame(minWidth: 152, idealWidth: 186, maxWidth: 214, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                 }
 
-                // 2. Center: Coda × Apple Music Wide Smooth Timeline Scrubber (`0:15` —— `−5:21`)
-                DesktopBottomTimelineScrubber(isVisible: !model.ui.isNowPlayingPresented)
-                    .frame(minWidth: 136, maxWidth: .infinity)
+                Color.clear.frame(width: DesktopBottomPlayerMetrics.clusterSpacing)
 
-                // 3. Right: Favorite Heart + Liquid Glass Transport + Circular Studio/Inspector Buttons
-                PlayerLiquidGlassGroup(spacing: DesktopBottomPlayerMetrics.trailingControlSpacing) {
-                    HStack(spacing: DesktopBottomPlayerMetrics.trailingControlSpacing) {
-                        favoriteHeartButton
+                if !isVolumeExpanded {
+                    audioStudioButton
 
-                        DesktopPlaybackControls()
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
-                        if !isVolumeExpanded {
-                            audioStudioButton
+                    listenTogetherButton
 
-                            if model.listenTogether.isActive {
-                                listenTogetherButton
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
+
+                    inspectorButton(.lyrics, systemImage: "quote.bubble", activeImage: "quote.bubble.fill", title: "歌词")
+                        .contextMenu {
+                            Button(tr("切换悬浮桌面歌词"), systemImage: "captions.bubble") {
+                                model.floatingLyrics.toggle()
                             }
                         }
 
-                        DesktopVolumeControl(isExpanded: $isVolumeExpanded)
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
-                        if !isVolumeExpanded {
-                            inspectorButton(
-                                .lyrics,
-                                systemImage: "quote.bubble",
-                                activeSystemImage: "quote.bubble.fill",
-                                title: "歌词"
-                            )
-                            .contextMenu {
-                                Button(tr("切换悬浮桌面歌词"), systemImage: "captions.bubble") {
-                                    model.floatingLyrics.toggle()
-                                }
-                            }
+                    inspectorButton(.comments, systemImage: "bubble.left.and.bubble.right", activeImage: "bubble.left.and.bubble.right.fill", title: "评论")
 
-                            inspectorButton(
-                                .comments,
-                                systemImage: "bubble.left",
-                                activeSystemImage: "bubble.left.fill",
-                                title: "评论"
-                            )
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
 
-                            inspectorButton(
-                                .queue,
-                                systemImage: "list.bullet",
-                                activeSystemImage: "list.bullet",
-                                title: "播放队列"
-                            )
+                    inspectorButton(.queue, systemImage: "list.bullet", activeImage: "list.bullet", title: "播放队列")
 
-                            fullscreenNowPlayingButton
-                        }
-                    }
+                    Color.clear.frame(width: DesktopBottomPlayerMetrics.trailingControlSpacing)
                 }
+
+                DesktopVolumeControl(isExpanded: $isVolumeExpanded)
             }
             .padding(.horizontal, DesktopBottomPlayerMetrics.horizontalInset)
-            .frame(height: DesktopBottomPlayerMetrics.outerHeight)
-        }
-    }
-
-    private var favoriteHeartButton: some View {
-        let isLiked = player.current.map { library.isFavorite($0.uniqueId) } == true
-        return Button {
-            guard let track = player.current else { return }
-            if !reduceMotion {
-                favoriteBounceTrigger += 1
-            }
-            library.toggleFavorite(track)
-        } label: {
-            Image(systemName: isLiked ? "heart.fill" : "heart")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isLiked ? MusicTint.accent : Color.primary)
-                .symbolEffect(.bounce, options: .speed(1.3), value: favoriteBounceTrigger)
-        }
-        .buttonStyle(
-            PlayerGlassCircleButtonStyle(
-                size: 32,
-                tint: isLiked ? MusicTint.accent : nil,
-                isSelected: isLiked
+            .frame(
+                width: DesktopBottomPlayerMetrics.outerWidth,
+                height: DesktopBottomPlayerMetrics.outerHeight
             )
-        )
-        .help(tr(isLiked ? "取消喜欢" : "喜欢"))
-        .accessibilityLabel(Text(tr(isLiked ? "取消喜欢" : "喜欢")))
+        }
     }
 
     private var audioStudioButton: some View {
@@ -335,43 +200,26 @@ struct DesktopBottomPlayer: View {
             || player.customEQProfile.isEnabled
             || player.isVocalSingActive
             || player.isChorusPreviewMode
-        let symbol = player.isVocalSingActive ? "music.mic" : "slider.vertical.3"
-
         return Button {
             showsAudioStudioPopover.toggle()
         } label: {
-            Image(systemName: symbol)
+            Image(systemName: "slider.vertical.3")
                 .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(isActive ? MusicTint.accent : Color.primary)
-        }
-        .buttonStyle(
-            PlayerGlassCircleButtonStyle(
-                size: 32,
-                tint: isActive ? MusicTint.accent : nil,
-                isSelected: isActive
-            )
-        )
-        .help(tr("音效工坊 · 10段均衡与伴奏K歌"))
-        .accessibilityLabel(Text(tr("音效工坊")))
-        .popover(isPresented: $showsAudioStudioPopover, arrowEdge: .top) {
-            DesktopAudioStudioView()
-                .environmentObject(player)
-        }
-        .contextMenu {
-            Toggle(tr("副歌巡航模式"), isOn: $player.isChorusPreviewMode)
-            Divider()
-            ForEach(QipaoAudioEffect.allCases) { preset in
-                Button {
-                    player.audioEffect = preset
-                } label: {
-                    HStack {
-                        Text(preset.displayTitle)
-                        if player.audioEffect == preset {
-                            Image(systemName: "checkmark")
-                        }
+                .foregroundStyle(isActive ? MusicTint.onAccent : Color.primary.opacity(0.78))
+                .frame(width: 30, height: 30)
+                .background {
+                    if isActive {
+                        Circle().fill(MusicTint.accent)
                     }
                 }
-            }
+                .contentShape(.circle)
+        }
+        .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.92, hoverScale: 1.05))
+        .help(tr("汽水音效与均衡器"))
+        .popover(isPresented: $showsAudioStudioPopover, arrowEdge: .top) {
+            DesktopAudioStudioView()
+                .environment(model)
+                .environmentObject(player)
         }
     }
 
@@ -381,116 +229,51 @@ struct DesktopBottomPlayer: View {
             showsListenTogetherPopover.toggle()
         } label: {
             Image(systemName: isRoomActive ? "person.2.wave.2.fill" : "person.2.wave.2")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(isRoomActive ? MusicTint.accent : Color.primary)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isRoomActive ? MusicTint.onAccent : Color.primary.opacity(0.78))
+                .frame(width: 32, height: 32)
+                .background {
+                    if isRoomActive {
+                        Circle().fill(MusicTint.accent)
+                    }
+                }
+                .contentShape(.circle)
         }
-        .buttonStyle(
-            PlayerGlassCircleButtonStyle(
-                size: 32,
-                tint: isRoomActive ? MusicTint.accent : nil,
-                isSelected: isRoomActive
-            )
-        )
-        .help(tr("一起听"))
-        .accessibilityLabel(Text(tr("一起听")))
+        .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.92, hoverScale: 1.05))
+        .help(tr("好友一起听"))
         .popover(isPresented: $showsListenTogetherPopover, arrowEdge: .top) {
             DesktopListenTogetherPopover()
                 .environment(model)
                 .environmentObject(player)
                 .environmentObject(model.session)
                 .environmentObject(model.catalog)
-                .environmentObject(model.library)
+                .environmentObject(library)
         }
     }
 
     private func inspectorButton(
         _ destination: DesktopInspector,
         systemImage: String,
-        activeSystemImage: String,
+        activeImage: String,
         title: String
     ) -> some View {
         let isSelected = model.ui.inspector == destination
-        let localizedTitle = tr(title)
-
         return Button {
             model.ui.toggleInspector(destination)
         } label: {
-            Image(systemName: isSelected ? activeSystemImage : systemImage)
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(isSelected ? MusicTint.accent : Color.primary)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-        }
-        .buttonStyle(
-            PlayerGlassCircleButtonStyle(
-                size: 32,
-                tint: isSelected ? MusicTint.accent : nil,
-                isSelected: isSelected
-            )
-        )
-        .help(localizedTitle)
-        .accessibilityLabel(Text(localizedTitle))
-    }
-
-    private var fullscreenNowPlayingButton: some View {
-        Button {
-            model.ui.inspector = nil
-            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
-                model.ui.isNowPlayingPresented = true
-            }
-        } label: {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color.primary)
-        }
-        .buttonStyle(PlayerGlassCircleButtonStyle(size: 32))
-        .help(tr("展开全屏播放页（右键更多功能）"))
-        .accessibilityLabel(Text(tr("展开全屏播放页")))
-        .popover(isPresented: $showsMenuListenTogetherPopover, arrowEdge: .top) {
-            DesktopListenTogetherPopover()
-                .environment(model)
-                .environmentObject(player)
-                .environmentObject(model.session)
-                .environmentObject(model.catalog)
-                .environmentObject(model.library)
-        }
-        .contextMenu {
-            Button(tr("发起好友一起听…"), systemImage: "person.2.wave.2") {
-                showsMenuListenTogetherPopover = true
-            }
-            Button(tr("切换悬浮桌面歌词"), systemImage: "captions.bubble") {
-                model.floatingLyrics.toggle()
-            }
-            if let track = player.current {
-                Button(tr("生成歌词海报…"), systemImage: "photo.artframe") {
-                    model.ui.openLyricPoster(for: track)
+            Image(systemName: isSelected ? activeImage : systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isSelected ? MusicTint.onAccent : Color.primary.opacity(0.82))
+                .frame(width: 32, height: 32)
+                .background {
+                    if isSelected {
+                        Circle().fill(MusicTint.accent)
+                    }
                 }
-            }
+                .contentShape(.circle)
         }
-    }
-
-    @MainActor
-    private func refreshAmbientTint() async {
-        guard let track = player.current, let key = paletteKey else {
-            ambientPalette = nil
-            return
-        }
-        if let hit = ArtworkFluidPaletteStore.shared.cached(for: key) {
-            ambientPalette = hit
-            return
-        }
-        let img: QipaoImage?
-        if let cached = CoverArtwork.shared.cachedImage(for: track, side: 120) {
-            img = cached
-        } else {
-            img = await CoverArtwork.shared.load(track: track, side: 120)
-        }
-        guard let img, !Task.isCancelled else { return }
-        var rect = CGRect(origin: .zero, size: img.size)
-        guard let cg = img.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
-        let extracted = await Task.detached(priority: .utility) {
-            ArtworkFluidPaletteStore.shared.extractAndCache(from: cg, key: key)
-        }.value
-        guard !Task.isCancelled else { return }
-        ambientPalette = extracted
+        .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.92, hoverScale: 1.05))
+        .help(tr(title))
+        .accessibilityLabel(Text(tr(title)))
     }
 }

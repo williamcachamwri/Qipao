@@ -355,35 +355,24 @@ struct QipaoDiscoverRadioCard: View {
         return Color(rgb: 0x2C3440)
     }
 
+    private static let artworkFadeMask = LinearGradient(
+        colors: [
+            Color.clear,
+            Color.black.opacity(0.16),
+            Color.black.opacity(0.56),
+            Color.black.opacity(0.90),
+            Color.black,
+            Color.black
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
     var body: some View {
         Button(action: action) {
             GeometryReader { geo in
                 ZStack(alignment: .bottomLeading) {
-                    baseTint
-
-                    HStack(spacing: 0) {
-                        Spacer(minLength: geo.size.width * 0.24)
-                        DesktopArtworkView(url: radio.coverURL, side: max(geo.size.height, 130), cornerRadius: 0)
-                            .frame(width: geo.size.width * 0.76, height: geo.size.height)
-                            .scaleEffect(isHovered && !reduceMotion ? 1.04 : 1.0)
-                            .mask(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .clear, location: 0.0),
-                                        .init(color: .black.opacity(0.65), location: 0.36),
-                                        .init(color: .black, location: 1.0)
-                                    ],
-                                    startPoint: .bottomLeading,
-                                    endPoint: .topTrailing
-                                )
-                            )
-                    }
-
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(0.58)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    radioBackdrop(size: geo.size)
 
                     if isActive {
                         QipaoSoundWaveBars(isPlaying: isPlaying, color: .white)
@@ -407,20 +396,7 @@ struct QipaoDiscoverRadioCard: View {
                     .padding(14)
 
                     if isHovered {
-                        Color.black.opacity(0.24)
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.white)
-                            .modifier(
-                                CatalogCodaCircleGlassModifier(
-                                    diameter: 42,
-                                    isHighlighted: false,
-                                    isHovered: true
-                                )
-                            )
-                            .environment(\.colorScheme, .dark)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.scale(scale: 0.88).combined(with: .opacity))
+                        hoverPlayOverlay
                     }
                 }
             }
@@ -454,6 +430,64 @@ struct QipaoDiscoverRadioCard: View {
                 isHovered = hovering
             }
         }
+    }
+
+    private func radioBackdrop(size: CGSize) -> some View {
+        let artSide = max(size.width * 0.84, 180)
+        let leftTintScrim = LinearGradient(
+            colors: [
+                baseTint.opacity(0.64),
+                baseTint.opacity(0.26),
+                Color.clear,
+                Color.clear
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        return ZStack {
+            baseTint
+
+            DesktopArtworkView(url: radio.coverURL, side: artSide, cornerRadius: 0, showsSpecularRim: false)
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(1.18)
+                .blur(radius: 26)
+                .opacity(0.42)
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                DesktopArtworkView(url: radio.coverURL, side: artSide, cornerRadius: 0, showsSpecularRim: false)
+                    .frame(width: size.width * 0.84, height: size.height)
+                    .scaleEffect(isHovered && !reduceMotion ? 1.04 : 1.0)
+                    .mask(Self.artworkFadeMask)
+            }
+
+            leftTintScrim
+
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.56)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    private var hoverPlayOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.24)
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+                .modifier(
+                    CatalogCodaCircleGlassModifier(
+                        diameter: 42,
+                        isHighlighted: false,
+                        isHovered: true
+                    )
+                )
+                .environment(\.colorScheme, .dark)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.scale(scale: 0.88).combined(with: .opacity))
     }
 }
 
@@ -662,13 +696,13 @@ struct QipaoSoundQualityPopover: View {
                         } label: {
                             Text(speed.label)
                                 .font(.system(size: 11.5, weight: selected ? .bold : .medium).monospacedDigit())
-                                .foregroundStyle(selected ? .white : .primary)
+                                .foregroundStyle(selected ? MusicTint.onAccent : .primary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 5.5)
                                 .background {
                                     if selected {
                                         Capsule()
-                                            .fill(MusicTint.accent.gradient)
+                                            .fill(MusicTint.accent)
                                             .matchedGeometryEffect(id: "qualitySpeedPill", in: speedPillNamespace)
                                     }
                                 }

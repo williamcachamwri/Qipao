@@ -19,7 +19,7 @@ struct DesktopAboutSection: View {
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("气泡音")
+                    Text(tr("气泡音"))
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.primary)
 

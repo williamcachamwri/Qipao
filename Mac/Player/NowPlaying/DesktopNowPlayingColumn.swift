@@ -277,68 +277,36 @@ struct DesktopNowPlayingProgress: View {
 
     @ViewBuilder
     private var qualityMicroBadge: some View {
-        if let activeQ = player.activeQuality {
+        if player.current != nil {
             let isVideo = (player.current?.isVideoMedia == true)
-            let baseLabel = isVideo ? tr("高清视频") : activeQ.badgeLabel
+            let baseLabel: String = {
+                if let activeQ = player.activeQuality {
+                    return isVideo ? tr("高清视频") : activeQ.badgeLabel
+                }
+                return tr("本地原盘")
+            }()
             let fullLabel = player.playbackRate != 1.0
-                ? "\(baseLabel)·\(player.playbackSpeedLabel)"
+                ? "\(baseLabel) · \(player.playbackSpeedLabel)"
                 : baseLabel
-            let isLossless = !isVideo && (activeQ == .lossless || activeQ == .hiRes)
-            let isSpatial = !isVideo && (activeQ == .spatial)
-            let badgeTint: Color? = isSpatial
-                ? QipaoBrandTokens.vipGold
-                : (isLossless ? QipaoBrandTokens.sodaMint : nil)
 
             Button {
                 showsQualityPopover.toggle()
             } label: {
-                HStack(spacing: 3.5) {
-                    if isLossless || isSpatial {
-                        Image(systemName: isSpatial ? "sparkles" : "waveform")
-                            .font(.system(size: 8.5 * contentScale, weight: .bold))
-                            .foregroundStyle(badgeTint ?? .white.opacity(0.90))
-                    }
-                    Text(fullLabel)
-                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                        .foregroundStyle(badgeTint ?? .white.opacity(0.88))
-                }
-            }
-            .buttonStyle(
-                PlayerGlassCapsuleButtonStyle(
-                    tint: badgeTint,
-                    overDarkBackdrop: true,
-                    horizontalPadding: 8,
-                    verticalPadding: 2.5
-                )
-            )
-            .help(tr("查看音质详情、倍速与输出设备"))
-            .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-                QipaoSoundQualityPopover()
-                    .environment(model)
-                    .environmentObject(player)
-                    .environmentObject(lyricsPrefs)
-            }
-        } else if player.current != nil {
-            Button {
-                showsQualityPopover.toggle()
-            } label: {
-                HStack(spacing: 3.5) {
+                HStack(spacing: 5 * contentScale) {
                     Image(systemName: "waveform")
-                        .font(.system(size: 8.5 * contentScale, weight: .bold))
-                        .foregroundStyle(QipaoBrandTokens.sodaMint)
-                    Text(player.playbackRate != 1.0 ? tr("本地·\(player.playbackSpeedLabel)") : tr("本地原盘"))
-                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.88))
+                        .font(.system(size: 9 * contentScale, weight: .semibold))
+                    Text(fullLabel)
+                        .font(.system(size: 10 * contentScale, weight: .medium))
+                        .lineLimit(1)
                 }
+                .foregroundStyle(.white.opacity(0.76))
+                .padding(.horizontal, 9 * contentScale)
+                .padding(.vertical, 4 * contentScale)
+                .background(.white.opacity(0.12), in: .rect(cornerRadius: 7 * contentScale, style: .continuous))
+                .contentShape(.rect)
             }
-            .buttonStyle(
-                PlayerGlassCapsuleButtonStyle(
-                    tint: QipaoBrandTokens.sodaMint,
-                    overDarkBackdrop: true,
-                    horizontalPadding: 8,
-                    verticalPadding: 2.5
-                )
-            )
+            .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.95, hoverScale: 1.03))
+            .help(tr("查看音质详情、倍速与输出设备"))
             .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
                 QipaoSoundQualityPopover()
                     .environment(model)
@@ -696,16 +664,13 @@ struct DesktopNowPlayingColumn: View {
                 HStack(spacing: 4.5 * elementScale) {
                     Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
                         .font(.system(size: 12.5 * elementScale, weight: .semibold))
-                        .foregroundStyle(isShowingComments ? MusicTint.accent : .white)
 
                     Text(Self.abbreviateCount(count))
                         .font(.system(size: 11.5 * elementScale, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(isShowingComments ? MusicTint.accent : .white.opacity(0.92))
                 }
             }
             .buttonStyle(
                 PlayerGlassCapsuleButtonStyle(
-                    tint: isShowingComments ? MusicTint.accent : nil,
                     isSelected: isShowingComments,
                     overDarkBackdrop: true,
                     horizontalPadding: 9.5 * elementScale,
@@ -721,7 +686,6 @@ struct DesktopNowPlayingColumn: View {
             } label: {
                 Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
                     .font(.system(size: 13 * elementScale, weight: .semibold))
-                    .foregroundStyle(isShowingComments ? MusicTint.accent : .white)
             }
             .buttonStyle(
                 PlayerGlassCircleButtonStyle(
@@ -775,13 +739,11 @@ struct DesktopNowPlayingColumn: View {
         } label: {
             Image(systemName: kept ? "heart.fill" : "heart")
                 .font(.system(size: 13 * elementScale, weight: .semibold))
-                .foregroundStyle(kept ? MusicTint.accent : .white)
                 .symbolEffect(.bounce, options: .speed(1.3), value: favoriteBounceTrigger)
         }
         .buttonStyle(
             PlayerGlassCircleButtonStyle(
                 size: 28 * elementScale,
-                tint: kept ? MusicTint.accent : nil,
                 isSelected: kept,
                 overDarkBackdrop: true
             )
@@ -798,7 +760,6 @@ struct DesktopNowPlayingColumn: View {
         } label: {
             Image(systemName: showingVideo ? "photo" : "play.rectangle.fill")
                 .font(.system(size: 12.5 * elementScale, weight: .semibold))
-                .foregroundStyle(.white)
         }
         .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * elementScale, overDarkBackdrop: true))
         .help(tr(showingVideo ? "切换为封面模式" : "切换为视频画面"))
@@ -812,7 +773,6 @@ struct DesktopNowPlayingColumn: View {
         } label: {
             Image(systemName: "photo.artframe")
                 .font(.system(size: 12.5 * elementScale, weight: .semibold))
-                .foregroundStyle(.white)
         }
         .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * elementScale, overDarkBackdrop: true))
         .help(tr("歌词海报工坊"))
@@ -825,7 +785,6 @@ struct DesktopNowPlayingColumn: View {
         } label: {
             Image(systemName: active ? "person.2.wave.2.fill" : "person.2.wave.2")
                 .font(.system(size: 12 * elementScale, weight: .semibold))
-                .foregroundStyle(active ? MusicTint.accent : .white)
         }
         .buttonStyle(
             PlayerGlassCircleButtonStyle(
@@ -1408,12 +1367,9 @@ struct DesktopNowPlayingVideoCinemaView: View {
         } label: {
             Image(systemName: kept ? "heart.fill" : "heart")
                 .font(.system(size: 13 * scale, weight: .semibold))
-                .foregroundStyle(kept ? MusicTint.accent : .white)
-                .frame(width: 28 * scale, height: 28 * scale)
-                .contentShape(.circle)
+                .foregroundStyle(kept ? Color(red: 0.051, green: 0.055, blue: 0.067) : .white)
         }
-        .buttonStyle(PlayerSpringInteractiveButtonStyle())
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * scale, isSelected: kept, overDarkBackdrop: true))
     }
 
     private func cinemaCommentButton(scale: CGFloat) -> some View {
@@ -1456,12 +1412,9 @@ struct DesktopNowPlayingVideoCinemaView: View {
         } label: {
             Image(systemName: active ? "person.2.wave.2.fill" : "person.2.wave.2")
                 .font(.system(size: 12 * scale, weight: .semibold))
-                .foregroundStyle(active ? MusicTint.accent : .white)
-                .frame(width: 28 * scale, height: 28 * scale)
-                .contentShape(.circle)
+                .foregroundStyle(active ? Color(red: 0.051, green: 0.055, blue: 0.067) : .white)
         }
-        .buttonStyle(PlayerSpringInteractiveButtonStyle())
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * scale, isSelected: active, overDarkBackdrop: true))
         .help(tr("一起听"))
         .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
             DesktopListenTogetherPopover()

@@ -407,8 +407,8 @@ struct DesktopNowPlayingWindowControls: View {
                 chromeButton("迷你播放器", systemImage: "pip.exit", action: openMiniPlayer)
             }
         }
-        .frame(width: openMiniPlayer == nil ? 30 : 66, height: 30)
-        .font(.system(size: 12.5, weight: .semibold))
+        .frame(width: openMiniPlayer == nil ? 26 : 58, height: 26)
+        .font(.system(size: 11.5, weight: .semibold))
         .foregroundStyle(.white)
         .modifier(DesktopNowPlayingGlassCapsule())
     }
@@ -419,10 +419,10 @@ struct DesktopNowPlayingWindowControls: View {
         return Button(action: action) {
             Label(labelText, systemImage: systemImage)
                 .labelStyle(.iconOnly)
-                .frame(width: 24, height: 24)
+                .frame(width: 22, height: 22)
                 .contentShape(.circle)
         }
-        .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 26, overDarkBackdrop: true))
+        .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 22, overDarkBackdrop: true))
         .accessibilityLabel(Text(labelText))
         .help(labelText)
     }
@@ -442,19 +442,19 @@ struct DesktopNowPlayingVolumeControl: View {
             Button(action: toggleMute) {
                 Label(tr(volumeLabel), systemImage: volumeSymbol)
                     .labelStyle(.iconOnly)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .contentTransition(
                         reduceMotion ? .identity : .symbolEffect(.replace, options: .speed(1.6))
                     )
-                    .frame(width: 26, height: 26)
+                    .frame(width: 22, height: 22)
             }
-            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 26, overDarkBackdrop: true))
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 22, overDarkBackdrop: true))
             .accessibilityLabel(Text(tr(volumeLabel)))
             .help(tr(volumeLabel))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 9)
+        .frame(height: 26)
         .modifier(DesktopNowPlayingGlassCapsule())
     }
 

@@ -672,58 +672,27 @@ struct DesktopExternalPlaylistImporterSheet: View {
         isDisabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if isProminent {
-                Button(action: action) {
-                    importerButtonLabel(
-                        title: title,
-                        systemImage: systemImage,
-                        showsSpinner: showsSpinner,
-                        isCompact: isCompact,
-                        forceWhite: false
-                    )
-                }
-                .buttonStyle(.glassProminent)
-                .tint(MusicTint.accent)
-                .controlSize(isCompact ? .small : .regular)
-                .disabled(isDisabled)
-            } else {
-                Button(action: action) {
-                    importerButtonLabel(
-                        title: title,
-                        systemImage: systemImage,
-                        showsSpinner: showsSpinner,
-                        isCompact: isCompact,
-                        forceWhite: false
-                    )
-                }
-                .buttonStyle(.glass)
-                .controlSize(isCompact ? .small : .regular)
-                .disabled(isDisabled)
-            }
+        if isProminent {
+            importerFallbackButton(
+                title: title,
+                systemImage: systemImage,
+                showsSpinner: showsSpinner,
+                isProminent: true,
+                isCompact: isCompact,
+                isDisabled: isDisabled,
+                action: action
+            )
         } else {
             importerFallbackButton(
                 title: title,
                 systemImage: systemImage,
                 showsSpinner: showsSpinner,
-                isProminent: isProminent,
+                isProminent: false,
                 isCompact: isCompact,
                 isDisabled: isDisabled,
                 action: action
             )
         }
-        #else
-        importerFallbackButton(
-            title: title,
-            systemImage: systemImage,
-            showsSpinner: showsSpinner,
-            isProminent: isProminent,
-            isCompact: isCompact,
-            isDisabled: isDisabled,
-            action: action
-        )
-        #endif
     }
 
     private func importerButtonLabel(
@@ -744,9 +713,11 @@ struct DesktopExternalPlaylistImporterSheet: View {
             }
             Text(title)
                 .font(.system(size: isCompact ? 11.5 : 12.5, weight: forceWhite ? .semibold : .medium).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .contentTransition(reduceMotion ? .identity : .numericText())
         }
-        .foregroundStyle(forceWhite ? Color.white : Color.primary)
+        .foregroundStyle(forceWhite ? MusicTint.onAccent : Color.primary)
         .padding(.horizontal, isCompact ? 6 : 9)
         .frame(minHeight: isCompact ? 20 : 24)
     }

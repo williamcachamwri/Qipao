@@ -1131,11 +1131,13 @@ private struct DesktopSidebarGlassSurface: ViewModifier {
     private func glassBody(content: Content, radius: CGFloat) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 10) {
-                content
-                    .clipShape(.rect(cornerRadius: radius, style: .continuous))
-                    .glassEffect(.regular, in: .rect(cornerRadius: radius))
-            }
+            content
+                .clipShape(.rect(cornerRadius: radius, style: .continuous))
+                .background {
+                    Color.clear
+                        .glassEffect(.regular, in: .rect(cornerRadius: radius, style: .continuous))
+                        .allowsHitTesting(false)
+                }
         } else {
             fallbackGlassBody(content: content, radius: radius)
         }
@@ -1514,28 +1516,7 @@ private struct DesktopSidebarSheetGlassActionButton: View {
     @State private var isHovered = false
 
     var body: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if isProminent {
-                Button(action: action) {
-                    labelContent(prominentFallbackText: false)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(MusicTint.accent)
-                .disabled(isDisabled)
-            } else {
-                Button(action: action) {
-                    labelContent(prominentFallbackText: false)
-                }
-                .buttonStyle(.glass)
-                .disabled(isDisabled)
-            }
-        } else {
-            fallbackButton
-        }
-        #else
         fallbackButton
-        #endif
     }
 
     private func labelContent(prominentFallbackText: Bool) -> some View {
@@ -1546,8 +1527,10 @@ private struct DesktopSidebarSheetGlassActionButton: View {
             }
             Text(title)
                 .font(.system(size: 12.5, weight: isProminent ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .foregroundStyle(prominentFallbackText ? Color.white : Color.primary)
+        .foregroundStyle(prominentFallbackText ? MusicTint.onAccent : Color.primary)
         .padding(.horizontal, 8)
         .frame(minHeight: 24)
     }

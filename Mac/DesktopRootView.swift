@@ -13,6 +13,7 @@ struct DesktopRootView: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWindowFullScreen = false
+    @State private var isNowPlayingLayerMounted = false
     @State private var isNowPlayingRenderingActive = false
     @State private var isModePopoverPresented = false
 
@@ -130,8 +131,6 @@ struct DesktopRootView: View {
 
         return ZStack {
             DesktopSidebar()
-                .allowsHitTesting(!ui.isNowPlayingPresented)
-                .accessibilityHidden(ui.isNowPlayingPresented)
 
             if let toast = model.catalog.modeToastMessage {
                 DesktopRootGlassToastPill(text: toast)
@@ -151,26 +150,29 @@ struct DesktopRootView: View {
                 .zIndex(0.5)
 
             // Unified Native Now Playing & Streaming Feed Stage (`漫游`).
-            // Mounted on demand with composite `.move(edge: .bottom)` + `.opacity` transition so zero
-            // NowPlaying / Turntable / Lyrics / Backdrop nodes exist in AttributeGraph while closed!
-            if ui.isNowPlayingPresented {
-                nowPlayingLayer(
-                    isPresented: ui.isNowPlayingPresented,
-                    isRenderingActive: ui.isNowPlayingPresented && isNowPlayingRenderingActive && !ui.isMainWindowOccluded
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-                .allowsHitTesting(ui.isNowPlayingPresented)
-                .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .move(edge: .bottom).combined(with: .opacity)
-                )
-                .zIndex(1)
+            // Uses 2-phase mount (`isNowPlayingLayerMounted`) so AppKit Liquid Glass views slide off-screen cleanly
+            // before tearing down in a non-animated transaction — never leaving orphaned hit-test layers!
+            GeometryReader { proxy in
+                if ui.isNowPlayingPresented || isNowPlayingLayerMounted {
+                    nowPlayingLayer(
+                        isPresented: ui.isNowPlayingPresented,
+                        isRenderingActive: ui.isNowPlayingPresented && isNowPlayingRenderingActive && !ui.isMainWindowOccluded
+                    )
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .offset(y: ui.isNowPlayingPresented ? 0 : proxy.size.height)
+                    .opacity(ui.isNowPlayingPresented ? 1 : 0)
+                    .allowsHitTesting(ui.isNowPlayingPresented)
+                    .accessibilityHidden(!ui.isNowPlayingPresented)
+                }
             }
+            .ignoresSafeArea()
+            .allowsHitTesting(ui.isNowPlayingPresented)
+            .zIndex(1)
+            .animation(
+                reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
+                value: ui.isNowPlayingPresented
+            )
         }
-        .animation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation,
-                   value: ui.isNowPlayingPresented)
         .toolbar(removing: .sidebarToggle)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .background {
@@ -440,13 +442,29 @@ struct DesktopRootView: View {
 
     private func updateNowPlayingLifecycle(isPresented: Bool) async {
         if isPresented {
+            commitNowPlayingLayerMounted(true)
             guard await waitForNowPlayingTransition() else { return }
             guard model.ui.isNowPlayingPresented else { return }
             commitNowPlayingRenderingActivity(true)
             return
         }
-        if isNowPlayingRenderingActive {
-            isNowPlayingRenderingActive = false
+        commitNowPlayingRenderingActivity(false)
+        guard isNowPlayingLayerMounted else { return }
+        if !reduceMotion {
+            try? await Task.sleep(for: .milliseconds(420))
+        } else {
+            await Task.yield()
+        }
+        guard !Task.isCancelled, !model.ui.isNowPlayingPresented else { return }
+        commitNowPlayingLayerMounted(false)
+    }
+
+    private func commitNowPlayingLayerMounted(_ isMounted: Bool) {
+        guard isNowPlayingLayerMounted != isMounted else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isNowPlayingLayerMounted = isMounted
         }
     }
 
@@ -1174,40 +1192,23 @@ private struct DesktopOpenShareLinkSheet: View {
         isDisabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if isProminent {
-                Button(action: action) {
-                    actionLabel(title: title, systemImage: systemImage, forceWhiteText: false)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(MusicTint.accent)
-                .disabled(isDisabled)
-            } else {
-                Button(action: action) {
-                    actionLabel(title: title, systemImage: systemImage, forceWhiteText: false)
-                }
-                .buttonStyle(.glass)
-                .disabled(isDisabled)
-            }
+        if isProminent {
+            fallbackActionButton(
+                title: title,
+                systemImage: systemImage,
+                isProminent: true,
+                isDisabled: isDisabled,
+                action: action
+            )
         } else {
             fallbackActionButton(
                 title: title,
                 systemImage: systemImage,
-                isProminent: isProminent,
+                isProminent: false,
                 isDisabled: isDisabled,
                 action: action
             )
         }
-        #else
-        fallbackActionButton(
-            title: title,
-            systemImage: systemImage,
-            isProminent: isProminent,
-            isDisabled: isDisabled,
-            action: action
-        )
-        #endif
     }
 
     private func actionLabel(title: String, systemImage: String?, forceWhiteText: Bool) -> some View {
@@ -1218,8 +1219,10 @@ private struct DesktopOpenShareLinkSheet: View {
             }
             Text(title)
                 .font(.system(size: 12.5, weight: isProminentStyleText(forceWhiteText) ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .foregroundStyle(forceWhiteText ? Color.white : Color.primary)
+        .foregroundStyle(forceWhiteText ? MusicTint.onAccent : Color.primary)
         .padding(.horizontal, 8)
         .frame(minHeight: 24)
     }

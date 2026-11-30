@@ -1,16 +1,25 @@
 import AppKit
+import Observation
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
+
+@MainActor
+@Observable
+final class TitlebarTrafficLightAlignment {
+    var downwardOffset: CGFloat = 2.6
+}
 
 /// `NSHostingView` subclass for `NSTitlebarAccessoryViewController` that:
 /// 1. Prevents `NSWindow` titlebar dragging from stealing clicks when interactive (`mouseDownCanMoveWindow == false`).
 /// 2. Accepts clicks immediately even on inactive windows (`acceptsFirstMouse == true`).
 /// 3. Passes all mouse events cleanly through to the window drag region when hidden (`hitTest == nil`),
 ///    allowing the accessory controller to remain permanently attached so `NSTitlebar` height never jumps!
+/// 4. Continuously aligns its vertical centerline with the live `NSWindow.standardWindowButton(.closeButton)`.
 final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
     var isInteractive = false
+    let alignment = TitlebarTrafficLightAlignment()
 
     override var mouseDownCanMoveWindow: Bool {
         !isInteractive
@@ -23,6 +32,31 @@ final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard isInteractive else { return nil }
         return super.hitTest(point)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncTrafficLightAlignment()
+    }
+
+    override func layout() {
+        super.layout()
+        syncTrafficLightAlignment()
+    }
+
+    private func syncTrafficLightAlignment() {
+        guard let window,
+              bounds.height > 1,
+              let closeBtn = window.standardWindowButton(.closeButton),
+              closeBtn.window === window else {
+            return
+        }
+        let closeMidYInWin = closeBtn.convert(CGPoint(x: closeBtn.bounds.midX, y: closeBtn.bounds.midY), to: nil).y
+        let hostMidYInWin = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil).y
+        let clamped = min(max(hostMidYInWin - closeMidYInWin, -6.0), 6.0)
+        if abs(alignment.downwardOffset - clamped) > 0.15 {
+            alignment.downwardOffset = clamped
+        }
     }
 }
 
@@ -171,7 +205,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             let currentEQ = player.customEQProfile.isEnabled || player.audioEffect != .off
             let currentIsVideo = (player.activeVideoPlayer != nil || player.current?.isVideoMedia == true)
             let currentLanguage = AppLocalization.shared.language
-            let activeWidth: CGFloat = currentIsVideo ? 360 : 468
+            let activeWidth: CGFloat = currentIsVideo ? 420 : 520
             let targetWidth: CGFloat = effectivePresented ? activeWidth : 1
             if let hostingView,
                lastRenderedIsPresented == effectivePresented,
@@ -200,8 +234,10 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
             lastRenderedIsVideo = currentIsVideo
             lastRenderedLanguage = currentLanguage
 
+            let alignmentBox = hostingView?.alignment ?? TitlebarTrafficLightAlignment()
             let root = DesktopNowPlayingLeadingBarView(
                 isPresented: effectivePresented,
+                alignment: alignmentBox,
                 catalog: catalog,
                 player: player,
                 close: close,
@@ -230,7 +266,31 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 38)
                 }
             } else {
-                let created = DesktopTitlebarHostingView(rootView: root)
+                let created = DesktopTitlebarHostingView(rootView: AnyView(EmptyView()))
+                let boundRoot = DesktopNowPlayingLeadingBarView(
+                    isPresented: effectivePresented,
+                    alignment: created.alignment,
+                    catalog: catalog,
+                    player: player,
+                    close: close,
+                    toggleModePopover: { [weak self] in
+                        self?.togglePopover(catalog: catalog, player: player, library: library)
+                    },
+                    toggleSingPopover: { [weak self] in
+                        self?.toggleSingControlPopover(player: player)
+                    },
+                    toggleEQPopover: { [weak self] in
+                        self?.toggleEqualizerPopover(player: player)
+                    },
+                    refreshStream: {
+                        Task {
+                            await catalog.refreshStreamFeed(player: player, library: library)
+                        }
+                    }
+                )
+                .environment(\.colorScheme, .dark)
+                .eraseToAnyView()
+                created.rootView = boundRoot
                 created.sizingOptions = []
                 created.isInteractive = effectivePresented
                 created.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 38)
@@ -362,6 +422,7 @@ struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
 
 private struct DesktopNowPlayingLeadingBarView: View {
     let isPresented: Bool
+    let alignment: TitlebarTrafficLightAlignment
     @ObservedObject var catalog: QipaoCatalogController
     @ObservedObject var player: Player
     let close: () -> Void
@@ -416,16 +477,15 @@ private struct DesktopNowPlayingLeadingBarView: View {
                 .buttonStyle(
                     PlayerGlassCapsuleButtonStyle(
                         overDarkBackdrop: true,
-                        horizontalPadding: 11,
-                        verticalPadding: 6
+                        horizontalPadding: 10,
+                        verticalPadding: 4
                     )
                 )
                 .help(tr("切换漫游听歌模式"))
 
                 Button(action: refreshStream) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 11.5, weight: .semibold))
                         .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
                         .animation(
                             catalog.isLoadingStream
@@ -434,7 +494,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                             value: catalog.isLoadingStream
                         )
                 }
-                .buttonStyle(PlayerGlassCircleButtonStyle(size: 30, overDarkBackdrop: true))
+                .buttonStyle(PlayerGlassCircleButtonStyle(size: 26, overDarkBackdrop: true))
                 .disabled(catalog.isLoadingStream)
                 .help(tr("刷新漫游推荐歌曲"))
 
@@ -446,25 +506,23 @@ private struct DesktopNowPlayingLeadingBarView: View {
                             : "已关闭副歌巡航，恢复完整歌曲播放"
                     )
                 } label: {
-                    HStack(spacing: 4.5) {
+                    HStack(spacing: 4) {
                         Circle()
-                            .fill(isChorusOn ? MusicTint.accent : .white.opacity(0.45))
+                            .fill(isChorusOn ? Color(rgb: 0x0D0E11) : .white.opacity(0.45))
                             .frame(width: 5, height: 5)
 
                         Text(tr("副歌"))
                             .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(isChorusOn ? .white : .white.opacity(0.86))
                     .frame(height: 18)
                 }
                 .buttonStyle(
                     PlayerGlassCapsuleButtonStyle(
-                        tint: isChorusOn ? MusicTint.accent : nil,
                         isSelected: isChorusOn,
                         overDarkBackdrop: true,
-                        horizontalPadding: 10,
-                        verticalPadding: 6
+                        horizontalPadding: 9.5,
+                        verticalPadding: 4
                     )
                 )
                 .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
@@ -484,13 +542,12 @@ private struct DesktopNowPlayingLeadingBarView: View {
                         player.isVinylTurntableMode.toggle()
                     } label: {
                         Image(systemName: isTurntableOn ? "opticaldisc.fill" : "opticaldisc")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isTurntableOn ? MusicTint.accent : .white.opacity(0.86))
+                            .font(.system(size: 12, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(
                         PlayerGlassCircleButtonStyle(
-                            size: 30,
+                            size: 26,
                             isSelected: isTurntableOn,
                             overDarkBackdrop: true
                         )
@@ -504,13 +561,12 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     catalog.showToast(player.isDanmakuEnabled ? "已开启气氛弹幕" : "已关闭气氛弹幕")
                 } label: {
                     Image(systemName: isDanmakuOn ? "captions.bubble.fill" : "captions.bubble")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isDanmakuOn ? MusicTint.accent : .white.opacity(0.84))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(
                     PlayerGlassCircleButtonStyle(
-                        size: 30,
+                        size: 26,
                         isSelected: isDanmakuOn,
                         overDarkBackdrop: true
                     )
@@ -529,12 +585,11 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     )
                 } label: {
                     Text(tr("音"))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.86))
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
                 }
                 .buttonStyle(
                     PlayerGlassCircleButtonStyle(
-                        size: 30,
+                        size: 26,
                         isSelected: isRomaOn,
                         overDarkBackdrop: true
                     )
@@ -575,13 +630,12 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     let isSingOn = player.isVocalSingActive
                     Button(action: toggleSingPopover) {
                         Image(systemName: isSingOn ? "music.mic" : "mic")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(isSingOn ? MusicTint.accent : .white.opacity(0.86))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(
                         PlayerGlassCircleButtonStyle(
-                            size: 30,
+                            size: 26,
                             isSelected: isSingOn,
                             overDarkBackdrop: true
                         )
@@ -591,12 +645,11 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     let isEQOn = player.customEQProfile.isEnabled || player.audioEffect != .off
                     Button(action: toggleEQPopover) {
                         Image(systemName: "slider.vertical.3")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isEQOn ? MusicTint.accent : .white.opacity(0.86))
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
                     .buttonStyle(
                         PlayerGlassCircleButtonStyle(
-                            size: 30,
+                            size: 26,
                             isSelected: isEQOn,
                             overDarkBackdrop: true
                         )
@@ -605,9 +658,8 @@ private struct DesktopNowPlayingLeadingBarView: View {
                 }
             }
         }
-        .padding(.leading, 2)
-        .padding(.top, 5)
-        .padding(.bottom, 3)
+        .padding(.leading, 4)
+        .offset(y: alignment.downwardOffset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .opacity(isPresented ? 1 : 0)
         .allowsHitTesting(isPresented)
@@ -794,15 +846,16 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
                 return
             }
             lastRenderedIsPresented = effectivePresented
-            let root = content(player: player, isPresented: effectivePresented).eraseToAnyView()
             if let hostingView {
+                let root = content(player: player, isPresented: effectivePresented, alignment: hostingView.alignment).eraseToAnyView()
                 hostingView.isInteractive = effectivePresented
                 hostingView.rootView = root
                 if abs(hostingView.frame.width - targetWidth) > 0.5 {
                     hostingView.frame.size = NSSize(width: targetWidth, height: 38)
                 }
             } else {
-                let view = DesktopTitlebarHostingView(rootView: root)
+                let view = DesktopTitlebarHostingView(rootView: AnyView(EmptyView()))
+                view.rootView = content(player: player, isPresented: effectivePresented, alignment: view.alignment).eraseToAnyView()
                 view.sizingOptions = []
                 view.isInteractive = effectivePresented
                 view.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 38)
@@ -858,13 +911,12 @@ struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
             }
         }
 
-        private func content(player: Player, isPresented: Bool) -> some View {
+        private func content(player: Player, isPresented: Bool, alignment: TitlebarTrafficLightAlignment) -> some View {
             DesktopNowPlayingVolumeControl()
                 .environmentObject(player)
                 .environment(\.colorScheme, .dark)
                 .padding(.trailing, 14)
-                .padding(.top, 5)
-                .padding(.bottom, 3)
+                .offset(y: alignment.downwardOffset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .opacity(isPresented ? 1 : 0)
                 .allowsHitTesting(isPresented)

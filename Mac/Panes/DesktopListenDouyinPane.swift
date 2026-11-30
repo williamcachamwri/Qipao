@@ -295,14 +295,13 @@ struct DesktopListenDouyinPane: View {
                 Text(title)
                     .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            .foregroundStyle(isSelected ? MusicTint.onAccent : Color.secondary)
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
             .background {
                 if isSelected {
                     Capsule()
                         .fill(MusicTint.accent)
-                        .shadow(color: MusicTint.accent.opacity(0.28), radius: 5, y: 2)
                         .matchedGeometryEffect(id: "douyinListenModeBg", in: modeSwitchNamespace)
                 }
             }
@@ -330,15 +329,15 @@ struct DesktopListenDouyinPane: View {
                     .font(.system(size: 11.5, weight: .semibold))
                 Text("\(tr("倍速")) \(player.playbackSpeedLabel)")
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 31)
-            .contentShape(.capsule)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 5, shadowY: 2)
+        .padding(.horizontal, 12)
+        .frame(height: 31)
+        .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 4, shadowY: 2)
     }
 
     // MARK: - Centerpiece Concentric Liquid Glass Cinema Stage Card (`cornerRadius: 24`)
@@ -808,7 +807,7 @@ struct DesktopListenDouyinPane: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .fixedSize()
+                .frame(width: 36, height: 36)
                 .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 5, shadowY: 2)
                 .help(tr("收藏到歌单"))
 
@@ -1603,7 +1602,7 @@ private struct DouyinLiveSpectrumPill: View {
                             ? CGFloat(0.32 + 0.68 * abs(sin(phase)))
                             : (isPlaying ? 0.65 : 0.28)
                         Capsule()
-                            .fill(accentFill ? Color.white : MusicTint.accent)
+                            .fill(accentFill ? MusicTint.onAccent : Color.white)
                             .frame(width: 2.2, height: max(3, 11 * frac))
                     }
                 }
@@ -1612,7 +1611,8 @@ private struct DouyinLiveSpectrumPill: View {
 
             Text(badgeText)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1)
+                .foregroundStyle(accentFill ? MusicTint.onAccent : .white.opacity(0.95))
         }
         .padding(.horizontal, 8.5)
         .padding(.vertical, 4)

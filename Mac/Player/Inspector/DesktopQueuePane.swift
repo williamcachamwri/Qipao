@@ -119,14 +119,12 @@ struct DesktopQueuePane: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 15.5, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.88))
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
                 .frame(height: metrics.modeHeight - 10)
         }
         .buttonStyle(
             PlayerGlassCapsuleButtonStyle(
-                tint: isSelected ? MusicTint.accent : nil,
                 isProminent: isSelected,
                 isSelected: isSelected,
                 overDarkBackdrop: isOverDarkNowPlaying,
@@ -186,13 +184,11 @@ struct DesktopQueuePane: View {
             } label: {
                 Text(tr("清空"))
                     .font(metrics.clearFont)
-                    .foregroundStyle(MusicTint.accent)
             }
             .buttonStyle(
                 PlayerGlassCapsuleButtonStyle(
-                    tint: MusicTint.accent,
                     overDarkBackdrop: isOverDarkNowPlaying,
-                    horizontalPadding: 10,
+                    horizontalPadding: 11,
                     verticalPadding: 4
                 )
             )
@@ -284,8 +280,8 @@ struct DesktopQueueRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(isRowHovered ? 0.95 : 0.62))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(isRowHovered ? 0.92 : 0.45))
                     .frame(width: metrics.menuSize, height: metrics.menuSize)
                     .contentShape(.circle)
             }
@@ -293,7 +289,6 @@ struct DesktopQueueRow: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .tint(.primary)
-            .modifier(DesktopNowPlayingCircularGlass(isInteractive: true))
         }
         .padding(.vertical, metrics.rowVerticalInset)
         .padding(.leading, max(metrics.rowLeadingInset - 6, 8))

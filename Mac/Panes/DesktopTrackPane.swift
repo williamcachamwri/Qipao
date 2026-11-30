@@ -492,16 +492,17 @@ struct DesktopBatchPickbar: View {
                             .font(.system(size: 11.5, weight: .semibold))
                         Text(tr("添加到歌单"))
                             .font(.system(size: 12.5, weight: .medium))
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .catalogLiquidGlassCapsule(interactive: true)
-                    .scaleEffect(isAddMenuHovered && canAddToPlaylist && !reduceMotion ? 1.02 : 1.0)
-                    .opacity(canAddToPlaylist ? 1.0 : 0.45)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .catalogLiquidGlassCapsule(interactive: true)
+                .scaleEffect(isAddMenuHovered && canAddToPlaylist && !reduceMotion ? 1.02 : 1.0)
+                .opacity(canAddToPlaylist ? 1.0 : 0.45)
                 .disabled(!canAddToPlaylist)
                 .onHover { isAddMenuHovered = $0 }
                 .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isAddMenuHovered)

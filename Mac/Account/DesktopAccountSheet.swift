@@ -22,7 +22,7 @@ struct DesktopAccountMark: View {
                     Circle().fill(MusicTint.accent.gradient)
                     Text(session.profile?.displayName.first.map { String($0).uppercased() } ?? tr("汽"))
                         .font(.system(size: max(11, size * 0.45), weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(MusicTint.onAccent)
                 }
             }
         }
@@ -315,38 +315,37 @@ struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !reduceTransparency {
-            if prominent {
-                let effectiveTint = tint ?? MusicTint.accent
-                if interactive {
-                    content
-                        .foregroundStyle(.white)
-                        .glassEffect(.regular.tint(effectiveTint).interactive(), in: shape)
-                } else {
-                    content
-                        .foregroundStyle(.white)
-                        .glassEffect(.regular.tint(effectiveTint), in: shape)
+        if prominent {
+            content
+                .foregroundStyle(MusicTint.onAccent)
+                .background((tint ?? MusicTint.accent), in: shape)
+                .overlay {
+                    shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.7)
+                        .allowsHitTesting(false)
                 }
-            } else if let tint {
-                if interactive {
-                    content.glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *), !reduceTransparency {
+                if let tint {
+                    if interactive {
+                        content.glassEffect(.regular.tint(tint.opacity(0.14)).interactive(), in: shape)
+                    } else {
+                        content.glassEffect(.regular.tint(tint.opacity(0.14)), in: shape)
+                    }
                 } else {
-                    content.glassEffect(.regular.tint(tint.opacity(0.16)), in: shape)
+                    if interactive {
+                        content.glassEffect(.regular.interactive(), in: shape)
+                    } else {
+                        content.glassEffect(.regular, in: shape)
+                    }
                 }
             } else {
-                if interactive {
-                    content.glassEffect(.regular.interactive(), in: shape)
-                } else {
-                    content.glassEffect(.regular, in: shape)
-                }
+                fallbackBody(content)
             }
-        } else {
+            #else
             fallbackBody(content)
+            #endif
         }
-        #else
-        fallbackBody(content)
-        #endif
     }
 
     @ViewBuilder
@@ -356,7 +355,7 @@ struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
         let bottomRim = isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.08)
 
         content
-            .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(prominent ? AnyShapeStyle(MusicTint.onAccent) : AnyShapeStyle(.primary))
             .background {
                 ZStack {
                     if reduceTransparency {
@@ -366,9 +365,9 @@ struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
                     }
 
                     if prominent {
-                        shape.fill((tint ?? MusicTint.accent).opacity(0.88))
+                        shape.fill(tint ?? MusicTint.accent)
                     } else if let tint {
-                        shape.fill(tint)
+                        shape.fill(tint.opacity(0.14))
                     } else {
                         shape.fill(
                             LinearGradient(
@@ -395,7 +394,7 @@ struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
                 .allowsHitTesting(false)
             }
             .shadow(
-                color: .black.opacity(shadowRadius > 0 ? (isDark ? 0.22 : 0.08) : 0),
+                color: .black.opacity(shadowRadius > 0 ? (isDark ? 0.18 : 0.07) : 0),
                 radius: shadowRadius,
                 y: shadowY
             )
@@ -423,30 +422,10 @@ extension View {
         )
     }
 
-    /// Uses macOS 26.0+ `.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)` with a Liquid Glass pill fallback on macOS 15.0.
+    /// Uses macOS 26.0+ `.buttonStyle(.glass)` with high-contrast monochrome prominent fallback.
     @ViewBuilder
     func surfaceNativeGlassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if prominent {
-                if let tint {
-                    self.buttonStyle(.glassProminent).tint(tint)
-                } else {
-                    self.buttonStyle(.glassProminent).tint(MusicTint.accent)
-                }
-            } else {
-                if let tint {
-                    self.buttonStyle(.glass).tint(tint)
-                } else {
-                    self.buttonStyle(.glass)
-                }
-            }
-        } else {
-            self.buttonStyle(SurfaceGlassPillButtonStyle(prominent: prominent, tint: tint))
-        }
-        #else
         self.buttonStyle(SurfaceGlassPillButtonStyle(prominent: prominent, tint: tint))
-        #endif
     }
 }
 
@@ -492,37 +471,41 @@ private struct SurfaceGlassPillButtonBody: View {
         }()
 
         let baseLabel = configuration.label
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .frame(minHeight: minHeight)
             .contentShape(.capsule)
 
         Group {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *), !reduceTransparency {
-                if prominent {
-                    baseLabel
-                        .foregroundStyle(.white)
-                        .background(
-                            (tint ?? MusicTint.accent).opacity(isHovered ? 0.16 : 0.0),
-                            in: .capsule
-                        )
-                        .glassEffect(.regular.tint(tint ?? MusicTint.accent).interactive(), in: .capsule)
-                } else if let tint {
-                    baseLabel
-                        .background(Color.primary.opacity(isHovered ? 0.05 : 0.0), in: .capsule)
-                        .glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: .capsule)
-                } else {
-                    baseLabel
-                        .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .capsule)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                }
+            if prominent {
+                baseLabel
+                    .foregroundStyle(MusicTint.onAccent)
+                    .background((tint ?? MusicTint.accent).opacity(isHovered ? 0.90 : 1.0), in: .capsule)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.65)
+                    }
             } else {
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *), !reduceTransparency {
+                    if let tint {
+                        baseLabel
+                            .background(Color.primary.opacity(isHovered ? 0.05 : 0.0), in: .capsule)
+                            .glassEffect(.regular.tint(tint.opacity(0.14)).interactive(), in: .capsule)
+                    } else {
+                        baseLabel
+                            .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .capsule)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                } else {
+                    fallbackCapsule(baseLabel)
+                }
+                #else
                 fallbackCapsule(baseLabel)
+                #endif
             }
-            #else
-            fallbackCapsule(baseLabel)
-            #endif
         }
         .opacity(isEnabled ? 1.0 : 0.48)
         .scaleEffect(scale)
@@ -535,7 +518,7 @@ private struct SurfaceGlassPillButtonBody: View {
     private func fallbackCapsule<Content: View>(_ content: Content) -> some View {
         let isDark = colorScheme == .dark
         content
-            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .foregroundStyle(prominent ? MusicTint.onAccent : Color.primary)
             .background {
                 ZStack {
                     if reduceTransparency {
@@ -545,9 +528,9 @@ private struct SurfaceGlassPillButtonBody: View {
                     }
 
                     if prominent {
-                        Capsule().fill((tint ?? MusicTint.accent).opacity(isHovered ? 0.96 : 0.88))
+                        Capsule().fill((tint ?? MusicTint.accent).opacity(isHovered ? 0.92 : 1.0))
                     } else if let tint {
-                        Capsule().fill(tint)
+                        Capsule().fill(tint.opacity(0.14))
                     } else {
                         Capsule().fill(
                             LinearGradient(
@@ -567,20 +550,15 @@ private struct SurfaceGlassPillButtonBody: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(prominent ? 0.42 : (isDark ? 0.30 : 0.62)),
+                                Color.white.opacity(prominent ? 0.24 : (isDark ? 0.28 : 0.56)),
                                 Color.white.opacity(isDark ? 0.07 : 0.14)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.75
+                        lineWidth: 0.7
                     )
             }
-            .shadow(
-                color: (prominent ? (tint ?? MusicTint.accent) : .black).opacity(isHovered ? 0.22 : 0.10),
-                radius: isHovered ? 10 : 5,
-                y: isHovered ? 4 : 2
-            )
     }
 }
 
@@ -619,7 +597,7 @@ private struct SurfaceGlassCircleButtonBody: View {
         let scale: CGFloat = {
             guard !reduceMotion, isEnabled else { return 1.0 }
             if configuration.isPressed { return 0.92 }
-            return isHovered ? 1.05 : 1.0
+            return isHovered ? 1.04 : 1.0
         }()
 
         let core = configuration.label
@@ -627,31 +605,36 @@ private struct SurfaceGlassCircleButtonBody: View {
             .contentShape(.circle)
 
         Group {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *), !reduceTransparency {
-                if prominent {
-                    core
-                        .foregroundStyle(.white)
-                        .glassEffect(.regular.tint(tint ?? MusicTint.accent).interactive(), in: .circle)
-                } else if onDarkBackdrop {
-                    core
-                        .background(.white.opacity(isHovered ? 0.14 : 0.04), in: .circle)
-                        .glassEffect(.clear.interactive(), in: .circle)
-                } else if let tint {
-                    core
-                        .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)
-                        .glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: .circle)
-                } else {
-                    core
-                        .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
+            if prominent {
+                core
+                    .foregroundStyle(MusicTint.onAccent)
+                    .background((tint ?? MusicTint.accent).opacity(isHovered ? 0.90 : 1.0), in: .circle)
+                    .overlay {
+                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.65)
+                    }
             } else {
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *), !reduceTransparency {
+                    if onDarkBackdrop {
+                        core
+                            .background(.white.opacity(isHovered ? 0.14 : 0.04), in: .circle)
+                            .glassEffect(.clear.interactive(), in: .circle)
+                    } else if let tint {
+                        core
+                            .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)
+                            .glassEffect(.regular.tint(tint.opacity(0.14)).interactive(), in: .circle)
+                    } else {
+                        core
+                            .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                } else {
+                    fallbackCircle(core)
+                }
+                #else
                 fallbackCircle(core)
+                #endif
             }
-            #else
-            fallbackCircle(core)
-            #endif
         }
         .opacity(isEnabled ? 1.0 : 0.42)
         .scaleEffect(scale)
@@ -672,9 +655,9 @@ private struct SurfaceGlassCircleButtonBody: View {
                         Circle().fill(.ultraThinMaterial)
                     }
                     if prominent {
-                        Circle().fill((tint ?? MusicTint.accent).opacity(isHovered ? 0.96 : 0.88))
+                        Circle().fill((tint ?? MusicTint.accent).opacity(isHovered ? 0.92 : 1.0))
                     } else if let tint {
-                        Circle().fill(tint)
+                        Circle().fill(tint.opacity(0.14))
                     } else {
                         Circle().fill(Color.white.opacity(isHovered ? (isDark ? 0.18 : 0.36) : (isDark ? 0.08 : 0.18)))
                     }
@@ -685,16 +668,15 @@ private struct SurfaceGlassCircleButtonBody: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(isDark ? 0.32 : 0.62),
-                                Color.white.opacity(isDark ? 0.08 : 0.16)
+                                Color.white.opacity(isDark ? 0.28 : 0.56),
+                                Color.white.opacity(isDark ? 0.07 : 0.14)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.75
+                        lineWidth: 0.7
                     )
             }
-            .shadow(color: .black.opacity(isHovered ? 0.18 : 0.08), radius: isHovered ? 8 : 4, y: 2)
     }
 }
 
@@ -723,7 +705,6 @@ private struct SurfaceCodaPrimaryPlayButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isHovered = false
 
     var body: some View {
@@ -731,71 +712,31 @@ private struct SurfaceCodaPrimaryPlayButtonBody: View {
         let scale: CGFloat = {
             guard !reduceMotion, isEnabled else { return 1.0 }
             if configuration.isPressed { return 0.96 }
-            return isHovered ? 1.025 : 1.0
+            return isHovered ? 1.02 : 1.0
         }()
 
-        let fgColor: Color = usesAccentFill
-            ? .white
-            : (isDark ? Color(red: 0.06, green: 0.065, blue: 0.08) : .white)
-        let bgFill: Color = usesAccentFill
-            ? MusicTint.accent
-            : (isDark ? Color.white : Color(red: 0.055, green: 0.06, blue: 0.075))
+        let fgColor: Color = isDark ? Color(red: 0.055, green: 0.06, blue: 0.075) : .white
+        let bgFill: Color = isDark ? Color.white : Color(red: 0.055, green: 0.06, blue: 0.075)
 
-        let core = configuration.label
+        configuration.label
             .font(.system(size: 14, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(fgColor)
             .padding(.horizontal, 22)
             .frame(minWidth: minWidth, minHeight: height)
-            .contentShape(.capsule)
-
-        Group {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *), usesAccentFill, !reduceTransparency {
-                core
-                    .glassEffect(.regular.tint(MusicTint.accent).interactive(), in: .capsule)
-            } else {
-                codaCapsule(core, bgFill: bgFill, isDark: isDark)
-            }
-            #else
-            codaCapsule(core, bgFill: bgFill, isDark: isDark)
-            #endif
-        }
-        .opacity(isEnabled ? 1.0 : 0.45)
-        .scaleEffect(scale)
-        .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.12), value: configuration.isPressed)
-        .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0), value: isHovered)
-        .onHover { isHovered = $0 }
-    }
-
-    private func codaCapsule<Content: View>(_ content: Content, bgFill: Color, isDark: Bool) -> some View {
-        content
-            .background {
-                ZStack {
-                    Capsule().fill(bgFill.opacity(isHovered ? 0.92 : 1.0))
-                    Capsule().fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isDark && !usesAccentFill ? 0.0 : 0.20),
-                                Color.clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                }
-            }
+            .background(bgFill.opacity(isHovered ? 0.92 : 1.0), in: .capsule)
             .overlay {
                 Capsule()
-                    .strokeBorder(
-                        Color.white.opacity(usesAccentFill ? 0.34 : (isDark ? 0.45 : 0.16)),
-                        lineWidth: 0.75
-                    )
+                    .strokeBorder(Color.white.opacity(isDark ? 0.36 : 0.16), lineWidth: 0.7)
             }
-            .shadow(
-                color: (usesAccentFill ? MusicTint.accent : .black).opacity(isHovered ? 0.26 : 0.14),
-                radius: isHovered ? 14 : 8,
-                y: isHovered ? 5 : 3
-            )
+            .contentShape(.capsule)
+            .shadow(color: .black.opacity(isHovered ? 0.22 : 0.12), radius: isHovered ? 12 : 7, y: 3)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .scaleEffect(scale)
+            .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0), value: isHovered)
+            .onHover { isHovered = $0 }
     }
 }
 
@@ -827,75 +768,44 @@ private struct SurfaceGlassChipButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isHovered = false
 
     var body: some View {
+        let isDark = colorScheme == .dark
         let scale: CGFloat = {
             guard !reduceMotion, isEnabled else { return 1.0 }
-            if configuration.isPressed { return 0.95 }
-            return isHovered ? 1.03 : 1.0
+            if configuration.isPressed { return 0.96 }
+            return isHovered ? 1.02 : 1.0
         }()
 
-        let core = configuration.label
-            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(isHovered ? 0.98 : 0.86))
+        configuration.label
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(isSelected ? MusicTint.onAccent : Color.primary.opacity(isHovered ? 0.98 : 0.86))
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .contentShape(.capsule)
-
-        Group {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *), !reduceTransparency {
-                if isSelected {
-                    core.glassEffect(.regular.tint(tint).interactive(), in: .capsule)
-                } else {
-                    core
-                        .background(Color.primary.opacity(isHovered ? 0.055 : 0.0), in: .capsule)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                }
-            } else {
-                fallbackChip(core)
-            }
-            #else
-            fallbackChip(core)
-            #endif
-        }
-        .opacity(isEnabled ? 1.0 : 0.45)
-        .scaleEffect(scale)
-        .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.10), value: configuration.isPressed)
-        .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.0), value: isHovered)
-        .onHover { isHovered = $0 }
-    }
-
-    private func fallbackChip<Content: View>(_ content: Content) -> some View {
-        let isDark = colorScheme == .dark
-        return content
             .background {
-                ZStack {
-                    if isSelected {
-                        Capsule().fill(tint)
-                    } else if reduceTransparency {
-                        Capsule().fill(Color.primary.opacity(isHovered ? 0.10 : 0.06))
-                    } else {
-                        Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(Color.primary.opacity(isHovered ? 0.07 : 0.03))
-                    }
+                if isSelected {
+                    Capsule().fill(MusicTint.accent)
+                } else {
+                    Capsule().fill(Color.primary.opacity(isHovered ? 0.11 : 0.065))
                 }
             }
             .overlay {
                 Capsule()
                     .strokeBorder(
                         isSelected
-                            ? Color.white.opacity(0.32)
-                            : Color.white.opacity(isDark ? 0.18 : 0.50),
-                        lineWidth: 0.65
+                            ? Color.primary.opacity(0.12)
+                            : Color.primary.opacity(isDark ? 0.14 : 0.10),
+                        lineWidth: 0.6
                     )
             }
-            .shadow(
-                color: (isSelected ? tint : .black).opacity(isSelected ? 0.22 : (isHovered ? 0.09 : 0.03)),
-                radius: isHovered ? 6 : 3,
-                y: 1.5
-            )
+            .contentShape(.capsule)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .scaleEffect(scale)
+            .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.10), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.0), value: isHovered)
+            .onHover { isHovered = $0 }
     }
 }
 

@@ -246,26 +246,37 @@ private struct PlayerGlassCircleButtonBody: View {
 
     @ViewBuilder
     private var styledContent: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let base: Glass = overDarkBackdrop ? .clear : .regular
-            let tinted = effectiveTint.map { base.tint($0.opacity(isSelected ? 0.16 : 0.10)) } ?? base
+        if isSelected {
+            let fill = overDarkBackdrop ? Color.white.opacity(0.92) : MusicTint.accent
+            let fg = overDarkBackdrop ? Color(rgb: 0x0D0E11) : MusicTint.onAccent
             configuration.label
+                .foregroundStyle(fg)
                 .frame(width: size, height: size)
-                .background(
-                    (effectiveTint ?? .primary).opacity(
-                        configuration.isPressed ? 0.14 : (isHovered ? 0.08 : (isSelected ? 0.05 : 0.0))
-                    ),
-                    in: .circle
-                )
+                .background(fill, in: .circle)
                 .contentShape(.circle)
-                .glassEffect(tinted.interactive(), in: .circle)
         } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let base: Glass = overDarkBackdrop ? .clear : .regular
+                let tinted = effectiveTint.map { base.tint($0.opacity(0.12)) } ?? base
+                configuration.label
+                    .foregroundStyle(overDarkBackdrop ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(.primary))
+                    .frame(width: size, height: size)
+                    .background(
+                        (overDarkBackdrop ? Color.white : Color.primary).opacity(
+                            configuration.isPressed ? 0.14 : (isHovered ? 0.08 : 0.0)
+                        ),
+                        in: .circle
+                    )
+                    .contentShape(.circle)
+                    .glassEffect(tinted.interactive(), in: .circle)
+            } else {
+                fallbackCircle
+            }
+            #else
             fallbackCircle
+            #endif
         }
-        #else
-        fallbackCircle
-        #endif
     }
 
     private var fallbackCircle: some View {
@@ -384,33 +395,41 @@ private struct PlayerGlassCapsuleButtonBody: View {
 
     @ViewBuilder
     private var styledCapsule: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let base: Glass = overDarkBackdrop ? .clear : .regular
-            let activeTint: Color? = {
-                if isProminent { return resolvedAccent.opacity(0.82) }
-                if isSelected { return resolvedAccent.opacity(0.36) }
-                return tint?.opacity(0.22)
-            }()
-            let configured = activeTint.map { base.tint($0) } ?? base
+        if isProminent || isSelected {
+            let fill = overDarkBackdrop ? Color.white.opacity(0.92) : MusicTint.accent
+            let fg = overDarkBackdrop ? Color(rgb: 0x0D0E11) : MusicTint.onAccent
             configuration.label
-                .foregroundStyle(isProminent ? Color.white : Color.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(fg)
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
-                .background(
-                    isProminent
-                        ? resolvedAccent.opacity(isHovered ? 0.92 : 0.84)
-                        : (isSelected ? resolvedAccent.opacity(0.18) : Color.primary.opacity(isHovered ? 0.07 : 0.0)),
-                    in: .capsule
-                )
+                .background(fill, in: .capsule)
                 .contentShape(.capsule)
-                .glassEffect(configured.interactive(), in: .capsule)
         } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let base: Glass = overDarkBackdrop ? .clear : .regular
+                let configured = tint.map { base.tint($0.opacity(0.14)) } ?? base
+                configuration.label
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(overDarkBackdrop ? AnyShapeStyle(Color.white.opacity(0.90)) : AnyShapeStyle(.primary))
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .background(
+                        (overDarkBackdrop ? Color.white : Color.primary).opacity(isHovered ? 0.08 : 0.0),
+                        in: .capsule
+                    )
+                    .contentShape(.capsule)
+                    .glassEffect(configured.interactive(), in: .capsule)
+            } else {
+                fallbackCapsule
+            }
+            #else
             fallbackCapsule
+            #endif
         }
-        #else
-        fallbackCapsule
-        #endif
     }
 
     private var fallbackCapsule: some View {
@@ -639,34 +658,15 @@ private struct PlayerSpringTransportButtonBody: View {
     var body: some View {
         configuration.label
             .frame(width: haloSize, height: haloSize)
-            .background {
-                Circle()
-                    .fill(
-                        overDarkBackdrop
-                            ? Color.white.opacity(configuration.isPressed ? 0.20 : (isHovered ? 0.12 : (isPrimaryPlay ? 0.06 : 0.0)))
-                            : Color.primary.opacity(configuration.isPressed ? 0.14 : (isHovered ? 0.08 : (isPrimaryPlay ? 0.045 : 0.0)))
-                    )
-            }
-            .overlay {
-                if isHovered || isPrimaryPlay {
-                    Circle()
-                        .strokeBorder(
-                            overDarkBackdrop
-                                ? Color.white.opacity(isHovered ? 0.26 : 0.12)
-                                : Color.primary.opacity(isHovered ? 0.14 : 0.07),
-                            lineWidth: 0.65
-                        )
-                }
-            }
             .contentShape(.circle)
             .scaleEffect(scale)
-            .opacity(isEnabled ? 1.0 : 0.36)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1.0) : 0.36)
             .animation(
-                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.76),
                 value: configuration.isPressed
             )
             .animation(
-                reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.78),
+                reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.80),
                 value: isHovered
             )
             .onHover { isHovered = $0 }

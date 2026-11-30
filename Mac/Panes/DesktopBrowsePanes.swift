@@ -237,28 +237,61 @@ struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let resolvedTint = tintColor ?? MusicTint.accent
-        configuration.label
+        let isDestructive = (tintColor == .red)
+        let fg: Color = prominent
+            ? (isDestructive ? .white : MusicTint.onAccent)
+            : (isDestructive ? .red : Color.primary.opacity(0.90))
+        let baseLabel = configuration.label
             .font(.system(size: 12.5, weight: prominent ? .semibold : .medium))
-            .foregroundStyle(prominent ? Color.white : Color.primary.opacity(0.90))
-            .padding(.horizontal, 12)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(fg)
+            .padding(.horizontal, 12.5)
             .padding(.vertical, 6)
-            .background {
-                if prominent {
-                    Capsule().fill(resolvedTint.gradient)
+            .contentShape(.capsule)
+
+        Group {
+            if prominent {
+                baseLabel
+                    .background(resolvedTint.opacity(isHovered ? 0.90 : 1.0), in: .capsule)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.65)
+                    }
+            } else {
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    baseLabel
+                        .glassEffect(.regular.interactive(), in: .capsule)
                 } else {
-                    Capsule().fill(.ultraThinMaterial)
+                    legacySecondaryCapsule(baseLabel)
                 }
+                #else
+                legacySecondaryCapsule(baseLabel)
+                #endif
             }
-            .background(
-                prominent ? Color.clear : Color.primary.opacity(isHovered ? 0.055 : 0.025),
-                in: .capsule
+        }
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .scaleEffect(
+                configuration.isPressed
+                    ? 0.96
+                    : (isHovered && !reduceMotion && isEnabled ? 1.02 : 1.0)
             )
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+    }
+
+    private func legacySecondaryCapsule<V: View>(_ label: V) -> some View {
+        label
+            .background(.ultraThinMaterial, in: .capsule)
+            .background(Color.primary.opacity(isHovered ? 0.055 : 0.025), in: .capsule)
             .overlay {
                 Capsule()
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                .white.opacity(prominent ? 0.36 : (colorScheme == .dark ? 0.24 : 0.56)),
+                                .white.opacity(colorScheme == .dark ? 0.24 : 0.56),
                                 Color.primary.opacity(0.08)
                             ],
                             startPoint: .topLeading,
@@ -267,21 +300,6 @@ struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
                         lineWidth: 0.65
                     )
             }
-            .shadow(
-                color: .black.opacity(isHovered ? 0.14 : 0.07),
-                radius: isHovered ? 8 : 4,
-                y: isHovered ? 3 : 1.5
-            )
-            .opacity(isEnabled ? 1.0 : 0.45)
-            .scaleEffect(
-                configuration.isPressed
-                    ? 0.96
-                    : (isHovered && !reduceMotion && isEnabled ? 1.02 : 1.0)
-            )
-            .contentShape(.capsule)
-            .onHover { isHovered = $0 }
-            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
-            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
     }
 }
 
@@ -298,7 +316,7 @@ struct CatalogCodaTactileButtonStyle: ButtonStyle {
     }
 }
 
-/// Liquid Glass filter/category chip button style (`1.03` hover, `0.95` tactile press, native Liquid Glass capsule).
+/// Liquid Glass filter/category chip button style (`1.02` hover, `0.96` tactile press, zero clipping in scroll strips).
 struct CatalogCodaGlassChipButtonStyle: ButtonStyle {
     var isSelected: Bool
 
@@ -307,86 +325,46 @@ struct CatalogCodaGlassChipButtonStyle: ButtonStyle {
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let chip = configuration.label
+        configuration.label
             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.88))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(isSelected ? MusicTint.onAccent : Color.primary.opacity(0.88))
             .padding(.horizontal, 13)
             .padding(.vertical, 6)
             .background {
                 if isSelected {
-                    Capsule().fill(MusicTint.accent.gradient)
+                    Capsule().fill(MusicTint.accent)
                 } else {
-                    Capsule().fill(Color.primary.opacity(isHovered ? 0.065 : 0.03))
+                    Capsule().fill(Color.primary.opacity(isHovered ? 0.11 : 0.065))
                 }
             }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        isSelected
+                            ? Color.primary.opacity(0.12)
+                            : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                        lineWidth: 0.6
+                    )
+            }
             .contentShape(.capsule)
-
-        return glassChipSurface(chip)
             .scaleEffect(
                 configuration.isPressed
-                    ? 0.95
-                    : (isHovered && !reduceMotion ? 1.03 : 1.0)
+                    ? 0.96
+                    : (isHovered && !reduceMotion ? 1.02 : 1.0)
             )
             .onHover { isHovered = $0 }
             .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
             .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
     }
-
-    @ViewBuilder
-    private func glassChipSurface<V: View>(_ content: V) -> some View {
-        if isSelected {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                content
-                    .shadow(color: MusicTint.accent.opacity(0.28), radius: 8, y: 3)
-                    .glassEffect(.clear.interactive(), in: .capsule)
-            } else {
-                content
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(.white.opacity(0.32), lineWidth: 0.65)
-                    }
-                    .shadow(color: MusicTint.accent.opacity(0.26), radius: 8, y: 3)
-            }
-            #else
-            content
-                .overlay {
-                    Capsule()
-                        .strokeBorder(.white.opacity(0.32), lineWidth: 0.65)
-                }
-                .shadow(color: MusicTint.accent.opacity(0.26), radius: 8, y: 3)
-            #endif
-        } else {
-            content.catalogLiquidGlassCapsule(interactive: true)
-        }
-    }
 }
 
 extension View {
-    /// Upgrades any standard action button to native Liquid Glass (`.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)`) on macOS 26+ with specular fallback on macOS 15.
+    /// Upgrades standard action buttons to high-contrast monochrome prominent pills or native `.glass` buttons.
     @ViewBuilder
     func catalogGlassActionButton(prominent: Bool = false, tintColor: Color? = nil) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if prominent {
-                if let tintColor {
-                    self.buttonStyle(.glassProminent).tint(tintColor)
-                } else {
-                    self.buttonStyle(.glassProminent)
-                }
-            } else {
-                if let tintColor {
-                    self.buttonStyle(.glass).tint(tintColor)
-                } else {
-                    self.buttonStyle(.glass)
-                }
-            }
-        } else {
-            self.buttonStyle(CatalogCodaFallbackGlassButtonStyle(prominent: prominent, tintColor: tintColor))
-        }
-        #else
         self.buttonStyle(CatalogCodaFallbackGlassButtonStyle(prominent: prominent, tintColor: tintColor))
-        #endif
     }
 
     /// Wraps custom pill/card surfaces in Liquid Glass on macOS 26+ with `.ultraThinMaterial` specular fallback on macOS 15.
@@ -670,12 +648,13 @@ struct CatalogCodaCompactTrackCell: View {
                         if isHovered && !isPicking {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(.black.opacity(0.42))
+                                .frame(width: 42, height: 42)
                             Image(systemName: (isCurrent && player.isPlaying) ? "pause.fill" : "play.fill")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(.white)
                         }
                     }
-                    .scaleEffect(isHovered && !reduceMotion ? 1.03 : 1.0)
+                    .frame(width: 42, height: 42)
                 }
                 .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(localized("播放《%@》", track.displayTitle))
@@ -688,16 +667,13 @@ struct CatalogCodaCompactTrackCell: View {
                             .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
                             .lineLimit(1)
 
-                        if track.isVideoMedia {
-                            Text(track.qipaoMediaType == "mv" ? "MV" : tr("视频"))
-                                .font(.system(size: 9, weight: .semibold))
+                        if track.qipaoMediaType == "mv" {
+                            Text("MV")
+                                .font(.system(size: 8.5, weight: .bold))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                        .strokeBorder(Color.primary.opacity(0.20), lineWidth: 0.65)
-                                }
+                                .frame(height: 13.5)
+                                .background(Color.primary.opacity(0.09), in: .rect(cornerRadius: 3, style: .continuous))
                         }
 
                         if track.isVIPTrack {
@@ -706,8 +682,6 @@ struct CatalogCodaCompactTrackCell: View {
 
                         if track.isAITrack {
                             QipaoTrackAIBadge()
-                        } else if track.isOriginalTrack {
-                            QipaoTrackOriginalBadge()
                         }
                     }
 
@@ -793,8 +767,10 @@ struct CatalogCodaCompactTrackCell: View {
                             .font(.system(size: 8.5, weight: .bold))
                         Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
                             .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-                    .foregroundStyle(isAuditioning ? .white : Color.secondary)
+                    .foregroundStyle(isAuditioning ? MusicTint.onAccent : Color.secondary)
                     .padding(.horizontal, 6.5)
                     .padding(.vertical, 2.5)
                     .background(
@@ -826,15 +802,14 @@ struct CatalogCodaCompactTrackCell: View {
                     contextMenuItems
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.06), in: .circle)
-                        .contentShape(.circle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .fixedSize()
+                .frame(width: 28, height: 28)
+                .foregroundStyle(.secondary)
             } else if isCurrent {
                 QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
                     .frame(width: 38, alignment: .trailing)
@@ -1625,39 +1600,19 @@ struct DesktopDiscoverPane: View {
 
     private var squareCategoryStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            CatalogCodaGlassGroup(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(catalog.squareCategories) { cat in
-                        let isSelected = catalog.selectedSquareCategoryID == cat.id
-                        Button {
-                            guard catalog.selectedSquareCategoryID != cat.id else { return }
-                            Task { await catalog.selectSquareCategory(cat.id) }
-                        } label: {
-                            Text(cat.localizedName)
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                                .foregroundStyle(isSelected ? .white : .primary.opacity(0.86))
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 6)
-                                .background {
-                                    if isSelected {
-                                        Capsule()
-                                            .fill(MusicTint.accent.gradient)
-                                            .matchedGeometryEffect(id: "squareCatGlass", in: squareCategoryNamespace)
-                                    }
-                                }
-                                .contentShape(.capsule)
-                        }
-                        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.95))
-                        .background {
-                            if !isSelected {
-                                Color.clear.catalogLiquidGlassCapsule(interactive: true)
-                            }
-                        }
-                        .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: catalog.selectedSquareCategoryID)
+            HStack(spacing: 8) {
+                ForEach(catalog.squareCategories) { cat in
+                    let isSelected = catalog.selectedSquareCategoryID == cat.id
+                    Button {
+                        guard catalog.selectedSquareCategoryID != cat.id else { return }
+                        Task { await catalog.selectSquareCategory(cat.id) }
+                    } label: {
+                        Text(cat.localizedName)
                     }
+                    .buttonStyle(CatalogCodaGlassChipButtonStyle(isSelected: isSelected))
                 }
-                .padding(.vertical, 2)
             }
+            .padding(.vertical, 4)
         }
     }
 }
@@ -2653,19 +2608,21 @@ struct DesktopArtistDetail: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .modifier(
-                                    CatalogCodaCircleGlassModifier(
-                                        diameter: 38,
-                                        isHighlighted: false,
-                                        isHovered: isMoreMenuHovered
-                                    )
-                                )
-                                .scaleEffect(isMoreMenuHovered && !reduceMotion ? 1.04 : 1.0)
+                                .frame(width: 38, height: 38)
+                                .contentShape(.circle)
                         }
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
-                        .fixedSize()
+                        .frame(width: 38, height: 38)
+                        .foregroundStyle(.primary)
+                        .modifier(
+                            CatalogCodaCircleGlassModifier(
+                                diameter: 38,
+                                isHighlighted: false,
+                                isHovered: isMoreMenuHovered
+                            )
+                        )
+                        .scaleEffect(isMoreMenuHovered && !reduceMotion ? 1.04 : 1.0)
                         .onHover { isMoreMenuHovered = $0 }
                         .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isMoreMenuHovered)
                         .help(tr("更多操作"))
@@ -2713,7 +2670,9 @@ struct DesktopArtistDetail: View {
                                 } label: {
                                     Text(mode.label)
                                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                        .foregroundStyle(selected ? .white : .secondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .foregroundStyle(selected ? MusicTint.onAccent : .secondary)
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 4.5)
                                         .background {
@@ -3425,14 +3384,15 @@ private struct DesktopCollectionHeroPage: View {
                                     .font(.system(size: 11, weight: .semibold))
                                 Text(tr("云端排序"))
                                     .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
-                            .catalogLiquidGlassCapsule(interactive: true)
                         }
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
                         .fixedSize()
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .catalogLiquidGlassCapsule(interactive: true)
 
                         Text(tr("支持直接拖拽歌曲行调整云端顺序"))
                             .font(.system(size: 11.5))
@@ -3735,19 +3695,21 @@ private struct DesktopCollectionHeaderView: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .modifier(
-                                    CatalogCodaCircleGlassModifier(
-                                        diameter: 38,
-                                        isHighlighted: isPicking,
-                                        isHovered: isMoreHovered
-                                    )
-                                )
-                                .scaleEffect(isMoreHovered && !reduceMotion ? 1.04 : 1.0)
+                                .frame(width: 38, height: 38)
+                                .contentShape(.circle)
                         }
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
-                        .fixedSize()
+                        .frame(width: 38, height: 38)
+                        .foregroundStyle(.primary)
+                        .modifier(
+                            CatalogCodaCircleGlassModifier(
+                                diameter: 38,
+                                isHighlighted: isPicking,
+                                isHovered: isMoreHovered
+                            )
+                        )
+                        .scaleEffect(isMoreHovered && !reduceMotion ? 1.04 : 1.0)
                         .onHover { isMoreHovered = $0 }
                         .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isMoreHovered)
                         .help(tr("更多操作"))

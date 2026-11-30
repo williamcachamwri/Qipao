@@ -232,12 +232,14 @@ struct DesktopTenBandEqualizerSection: View {
                             .font(.system(size: 10.5, weight: .semibold))
                         Text(tr("预设曲线"))
                             .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 26)
                 .modifier(DesktopNowPlayingGlassCapsule())
             }
 
