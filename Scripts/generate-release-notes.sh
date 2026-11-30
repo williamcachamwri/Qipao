@@ -52,6 +52,7 @@ for raw in lines:
     m = pat.match(subject.strip())
     if m:
         kind, scope, desc = m.group(1), m.group(2), m.group(3)
+        desc = re.sub(r"\s*(?:Coda|MeloX)(?:\s*风格)?\s*", "", desc, flags=re.IGNORECASE)
         entry = f"- **{scope}**: {desc} (`{sha}`)" if scope else f"- {desc} (`{sha}`)"
         if kind in ("feat", "fix", "perf"):
             groups[kind][1].append(entry)
