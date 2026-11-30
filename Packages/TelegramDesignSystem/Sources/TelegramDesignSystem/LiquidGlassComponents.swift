@@ -168,8 +168,8 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
 
     @ViewBuilder
     public func body(content: Content) -> some View {
-        if reduceTransparency {
-            opaqueReducedTransparencySurface(content)
+        if reduceTransparency || prominence == .prominent {
+            opaqueOrProminentSurface(content)
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
@@ -188,9 +188,8 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
     @ViewBuilder
     private func nativeTahoeGlassSurface(_ content: Content) -> some View {
         let baseGlass: Glass = (prominence == .clear) ? .clear : .regular
-        let nativeTintOpacity: Double = (prominence == .prominent) ? 0.92 : 0.16
         let tintedGlass: Glass = if let resolvedTint {
-            baseGlass.tint(resolvedTint.opacity(nativeTintOpacity))
+            baseGlass.tint(resolvedTint.opacity(0.14))
         } else {
             baseGlass
         }
@@ -325,29 +324,31 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
     }
 
     @ViewBuilder
-    private func opaqueReducedTransparencySurface(_ content: Content) -> some View {
+    private func opaqueOrProminentSurface(_ content: Content) -> some View {
         let isDark = colorScheme == .dark
-        let baseFill = if let resolvedTint, prominence == .prominent {
-            resolvedTint
+        let baseFill: Color = if prominence == .prominent {
+            resolvedTint ?? MusicTint.accent
         } else {
             isDark ? Color(rgb: 0x242529) : Color(rgb: 0xECECEE)
         }
-        let border = Color.primary.opacity(isHovered ? 0.28 : 0.16)
+        let border = prominence == .prominent
+            ? Color.primary.opacity(0.12)
+            : Color.primary.opacity(isHovered ? 0.28 : 0.16)
 
         switch shape {
         case .capsule:
             content
                 .background(baseFill, in: .capsule)
-                .overlay { Capsule().strokeBorder(border, lineWidth: 1) }
+                .overlay { Capsule().strokeBorder(border, lineWidth: 0.75) }
         case .circle:
             content
                 .background(baseFill, in: .circle)
-                .overlay { Circle().strokeBorder(border, lineWidth: 1) }
+                .overlay { Circle().strokeBorder(border, lineWidth: 0.75) }
         case let .roundedRect(cornerRadius):
             let rect = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             content
                 .background(baseFill, in: rect)
-                .overlay { rect.strokeBorder(border, lineWidth: 1) }
+                .overlay { rect.strokeBorder(border, lineWidth: 0.75) }
         }
     }
 }
@@ -455,7 +456,9 @@ private struct QipaoGlassPillButtonBody: View {
 
         configuration.label
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(isProminent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(isProminent ? AnyShapeStyle(MusicTint.onAccent) : AnyShapeStyle(.primary))
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .frame(minHeight: minHeight)
@@ -596,16 +599,8 @@ private struct QipaoCodaPrimaryPlayButtonBody: View {
 
     var body: some View {
         let isDark = colorScheme == .dark
-        let baseFill: Color = if useAccentTint {
-            MusicTint.accent
-        } else {
-            isDark ? Color(rgb: 0xF5F6F8) : Color(rgb: 0x0D0E11)
-        }
-        let foregroundInk: Color = if useAccentTint {
-            .white
-        } else {
-            isDark ? Color(rgb: 0x0D0E11) : .white
-        }
+        let baseFill: Color = isDark ? Color(rgb: 0xF5F6F8) : Color(rgb: 0x0D0E11)
+        let foregroundInk: Color = isDark ? Color(rgb: 0x0D0E11) : .white
         let scale = QipaoGlassMotion.interactiveScale(
             isHovered: isHovered && isEnabled,
             isPressed: configuration.isPressed && isEnabled,
@@ -613,64 +608,32 @@ private struct QipaoCodaPrimaryPlayButtonBody: View {
             pressedScale: QipaoGlassTokens.buttonPressedScale,
             reduceMotion: reduceMotion
         )
-        let sheenTop = isHovered ? 0.28 : 0.18
-        let rimOpacity = isDark ? 0.48 : 0.24
+        let rimOpacity = isDark ? 0.36 : 0.16
 
-        let coreCapsule = configuration.label
-            .font(.system(size: 15, weight: .semibold))
+        configuration.label
+            .font(.system(size: 14.5, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(foregroundInk)
             .padding(.horizontal, horizontalPadding)
             .frame(minWidth: minWidth, minHeight: height)
-            .background {
-                ZStack {
-                    Capsule().fill(baseFill)
-                    Capsule().fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(sheenTop), Color.white.opacity(0.0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                }
-            }
+            .background(baseFill.opacity(isHovered ? 0.92 : 1.0), in: .capsule)
             .overlay {
                 Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(rimOpacity), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.85
-                    )
+                    .strokeBorder(Color.white.opacity(rimOpacity), lineWidth: 0.7)
                     .allowsHitTesting(false)
             }
             .contentShape(.capsule)
-
-        Group {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                coreCapsule
-                    .glassEffect(.regular.tint(baseFill).interactive(), in: .capsule)
-            } else {
-                coreCapsule
-            }
-            #else
-            coreCapsule
-            #endif
-        }
-        .shadow(
-            color: (useAccentTint ? MusicTint.accent : Color.black).opacity(
-                appearsActive ? (isHovered ? 0.26 : 0.16) : 0.06
-            ),
-            radius: isHovered ? 14 : 9,
-            y: isHovered ? 6 : 4
-        )
-        .scaleEffect(scale)
-        .opacity(isEnabled ? (appearsActive ? 1.0 : 0.88) : 0.45)
-        .animation(QipaoGlassMotion.resolve(QipaoGlassMotion.pressSpring, reduceMotion: reduceMotion), value: configuration.isPressed)
-        .animation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion), value: isHovered)
-        .onHover { isHovered = $0 }
+            .shadow(
+                color: Color.black.opacity(appearsActive ? (isHovered ? 0.22 : 0.12) : 0.05),
+                radius: isHovered ? 12 : 7,
+                y: isHovered ? 5 : 3
+            )
+            .scaleEffect(scale)
+            .opacity(isEnabled ? (appearsActive ? 1.0 : 0.88) : 0.45)
+            .animation(QipaoGlassMotion.resolve(QipaoGlassMotion.pressSpring, reduceMotion: reduceMotion), value: configuration.isPressed)
+            .animation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion), value: isHovered)
+            .onHover { isHovered = $0 }
     }
 }
 
@@ -727,7 +690,9 @@ private struct QipaoGlassChipButtonBody: View {
 
         configuration.label
             .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-            .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(isSelected ? AnyShapeStyle(MusicTint.onAccent) : AnyShapeStyle(.primary))
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .frame(minHeight: QipaoGlassTokens.chipMinHeight)
@@ -738,7 +703,7 @@ private struct QipaoGlassChipButtonBody: View {
                 tint: isSelected ? tint : nil,
                 interactive: true,
                 isHovered: isHovered && isEnabled,
-                showsShadow: isSelected || isHovered
+                showsShadow: false
             )
             .scaleEffect(scale)
             .opacity(isEnabled ? 1.0 : 0.45)
@@ -804,19 +769,7 @@ public extension View {
     /// falling back to `QipaoGlassPillButtonStyle` on macOS 15.0.
     @ViewBuilder
     func qipaoAdaptiveSystemGlassButton(prominent: Bool = false) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            if prominent {
-                self.buttonStyle(.glassProminent)
-            } else {
-                self.buttonStyle(.glass)
-            }
-        } else {
-            self.buttonStyle(QipaoGlassPillButtonStyle(isProminent: prominent))
-        }
-        #else
         self.buttonStyle(QipaoGlassPillButtonStyle(isProminent: prominent))
-        #endif
     }
 }
 

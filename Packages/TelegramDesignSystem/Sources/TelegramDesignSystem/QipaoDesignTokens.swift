@@ -3,13 +3,13 @@ import SwiftUI
 /// Design tokens extending Qipao's macOS Liquid Glass system for Qipao (`汽水音乐`)
 /// authentication, audio quality badges, live comments, and floating desktop lyrics.
 public enum QipaoBrandTokens {
-    /// Qipao signature mint-emerald highlight used strictly on QR scan confirmation and lossless badges.
-    public static let sodaMintRGB: UInt32 = 0x00E5A3
-    public static let sodaMint = Color(rgb: sodaMintRGB)
+    /// Unified adaptive monochrome highlight (White in Dark Mode, Black in Light Mode).
+    public static let sodaMintRGB: UInt32 = 0xFFFFFF
+    public static let sodaMint = MusicTint.accent
 
-    /// Warm gold tint for SVIP / Hi-Res / Spatial Audio badges.
-    public static let vipGoldRGB: UInt32 = 0xF5C469
-    public static let vipGold = Color(rgb: vipGoldRGB)
+    /// Unified adaptive monochrome badge highlight.
+    public static let vipGoldRGB: UInt32 = 0xFFFFFF
+    public static let vipGold = MusicTint.accent
 
     /// Deep obsidian backdrop used behind the Liquid Glass QR login card.
     public static let loginCanvasRGB: UInt32 = 0x0B0C10
@@ -19,11 +19,11 @@ public enum QipaoBrandTokens {
     public static let loginCardRGB: UInt32 = 0x15171E
     public static let loginCard = Color(rgb: loginCardRGB)
 
-    /// Coda v0.1.4 signature coral-crimson highlight (`#EC4949`) and deep pressed shade (`#C92929`).
-    public static let codaCrimsonRGB: UInt32 = 0xEC4949
-    public static let codaCrimson = Color(rgb: codaCrimsonRGB)
-    public static let codaCrimsonDeepRGB: UInt32 = 0xC92929
-    public static let codaCrimsonDeep = Color(rgb: codaCrimsonDeepRGB)
+    /// Monochrome Coda companion tokens.
+    public static let codaCrimsonRGB: UInt32 = 0xFFFFFF
+    public static let codaCrimson = MusicTint.accent
+    public static let codaCrimsonDeepRGB: UInt32 = 0x0D0E11
+    public static let codaCrimsonDeep = MusicTint.onAccent
 }
 
 /// Layout and motion tokens for the minimalist Apple HIG native QR Code Login container.

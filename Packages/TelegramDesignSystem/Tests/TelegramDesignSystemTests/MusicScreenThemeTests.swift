@@ -156,11 +156,13 @@ struct MusicScreenThemeTests {
         #expect(MusicQueueMetrics.rowArt == 48)
     }
 
-    @Test("the tint is the system red the dark scheme resolves to")
+    @Test("the tint resolves to crisp monochrome white in dark and obsidian in light")
     func tint() {
-        let red = SRGBComponents(rgb: MusicTint.accentRGB)
-        #expect(red.red == 1.0)
-        #expect(abs(red.green - 0x45 / 255.0) < 0.0001)
-        #expect(abs(red.blue - 0x3a / 255.0) < 0.0001)
+        let dark = SRGBComponents(rgb: MusicTint.darkAccentRGB)
+        #expect(dark.red == 1.0)
+        #expect(dark.green == 1.0)
+        #expect(dark.blue == 1.0)
+        let light = SRGBComponents(rgb: MusicTint.lightAccentRGB)
+        #expect(light.red < 0.1)
     }
 }

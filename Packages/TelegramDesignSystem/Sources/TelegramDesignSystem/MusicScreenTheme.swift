@@ -1,3 +1,6 @@
+#if canImport(AppKit)
+import AppKit
+#endif
 import SwiftUI
 
 /// The music screens' own numbers, transcribed from MeloX; every value cites the file and line that
@@ -5,16 +8,48 @@ import SwiftUI
 /// own numbers in `TelegramLibraryMetrics`. Qipao's floor is iOS 26, so `.tabViewBottomAccessory`,
 /// `GlassEffectContainer` and `MeshGradient` port as they are.
 
-/// MeloX's global accent, `.tint(.red)` (`MeloXApp.swift:95`). Qipao forces the dark scheme, so
-/// the system red that resolves there is `#ff453a`.
+/// Adaptive monochrome accent system: pure crisp white (`#FFFFFF`) in Dark Mode,
+/// deep obsidian black (`#0D0E11`) in Light Mode, with `onAccent` providing inverse high-contrast ink.
 public enum MusicTint {
-    /// The raw `0xRRGGBB`, checkable without resolving a colour in an environment.
-    public static let accentRGB: UInt32 = 0xff453a
-    public static let accent = Color(rgb: accentRGB)
+    public static let darkAccentRGB: UInt32 = 0xffffff
+    public static let lightAccentRGB: UInt32 = 0x0d0e11
+    public static let accentRGB: UInt32 = darkAccentRGB
+    public static let codaAccentRGB: UInt32 = darkAccentRGB
 
-    /// Coda v0.1.4 companion crimson (`#EC4949`) for warm editorial highlights.
-    public static let codaAccentRGB: UInt32 = 0xec4949
-    public static let codaAccent = Color(rgb: codaAccentRGB)
+    /// Primary UI accent: White in Dark Mode, Black in Light Mode.
+    public static let accent: Color = {
+        #if canImport(AppKit)
+        return Color(
+            nsColor: NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+                    : NSColor(srgbRed: 13.0 / 255.0, green: 14.0 / 255.0, blue: 17.0 / 255.0, alpha: 1.0)
+            }
+        )
+        #else
+        return Color.primary
+        #endif
+    }()
+
+    /// Inverse ink for text and SF Symbols sitting on a solid/prominent `MusicTint.accent` fill:
+    /// Black (`#0D0E11`) in Dark Mode, White (`#FFFFFF`) in Light Mode.
+    public static let onAccent: Color = {
+        #if canImport(AppKit)
+        return Color(
+            nsColor: NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 13.0 / 255.0, green: 14.0 / 255.0, blue: 17.0 / 255.0, alpha: 1.0)
+                    : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+            }
+        )
+        #else
+        return Color(white: 0.05)
+        #endif
+    }()
+
+    public static let codaAccent: Color = accent
 }
 
 /// A cover as MeloX draws one: a 10 pt clip, a quarter-tint placeholder, and an image that fades

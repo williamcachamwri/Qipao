@@ -128,69 +128,36 @@ struct QipaoCommentVIPBadge: View, Equatable {
     }
 }
 
-/// Official Qipao `TopbarAiSongBadge` / `TrackBadges` AI creation badge (`AI 创作`).
+/// Restrained Apple Music-grade micro-tag for AI-created songs (`AI`).
 struct QipaoTrackAIBadge: View {
-    @Environment(\.colorScheme) private var colorScheme
     var darkBackground: Bool = false
 
     var body: some View {
-        let isDarkSurface = darkBackground || colorScheme == .dark
-        HStack(spacing: 2.5) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 8.5, weight: .bold))
-            Text(tr("AI 创作"))
-                .font(.system(size: 9.5, weight: .bold))
-        }
-        .foregroundStyle(isDarkSurface ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.52, blue: 0.27))
-        .padding(.horizontal, 5.5)
-        .padding(.vertical, 1.5)
-        .background(
-            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(isDarkSurface ? 0.16 : 0.13),
-            in: .capsule
-        )
-        .overlay {
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.45),
-                            Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.18)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.65
-                )
-        }
-        .accessibilityLabel(tr("AI 创作歌曲"))
+        Text("AI")
+            .font(.system(size: 8.5, weight: .bold))
+            .tracking(0.3)
+            .foregroundStyle(darkBackground ? .white.opacity(0.76) : Color.secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .frame(height: 13.5)
+            .background(
+                darkBackground ? Color.white.opacity(0.14) : Color.primary.opacity(0.09),
+                in: .rect(cornerRadius: 3, style: .continuous)
+            )
+            .accessibilityLabel(tr("AI 创作歌曲"))
     }
 }
 
-/// Official Qipao `TrackBadges` `原唱` pill (`label_info.is_original`).
+/// Intentionally suppressed to keep track rows clean without non-essential `[Original]` pills.
 struct QipaoTrackOriginalBadge: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        let isDark = colorScheme == .dark
-        Text(tr("原唱"))
-            .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(isDark ? Color(red: 0.31, green: 0.96, blue: 0.56) : Color(red: 0.02, green: 0.52, blue: 0.27))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(
-                Color(red: 0.31, green: 0.96, blue: 0.56).opacity(isDark ? 0.15 : 0.13),
-                in: .rect(cornerRadius: 4, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(Color(red: 0.31, green: 0.96, blue: 0.56).opacity(0.32), lineWidth: 0.55)
-            }
-            .accessibilityLabel(tr("原唱"))
+        EmptyView()
     }
 }
 
 /// Official Qipao profile / sidebar / quality `VipBadge` (`[data-v-b395b691]` / `[data-v-f7848ae5]`)
-/// with exact Qipao emerald (`#012814 -> #028441`, `#00E041`) and gold-lime SVIP (`#FFD6A7 -> #FFCCBC -> #FFFCE4 -> #54DD00`, `#250800`) gradients.
+/// with exact Qipao emerald (`#012814 -> #028441`, `#50F53D`) and gold-lime SVIP (`#FFD6A7 -> #FFCCBC -> #FFFCE4 -> #54DD00`, `#250800`) gradients.
 struct QipaoProfileVIPBadge: View {
     enum Size {
         case compact   // 34 × 14 (sidebar / quality menu)
@@ -234,7 +201,7 @@ struct QipaoProfileVIPBadge: View {
                             Capsule()
                                 .strokeBorder(
                                     LinearGradient(
-                                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.14)],
+                                        colors: [Color.white.opacity(0.62), Color.black.opacity(0.10)],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     ),

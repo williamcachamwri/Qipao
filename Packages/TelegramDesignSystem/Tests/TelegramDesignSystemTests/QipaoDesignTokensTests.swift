@@ -18,10 +18,10 @@ struct QipaoDesignTokensTests {
         #expect(starts.count == 5)
     }
 
-    @Test("Coda crimson companion tokens match v0.1.4 hex palette")
+    @Test("Monochrome companion tokens match adaptive white/black palette")
     func codaCrimsonPalette() {
-        #expect(QipaoBrandTokens.codaCrimsonRGB == 0xEC4949)
-        #expect(QipaoBrandTokens.codaCrimsonDeepRGB == 0xC92929)
+        #expect(QipaoBrandTokens.codaCrimsonRGB == 0xFFFFFF)
+        #expect(QipaoBrandTokens.codaCrimsonDeepRGB == 0x0D0E11)
         #expect(MusicTint.codaAccentRGB == QipaoBrandTokens.codaCrimsonRGB)
     }
 }
