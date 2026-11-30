@@ -8,21 +8,18 @@ enum DockMiniPlayerIconStyle: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
-/// Slot span inside `com.apple.dock` (`persistent-apps`):
-/// - `.compact` (`1` spacer = `2.0` Dock tiles total): Compact blurred-artwork + `2 × 2` controls card (`⏸`, `⏭`, `♥`, `气泡音`).
-/// - `.standard` (`2` spacers = `3.0` Dock tiles total): Slightly wider `2 × 2` card.
-/// - `.wide` (`3` spacers = `4.0` Dock tiles total): Expanded card with scrolling/single-line song title + transport + coral waveform.
+/// 程序坞内嵌迷你播放器槽位宽度档位。
 enum DockMiniPlayerWidthPreset: Int, CaseIterable, Identifiable, Sendable {
     case compact = 1
     case standard = 2
     case wide = 3
 
     var id: Int { rawValue }
-    /// Total pure `spacer-tile` slots reserved in `com.apple.dock` (`2` tiles for `.compact`, `3` for `.standard`, `4` for `.wide`).
+    /// 在程序坞持久应用区预留的纯空白占位格总数。
     var totalSlotTiles: Int { rawValue + 1 }
 }
 
-/// Persistent user preferences for the embedded macOS Dock Liquid Glass Mini-Player (`程序坞内嵌播放器`).
+/// 程序坞内嵌液态玻璃迷你播放器的持久化偏好设置。
 @MainActor
 @Observable
 final class DesktopDockMiniPlayerPreferences {

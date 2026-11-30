@@ -1,16 +1,28 @@
 import AppKit
+import Observation
 import SwiftUI
 import TelegramDesignSystem
 
-/// Always-on-top, non-activating `NSPanel` controller modeled directly on Qipao's `desktopLyrics` window:
-/// joins all macOS Spaces & full-screen apps, supports click-through lock (`ignoresMouseEvents`), and remembers screen frame.
+/// 桌面悬浮歌词面板可见性状态，用于在遮挡或息屏时暂停逐帧刷新。
+@MainActor
+@Observable
+final class FloatingLyricsVisibilityState {
+    var isVisible = false
+}
+
+/// 置顶非激活桌面悬浮歌词面板控制器，支持跨空间显示、鼠标穿透锁定与位置记忆。
 @MainActor
 final class DesktopFloatingLyricsController {
+    let visibilityState = FloatingLyricsVisibilityState()
     private var panel: FloatingLyricsPanel?
     private weak var player: Player?
     private weak var lyrics: Lyrics?
     private weak var prefs: LyricsPreferences?
-    private var frameObserver: NSObjectProtocol?
+    private var panelObservers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var frameSaveTask: Task<Void, Never>?
+    private var pendingSavedFrame: NSRect?
+    private var areScreensAsleep = false
 
     private static let frameDefaultsKey = "qipao.desktopLyrics.frame"
 
@@ -18,6 +30,7 @@ final class DesktopFloatingLyricsController {
         self.player = player
         self.lyrics = lyrics
         self.prefs = prefs
+        installWorkspaceObserversIfNeeded()
     }
 
     func toggle() {
@@ -43,9 +56,11 @@ final class DesktopFloatingLyricsController {
 
     func show() {
         guard let player, let lyrics, let prefs else { return }
+        installWorkspaceObserversIfNeeded()
         if let existing = panel {
             existing.ignoresMouseEvents = prefs.desktopLyricsLocked
             existing.orderFrontRegardless()
+            updateVisibilityFlag()
             return
         }
 
@@ -67,6 +82,7 @@ final class DesktopFloatingLyricsController {
         created.ignoresMouseEvents = prefs.desktopLyricsLocked
 
         let rootView = DesktopFloatingLyricsView(
+            visibilityState: visibilityState,
             onClose: { [weak self] in
                 self?.prefs?.desktopLyricsEnabled = false
                 self?.hide()
@@ -85,26 +101,100 @@ final class DesktopFloatingLyricsController {
         created.contentView = hv
         created.orderFrontRegardless()
         self.panel = created
+        updateVisibilityFlag()
 
-        frameObserver = NotificationCenter.default.addObserver(
+        let moveObs = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification,
             object: created,
             queue: .main
-        ) { [weak created] _ in
+        ) { [weak self, weak created] _ in
             MainActor.assumeIsolated {
-                guard let frame = created?.frame else { return }
-                UserDefaults.standard.set(NSStringFromRect(frame), forKey: Self.frameDefaultsKey)
+                guard let self, let frame = created?.frame else { return }
+                self.scheduleFrameSave(frame)
             }
         }
+        let resizeObs = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification,
+            object: created,
+            queue: .main
+        ) { [weak self, weak created] _ in
+            MainActor.assumeIsolated {
+                guard let self, let frame = created?.frame else { return }
+                self.scheduleFrameSave(frame)
+            }
+        }
+        let occlusionObs = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: created,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateVisibilityFlag()
+            }
+        }
+        panelObservers = [moveObs, resizeObs, occlusionObs]
     }
 
     func hide() {
-        if let frameObserver {
-            NotificationCenter.default.removeObserver(frameObserver)
-            self.frameObserver = nil
+        frameSaveTask?.cancel()
+        frameSaveTask = nil
+        if let pendingSavedFrame {
+            UserDefaults.standard.set(NSStringFromRect(pendingSavedFrame), forKey: Self.frameDefaultsKey)
+            self.pendingSavedFrame = nil
         }
+        for obs in panelObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        panelObservers.removeAll()
+        visibilityState.isVisible = false
+        panel?.contentView = nil
         panel?.orderOut(nil)
         panel = nil
+    }
+
+    private func installWorkspaceObserversIfNeeded() {
+        guard workspaceObservers.isEmpty else { return }
+        let sleepObs = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.areScreensAsleep = true
+                self?.updateVisibilityFlag()
+            }
+        }
+        let wakeObs = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.areScreensAsleep = false
+                self?.updateVisibilityFlag()
+            }
+        }
+        workspaceObservers = [sleepObs, wakeObs]
+    }
+
+    private func updateVisibilityFlag() {
+        let visible = !areScreensAsleep
+            && panel != nil
+            && (panel?.occlusionState.contains(.visible) ?? false)
+        if visibilityState.isVisible != visible {
+            visibilityState.isVisible = visible
+        }
+    }
+
+    private func scheduleFrameSave(_ frame: NSRect) {
+        pendingSavedFrame = frame
+        frameSaveTask?.cancel()
+        frameSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, let pending = self.pendingSavedFrame else { return }
+            UserDefaults.standard.set(NSStringFromRect(pending), forKey: Self.frameDefaultsKey)
+            self.pendingSavedFrame = nil
+        }
     }
 
     private func restoredFrame() -> NSRect {

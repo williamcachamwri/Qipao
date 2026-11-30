@@ -3,17 +3,22 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Karaoke word-by-word desktop overlay view with Liquid Glass hover chrome, palette presets, font scaling, and bilingual subtitle.
+/// 逐字卡拉渐变桌面悬浮歌词视图，支持液态玻璃悬停工具栏、多色预设、字号缩放与双语注音。
 struct DesktopFloatingLyricsView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyrics: Lyrics
     @EnvironmentObject private var prefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var visibilityState: FloatingLyricsVisibilityState? = nil
     let onClose: () -> Void
     let onToggleLock: () -> Void
 
     @State private var isHovered = false
+
+    private var isPanelVisible: Bool {
+        visibilityState?.isVisible ?? true
+    }
 
     private var palette: QipaoDesktopLyricsTokens.PalettePreset {
         QipaoDesktopLyricsTokens.PalettePreset(rawValue: prefs.desktopLyricsPaletteRaw)
@@ -21,6 +26,11 @@ struct DesktopFloatingLyricsView: View {
     }
 
     var body: some View {
+        let shouldPauseTimeline = !isPanelVisible
+            || !player.isPlaying
+            || player.current == nil
+            || lyrics.lines.isEmpty
+
         VStack(spacing: 6) {
             if isHovered && !prefs.desktopLyricsLocked {
                 hoverToolbar
@@ -33,7 +43,7 @@ struct DesktopFloatingLyricsView: View {
                 Spacer().frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
             }
 
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: shouldPauseTimeline)) { context in
                 let smoothTime = player.smoothPlaybackTime(at: context.date)
                 let snap = lyrics.activeSnapshot(at: smoothTime)
                 lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)

@@ -4,12 +4,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Embedded macOS Dock Liquid Glass Mini-Player engineered with anti-AI-slop motion & optical physics:
-/// - **Track-Change Choreography**: Critically-damped directional optical lens swap on album art + smooth pigment
-///   cross-dissolve on the blurred backdrop + directional masked slide on song titles, while keeping transport
-///   buttons 100% stationary under the cursor so rapid skipping never misses a click.
-/// - **Native macOS 26+ Liquid Glass & Optical Fallback**: Uses native `.glassEffect(.clear, in: ...)` refraction
-///   over the living artwork aura with cursor-tracked specular glass rim and frosted micro-capsule controls.
+/// 程序坞内嵌液态玻璃迷你播放器视图，支持封面渐变流光、切歌位移动效与微胶囊控制。
 struct DesktopDockMiniPlayerView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -18,6 +13,7 @@ struct DesktopDockMiniPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let pillSize: CGSize
+    var visibilityState: DockMiniPlayerVisibilityState? = nil
     let onOpenMainWindow: () -> Void
     let onDisableDockMode: () -> Void
 
@@ -25,8 +21,12 @@ struct DesktopDockMiniPlayerView: View {
     @State private var specularFocus: UnitPoint = .top
     @State private var lastTrackIndex: Int = 0
     @State private var lastTrackID: String = ""
-    /// `+1` for forward/next track advance, `-1` for previous track
+    /// 切歌方向标记，正数表示下一首，负数表示上一首。
     @State private var transitionDirection: CGFloat = 1.0
+
+    private var isActivelyVisible: Bool {
+        visibilityState?.isVisible ?? true
+    }
 
     private var cardRadius: CGFloat {
         max(6.0, pillSize.height * 0.225)
@@ -110,7 +110,7 @@ struct DesktopDockMiniPlayerView: View {
     @ViewBuilder
     private func dockSurfacedCard(prefs: DesktopDockMiniPlayerPreferences) -> some View {
         let cardStack = ZStack {
-            // 1. Full-Bleed Blurred & Saturated Album Artwork Backdrop (Smooth 0.50s Pigment Melt)
+            // 铺满卡片的低分辨率降采样高饱和模糊封面背景
             DockBlurredArtworkBackdrop(
                 track: player.current,
                 trackIdentity: trackIdentity,
@@ -118,7 +118,7 @@ struct DesktopDockMiniPlayerView: View {
                 reduceMotion: reduceMotion
             )
 
-            // 2. Layout Content (Compact 2-Tile / Standard 3-Tile / Wide 4-Tile)
+            // 紧凑两格、标准三格与宽敞四格自适应内容布局
             SurfaceGlassContainer(spacing: 2) {
                 switch prefs.widthPreset {
                 case .compact:
@@ -130,7 +130,7 @@ struct DesktopDockMiniPlayerView: View {
                 }
             }
 
-            // 3. Whisper-Soft Pointer-Tracked Optical Glass Caustic
+            // 跟随光标位置的柔和光学玻璃高光晕
             if isHoveringCard && !reduceMotion {
                 RadialGradient(
                     colors: [
@@ -190,7 +190,7 @@ struct DesktopDockMiniPlayerView: View {
         #endif
     }
 
-    // MARK: - 1. Compact (`2` Tiles): Feathered Cover + `2 × 2` Crisp White Matrix
+    // MARK: - 紧凑两格布局：羽化封面与二乘二控制矩阵
 
     @ViewBuilder
     private func compactArtworkGridLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
@@ -259,7 +259,7 @@ struct DesktopDockMiniPlayerView: View {
         }
     }
 
-    // MARK: - 2. Standard (`3` Tiles): Seamless Cover + Animated Title + `⏮ ⏸ ⏭ ♥`
+    // MARK: - 标准三格布局：羽化封面、曲目名称与播放控制
 
     @ViewBuilder
     private func standardTitleTransportLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
@@ -334,7 +334,11 @@ struct DesktopDockMiniPlayerView: View {
 
             VStack {
                 Spacer(minLength: 0)
-                DockMiniProgressHairline(clock: player.clock, duration: player.duration)
+                DockMiniProgressHairline(
+                    clock: player.clock,
+                    duration: player.duration,
+                    isVisible: isActivelyVisible
+                )
                     .padding(.horizontal, cardRadius * 0.75)
                     .padding(.bottom, 1.2)
             }
@@ -342,7 +346,7 @@ struct DesktopDockMiniPlayerView: View {
         }
     }
 
-    // MARK: - 3. Wide (`4` Tiles): Animated Title + Live Clock + `⏮ ⏸ ⏭` + `♥ · 词 · 气泡音`
+    // MARK: - 宽敞四格布局：曲目名称、实时计时与完整快捷操作
 
     @ViewBuilder
     private func wideFullSuiteLayout(prefs: DesktopDockMiniPlayerPreferences) -> some View {
@@ -373,6 +377,7 @@ struct DesktopDockMiniPlayerView: View {
                             DockElapsedTimestampLabel(
                                 clock: player.clock,
                                 fontSize: max(8.2, min(pillSize.height * 0.23, 12.0)),
+                                isVisible: isActivelyVisible,
                                 reduceMotion: reduceMotion
                             )
                         }
@@ -451,7 +456,11 @@ struct DesktopDockMiniPlayerView: View {
 
             VStack {
                 Spacer(minLength: 0)
-                DockMiniProgressHairline(clock: player.clock, duration: player.duration)
+                DockMiniProgressHairline(
+                    clock: player.clock,
+                    duration: player.duration,
+                    isVisible: isActivelyVisible
+                )
                     .padding(.horizontal, cardRadius * 0.75)
                     .padding(.bottom, 1.2)
             }
@@ -459,7 +468,7 @@ struct DesktopDockMiniPlayerView: View {
         }
     }
 
-    // MARK: - Directional Optical Cover Swap & Masked Title Slide
+    // MARK: - 方向感知封面过渡与遮罩标题滑动
 
     @ViewBuilder
     private func featheredLeadingCover(prefs: DesktopDockMiniPlayerPreferences, artWidth: CGFloat) -> some View {
@@ -613,15 +622,16 @@ struct DesktopDockMiniPlayerView: View {
     }
 }
 
-// MARK: - Isolated Low-Overhead Elapsed Clock & Luminous Progress Hairline
+// MARK: - 独立低开销播放计时与底部流光进度细线
 
 private struct DockElapsedTimestampLabel: View {
     let clock: PlayerProgressClock
     let fontSize: CGFloat
+    let isVisible: Bool
     let reduceMotion: Bool
 
     var body: some View {
-        let totalSeconds = clock.elapsedSecond
+        let totalSeconds = isVisible ? clock.elapsedSecond : 0
         let mins = totalSeconds / 60
         let secs = totalSeconds % 60
         Text(String(format: "%d:%02d", mins, secs))
@@ -635,10 +645,11 @@ private struct DockElapsedTimestampLabel: View {
 private struct DockMiniProgressHairline: View {
     let clock: PlayerProgressClock
     let duration: TimeInterval
+    let isVisible: Bool
 
     var body: some View {
         GeometryReader { geo in
-            let progress: CGFloat = duration > 0.5
+            let progress: CGFloat = (isVisible && duration > 0.5)
                 ? CGFloat(min(max(clock.elapsed / duration, 0.0), 1.0))
                 : 0.0
             let barWidth = ((geo.size.width * progress) * 2.0).rounded() / 2.0
@@ -658,7 +669,7 @@ private struct DockMiniProgressHairline: View {
     }
 }
 
-// MARK: - Full-Card Blurred Album Aura (Smooth Pigment Melt) & Sharp Track Cover Loader
+// MARK: - 降采样模糊封面光晕背景与缩略封面加载
 
 private struct DockBlurredArtworkBackdrop: View {
     let track: (any Playable)?
@@ -667,6 +678,13 @@ private struct DockBlurredArtworkBackdrop: View {
     let reduceMotion: Bool
 
     var body: some View {
+        let safeWidth = max(size.width, 1)
+        let safeHeight = max(size.height, 1)
+        let compactHeight: CGFloat = min(safeHeight, 20)
+        let scaleRatio = compactHeight / safeHeight
+        let compactWidth: CGFloat = max(16, (safeWidth * scaleRatio).rounded())
+        let compactBlur: CGFloat = 13.0 * scaleRatio
+
         ZStack {
             LinearGradient(
                 colors: [
@@ -678,19 +696,26 @@ private struct DockBlurredArtworkBackdrop: View {
             )
 
             if let track {
-                DockRawTrackCoverImage(track: track, side: max(size.width, size.height))
+                DockRawTrackCoverImage(track: track, side: 64)
                     .id(trackIdentity)
-                    .frame(width: size.width, height: size.height)
+                    .frame(width: compactWidth, height: compactHeight)
                     .scaleEffect(1.38)
                     .saturation(1.25)
-                    .blur(radius: 13)
+                    .blur(radius: compactBlur)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.50), value: trackIdentity)
-        .frame(width: size.width, height: size.height)
+        .frame(width: compactWidth, height: compactHeight)
         .clipped()
-        .drawingGroup()
+        .drawingGroup(opaque: true)
+        .scaleEffect(
+            x: safeWidth / compactWidth,
+            y: safeHeight / compactHeight,
+            anchor: .center
+        )
+        .frame(width: safeWidth, height: safeHeight)
+        .clipped()
     }
 }
 
@@ -746,7 +771,7 @@ private struct DockRawTrackCoverImage: View {
     }
 }
 
-// MARK: - Tactile Liquid Glass Micro-Capsule Controls & SF Symbol Physics
+// MARK: - 液态玻璃微胶囊按钮与图标交互样式
 
 private struct DockGridIconButton: View {
     let symbol: String

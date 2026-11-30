@@ -8,28 +8,35 @@ import QipaoCore
 import Support
 import SwiftUI
 
-/// Non-activating borderless `NSPanel` sitting directly inside the macOS Dock (`kCGDockWindowLevel + 1 = 21`).
-/// Adapts in real time (`60fps` near the Dock, `0% CPU` when idle) across multi-monitor setups, all Dock sizes
-/// (`16pt–128pt`), Dock Magnification, Auto-Hide slide, Full-Screen Spaces, and Bottom / Left / Right orientations.
+/// 程序坞迷你播放器面板可见性状态，用于在隐藏或遮挡时停止进度刷新。
+@MainActor
+@Observable
+final class DockMiniPlayerVisibilityState {
+    var isVisible = false
+}
+
+/// 嵌入系统程序坞层的非激活无边框面板控制器，支持多显示器、放大与自动隐藏。
 @MainActor
 @Observable
 final class DesktopDockMiniPlayerController {
     private(set) var isAccessibilityTrusted = AXIsProcessTrusted()
 
+    @ObservationIgnored let visibilityState = DockMiniPlayerVisibilityState()
     @ObservationIgnored private var panel: DockEmbeddedPanel?
     @ObservationIgnored private var hostingView: NSHostingView<AnyView>?
     @ObservationIgnored private weak var appModel: DesktopAppModel?
     @ObservationIgnored private var trackingTask: Task<Void, Never>?
     @ObservationIgnored private var environmentObservers: [NSObjectProtocol] = []
-    /// Transparent optical bleed margin around the pill inside `DockEmbeddedPanel` so hover `scaleEffect`
-    /// and drop shadows never clip against the `NSPanel` backing buffer at the left/right ends.
+    @ObservationIgnored private var panelOcclusionObserver: NSObjectProtocol?
+    @ObservationIgnored private var areScreensAsleep = false
+    /// 面板外圈预留透明出血边距，防止悬停缩放与阴影被面板缓冲区裁切。
     fileprivate static let panelBleedInset: CGFloat = 10.0
 
     @ObservationIgnored private var lastAppliedFrame: NSRect = .zero
     @ObservationIgnored private var lastAppliedVisibility = false
     @ObservationIgnored private var lastObservedOrientation: String = DesktopDockSpacerManager.currentDockOrientation
 
-    // Cached Dock process & AX handles to eliminate LaunchServices XPC + Dock plist parsing in hot loops
+    // 缓存程序坞进程与辅助功能句柄，消除热路径跨进程查询开销。
     @ObservationIgnored private var cachedDockPID: pid_t = 0
     @ObservationIgnored private var cachedAXDock: AXUIElement?
     @ObservationIgnored private var cachedAXList: AXUIElement?
@@ -95,6 +102,9 @@ final class DesktopDockMiniPlayerController {
         trackingTask?.cancel()
         trackingTask = nil
         removeEnvironmentObservers()
+        removePanelOcclusionObserver()
+        visibilityState.isVisible = false
+        panel?.contentView = nil
         panel?.orderOut(nil)
         panel = nil
         hostingView = nil
@@ -104,14 +114,16 @@ final class DesktopDockMiniPlayerController {
         }
     }
 
-    /// Smoothly dissolves the embedded Dock Mini-Player card (`130ms`) and collapses the Dock spacers
-    /// back into the normal 1-tile `气泡音` app icon before the process exits.
+    /// 退出应用前平滑淡出程序坞卡片并将空白占位格收拢还原为常规图标。
     func animateOutAndRestoreDockIconForQuit(completion: @escaping @MainActor () -> Void) {
         trackingTask?.cancel()
         trackingTask = nil
         removeEnvironmentObservers()
+        removePanelOcclusionObserver()
+        visibilityState.isVisible = false
 
         guard !hasCleanedUpForExit, appModel?.dockPlayerPrefs.isEnabled == true else {
+            panel?.contentView = nil
             panel?.orderOut(nil)
             panel = nil
             hostingView = nil
@@ -127,6 +139,7 @@ final class DesktopDockMiniPlayerController {
                 panel.animator().alphaValue = 0.0
             } completionHandler: { [weak self] in
                 Task { @MainActor in
+                    self?.panel?.contentView = nil
                     self?.panel?.orderOut(nil)
                     self?.panel = nil
                     self?.hostingView = nil
@@ -135,6 +148,7 @@ final class DesktopDockMiniPlayerController {
                 }
             }
         } else {
+            panel?.contentView = nil
             panel?.orderOut(nil)
             panel = nil
             hostingView = nil
@@ -143,7 +157,7 @@ final class DesktopDockMiniPlayerController {
         }
     }
 
-    // MARK: - Display, Space & Full-Screen Environment Observers
+    // MARK: - 显示器、桌面空间与休眠唤醒监听
 
     private func installEnvironmentObservers() {
         guard environmentObservers.isEmpty else { return }
@@ -168,7 +182,34 @@ final class DesktopDockMiniPlayerController {
             }
         }
 
-        environmentObservers = [screenObs, spaceObs]
+        let sleepObs = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.areScreensAsleep = true
+                self.trackingTask?.cancel()
+                self.trackingTask = nil
+                self.updateVisibilityFlag()
+                self.syncExternalProgressObserverFlag()
+            }
+        }
+
+        let wakeObs = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.areScreensAsleep = false
+                self.handleEnvironmentChange()
+            }
+        }
+
+        environmentObservers = [screenObs, spaceObs, sleepObs, wakeObs]
     }
 
     private func removeEnvironmentObservers() {
@@ -197,7 +238,7 @@ final class DesktopDockMiniPlayerController {
         }
     }
 
-    // MARK: - Enable / Disable Lifecycle
+    // MARK: - 启用与停用生命周期
 
     private func enableDockMode(promptForAccessibilityIfNeeded: Bool) {
         guard let model = appModel else { return }
@@ -228,12 +269,15 @@ final class DesktopDockMiniPlayerController {
     private func disableDockMode(removeSpacers: Bool) {
         trackingTask?.cancel()
         trackingTask = nil
+        removePanelOcclusionObserver()
         invalidateCachedDockElements()
+        panel?.contentView = nil
         panel?.orderOut(nil)
         panel = nil
         hostingView = nil
         lastAppliedFrame = .zero
         lastAppliedVisibility = false
+        visibilityState.isVisible = false
         syncExternalProgressObserverFlag()
 
         restoreRegularDockPolicyPreservingWindows()
@@ -277,7 +321,30 @@ final class DesktopDockMiniPlayerController {
         startAdaptiveTrackingLoop(initialDelayMs: 650)
     }
 
-    // MARK: - NSPanel & Main Window Presenter
+    // MARK: - 悬浮面板创建与主窗口唤起
+
+    private func removePanelOcclusionObserver() {
+        if let panelOcclusionObserver {
+            NotificationCenter.default.removeObserver(panelOcclusionObserver)
+            self.panelOcclusionObserver = nil
+        }
+    }
+
+    private func updateVisibilityFlag() {
+        let panelVisible = !areScreensAsleep
+            && lastAppliedVisibility
+            && (panel?.occlusionState.contains(.visible) ?? true)
+        if visibilityState.isVisible != panelVisible {
+            visibilityState.isVisible = panelVisible
+        }
+    }
+
+    var wantsExternalProgressUpdates: Bool {
+        guard let model = appModel else { return false }
+        return model.dockPlayerPrefs.isEnabled
+            && model.dockPlayerPrefs.widthPreset != .compact
+            && visibilityState.isVisible
+    }
 
     private func ensurePanelCreated() {
         guard panel == nil else {
@@ -316,8 +383,18 @@ final class DesktopDockMiniPlayerController {
         created.alphaValue = 0
 
         self.panel = created
+        removePanelOcclusionObserver()
+        panelOcclusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification,
+            object: created,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateVisibilityFlag()
+                self?.syncExternalProgressObserverFlag()
+            }
+        }
         refreshHostingRootView(targetSize: initialRect.size)
-        created.orderFrontRegardless()
     }
 
     private func presentMainWindow() {
@@ -350,6 +427,7 @@ final class DesktopDockMiniPlayerController {
         let root = AnyView(
             DesktopDockMiniPlayerView(
                 pillSize: pillSize,
+                visibilityState: visibilityState,
                 onOpenMainWindow: { [weak self] in
                     self?.presentMainWindow()
                 },
@@ -382,7 +460,7 @@ final class DesktopDockMiniPlayerController {
         }
     }
 
-    // MARK: - Zero-LaunchServices Cached AX Dock Slot Tracking (`60fps` on active Magnification/Auto-Hide, `0% CPU` idle)
+    // MARK: - 缓存辅助功能槽位几何追踪循环
 
     private func invalidateCachedDockElements() {
         cachedDockPID = 0
@@ -396,11 +474,9 @@ final class DesktopDockMiniPlayerController {
         fastPathTicksSinceFullScan = 999
     }
 
-    private func syncExternalProgressObserverFlag() {
+    func syncExternalProgressObserverFlag() {
         guard let model = appModel else { return }
-        let needsProgress = model.dockPlayerPrefs.isEnabled
-            && model.dockPlayerPrefs.widthPreset != .compact
-            && lastAppliedVisibility
+        let needsProgress = wantsExternalProgressUpdates || model.menuBar.isPopoverVisible
         if model.player.hasExternalProgressObserver != needsProgress {
             model.player.hasExternalProgressObserver = needsProgress
         }
@@ -444,13 +520,16 @@ final class DesktopDockMiniPlayerController {
 
     private func startAdaptiveTrackingLoop(initialDelayMs: Int) {
         trackingTask?.cancel()
+        guard !areScreensAsleep else { return }
         trackingTask = Task { @MainActor [weak self] in
             if initialDelayMs > 0 {
                 try? await Task.sleep(for: .milliseconds(initialDelayMs))
             }
             var burstTicksRemaining = 24
             while !Task.isCancelled {
-                guard let self, self.appModel?.dockPlayerPrefs.isEnabled == true else { break }
+                guard let self,
+                      !self.areScreensAsleep,
+                      self.appModel?.dockPlayerPrefs.isEnabled == true else { break }
                 if NSApp.activationPolicy() != .accessory {
                     self.applyAccessoryPolicyPreservingWindows()
                 }
@@ -461,8 +540,7 @@ final class DesktopDockMiniPlayerController {
                 } else if burstTicksRemaining > 0 {
                     burstTicksRemaining -= 1
                 }
-                // Only run 60Hz (16ms) when Dock actually magnifies or auto-hides while cursor is at the Dock strip,
-                // or briefly right after a Dock geometry shift. Static Docks sleep 950ms (0.0% CPU)!
+                // 仅在光标靠近且程序坞开启缩放或自动隐藏时使用高帧率，静止状态低频休眠。
                 let needsHighRate = burstTicksRemaining > 0
                     || (cursorNear && (self.cachedMagnificationEnabled || self.cachedAutohideEnabled))
                 let sleepMs = needsHighRate ? 16 : (cursorNear ? 280 : 950)
@@ -490,7 +568,9 @@ final class DesktopDockMiniPlayerController {
             if lastAppliedVisibility {
                 panel.alphaValue = 0
                 panel.ignoresMouseEvents = true
+                panel.orderOut(nil)
                 lastAppliedVisibility = false
+                updateVisibilityFlag()
                 syncExternalProgressObserverFlag()
                 return true
             }
@@ -518,6 +598,7 @@ final class DesktopDockMiniPlayerController {
             panel.alphaValue = 1
             panel.orderFrontRegardless()
             lastAppliedVisibility = true
+            updateVisibilityFlag()
             syncExternalProgressObserverFlag()
             return true
         }
@@ -584,8 +665,7 @@ final class DesktopDockMiniPlayerController {
             return nil
         }
 
-        // Fast-path reuse of cached `AXList` + `firstSpacer` + `trailingNeighbor` during 60fps magnification,
-        // performing a full child list re-validation every 32 ticks or whenever any cached element invalidates.
+        // 放大跟踪期间复用已缓存节点，每满三十二帧或节点失效时重扫一次子元素。
         let shouldRunFullScan = cachedAXList == nil
             || cachedFirstSpacer == nil
             || fastPathTicksSinceFullScan >= 32
@@ -647,7 +727,7 @@ final class DesktopDockMiniPlayerController {
             return nil
         }
 
-        // Quartz (0,0) is ALWAYS the top-left corner of `NSScreen.screens[0]`, even across multi-monitor arrays
+        // 石英屏幕坐标系原点始终对应主屏幕左上角。
         let primaryScreenHeight = NSScreen.screens.first?.frame.height ?? 1050.0
         let listAppKitRect = NSRect(
             x: listPos.x,
@@ -751,7 +831,7 @@ final class DesktopDockMiniPlayerController {
         return title.isEmpty && axURL(element) == nil && subrole != "AXSeparatorDockItem" && subrole != "AXTrashDockItem"
     }
 
-    // MARK: - AX Value Unwrappers
+    // MARK: - 辅助功能属性值解包
 
     private func axPoint(_ element: AXUIElement, _ attr: CFString) -> CGPoint? {
         var ref: CFTypeRef?
@@ -788,7 +868,7 @@ final class DesktopDockMiniPlayerController {
     }
 }
 
-// MARK: - Non-Activating Dock Panel & First-Mouse Hosting View
+// MARK: - 非激活程序坞面板与首击穿透宿主视图
 
 private final class DockEmbeddedPanel: NSPanel {
     override var canBecomeKey: Bool { false }

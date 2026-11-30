@@ -3,9 +3,7 @@ import CoreFoundation
 import Foundation
 import Support
 
-/// Safely manages Qipao's pure `spacer-tile` slot inside `com.apple.dock` (`persistent-apps`)
-/// across all macOS displays, Retina scales, Dock sizes (`16pt–128pt`), Magnification, Auto-Hide,
-/// and Bottom / Left / Right Dock orientations with ZERO running-indicator dot (`•`).
+/// 管理程序坞中的纯空白占位格布局，支持多显示器、缩放、自动隐藏与三向停靠且无运行圆点。
 @MainActor
 enum DesktopDockSpacerManager {
     private static var dockDomain: CFString { "com.apple.dock" as CFString }
@@ -20,8 +18,7 @@ enum DesktopDockSpacerManager {
         UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") ?? "bottom"
     }
 
-    /// On vertical Left/Right Docks, only `2` compact vertical tiles (or `2` minimum) are needed so the vertical
-    /// Dock doesn't stretch unnecessarily tall; on horizontal Bottom Docks, uses the user's chosen `2 / 3 / 4` tiles.
+    /// 纵向左右停靠时固定占两格，横向底部停靠时按用户所选槽位档位分配。
     static func effectiveSlotTiles(for preset: DockMiniPlayerWidthPreset, orientation: String? = nil) -> Int {
         let orient = orientation ?? currentDockOrientation
         if orient == "left" || orient == "right" {
@@ -37,8 +34,7 @@ enum DesktopDockSpacerManager {
         return UserDefaults.standard.integer(forKey: spacerStartIndexDefaultsKey)
     }
 
-    /// Ensures exact `totalSlotTiles` pure `spacer-tile` items exist in `persistent-apps` (with zero `气泡音` `file-tile`)
-    /// and cleans any `气泡音` tile out of `recent-apps`. Reloads `Dock` ONLY if a change was actually needed.
+    /// 确保程序坞安装指定数量的空白占位格并清理最近应用残留，仅在发生变更时重启程序坞。
     @discardableResult
     static func ensureSpacersInstalled(totalSlotTiles: Int) -> Bool {
         CFPreferencesAppSynchronize(dockDomain)
@@ -94,7 +90,7 @@ enum DesktopDockSpacerManager {
         return true
     }
 
-    /// Removes Qipao's pure `spacer-tile` block (and restores `气泡音`'s `file-tile` if user had manually pinned it).
+    /// 移除程序坞空白占位格，并在用户原本固定了图标时自动还原应用图标。
     @discardableResult
     static func removeAllQipaoSpacers() -> Bool {
         CFPreferencesAppSynchronize(dockDomain)
@@ -126,8 +122,7 @@ enum DesktopDockSpacerManager {
         return true
     }
 
-    /// Collapses Qipao's `spacer-tile` cavity back into a single normal `气泡音` app icon upon app exit (`⌘Q` / `SIGTERM`),
-    /// eliminating any empty Dock gap while keeping `气泡音` ready in the Dock for the next launch.
+    /// 应用退出时将连续空白占位格收拢还原为单个气泡音应用图标。
     @discardableResult
     static func restoreNormalAppIconOnAppExit() -> Bool {
         CFPreferencesAppSynchronize(dockDomain)
@@ -163,7 +158,7 @@ enum DesktopDockSpacerManager {
         return true
     }
 
-    /// Resolves the `persistent-apps` start index of Qipao's contiguous `spacer-tile` run.
+    /// 解析程序坞持久应用列表中连续空白占位格的起始下标。
     static func resolvedSpacerStartIndex(in apps: [[String: Any]], totalSlotTiles: Int) -> Int {
         if let saved = savedSpacerStartIndex,
            saved >= 0, saved < apps.count,
@@ -180,8 +175,7 @@ enum DesktopDockSpacerManager {
         return max(0, apps.count - totalSlotTiles)
     }
 
-    /// Identifies which connected `NSScreen` currently hosts the macOS Dock (even on multi-monitor setups
-    /// where `NSScreen.main` is a secondary display without the Dock!).
+    /// 识别当前承载系统程序坞的屏幕，兼容多显示器环境。
     static func resolveDockHostScreen(orientation: String, autohide: Bool) -> NSScreen? {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return nil }
@@ -207,7 +201,7 @@ enum DesktopDockSpacerManager {
             }
         }
 
-        // When auto-hide is ON, macOS Dock can summon onto whichever bottom display the cursor dwells on
+        // 开启自动隐藏时，程序坞会跟随鼠标所在屏幕底部唤出。
         let mouse = NSEvent.mouseLocation
         if let cursorScreen = screens.first(where: { $0.frame.insetBy(dx: -2, dy: -2).contains(mouse) }) {
             return cursorScreen
@@ -215,9 +209,7 @@ enum DesktopDockSpacerManager {
         return screens.first
     }
 
-    /// Exact fallback Dock Card rect (in AppKit screen coordinates) computed from `com.apple.dock` + `NSWorkspace`
-    /// when Accessibility (`AXIsProcessTrusted`) has not been granted yet. Supports all `tilesize` (`16pt–128pt`),
-    /// multi-monitor coordinates, and Bottom / Left / Right orientations.
+    /// 未授予辅助功能权限时，根据程序坞配置与运行中应用列表推算槽位屏幕坐标。
     static func fallbackAppKitSlotRect(totalSlotTiles: Int, preferredPreset: DockMiniPlayerWidthPreset = .compact) -> NSRect? {
         let dockDefaults = UserDefaults(suiteName: "com.apple.dock")
         let orientation = dockDefaults?.string(forKey: "orientation") ?? "bottom"
@@ -315,7 +307,7 @@ enum DesktopDockSpacerManager {
         let rawBarLength = totalTiles * pitch + separatorCount * separatorWidth + dockEndCapPadding
 
         if orientation == "bottom" {
-            // If Dock has so many icons it fills the screen width, macOS scales pitch down proportionally to fit
+            // 程序坞图标过多超出屏幕宽度时按比例收缩图标间距。
             let maxBarWidth = screen.frame.width - 16.0
             let scaleFactor = rawBarLength > maxBarWidth ? (maxBarWidth / rawBarLength) : 1.0
             let effectivePitch = pitch * scaleFactor
@@ -338,7 +330,7 @@ enum DesktopDockSpacerManager {
                 height: cardHeight
             )
         } else {
-            // Vertical Left or Right Dock: compute exact vertical Y of the reserved slot & dock sleek card right beside it
+            // 左右纵向停靠时计算槽位垂直中心并在程序坞内侧旁停靠卡片。
             let maxBarHeight = screen.frame.height - 48.0
             let scaleFactor = rawBarLength > maxBarHeight ? (maxBarHeight / rawBarLength) : 1.0
             let effectivePitch = pitch * scaleFactor

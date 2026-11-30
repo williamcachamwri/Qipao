@@ -8,7 +8,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// System-wide global media actions configurable in `DesktopShortcutsPage` (`ShortcutEditor`).
+/// 全局媒体快捷键动作枚举，可在快捷键设置页自定义。
 enum QipaoHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {
     case playPause = 1
     case nextTrack = 2
@@ -149,7 +149,7 @@ struct QipaoHotKeyBinding: Codable, Equatable, Sendable {
     }
 }
 
-/// Persistent preferences for Menu Bar Mini Player (`NSStatusItem`), Menu Bar Live Lyrics (`状态栏歌词`), and Carbon global shortcuts.
+/// 菜单栏迷你播放器、状态栏实时歌词与全局快捷键的持久化偏好设置。
 @MainActor
 @Observable
 final class DesktopMenuBarPreferences {
@@ -230,15 +230,17 @@ final class DesktopMenuBarPreferences {
     }
 }
 
-/// Manages the macOS `NSStatusItem` + Menu Bar Live Lyrics (`状态栏歌词`) + transient `NSPopover` mini-player + Carbon global shortcuts.
+/// 管理顶部状态栏图标、状态栏实时歌词、瞬态迷你播放器弹窗与全局热键。
 @MainActor
-final class DesktopMenuBarController: NSObject {
+final class DesktopMenuBarController: NSObject, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var cancellables = Set<AnyCancellable>()
     private weak var appModel: DesktopAppModel?
     private var lastAppliedTitle: String = "__init__"
+    private var lastActiveLyricID: String?
     private var didInstallStatusIcon = false
+    private(set) var isPopoverVisible = false
 
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var eventHandlerRef: EventHandlerRef?
@@ -250,6 +252,7 @@ final class DesktopMenuBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentSize = NSSize(width: 404, height: 312)
 
         DesktopMenuBarPreferences.shared.onChange = { [weak self] in
@@ -263,6 +266,7 @@ final class DesktopMenuBarController: NSObject {
             .combineLatest(model.player.$isPlaying, model.lyrics.$lines)
             .receive(on: RunLoop.main)
             .sink { [weak self] _, _, _ in
+                self?.lastActiveLyricID = nil
                 self?.updateStatusButtonAppearance()
             }
             .store(in: &cancellables)
@@ -270,12 +274,12 @@ final class DesktopMenuBarController: NSObject {
         NotificationCenter.default.publisher(for: .qipaoLanguageDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                self?.lastActiveLyricID = nil
                 self?.updateStatusButtonAppearance(force: true)
             }
             .store(in: &cancellables)
 
-        // Zero-idle-CPU Menu Bar lyric line follower: `elapsedSubject` only emits while audio is playing,
-        // and `button.title` is only mutated when the active lyric line string actually changes!
+        // 仅在播放推进且开启状态栏歌词时按需更新状态栏标题，空闲状态零开销。
         model.player.elapsedSubject
             .sink { [weak self] elapsed in
                 guard let self else { return }
@@ -297,6 +301,9 @@ final class DesktopMenuBarController: NSObject {
         if popover.isShown {
             popover.performClose(nil)
         }
+        popover.contentViewController = nil
+        isPopoverVisible = false
+        appModel?.dockPlayer.syncExternalProgressObserverFlag()
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
@@ -310,11 +317,15 @@ final class DesktopMenuBarController: NSObject {
             updateStatusButtonAppearance(force: true)
         } else {
             if popover.isShown { popover.performClose(nil) }
+            popover.contentViewController = nil
+            isPopoverVisible = false
+            appModel?.dockPlayer.syncExternalProgressObserverFlag()
             if let statusItem {
                 NSStatusBar.system.removeStatusItem(statusItem)
                 self.statusItem = nil
             }
             lastAppliedTitle = "__removed__"
+            lastActiveLyricID = nil
             didInstallStatusIcon = false
         }
 
@@ -323,6 +334,12 @@ final class DesktopMenuBarController: NSObject {
         } else {
             unregisterGlobalHotKeys()
         }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        isPopoverVisible = false
+        popover.contentViewController = nil
+        appModel?.dockPlayer.syncExternalProgressObserverFlag()
     }
 
     private func reloadGlobalHotKeys() {
@@ -358,6 +375,15 @@ final class DesktopMenuBarController: NSObject {
         }
 
         let prefs = DesktopMenuBarPreferences.shared
+        if playbackElapsed != nil, !force, prefs.showsLyricsInMenuBar, isPlaying, !model.lyrics.lines.isEmpty {
+            let t = playbackElapsed ?? model.player.elapsed
+            if let activeLine = model.lyrics.activeSnapshot(at: t).active,
+               activeLine.id == lastActiveLyricID,
+               activeLine.text.count <= 29 {
+                return
+            }
+        }
+
         let computedTitle: String
 
         if let current = model.player.current {
@@ -370,12 +396,20 @@ final class DesktopMenuBarController: NSObject {
             let t = playbackElapsed ?? model.player.elapsed
             let activeLyricText: String? = {
                 guard prefs.showsLyricsInMenuBar, isPlaying, !model.lyrics.lines.isEmpty else {
+                    lastActiveLyricID = nil
                     return nil
                 }
                 let snap = model.lyrics.activeSnapshot(at: t)
-                guard let activeLine = snap.active else { return nil }
+                guard let activeLine = snap.active else {
+                    lastActiveLyricID = nil
+                    return nil
+                }
                 let raw = activeLine.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !raw.isEmpty else { return nil }
+                guard !raw.isEmpty else {
+                    lastActiveLyricID = nil
+                    return nil
+                }
+                lastActiveLyricID = activeLine.id
                 return Self.menuBarLyricWindow(for: activeLine, rawText: raw, at: t)
             }()
 
@@ -418,15 +452,16 @@ final class DesktopMenuBarController: NSObject {
         return String(text.prefix(limit)) + "…"
     }
 
-    /// Renders full lyric lines in the macOS Menu Bar without `…` truncation.
-    /// Lines up to ~58 visual columns (~58 Latin chars or ~29 CJK chars) display in full;
-    /// unusually long verses smoothly pan a window following word/time progress with clean word boundaries.
+    /// 在菜单栏完整展示常规长度歌词，超长行按演唱进度与英文词边界平滑移动窗口。
     private static func menuBarLyricWindow(
         for line: LyricLine,
         rawText: String,
         at playbackTime: TimeInterval
     ) -> String {
         let maxVisualUnits = 58
+        if rawText.count <= maxVisualUnits / 2 {
+            return rawText
+        }
         let chars = Array(rawText)
         var prefixUnits: [Int] = [0]
         prefixUnits.reserveCapacity(chars.count + 1)
@@ -440,7 +475,7 @@ final class DesktopMenuBarController: NSObject {
             return rawText
         }
 
-        // Determine sung progress fraction [0, 1] from syllable-level KRC timestamps or line span
+        // 根据逐字时间戳或整行时长计算当前已唱比例。
         let progress: Double = {
             if !line.syllables.isEmpty {
                 var sungChars: Double = 0
@@ -473,7 +508,7 @@ final class DesktopMenuBarController: NSObject {
         var startIdx = prefixUnits.firstIndex(where: { $0 >= startUnit }) ?? 0
         var endIdx = prefixUnits.lastIndex(where: { $0 <= endUnit }) ?? chars.count
 
-        // Snap Latin boundaries cleanly to whitespace so words aren't sliced mid-syllable
+        // 西文字符边界自动对齐空白，避免半个单词被截断。
         if startIdx > 0, startIdx < chars.count, chars[startIdx].isASCII && !chars[startIdx].isWhitespace {
             while startIdx > 0 && !chars[startIdx - 1].isWhitespace && (prefixUnits[endIdx] - prefixUnits[startIdx - 1]) <= maxVisualUnits + 6 {
                 startIdx -= 1
@@ -495,6 +530,9 @@ final class DesktopMenuBarController: NSObject {
             return
         }
         guard let model = appModel else { return }
+        isPopoverVisible = true
+        model.dockPlayer.syncExternalProgressObserverFlag()
+
         let rootView = DesktopMenuBarMiniPlayerView(closePopover: { [weak self] in
             self?.popover.performClose(nil)
         })
@@ -515,8 +553,7 @@ final class DesktopMenuBarController: NSObject {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    /// Cached 18×18 vector monochrome Qipao App Icon (`isTemplate = true`) for the macOS Menu Bar.
-    /// Always remains visible whether playing, paused, or idle, and adapts automatically to light/dark menu bars.
+    /// 缓存状态栏单色矢量模板图标，自适应浅色与深色系统菜单栏。
     private static let cachedTemplateStatusIcon: NSImage = {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
@@ -533,7 +570,7 @@ final class DesktopMenuBarController: NSObject {
             let rHole: CGFloat = 56.0
 
             let path = CGMutablePath()
-            // Exact Qipao vinyl-note outer contour (1024-grid coordinates mapped to 18x18pt)
+            // 绘制黑胶音符外轮廓路径
             path.move(to: pt(420.0, 180.0))
             path.addLine(to: pt(586.0, 180.0))
             path.addLine(to: pt(694.75, 615.0))
@@ -556,7 +593,7 @@ final class DesktopMenuBarController: NSObject {
             path.addArc(center: center, radius: radius, startAngle: aLeftTop, endAngle: aStemTop, clockwise: false)
             path.closeSubpath()
 
-            // Center vinyl spindle aperture (cut out via even-odd fill)
+            // 绘制中心黑胶圆孔镂空
             path.addEllipse(in: CGRect(
                 x: center.x - rHole * s,
                 y: center.y - rHole * s,
@@ -564,7 +601,7 @@ final class DesktopMenuBarController: NSObject {
                 height: rHole * 2 * s
             ))
 
-            // Cantilevered split-beam flag
+            // 绘制右上角音符尾旗
             path.move(to: pt(614.0, 180.0))
             path.addLine(to: pt(750.0, 180.0))
             path.addLine(to: pt(790.0, 340.0))
@@ -585,7 +622,7 @@ final class DesktopMenuBarController: NSObject {
         cachedTemplateStatusIcon
     }
 
-    // MARK: - Carbon Global Media Hotkeys (Customizable via `DesktopMenuBarPreferences`)
+    // MARK: - 全局媒体热键注册与分发
 
     private func registerGlobalHotKeysIfNeeded() {
         guard hotKeyRefs.isEmpty else { return }
@@ -630,7 +667,7 @@ final class DesktopMenuBarController: NSObject {
             let binding = prefs.binding(for: action)
             guard binding.isEnabled else { continue }
             var ref: EventHotKeyRef?
-            let hkID = EventHotKeyID(signature: OSType(0x51534D43), id: action.rawValue) // "QSMC"
+            let hkID = EventHotKeyID(signature: OSType(0x51534D43), id: action.rawValue) // 全局热键签名标识
             if RegisterEventHotKey(
                 UInt32(binding.keyCode),
                 binding.carbonModifiers,
@@ -684,7 +721,7 @@ final class DesktopMenuBarController: NSObject {
     }
 }
 
-// MARK: - Native Menu Bar Popover Mini Player UI
+// MARK: - 菜单栏迷你播放器弹窗视图
 
 private struct DesktopMenuBarMiniPlayerView: View {
     @Environment(DesktopAppModel.self) private var model
@@ -696,7 +733,6 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
     let closePopover: () -> Void
 
-    @State private var isProgressHovered = false
     @State private var heartBounceCount = 0
 
     private var isKept: Bool {
@@ -707,7 +743,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
         @Bindable var mbPrefs = model.menuBarPrefs
 
         VStack(alignment: .leading, spacing: 14) {
-            // 1. Header Track Row
+            // 顶部封面与曲目信息栏
             HStack(spacing: 11) {
                 if let track = player.current {
                     DesktopArtworkView(track: track, side: 48, cornerRadius: 8)
@@ -792,77 +828,10 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 }
             }
 
-            // 2. Progress & Chorus Bar
-            VStack(spacing: 5) {
-                GeometryReader { geo in
-                    let w = geo.size.width
-                    let dur = max(player.duration, 1)
-                    let frac = CGFloat(min(max(player.clock.elapsed / dur, 0), 1))
-                    let barHeight: CGFloat = isProgressHovered ? 7 : 4.5
+            // 独立叶子进度与副歌跳转区
+            MenuBarPopoverProgressSection(player: player, reduceMotion: reduceMotion)
 
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.primary.opacity(0.14))
-                            .frame(height: barHeight)
-
-                        if let chorus = player.effectiveChorus, player.duration > 0 {
-                            let sFrac = CGFloat(min(max(chorus.start / dur, 0), 1))
-                            let lFrac = CGFloat(min(max(chorus.duration / dur, 0.02), 1 - Double(sFrac)))
-                            Capsule()
-                                .fill(MusicTint.accent.opacity(0.55))
-                                .frame(width: max(4, w * lFrac), height: barHeight)
-                                .offset(x: w * sFrac)
-                        }
-
-                        Capsule()
-                            .fill(Color.primary.opacity(0.88))
-                            .frame(width: w * frac, height: barHeight)
-                    }
-                    .frame(maxHeight: .infinity)
-                    .contentShape(.rect)
-                    .onHover { hovering in
-                        withAnimation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion)) {
-                            isProgressHovered = hovering
-                        }
-                    }
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let target = Double(min(max(value.location.x / max(w, 1), 0), 1)) * dur
-                                player.seek(to: target)
-                            }
-                    )
-                }
-                .frame(height: 10)
-
-                HStack {
-                    Text(clock(player.clock.elapsed))
-                        .contentTransition(.numericText())
-                    if player.activeChorus != nil {
-                        Button {
-                            player.seekToChorus()
-                        } label: {
-                            Text(tr("跳至副歌"))
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        .buttonStyle(
-                            QipaoGlassChipButtonStyle(
-                                isSelected: false,
-                                tint: MusicTint.accent,
-                                horizontalPadding: 7,
-                                verticalPadding: 2
-                            )
-                        )
-                    }
-                    Spacer()
-                    Text(clock(player.duration))
-                        .contentTransition(.numericText())
-                }
-                .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary)
-            }
-
-            // 3. Transport Row
+            // 播放控制按钮簇
             QipaoGlassCluster(spacing: 10) {
                 HStack {
                     Button {
@@ -946,7 +915,7 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
             Divider()
 
-            // 4. Quick Scene Switcher & Desktop / Menu Bar Lyrics Footer
+            // 听歌场景快捷切换与歌词开关底栏
             ScrollView(.horizontal, showsIndicators: false) {
                 QipaoGlassCluster(spacing: 6) {
                     HStack(spacing: 6) {
@@ -1074,8 +1043,86 @@ private struct DesktopMenuBarMiniPlayerView: View {
         .padding(16)
         .frame(width: 404)
     }
+}
 
-    private func clock(_ time: TimeInterval) -> String {
+/// 隔离菜单栏弹窗播放进度条与计时叶子视图，避免高频进度刷新重绘整个弹窗。
+private struct MenuBarPopoverProgressSection: View {
+    @ObservedObject var player: Player
+    let reduceMotion: Bool
+    @State private var isProgressHovered = false
+
+    var body: some View {
+        VStack(spacing: 5) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let dur = max(player.duration, 1)
+                let frac = CGFloat(min(max(player.clock.elapsed / dur, 0), 1))
+                let barHeight: CGFloat = isProgressHovered ? 7 : 4.5
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.14))
+                        .frame(height: barHeight)
+
+                    if let chorus = player.effectiveChorus, player.duration > 0 {
+                        let sFrac = CGFloat(min(max(chorus.start / dur, 0), 1))
+                        let lFrac = CGFloat(min(max(chorus.duration / dur, 0.02), 1 - Double(sFrac)))
+                        Capsule()
+                            .fill(MusicTint.accent.opacity(0.55))
+                            .frame(width: max(4, w * lFrac), height: barHeight)
+                            .offset(x: w * sFrac)
+                    }
+
+                    Capsule()
+                        .fill(Color.primary.opacity(0.88))
+                        .frame(width: w * frac, height: barHeight)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+                .onHover { hovering in
+                    withAnimation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion)) {
+                        isProgressHovered = hovering
+                    }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let target = Double(min(max(value.location.x / max(w, 1), 0), 1)) * dur
+                            player.seek(to: target)
+                        }
+                )
+            }
+            .frame(height: 10)
+
+            HStack {
+                Text(formatClock(player.clock.elapsed))
+                    .contentTransition(.numericText())
+                if player.activeChorus != nil {
+                    Button {
+                        player.seekToChorus()
+                    } label: {
+                        Text(tr("跳至副歌"))
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(
+                        QipaoGlassChipButtonStyle(
+                            isSelected: false,
+                            tint: MusicTint.accent,
+                            horizontalPadding: 7,
+                            verticalPadding: 2
+                        )
+                    )
+                }
+                Spacer()
+                Text(formatClock(player.duration))
+                    .contentTransition(.numericText())
+            }
+            .font(.system(size: 10.5).monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func formatClock(_ time: TimeInterval) -> String {
         guard time.isFinite else { return "0:00" }
         let s = max(Int(time), 0)
         return String(format: "%d:%02d", s / 60, s % 60)
