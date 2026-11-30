@@ -8,25 +8,25 @@
 
 | 令牌 | 十六进制值 | 用途说明 |
 | --- | --- | --- |
-| `MusicTint.accent` | `#FF453A` | 系统动态绯红强调色：主播放控制、当前播放曲目高亮、四柱律动波形与喜欢红心 |
-| `MusicTint.codaAccent` / `QipaoBrandTokens.codaCrimson` | `#EC4949` | Coda v0.1.4 珊瑚绯红强调色（深色按压态 `codaCrimsonDeep` `#C92929`） |
-| `QipaoBrandTokens.sodaMint` | `#00E5A3` | 汽水标志性薄荷绿，用于扫码确认态与无损音质徽标点缀 |
-| `QipaoBrandTokens.vipGold` | `#F5C469` | SVIP、Hi-Res 与空间音频徽标暖金配色 |
+| `MusicTint.accent` | `#FFFFFF` / `#0D0E11` | 全局自适应黑白单色强调色（深色纯白、浅色曜石黑）：主播放控制、当前播放曲目高亮与四柱律动波形 |
+| `MusicTint.onAccent` | `#0D0E11` / `#FFFFFF` | 实心强调背景上的高对比反色文字与图标前景 |
+| `QipaoBrandTokens.sodaMint` | `MusicTint.accent` | 扫码确认态与无损音质徽标自适应单色令牌 |
+| `QipaoBrandTokens.vipGold` | `MusicTint.accent` | SVIP、Hi-Res 与空间音频徽标自适应高对比令牌 |
 | `QipaoBrandTokens.loginCanvas` | `#0B0C10` | 扫码登录卡片背后的深邃曜石底色 |
 | `QipaoBrandTokens.loginCard` | `#15171E` | 扫码登录与会话导入面板的抬升深色表面 |
 
 ---
 
-## 2. Liquid Glass 液态玻璃与 Coda 控件尺度令牌（`QipaoGlassTokens`）
+## 2. Liquid Glass 液态玻璃与控件尺度令牌（`QipaoGlassTokens`）
 
-### 2.1 Coda 操作行与按钮几何尺度
+### 2.1 详情页操作行与按钮几何尺度
 
-| 令牌 | 数值 | 说明 |
+| 尺度项 | 数值 | 说明 |
 | --- | --- | --- |
-| `codaPlayMinWidth` × `codaPlayHeight` | `142 × 40 pt` | 歌手主页与歌单详情主「▶ 播放」反色高对比胶囊按钮基准尺寸 |
-| `codaCircleSize` | `38 pt` | 关注（`✓`/`+`）、收藏（`☆`）、更多（`•••`）与顶栏设置圆形液态玻璃按钮直径 |
-| `codaBackCircleSize` | `34 pt` | 页面左上角圆形液态玻璃返回按钮直径 |
-| `codaActionSpacing` / `codaActionMaxWidth` | `12 pt` / `328 pt` | Coda 三键操作行间距与最大宽度约束 |
+| 主播放宽胶囊按钮尺寸 | `142 × 40 pt` | 歌手主页与歌单详情主「▶ 播放」反色高对比胶囊按钮基准尺寸 |
+| 标准圆形按钮直径 | `38 pt` | 关注（`✓`/`+`）、收藏（`☆`）、更多（`•••`）与顶栏设置圆形液态玻璃按钮直径 |
+| 返回圆形按钮直径 | `34 pt` | 页面左上角圆形液态玻璃返回按钮直径 |
+| 操作行间距 / 最大宽度 | `12 pt` / `328 pt` | 详情页三键操作行间距与最大宽度约束 |
 | `pillMinHeight` / `pillHorizontalPadding` | `34 pt` / `15 pt` | 通用液态玻璃胶囊按钮高度与水平内边距 |
 | `chipMinHeight` / `chipHorizontalPadding` | `28 pt` / `12 pt` | 筛选标签与副歌试听胶囊高度与水平内边距 |
 

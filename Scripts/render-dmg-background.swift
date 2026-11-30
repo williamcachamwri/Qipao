@@ -3,10 +3,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// Renders a pure, minimalist Apple-native Light Mode Retina DMG background (@1x 600x360, @2x 1200x720).
-// Matches a 600x388 Finder window frame (388 - 28pt titlebar = 360pt content view) 1:1 with zero scrollbars.
-// Zero rings, zero dashed circles, zero HUD borders, zero marketing slogans — pure Light Mode alabaster
-// (#F5F5F7 -> #EEEEF1) with a single crisp geometric arrow between 气泡音.app and Applications.
+// 渲染纯净浅色模式的 Retina 安装镜像背景图（1x 600×360，2x 1200×720）
 
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/tmp/qipao-dmg-bg"
 try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -35,7 +32,7 @@ func renderPNG(scale: Int, to path: String) throws {
     ctx.setShouldAntialias(true)
     ctx.setAllowsAntialiasing(true)
 
-    // 1. Apple canonical Light Mode surface (#F5F5F7 top -> #EEEEF1 bottom)
+    // 绘制原生浅色模式线性渐变底面（#F5F5F7 至 #EEEEF1）
     if let bgGrad = CGGradient(
         colorsSpace: cs,
         colors: [
@@ -52,7 +49,7 @@ func renderPNG(scale: Int, to path: String) throws {
         )
     }
 
-    // 2. Single minimal geometric arrow centered at (300, 170) on the icon axis
+    // 在图标轴线中心（300, 170）绘制极简几何引导箭头
     let cx = logicalW * 0.5
     let cy: CGFloat = 170
     let halfShaft: CGFloat = 11.0
