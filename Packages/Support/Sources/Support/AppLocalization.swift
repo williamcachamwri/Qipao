@@ -1974,6 +1974,7 @@ public enum QipaoL10n {
         "留空则由汽水 AI 自动拟题": ("留空則由汽水 AI 自動擬題", "Leave blank for AI auto-title"),
         "编曲生成中": ("編曲產生中", "Generating…"),
         "重命名作品…": ("重新命名作品…", "Rename…"),
+        "重试生成": ("重試產生", "Retry Generation"),
 
         // Douyin Compilation Episodes, Playlist Privacy & Comments, and Action Sync Feedback
         "AI 写词暂时繁忙，请稍后重试": ("AI 寫詞暫時繁忙，請稍後重試", "AI lyricist is busy, please try again"),

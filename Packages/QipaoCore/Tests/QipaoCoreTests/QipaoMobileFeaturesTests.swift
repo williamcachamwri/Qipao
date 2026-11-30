@@ -95,6 +95,43 @@ struct QipaoMobileFeaturesTests {
         #expect(track.isAICreated == true)
         #expect(track.artistDisplayName == "林清")
         #expect(QipaoDirectStreamRegistry.shared.entry(for: track.id)?.previewURL?.absoluteString.contains("test-ai-song.mp3") == true)
+
+        // 验证 GenCreationRequest 请求体严格对齐移动端 `STNetProto.GenCreationRequest`：
+        // 新建使用 `action = 0`（而非 `reEdit = 1`），且顶层仅包含 snake_case 键以防止服务端返回 `1000004`。
+        let createBody = QipaoAICreationService.buildGenRequestBody(
+            prompt: "雨夜微醺的都市 R&B",
+            lyric: "[verse]\n霓虹街角",
+            title: "雨夜微醺",
+            selectedTags: ["genre": "R_B", "gender": "male"],
+            tagCatalog: QipaoAICreationConfig.fallbackTags,
+            action: .create
+        )
+        #expect(Set(createBody.keys) == ["action", "creation_spec", "creation_type"])
+        #expect(createBody["action"] as? Int == 0)
+        #expect(createBody["creation_type"] as? Int == 1)
+        let createSpec = try #require(createBody["creation_spec"] as? [String: Any])
+        #expect(createSpec["prompt"] as? String == "雨夜微醺的都市 R&B")
+        #expect(createSpec["title"] as? String == "雨夜微醺")
+        #expect(createSpec["creation_id"] == nil)
+        let createTags = try #require(createSpec["tags"] as? [[String: Any]])
+        #expect(createTags.count == 2)
+
+        // reEdit / retry 必须携带 creation_id；若未提供 creation_id 则自动降级为 create(0)
+        let reEditBody = QipaoAICreationService.buildGenRequestBody(
+            prompt: "复古合成器流行",
+            action: .reEdit,
+            sourceCreationID: "7707319829439332352"
+        )
+        #expect(reEditBody["action"] as? Int == 1)
+        let reEditSpec = try #require(reEditBody["creation_spec"] as? [String: Any])
+        #expect(reEditSpec["creation_id"] as? String == "7707319829439332352")
+
+        let fallbackBody = QipaoAICreationService.buildGenRequestBody(
+            prompt: "缺少原作品 ID 的重编辑",
+            action: .reEdit,
+            sourceCreationID: ""
+        )
+        #expect(fallbackBody["action"] as? Int == 0)
     }
 
     @Test("#3 Routes pure Douyin/Qishui video creators via artists[].user_info instead of empty artist IDs")

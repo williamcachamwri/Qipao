@@ -83,7 +83,7 @@ struct DesktopAICreationStudioSheet: View {
                 guard !Task.isCancelled else { break }
                 let pendingIDs = catalog.aiCreations.filter(\.isGenerating).map(\.creationID)
                 guard !pendingIDs.isEmpty else { break }
-                await catalog.refreshAICreations(authorName: authorName)
+                await catalog.pollGeneratingAICreations(authorName: authorName)
             }
         }
         .sheet(item: $renameTarget) { target in
@@ -412,7 +412,11 @@ struct DesktopAICreationStudioSheet: View {
                     statusBadge(for: item)
                 }
 
-                Text(item.resolvedPrompt ?? item.statusDesc ?? tr("汽水 AI 原创音乐"))
+                Text(
+                    (item.isGenerating ? (item.rollingTexts.first ?? item.statusDesc) : item.resolvedPrompt)
+                        ?? item.statusDesc
+                        ?? tr("汽水 AI 原创音乐")
+                )
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -449,9 +453,18 @@ struct DesktopAICreationStudioSheet: View {
                 Button(tr("查看歌词与创作配方…"), systemImage: "doc.text") {
                     inspectingLyricItem = item
                 }
-                Button(tr("重命名作品…"), systemImage: "pencil") {
-                    renameInput = item.resolvedTitle
-                    renameTarget = item
+                if !item.isGenerating {
+                    Button(tr("重命名作品…"), systemImage: "pencil") {
+                        renameInput = item.resolvedTitle
+                        renameTarget = item
+                    }
+                }
+                if item.status == 3 {
+                    Button(tr("重试生成"), systemImage: "arrow.clockwise") {
+                        Task {
+                            await retryCreation(item)
+                        }
+                    }
                 }
                 if item.status == 2 {
                     Button(tr("发布到汽水个人主页"), systemImage: "paperplane") {
@@ -460,10 +473,12 @@ struct DesktopAICreationStudioSheet: View {
                         }
                     }
                 }
-                Divider()
-                Button(tr("删除作品"), systemImage: "trash", role: .destructive) {
-                    Task {
-                        await catalog.deleteAICreation(creationID: item.creationID)
+                if !item.isGenerating {
+                    Divider()
+                    Button(tr("删除作品"), systemImage: "trash", role: .destructive) {
+                        Task {
+                            await catalog.deleteAICreation(creationID: item.creationID)
+                        }
                     }
                 }
             } label: {
@@ -563,16 +578,40 @@ struct DesktopAICreationStudioSheet: View {
             return songTitle.isEmpty ? "流行抒情" : songTitle
         }()
         do {
-            _ = try await catalog.aiCreationService.generateSong(
+            let created = try await catalog.aiCreationService.generateSong(
                 prompt: effectivePrompt,
                 lyric: mode == .customLyrics ? lyricText : "",
                 title: songTitle,
                 selectedTags: selectedTags,
                 tagCatalog: catalog.aiCreationConfig.tags,
+                action: .create,
                 authorName: authorName
             )
+            catalog.prependOrUpdateAICreation(created)
             catalog.showToast("已开始云端生成 AI 歌曲，预计 30–60 秒完成")
             await catalog.refreshAICreations(authorName: authorName)
+        } catch {
+            catalog.showToast("提交生成失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func retryCreation(_ item: QipaoAICreationItem) async {
+        isGeneratingSong = true
+        statusBanner = tr("正在提交汽水云端合成…")
+        defer {
+            isGeneratingSong = false
+            statusBanner = nil
+        }
+        do {
+            let created = try await catalog.aiCreationService.generateSong(
+                prompt: item.resolvedPrompt ?? "流行抒情",
+                title: item.displayTitle ?? "",
+                action: .retry,
+                sourceCreationID: item.creationID,
+                authorName: authorName
+            )
+            catalog.prependOrUpdateAICreation(created)
+            catalog.showToast("已开始云端生成 AI 歌曲，预计 30–60 秒完成")
         } catch {
             catalog.showToast("提交生成失败：\(error.localizedDescription)")
         }

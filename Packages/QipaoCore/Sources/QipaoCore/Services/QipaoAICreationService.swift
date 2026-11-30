@@ -1,5 +1,15 @@
 import Foundation
 
+/// 对齐汽水移动端 `STNetProto.GenCreationAction` 的云端创作动作枚举。
+public enum QipaoAICreationAction: Int, Sendable {
+    /// 全新创作（`action = 0`）。
+    case create = 0
+    /// 基于已有 `creation_id` 重新编辑生成（`action = 1`，需在 `creation_spec.creation_id` 中携带原作品 ID）。
+    case reEdit = 1
+    /// 对生成失败的作品重试生成（`action = 2`，需携带失败作品的 `creation_spec.creation_id`）。
+    case retry = 2
+}
+
 /// Official Qishui Cloud AI Song Creation Studio service (`/luna/ai/creation/*`),
 /// supporting config & style tags, real-time SSE lyric composition/polishing, cloud vocal song generation,
 /// live progress polling, and synced library management (`list`, `get_spec`, `update`, `publish`, `delete`).
@@ -145,25 +155,17 @@ public final class QipaoAICreationService: Sendable {
         return assembled.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// `POST /luna/ai/creation/gen` (`STNetProto.GenCreationRequest`) — triggers Qishui Cloud AI vocal song synthesis.
-    public func generateSong(
+    /// 构造与汽水移动端 `STNetProto.GenCreationRequest.bodyParams()` 完全一致的请求体：
+    /// 顶层仅保留 snake_case 键（`creation_spec`、`action`、`creation_type`），避免携带多余 camelCase 字段或将新建误传为 `reEdit(1)` 触发 `1000004`。
+    public static func buildGenRequestBody(
         prompt: String,
         lyric: String = "",
         title: String = "",
         selectedTags: [String: String] = [:],
         tagCatalog: [QipaoAICreationTagGroup] = [],
-        authorName: String = "汽水 AI 创作"
-    ) async throws -> QipaoAICreationItem {
-        struct GenResponse: Decodable {
-            var statusInfo: QipaoStatusInfo?
-            var progressInfo: QipaoAICreationItem?
-
-            enum CodingKeys: String, CodingKey {
-                case statusInfo = "status_info"
-                case progressInfo = "progress_info"
-            }
-        }
-
+        action: QipaoAICreationAction = .create,
+        sourceCreationID: String? = nil
+    ) -> [String: Any] {
         var tagPayload: [[String: Any]] = []
         for group in tagCatalog {
             if let chosenID = selectedTags[group.id],
@@ -178,9 +180,21 @@ public final class QipaoAICreationService: Sendable {
             }
         }
 
+        let trimmedCID = sourceCreationID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let effectiveAction: QipaoAICreationAction = {
+            if (action == .reEdit || action == .retry), trimmedCID.isEmpty {
+                return .create
+            }
+            return action
+        }()
+
         var spec: [String: Any] = [
-            "prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            "prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines),
+            "tags": tagPayload
         ]
+        if !trimmedCID.isEmpty && (effectiveAction == .reEdit || effectiveAction == .retry) {
+            spec["creation_id"] = trimmedCID
+        }
         let cleanLyric = lyric.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanLyric.isEmpty {
             spec["lyric"] = cleanLyric
@@ -189,17 +203,44 @@ public final class QipaoAICreationService: Sendable {
         if !cleanTitle.isEmpty {
             spec["title"] = cleanTitle
         }
-        if !tagPayload.isEmpty {
-            spec["tags"] = tagPayload
+
+        return [
+            "creation_spec": spec,
+            "action": effectiveAction.rawValue,
+            "creation_type": 1
+        ]
+    }
+
+    /// `POST /luna/ai/creation/gen` (`STNetProto.GenCreationRequest`) — 触发汽水云端 AI 人声编曲合成。
+    public func generateSong(
+        prompt: String,
+        lyric: String = "",
+        title: String = "",
+        selectedTags: [String: String] = [:],
+        tagCatalog: [QipaoAICreationTagGroup] = [],
+        action: QipaoAICreationAction = .create,
+        sourceCreationID: String? = nil,
+        authorName: String = "汽水 AI 创作"
+    ) async throws -> QipaoAICreationItem {
+        struct GenResponse: Decodable {
+            var statusInfo: QipaoStatusInfo?
+            var progressInfo: QipaoAICreationItem?
+
+            enum CodingKeys: String, CodingKey {
+                case statusInfo = "status_info"
+                case progressInfo = "progress_info"
+            }
         }
 
-        let body: [String: Any] = [
-            "creation_spec": spec,
-            "creationSpec": spec,
-            "action": 1,
-            "creation_type": 1,
-            "creationType": 1
-        ]
+        let body = Self.buildGenRequestBody(
+            prompt: prompt,
+            lyric: lyric,
+            title: title,
+            selectedTags: selectedTags,
+            tagCatalog: tagCatalog,
+            action: action,
+            sourceCreationID: sourceCreationID
+        )
         let resp: GenResponse = try await client.postDictionary("/luna/ai/creation/gen", body: body)
         guard let item = resp.progressInfo, !item.creationID.isEmpty else {
             throw QipaoAPIError.emptyResponseBody

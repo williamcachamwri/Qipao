@@ -1610,8 +1610,28 @@ final class QipaoCatalogController: ObservableObject {
         guard !isLoadingAICreations else { return }
         isLoadingAICreations = true
         defer { isLoadingAICreations = false }
-        if let list = try? await aiCreationService.listCreations(count: 30, authorName: authorName) {
+        if let list = try? await aiCreationService.listCreations(cursor: "0", count: 30, authorName: authorName) {
             aiCreations = list.items
+        }
+    }
+
+    func prependOrUpdateAICreation(_ item: QipaoAICreationItem) {
+        if let idx = aiCreations.firstIndex(where: { $0.creationID == item.creationID }) {
+            aiCreations[idx] = item
+        } else {
+            aiCreations.insert(item, at: 0)
+        }
+    }
+
+    func pollGeneratingAICreations(authorName: String = "汽水 AI 创作") async {
+        let pendingIDs = aiCreations.filter(\.isGenerating).map(\.creationID).filter { !$0.isEmpty }
+        guard !pendingIDs.isEmpty else { return }
+        if let updated = try? await aiCreationService.fetchProgress(creationIDs: pendingIDs, authorName: authorName),
+           !updated.isEmpty {
+            let byID = Dictionary(uniqueKeysWithValues: updated.map { ($0.creationID, $0) })
+            aiCreations = aiCreations.map { byID[$0.creationID] ?? $0 }
+        } else {
+            await refreshAICreations(authorName: authorName)
         }
     }
 
@@ -1640,9 +1660,13 @@ final class QipaoCatalogController: ObservableObject {
 
     func deleteAICreation(creationID: String) async {
         guard !creationID.isEmpty else { return }
-        aiCreations.removeAll { $0.creationID == creationID }
-        try? await aiCreationService.deleteCreations(creationIDs: [creationID])
-        showToast("已删除该 AI 作品")
+        do {
+            try await aiCreationService.deleteCreations(creationIDs: [creationID])
+            aiCreations.removeAll { $0.creationID == creationID }
+            showToast("已删除该 AI 作品")
+        } catch {
+            showToast("删除失败，请稍后重试")
+        }
     }
 
     // MARK: - #3 Saved Videos (`视频收藏`), Creator Routing & `#话题` Navigation
