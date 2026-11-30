@@ -1,0 +1,40 @@
+name: 🌐 多语言翻译与文档纠错（i18n & Docs）
+description: 反馈简/繁/英三语界面漏译、文案截断折行或项目文档勘误
+title: "[Docs/i18n]: "
+labels: ["i18n", "documentation"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 反馈类型
+      options:
+        - 简体中文（zh-Hans）界面文案润色
+        - 繁體中文（zh-Hant）詞彙在地化修正
+        - 英文（en）漏译、混杂中文或按钮文字截断
+        - README / CONTRIBUTING / Docs 技术文档勘误与补充
+    validations:
+      required: true
+
+  - type: input
+    id: target-location
+    attributes:
+      label: 所在界面位置或文档文件名
+      placeholder: 例如：设置 → 音质与播放 / Docs/signing-architecture.md
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 原文内容与修改建议
+      placeholder: |
+        - 当前显示：……
+        - 建议改为：……
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: 界面截图（选填）
+      description: 若存在按钮拥挤、截断或换行错位，请附上对应语言下的截图

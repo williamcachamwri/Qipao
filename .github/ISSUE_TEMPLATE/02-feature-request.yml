@@ -1,0 +1,56 @@
+name: ✨ 新功能建议（Feature）
+description: 提议全新的功能特性、汽水生态能力补齐或原生 macOS 系统集成
+title: "[Feat]: "
+labels: ["feature", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出新功能构想！`气泡音` 致力于打造纯粹、克制且高性能的原生 macOS 汽水音乐体验。
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 功能归属方向
+      options:
+        - 汽水音乐移动端 / 桌面端功能对齐
+        - 原生 macOS 系统集成（快捷键、小组件、聚焦搜索、快捷指令等）
+        - 音频引擎、无损音质、均衡器 DSP 与听歌识曲
+        - 歌词舞台、桌面歌词、气氛弹幕与分享海报
+        - 歌单管理、本地曲库与跨平台歌单迁移
+        - AI 创作工坊与智能推荐体验
+        - 其他方向
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 使用场景与解决的痛点
+      description: 你在什么场景下需要这项功能？目前缺少它带来了哪些不便？
+      placeholder: 例如：在全屏写代码时希望通过全局快捷键直接……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的功能与交互方案
+      description: 请描述你理想中的界面入口、操作流程与展示效果
+      placeholder: 建议在播放栏右侧 / 设置页新增……
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: 参考案例或示意图（选填）
+      description: 可附上汽水音乐手机端截图、Apple Music 等原生应用参考图或相关说明链接
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已检索现有 Issue，确认没有相同的新功能提案
+          required: true

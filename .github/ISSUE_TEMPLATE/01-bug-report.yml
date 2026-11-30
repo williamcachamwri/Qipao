@@ -1,0 +1,91 @@
+name: 🐛 缺陷反馈（Bug）
+description: 反馈崩溃闪退、播放异常、接口报错或界面显示错误等问题
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢你协助改进 **气泡音**！请尽量提供清晰的复现路径；涉及日志或抓包信息时，**切勿粘贴 `Cookie`、`sessionid` 等个人登录凭据**。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属功能模块
+      description: 请选择问题最相关的模块
+      options:
+        - 音视频播放与无损解码（CENC / CoreAudio）
+        - 逐字歌词、歌词海报与悬浮桌面歌词
+        - 扫码登录、二次验证与账号会话
+        - 汽水 AI 创作工坊与 AI 找歌助手
+        - 歌曲评论、表情与气氛弹幕
+        - 歌单管理、红心同步与外部歌单导入
+        - 听抖音、长视频选集与 #话题广场
+        - 好友一起听与个人主页听歌报告
+        - 程序坞迷你播放器、菜单栏与窗口交互
+        - 自动更新（Sparkle）与安装签名
+        - 其他模块
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请按顺序说明触发该问题的具体操作步骤
+      placeholder: |
+        1. 打开「……」页面并点击「……」
+        2. 播放曲目《……》或执行「……」操作
+        3. 出现报错提示 / 界面异常：……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望的正常行为
+      placeholder: 简述正常情况下应当呈现的结果或交互表现……
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: 气泡音版本
+      description: 可在菜单栏「气泡音 → 关于气泡音」中查看
+      placeholder: 例如：v0.2.3 (Build 9000203)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: macos-version
+    attributes:
+      label: macOS 系统版本
+      options:
+        - macOS 26 (Tahoe)
+        - macOS 15 (Sequoia)
+        - 其他版本（请在下方补充说明）
+    validations:
+      required: true
+
+  - type: input
+    id: device-info
+    attributes:
+      label: 芯片机型与音频输出设备（选填）
+      placeholder: 例如：MacBook Pro M3 Pro / 外接 USB DAC / AirPods Pro 2
+
+  - type: textarea
+    id: logs-screenshots
+    attributes:
+      label: 截图、录屏或控制台日志（选填）
+      description: 可直接拖拽上传截图/录屏，或粘贴脱敏后的错误日志
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已升级至最新发布的版本，且问题依然存在
+          required: true
+        - label: 我已检索现有 Issue，确认该问题尚未被重复提交
+          required: true

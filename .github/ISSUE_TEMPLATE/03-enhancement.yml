@@ -1,0 +1,53 @@
+name: ⚡ 体验与细节优化（Enhancement）
+description: 针对现有功能的交互手感、液态玻璃视觉细节、排版对齐或快捷键体验提出改进建议
+title: "[Enhance]: "
+labels: ["enhancement", "ui-ux"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        如果你发现某处现有功能已经可用，但在布局对齐、过渡动效、键盘操作效率或视觉细节上仍有打磨空间，欢迎在此反馈。
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 优化维度
+      options:
+        - 界面布局、留白对齐与液态玻璃材质表现
+        - 过渡动画曲线、滚动顺滑度与悬停微交互
+        - 键盘导航、全局快捷键与菜单栏操作效率
+        - 无障碍访问（旁白 VoiceOver、对比度、减弱动态效果）
+        - 信息层级、空状态提示与操作反馈提示（Toast）
+        - 其他体验细节
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: 涉及的页面或组件位置
+      placeholder: 例如：全屏播放页右侧评论抽屉 / 顶部返回按钮 / 程序坞迷你播放器
+    validations:
+      required: true
+
+  - type: textarea
+    id: current-behavior
+    attributes:
+      label: 当前表现与不足之处
+      placeholder: 描述目前的设计或交互哪里不够顺手、不够自然……
+    validations:
+      required: true
+
+  - type: textarea
+    id: improved-behavior
+    attributes:
+      label: 建议的优化方式
+      placeholder: 描述调整后的预期视觉或交互细节……
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 对比截图或录屏标注（选填）
+      description: 拖拽上传截图或录屏能帮助我们更快定位像素级细节

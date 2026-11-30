@@ -1,0 +1,54 @@
+# 气泡音（Qipao）GitHub Issue 与 PR 标签规范定义
+# 可通过 `gh label create <name> --color <hex> --description <desc> --force` 同步至远端仓库
+
+- name: bug
+  color: d73a4a
+  description: 功能异常、崩溃闪退或与预期行为不符的缺陷
+- name: feature
+  color: 0e8a16
+  description: 全新功能提案或汽水音乐生态能力补齐
+- name: enhancement
+  color: 1d76db
+  description: 既有功能体验打磨、交互微调与视觉细节优化
+- name: performance
+  color: f59e0b
+  description: 帧率（120fps）、CPU、内存、能耗与加载性能优化
+- name: audio-engine
+  color: 00b894
+  description: 无损解码、CENC 解密、CoreAudio 采样率匹配与音视频播放链路
+- name: ui-ux
+  color: 5319e7
+  description: 原生 macOS 界面排版、液态玻璃材质与过渡动效设计
+- name: i18n
+  color: 006b75
+  description: 简 / 繁 / 英三语实时本地化翻译与文案排版适配
+- name: documentation
+  color: 0075ca
+  description: 项目文档、架构说明与贡献指南改进
+- name: ci-release
+  color: bfd4f2
+  description: GitHub Actions 持续集成、签名打包与 Sparkle 自动更新
+- name: accessibility
+  color: f143ab
+  description: 无障碍访问、旁白（VoiceOver）与减弱动态效果支持
+- name: question
+  color: d876e3
+  description: 安装配置、功能使用咨询与排障求助
+- name: triage
+  color: ededed
+  description: 待维护者确认复现与分类评估
+- name: good first issue
+  color: 7057ff
+  description: 适合新贡献者上手的入门任务
+- name: help wanted
+  color: 008672
+  description: 欢迎社区共同参与协助解决
+- name: duplicate
+  color: cfd3d7
+  description: 与已有 Issue 或 PR 重复
+- name: invalid
+  color: e4e669
+  description: 信息不完整、无法复现或不符合规范
+- name: wontfix
+  color: ffffff
+  description: 超出项目定位或暂不计划支持

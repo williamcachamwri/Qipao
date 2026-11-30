@@ -1,0 +1,40 @@
+name: 🎧 性能与音视频质量（Performance & AV）
+description: 反馈掉帧卡顿、CPU/内存占用偏高、无损音轨爆音断流或视频播放问题
+title: "[Perf/AV]: "
+labels: ["performance", "audio-engine", "triage"]
+body:
+  - type: dropdown
+    id: perf-kind
+    attributes:
+      label: 问题类别
+      options:
+        - 界面滚动掉帧或动画卡顿（ProMotion 120fps）
+        - CPU 占用率、内存占用或电池能耗偏高
+        - 无损/Hi-Res 音质解码、采样率切换或爆音断流
+        - MV、听抖音长短视频加载缓慢或音画不同步
+        - 封面图片加载闪烁或接口响应缓慢
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 触发场景与复现曲目
+      description: 请说明持续运行时长、触发时的页面状态，以及具体曲目/视频名称（如与特定媒体有关）
+      placeholder: 例如：开启逐字歌词与气氛弹幕连续播放无损 FLAC 约 30 分钟后……
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac 机型、系统版本与外设环境
+      placeholder: 例如：MacBook Air M2 (16GB) · macOS 26.0 · 外接 4K 120Hz 显示器 + Fiio K7 DAC
+    validations:
+      required: true
+
+  - type: textarea
+    id: metrics
+    attributes:
+      label: 活动监视器数值或采样日志（选填）
+      description: 如有「活动监视器」CPU% / 内存截图或 Instruments 采样信息，请附在此处

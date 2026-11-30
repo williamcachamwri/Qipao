@@ -1,0 +1,38 @@
+name: 💬 安装与使用求助（Question）
+description: 咨询安装隔离提示、自动更新、扫码登录或功能使用方法
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 💡 **快速排障提示**：首次通过 DMG 全新安装如遇 macOS 提示「无法打开 / 已损坏」，只需在终端执行一次：
+        > `xattr -cr "/Applications/气泡音.app"` 即可正常打开。
+
+  - type: dropdown
+    id: topic
+    attributes:
+      label: 咨询主题
+      options:
+        - 首次安装与 macOS「隐私与安全性」拦截提示
+        - Sparkle 检查更新与版本升级
+        - 汽水音乐 App 扫码登录与二次验证
+        - 外部歌单导入（Apple Music / Spotify / 网易云 / QQ 音乐）
+        - 桌面歌词穿透锁定与程序坞迷你播放器设置
+        - 其他使用问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: question-detail
+    attributes:
+      label: 具体问题说明
+      placeholder: 请描述你遇到的问题以及已尝试过的操作（注意不要贴出个人 Cookie 或账号隐私信息）……
+    validations:
+      required: true
+
+  - type: input
+    id: version-env
+    attributes:
+      label: 气泡音版本与 macOS 版本（选填）
+      placeholder: 例如：v0.2.3 · macOS 15.5

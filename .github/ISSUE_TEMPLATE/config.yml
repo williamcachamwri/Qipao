@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📦 下载最新正式版（GitHub Releases）
+    url: https://github.com/williamcachamwri/Qipao/releases/latest
+    about: 获取最新签名的 macOS Apple Silicon (arm64) 安装包（DMG / ZIP）与更新日志
+  - name: 📖 阅读项目说明与安装指南（README）
+    url: https://github.com/williamcachamwri/Qipao#readme
+    about: 查看功能概览、首次安装隔离解除命令与快捷键说明
+  - name: 🛠️ 参与开发与贡献指南（CONTRIBUTING）
+    url: https://github.com/williamcachamwri/Qipao/blob/main/CONTRIBUTING.md
+    about: 了解本地编译流程、Swift 6 并发准则与简体中文提交规范
