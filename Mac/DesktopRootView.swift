@@ -134,20 +134,15 @@ struct DesktopRootView: View {
                 .accessibilityHidden(ui.isNowPlayingPresented)
 
             if let toast = model.catalog.modeToastMessage {
-                Text(toast)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.regularMaterial, in: .capsule)
-                    .overlay {
-                        Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                    }
-                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                DesktopRootGlassToastPill(text: toast)
                     .padding(.top, 14)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .allowsHitTesting(false)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96))
+                    )
                     .zIndex(1.8)
             }
 
@@ -239,188 +234,208 @@ struct DesktopRootView: View {
             DesktopNowPlayingWindow(isActive: isPresented, isRenderingActive: isRenderingActive)
 
             if isWindowFullScreen {
-                HStack(spacing: 10) {
-                    DesktopNowPlayingWindowControls(
-                        close: {
-                            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
-                                ui.isNowPlayingPresented = false
-                            }
-                        },
-                        openMiniPlayer: nil
-                    )
+                fullScreenNowPlayingTopBar(ui: ui, activeMode: activeMode)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 14)
+                    .zIndex(20)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
 
-                    Button {
-                        DesktopPlayerToolbarController.requestCleanExitFullScreen()
-                    } label: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.90))
-                            .frame(width: 30, height: 30)
-                            .contentShape(.circle)
-                            .modifier(DesktopNowPlayingGlassCapsule())
+    @ViewBuilder
+    private func fullScreenNowPlayingTopBar(
+        ui: DesktopUIState,
+        activeMode: QipaoSceneModeItem?
+    ) -> some View {
+        let row = HStack(spacing: 10) {
+            DesktopNowPlayingWindowControls(
+                close: {
+                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                        ui.isNowPlayingPresented = false
                     }
-                    .buttonStyle(.plain)
-                    .help(tr("退出全屏"))
+                },
+                openMiniPlayer: nil
+            )
 
-                    Button {
-                        isModePopoverPresented.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            if let iconURL = activeMode?.iconURL {
-                                AsyncImage(url: iconURL) { phase in
-                                    if let image = phase.image {
-                                        image.resizable().scaledToFit()
-                                    } else {
-                                        Image(systemName: "waveform")
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                    }
-                                }
-                                .frame(width: 14, height: 14)
+            Button {
+                DesktopPlayerToolbarController.requestCleanExitFullScreen()
+            } label: {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.90))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .help(tr("退出全屏"))
+
+            Button {
+                isModePopoverPresented.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    if let iconURL = activeMode?.iconURL {
+                        AsyncImage(url: iconURL) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
                             } else {
                                 Image(systemName: "waveform")
                                     .font(.system(size: 11.5, weight: .semibold))
                             }
-
-                            Text(activeMode?.localizedTitle ?? tr("个性推荐"))
-                                .font(.system(size: 12.5, weight: .semibold))
-
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .opacity(0.66)
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11)
-                        .frame(height: 30)
-                        .contentShape(.capsule)
-                        .modifier(DesktopNowPlayingGlassCapsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr("切换漫游听歌模式"))
-                    .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
-                        DesktopNowPlayingModePopoverView(
-                            catalog: catalog,
-                            player: player,
-                            library: library,
-                            dismissPopover: { isModePopoverPresented = false }
-                        )
+                        .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
 
-                    Button {
-                        Task { await catalog.refreshStreamFeed(player: player, library: library) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
-                            .animation(
-                                catalog.isLoadingStream
-                                    ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: catalog.isLoadingStream
-                            )
-                            .frame(width: 30, height: 30)
-                            .contentShape(.circle)
-                            .modifier(DesktopNowPlayingGlassCapsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(catalog.isLoadingStream)
-                    .help(tr("刷新漫游推荐歌曲"))
+                    Text(activeMode?.localizedTitle ?? tr("个性推荐"))
+                        .font(.system(size: 12.5, weight: .semibold))
 
-                    Button {
-                        player.isChorusPreviewMode.toggle()
-                        catalog.showToast(
-                            player.isChorusPreviewMode
-                                ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
-                                : "已关闭副歌巡航，恢复完整歌曲播放"
-                        )
-                    } label: {
-                        HStack(spacing: 4.5) {
-                            Circle()
-                                .fill(player.isChorusPreviewMode ? MusicTint.accent : .white.opacity(0.45))
-                                .frame(width: 5, height: 5)
-
-                            Text(tr("副歌"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                        .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.84))
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .background(
-                            player.isChorusPreviewMode ? MusicTint.accent.opacity(0.32) : .clear,
-                            in: .capsule
-                        )
-                        .contentShape(.capsule)
-                        .modifier(DesktopNowPlayingGlassCapsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
-                    .contextMenu {
-                        Button(tr("跳至当前歌曲副歌")) {
-                            player.seekToChorus()
-                        }
-                        Toggle(tr("副歌巡航模式"), isOn: Binding(
-                            get: { player.isChorusPreviewMode },
-                            set: { player.isChorusPreviewMode = $0 }
-                        ))
-                    }
-
-                    if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
-                        Button {
-                            player.isVinylTurntableMode.toggle()
-                        } label: {
-                            Image(systemName: player.isVinylTurntableMode ? "opticaldisc.fill" : "opticaldisc")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(player.isVinylTurntableMode ? MusicTint.accent : .white.opacity(0.84))
-                                .frame(width: 30, height: 30)
-                                .contentShape(.circle)
-                                .modifier(DesktopNowPlayingGlassCapsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help(tr(player.isVinylTurntableMode ? "切换为经典方形封面" : "开启黑胶唱机模式"))
-                    }
-
-                    Button {
-                        player.isDanmakuEnabled.toggle()
-                    } label: {
-                        Image(systemName: player.isDanmakuEnabled ? "captions.bubble.fill" : "captions.bubble")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(player.isDanmakuEnabled ? MusicTint.accent : .white.opacity(0.82))
-                            .frame(width: 30, height: 30)
-                            .contentShape(.circle)
-                            .modifier(DesktopNowPlayingGlassCapsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr(player.isDanmakuEnabled ? "关闭气氛弹幕" : "开启气氛弹幕"))
-
-                    let isRomaOn = Lyrics.settings.lyricsRomanizationEnabled
-                    Button {
-                        Lyrics.settings.lyricsRomanizationEnabled.toggle()
-                        catalog.showToast(
-                            Lyrics.settings.lyricsRomanizationEnabled
-                                ? "已开启歌词注音（拼音 / 罗马音）"
-                                : "已关闭歌词注音"
-                        )
-                    } label: {
-                        Text(tr("音"))
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.84))
-                            .frame(width: 30, height: 30)
-                            .contentShape(.circle)
-                            .modifier(DesktopNowPlayingGlassCapsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
-
-                    Spacer()
-
-                    DesktopNowPlayingVolumeControl()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .opacity(0.66)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .zIndex(20)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
             }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .help(tr("切换漫游听歌模式"))
+            .popover(isPresented: $isModePopoverPresented, arrowEdge: .bottom) {
+                DesktopNowPlayingModePopoverView(
+                    catalog: catalog,
+                    player: player,
+                    library: library,
+                    dismissPopover: { isModePopoverPresented = false }
+                )
+            }
+
+            Button {
+                Task { await catalog.refreshStreamFeed(player: player, library: library) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
+                    .animation(
+                        catalog.isLoadingStream
+                            ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                            : .default,
+                        value: catalog.isLoadingStream
+                    )
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .disabled(catalog.isLoadingStream)
+            .help(tr("刷新漫游推荐歌曲"))
+
+            Button {
+                player.isChorusPreviewMode.toggle()
+                catalog.showToast(
+                    player.isChorusPreviewMode
+                        ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
+                        : "已关闭副歌巡航，恢复完整歌曲播放"
+                )
+            } label: {
+                HStack(spacing: 4.5) {
+                    Circle()
+                        .fill(player.isChorusPreviewMode ? MusicTint.accent : .white.opacity(0.45))
+                        .frame(width: 5, height: 5)
+
+                    Text(tr("副歌"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(player.isChorusPreviewMode ? .white : .white.opacity(0.84))
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(
+                    player.isChorusPreviewMode ? MusicTint.accent.opacity(0.32) : .clear,
+                    in: .capsule
+                )
+                .contentShape(.capsule)
+                .modifier(DesktopNowPlayingGlassCapsule())
+            }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
+            .contextMenu {
+                Button(tr("跳至当前歌曲副歌")) {
+                    player.seekToChorus()
+                }
+                Toggle(tr("副歌巡航模式"), isOn: Binding(
+                    get: { player.isChorusPreviewMode },
+                    set: { player.isChorusPreviewMode = $0 }
+                ))
+            }
+
+            if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                Button {
+                    player.isVinylTurntableMode.toggle()
+                } label: {
+                    Image(systemName: player.isVinylTurntableMode ? "opticaldisc.fill" : "opticaldisc")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(player.isVinylTurntableMode ? MusicTint.accent : .white.opacity(0.84))
+                        .frame(width: 30, height: 30)
+                        .contentShape(.circle)
+                        .modifier(DesktopNowPlayingCircularGlass())
+                }
+                .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+                .help(tr(player.isVinylTurntableMode ? "切换为经典方形封面" : "开启黑胶唱机模式"))
+            }
+
+            Button {
+                player.isDanmakuEnabled.toggle()
+            } label: {
+                Image(systemName: player.isDanmakuEnabled ? "captions.bubble.fill" : "captions.bubble")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(player.isDanmakuEnabled ? MusicTint.accent : .white.opacity(0.82))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .help(tr(player.isDanmakuEnabled ? "关闭气氛弹幕" : "开启气氛弹幕"))
+
+            let isRomaOn = Lyrics.settings.lyricsRomanizationEnabled
+            Button {
+                Lyrics.settings.lyricsRomanizationEnabled.toggle()
+                catalog.showToast(
+                    Lyrics.settings.lyricsRomanizationEnabled
+                        ? "已开启歌词注音（拼音 / 罗马音）"
+                        : "已关闭歌词注音"
+                )
+            } label: {
+                Text(tr("音"))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.84))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+                    .modifier(DesktopNowPlayingCircularGlass())
+            }
+            .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+            .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+
+            Spacer()
+
+            DesktopNowPlayingVolumeControl()
         }
-        .environment(\.colorScheme, .dark)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                row
+            }
+        } else {
+            row
+        }
+        #else
+        row
+        #endif
     }
 
     private func updateNowPlayingLifecycle(isPresented: Bool) async {
@@ -472,7 +487,14 @@ struct DesktopTabPage: View {
             ? $ui.path
             : .constant([])
 
-        let pageContent = Group {
+        let stageTransition: AnyTransition = reduceMotion
+            ? .opacity
+            : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 6)).combined(with: .scale(scale: 0.994)),
+                removal: .opacity
+            )
+
+        let pageContent = ZStack {
             if isSelectedTab && ui.isProfilePresented {
                 NavigationStack(path: $ui.profilePath) {
                     DesktopProfilePane()
@@ -480,18 +502,23 @@ struct DesktopTabPage: View {
                             DesktopRouteView(route: route)
                         }
                 }
-                .transition(.opacity)
+                .id("profile-stage")
+                .transition(stageTransition)
             } else if isSelectedTab && ui.isSettingsPresented {
                 DesktopSettingsView()
-                    .transition(.opacity)
+                    .id("settings-stage")
+                    .transition(stageTransition)
             } else if isSelectedTab {
                 NavigationStack(path: activePathBinding) {
                     DesktopSectionContentView(section: section)
+                        .id(section)
+                        .transition(stageTransition)
                         .navigationDestination(for: DesktopRoute.self) { route in
                             DesktopRouteView(route: route)
                         }
                 }
-                .transition(.opacity)
+                .id("section-stage-\(section.rawValue)")
+                .transition(stageTransition)
             } else {
                 Color.clear
             }
@@ -504,8 +531,8 @@ struct DesktopTabPage: View {
                 : (isSelectedTab && ui.isSettingsPresented ? tr("设置") : section.title)
         ))
         .animation(
-            reduceMotion ? nil : .smooth(duration: 0.20),
-            value: "\(isSelectedTab)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)"
+            reduceMotion ? nil : DesktopNavigationMotion.tabSwitchSpring,
+            value: "\(section.rawValue)|\(isSelectedTab)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)"
         )
 
         ZStack(alignment: .trailing) {
@@ -606,17 +633,21 @@ struct DesktopRouteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let route: DesktopRoute
 
+    @State private var isRouteRevealed = false
+
     private func popRoute() {
-        if model.ui.isProfilePresented {
-            if !model.ui.profilePath.isEmpty {
-                model.ui.profilePath.removeLast()
+        withAnimation(reduceMotion ? nil : DesktopNavigationMotion.routeTransitionSpring) {
+            if model.ui.isProfilePresented {
+                if !model.ui.profilePath.isEmpty {
+                    model.ui.profilePath.removeLast()
+                    return
+                }
+            } else if !model.ui.path.isEmpty {
+                model.ui.path.removeLast()
                 return
             }
-        } else if !model.ui.path.isEmpty {
-            model.ui.path.removeLast()
-            return
+            dismiss()
         }
-        dismiss()
     }
 
     var body: some View {
@@ -639,6 +670,9 @@ struct DesktopRouteView: View {
                 DesktopHashtagDetailPane(hashtagID: id, title: title)
             }
         }
+        .id(route)
+        .opacity(reduceMotion || isRouteRevealed ? 1.0 : 0.0)
+        .offset(y: reduceMotion || isRouteRevealed ? 0 : 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .topLeading) {
@@ -648,19 +682,40 @@ struct DesktopRouteView: View {
                 reduceMotion: reduceMotion,
                 action: popRoute
             )
-            .padding(.leading, 12)
-            .padding(.top, 10)
+            .padding(.leading, 14)
+            .padding(.top, model.ui.isWindowFullScreen ? 10 : 12)
             .ignoresSafeArea(.container, edges: .top)
         }
         .navigationBarBackButtonHidden(true)
+        .onAppear {
+            if reduceMotion {
+                isRouteRevealed = true
+            } else {
+                isRouteRevealed = false
+                withAnimation(DesktopNavigationMotion.routeTransitionSpring) {
+                    isRouteRevealed = true
+                }
+            }
+        }
+        .onChange(of: route) { _, _ in
+            guard !reduceMotion else {
+                isRouteRevealed = true
+                return
+            }
+            isRouteRevealed = false
+            withAnimation(DesktopNavigationMotion.routeTransitionSpring) {
+                isRouteRevealed = true
+            }
+        }
     }
 }
 
-/// Apple HIG Unified-Toolbar Leading Navigation Control:
-/// Icon-only `chevron.backward` floating on native Liquid Glass in the top-left corner right beside the sidebar split.
+/// Coda × Apple Music Unified-Toolbar Leading Navigation Control:
+/// Circular `<` accent-tinted Liquid Glass button floating in the top-left corner right beside the sidebar.
 /// Uses `DesktopTitlebarButtonEventBridge` because AppKit's `NSTitlebarContainerView` sits above `window.contentView`
 /// in the top `0..52pt` strip and would otherwise swallow `mouseDown` for window-dragging.
 private struct DesktopHIGGlassBackButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     let isBlockedByOverlay: Bool
     let appearsActive: Bool
     let reduceMotion: Bool
@@ -671,9 +726,9 @@ private struct DesktopHIGGlassBackButton: View {
 
     var body: some View {
         chevronGlyph
-            .scaleEffect(isPressed ? 0.89 : (isHovered && !reduceMotion ? 1.04 : 1.0))
-            .animation(reduceMotion ? nil : .spring(duration: 0.14, bounce: 0.12), value: isPressed)
-            .animation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.0), value: isHovered)
+            .scaleEffect(isPressed ? 0.90 : (isHovered && !reduceMotion ? 1.05 : 1.0))
+            .animation(reduceMotion ? nil : DesktopNavigationMotion.buttonPressSpring, value: isPressed)
+            .animation(reduceMotion ? nil : DesktopNavigationMotion.buttonHoverSpring, value: isHovered)
             .overlay {
                 DesktopTitlebarButtonEventBridge(
                     isEnabled: !isBlockedByOverlay,
@@ -701,17 +756,22 @@ private struct DesktopHIGGlassBackButton: View {
     @ViewBuilder
     private var chevronGlyph: some View {
         let icon = Image(systemName: "chevron.backward")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(isHovered ? Color.primary : Color.primary.opacity(0.86))
-            .offset(x: isHovered && !reduceMotion ? -0.9 : 0)
-            .frame(width: 30, height: 30)
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(isHovered ? MusicTint.accent : MusicTint.accent.opacity(0.92))
+            .offset(x: isHovered && !reduceMotion ? -1.1 : 0)
+            .frame(width: 32, height: 32)
             .contentShape(.circle)
 
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            icon
-                .background(Color.primary.opacity(isHovered ? 0.07 : 0.0), in: .circle)
-                .glassEffect(.regular, in: .circle)
+            GlassEffectContainer(spacing: 0) {
+                icon
+                    .background(MusicTint.accent.opacity(isHovered ? 0.11 : 0.03), in: .circle)
+                    .glassEffect(
+                        .regular.tint(MusicTint.accent.opacity(isHovered ? 0.14 : 0.04)).interactive(),
+                        in: .circle
+                    )
+            }
         } else {
             legacyChevronGlyph(icon)
         }
@@ -723,21 +783,22 @@ private struct DesktopHIGGlassBackButton: View {
     private func legacyChevronGlyph<Content: View>(_ icon: Content) -> some View {
         icon
             .background(.ultraThinMaterial, in: .circle)
+            .background(MusicTint.accent.opacity(isHovered ? 0.10 : 0.035), in: .circle)
             .overlay {
                 Circle()
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(isHovered ? 0.36 : 0.22),
-                                Color.white.opacity(0.06)
+                                Color.white.opacity(colorScheme == .dark ? (isHovered ? 0.36 : 0.24) : (isHovered ? 0.72 : 0.56)),
+                                Color.primary.opacity(0.08)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.65
+                        lineWidth: 0.75
                     )
             }
-            .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.22 : 0.08), radius: 6, x: 0, y: 2)
     }
 }
 
@@ -839,10 +900,10 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
                 return false
             }
 
-            // Fast-path reject for `.mouseMoved` outside the top-left `320×76pt` header zone (avoids coordinate conversion across the whole window)
+            // Fast-path reject for `.mouseMoved` outside the top-left `440×96pt` header zone (avoids coordinate conversion across the whole window)
             if event.type == .mouseMoved && !trackingMouseDownInside {
                 let winPt = event.locationInWindow
-                if winPt.x > 340 || (win.frame.height - winPt.y) > 78 {
+                if winPt.x > 440 || (win.frame.height - winPt.y) > 96 {
                     if isHovered.wrappedValue { isHovered.wrappedValue = false }
                     return false
                 }
@@ -903,20 +964,84 @@ private struct DesktopTitlebarButtonEventBridge: NSViewRepresentable {
     }
 }
 
+private struct DesktopRootGlassToastPill: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let text: String
+
+    var body: some View {
+        let label = Text(text)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 7.5)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            label
+                .glassEffect(.regular, in: .capsule)
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        } else {
+            fallback(label)
+        }
+        #else
+        fallback(label)
+        #endif
+    }
+
+    private func fallback<Content: View>(_ content: Content) -> some View {
+        content
+            .background(.ultraThinMaterial, in: .capsule)
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        Color.white.opacity(colorScheme == .dark ? 0.26 : 0.58),
+                        lineWidth: 0.65
+                    )
+            }
+            .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+    }
+}
+
+private struct DesktopRootGlassPressStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+            .animation(reduceMotion ? nil : DesktopNavigationMotion.buttonPressSpring, value: configuration.isPressed)
+    }
+}
+
 private struct DesktopOpenShareLinkSheet: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
 
     @State private var inputText = ""
     @State private var isResolving = false
+    @State private var isHoveringClose = false
+    @FocusState private var isFieldFocused: Bool
+
+    private var trimmedInput: String {
+        inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(tr("打开汽水分享口令或链接"))
-                .font(.system(size: 16, weight: .semibold))
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(tr("打开汽水分享口令或链接"))
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                closeButton
+                    .keyboardShortcut(.cancelAction)
+            }
 
             Text(tr("粘贴来自汽水音乐或抖音的歌曲、歌单、专辑、歌手分享口令或短链（如 qishui.douyin.com/s/…），即可立即跳转或播放。"))
                 .font(.system(size: 12))
@@ -924,20 +1049,62 @@ private struct DesktopOpenShareLinkSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             TextField(tr("粘贴分享口令或 https:// 链接…"), text: $inputText, axis: .vertical)
+                .focused($isFieldFocused)
                 .lineLimit(2...4)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    Color.primary.opacity(isFieldFocused ? 0.065 : 0.04),
+                    in: .rect(cornerRadius: 11, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(
+                            isFieldFocused ? MusicTint.accent.opacity(0.65) : Color.primary.opacity(0.11),
+                            lineWidth: isFieldFocused ? 1.0 : 0.6
+                        )
+                }
                 .onAppear {
                     if inputText.isEmpty,
                        let clip = NSPasteboard.general.string(forType: .string),
                        (clip.contains("douyin.com") || clip.contains("qishui.com") || clip.contains("luna://")) {
                         inputText = clip
                     }
+                    isFieldFocused = true
                 }
 
-            HStack {
+            HStack(spacing: 10) {
+                glassActionButton(
+                    title: tr("粘贴剪贴板"),
+                    systemImage: "doc.on.clipboard",
+                    isProminent: false,
+                    isDisabled: isResolving
+                ) {
+                    if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !clip.isEmpty {
+                        inputText = clip
+                    }
+                }
+
                 Spacer()
-                Button(tr("取消")) { dismiss() }
-                Button {
+
+                glassActionButton(
+                    title: tr("取消"),
+                    systemImage: nil,
+                    isProminent: false,
+                    isDisabled: false
+                ) {
+                    dismiss()
+                }
+
+                glassActionButton(
+                    title: tr(isResolving ? "正在解析…" : "立即打开"),
+                    systemImage: isResolving ? nil : "arrow.up.forward.circle.fill",
+                    isProminent: true,
+                    isDisabled: isResolving || trimmedInput.isEmpty
+                ) {
                     let raw = inputText
                     isResolving = true
                     Task {
@@ -952,17 +1119,145 @@ private struct DesktopOpenShareLinkSheet: View {
                         )
                         isResolving = false
                     }
-                } label: {
-                    Text(tr(isResolving ? "正在解析…" : "立即打开"))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(isResolving || inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
         }
         .padding(22)
-        .frame(width: 410)
+        .frame(width: 428)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            let icon = Image(systemName: "xmark")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(isHoveringClose ? Color.primary : Color.secondary)
+                .frame(width: 26, height: 26)
+                .contentShape(.circle)
+
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                icon
+                    .background(Color.primary.opacity(isHoveringClose ? 0.08 : 0.0), in: .circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                icon
+                    .background(.ultraThinMaterial, in: .circle)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.56), lineWidth: 0.6)
+                    }
+            }
+            #else
+            icon
+                .background(.ultraThinMaterial, in: .circle)
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.56), lineWidth: 0.6)
+                }
+            #endif
+        }
+        .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+        .onHover { isHoveringClose = $0 }
+    }
+
+    @ViewBuilder
+    private func glassActionButton(
+        title: String,
+        systemImage: String?,
+        isProminent: Bool,
+        isDisabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if isProminent {
+                Button(action: action) {
+                    actionLabel(title: title, systemImage: systemImage, forceWhiteText: false)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(MusicTint.accent)
+                .disabled(isDisabled)
+            } else {
+                Button(action: action) {
+                    actionLabel(title: title, systemImage: systemImage, forceWhiteText: false)
+                }
+                .buttonStyle(.glass)
+                .disabled(isDisabled)
+            }
+        } else {
+            fallbackActionButton(
+                title: title,
+                systemImage: systemImage,
+                isProminent: isProminent,
+                isDisabled: isDisabled,
+                action: action
+            )
+        }
+        #else
+        fallbackActionButton(
+            title: title,
+            systemImage: systemImage,
+            isProminent: isProminent,
+            isDisabled: isDisabled,
+            action: action
+        )
+        #endif
+    }
+
+    private func actionLabel(title: String, systemImage: String?, forceWhiteText: Bool) -> some View {
+        HStack(spacing: 5) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            Text(title)
+                .font(.system(size: 12.5, weight: isProminentStyleText(forceWhiteText) ? .semibold : .medium))
+        }
+        .foregroundStyle(forceWhiteText ? Color.white : Color.primary)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 24)
+    }
+
+    private func isProminentStyleText(_ forceWhite: Bool) -> Bool {
+        forceWhite
+    }
+
+    private func fallbackActionButton(
+        title: String,
+        systemImage: String?,
+        isProminent: Bool,
+        isDisabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            actionLabel(title: title, systemImage: systemImage, forceWhiteText: isProminent)
+                .padding(.horizontal, 7)
+                .frame(height: 30)
+                .background {
+                    if isProminent {
+                        Capsule().fill(MusicTint.accent.opacity(isDisabled ? 0.42 : 1.0))
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay { Capsule().fill(Color.primary.opacity(0.04)) }
+                    }
+                }
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            Color.white.opacity(isProminent ? 0.34 : (colorScheme == .dark ? 0.24 : 0.56)),
+                            lineWidth: 0.65
+                        )
+                }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(DesktopRootGlassPressStyle(reduceMotion: reduceMotion))
+        .disabled(isDisabled)
     }
 }
