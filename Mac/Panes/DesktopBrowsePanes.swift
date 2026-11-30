@@ -5,8 +5,9 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-// MARK: - Catalog Coda × Apple Music Liquid Glass Primitives
+// MARK: - 曲库液态玻璃基础组件
 
+/// 曲库浏览与详情页弹簧动画曲线常量。
 enum CatalogCodaMotion {
     static let heroAppear = Animation.spring(duration: 0.42, bounce: 0.14)
     static let cardHover = Animation.spring(duration: 0.25, bounce: 0.10)
@@ -15,7 +16,7 @@ enum CatalogCodaMotion {
     static let filterMorph = Animation.snappy(duration: 0.24, extraBounce: 0.04)
 }
 
-/// Groups neighboring Liquid Glass controls in `GlassEffectContainer` on macOS 26+.
+/// 相邻液态玻璃按钮分组容器。
 struct CatalogCodaGlassGroup<Content: View>: View {
     var spacing: CGFloat = 12
     @ViewBuilder var content: () -> Content
@@ -35,7 +36,7 @@ struct CatalogCodaGlassGroup<Content: View>: View {
     }
 }
 
-/// Reusable circular Liquid Glass surface (`38×38pt` Coda Follow / Collect / More button & carousel paddle).
+/// 圆形液态玻璃按钮表面修饰器。
 struct CatalogCodaCircleGlassModifier: ViewModifier {
     var diameter: CGFloat = 38
     var isHighlighted: Bool = false
@@ -109,7 +110,7 @@ struct CatalogCodaCircleGlassModifier: ViewModifier {
     }
 }
 
-/// Coda signature `38×38pt` circular Liquid Glass button style with spring hover & press.
+/// 带悬停与按压弹簧反馈的圆形液态玻璃按钮样式。
 struct CatalogCodaCircleGlassButtonStyle: ButtonStyle {
     var diameter: CGFloat = 38
     var isHighlighted: Bool = false
@@ -137,7 +138,7 @@ struct CatalogCodaCircleGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// Coda signature wide high-contrast Primary Play Capsule (`~142pt × 40pt`, inverse obsidian/ivory fill + Liquid Glass sheen + `0.96` tactile spring press).
+/// 高对比度主播放胶囊按钮样式。
 struct CatalogCodaPrimaryPlayButtonStyle: ButtonStyle {
     var minWidth: CGFloat = 142
     var height: CGFloat = 40
@@ -225,7 +226,7 @@ struct CatalogCodaPrimaryPlayButtonStyle: ButtonStyle {
     }
 }
 
-/// Fallback pill Liquid Glass button style for macOS 15.0 when `.buttonStyle(.glass)` is unavailable.
+/// 兼容低版本系统的液态玻璃胶囊按钮样式。
 struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
     var prominent: Bool = false
     var tintColor: Color? = nil
@@ -303,7 +304,7 @@ struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// Tactile spring button style for custom cards, compact cells, inline icon triggers, and expandable elements.
+/// 卡片与行内触发器的轻触回弹按钮样式。
 struct CatalogCodaTactileButtonStyle: ButtonStyle {
     var pressedScale: CGFloat = 0.97
 
@@ -316,7 +317,7 @@ struct CatalogCodaTactileButtonStyle: ButtonStyle {
     }
 }
 
-/// Liquid Glass filter/category chip button style (`1.02` hover, `0.96` tactile press, zero clipping in scroll strips).
+/// 横向分类筛选胶囊标签按钮样式。
 struct CatalogCodaGlassChipButtonStyle: ButtonStyle {
     var isSelected: Bool
 
@@ -361,13 +362,13 @@ struct CatalogCodaGlassChipButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// Upgrades standard action buttons to high-contrast monochrome prominent pills or native `.glass` buttons.
+    /// 为操作按钮应用高对比度主胶囊或液态玻璃次级样式。
     @ViewBuilder
     func catalogGlassActionButton(prominent: Bool = false, tintColor: Color? = nil) -> some View {
         self.buttonStyle(CatalogCodaFallbackGlassButtonStyle(prominent: prominent, tintColor: tintColor))
     }
 
-    /// Wraps custom pill/card surfaces in Liquid Glass on macOS 26+ with `.ultraThinMaterial` specular fallback on macOS 15.
+    /// 为胶囊表面应用原生液态玻璃或毛玻璃高光描边。
     @ViewBuilder
     func catalogLiquidGlassCapsule(interactive: Bool = false) -> some View {
         #if compiler(>=6.2)
@@ -451,7 +452,7 @@ extension View {
     }
 }
 
-/// Interactive Coda section header (`热门单曲 >`, `专辑 >`, `单曲与 EP >`, `热门视频 >`, `相似歌手 >`).
+/// 带展开箭头的分区标题栏。
 struct CatalogCodaChevronHeader<Trailing: View>: View {
     let title: String
     var isExpanded: Bool = false
@@ -507,7 +508,7 @@ struct CatalogCodaChevronHeader<Trailing: View>: View {
     }
 }
 
-/// Full-width translucent Liquid Glass pill search bar matching Coda Playlist Detail's top bar (`magnifyingglass` + `搜索歌单内歌曲` + clear button).
+/// 顶部全宽液态玻璃胶囊搜索栏。
 struct CatalogCodaSearchPillBar: View {
     @Binding var query: String
     var placeholder: String = "搜索歌单内歌曲"
@@ -572,8 +573,7 @@ struct CatalogCodaSearchPillBar: View {
     }
 }
 
-/// Coda × Apple Music compact track row (`42×42pt` `cornerRadius: 8` cover, `Artist - Album` subtitle,
-/// accent red title + animated equalizer bars when playing, hover Liquid Glass actions, and `54pt`-inset hairline bottom divider).
+/// 紧凑型单曲行单元格，将播放与收藏状态订阅下沉至叶节点。
 struct CatalogCodaCompactTrackCell: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -632,7 +632,7 @@ struct CatalogCodaCompactTrackCell: View {
                     .buttonStyle(CatalogCodaTactileButtonStyle())
                 }
 
-                // 42×42 rounded-square artwork (cornerRadius: 8) with hover play scrim
+                // 圆角缩略图与悬停播放遮罩
                 Button {
                     if isPicking {
                         onToggleSelect?()
@@ -657,7 +657,7 @@ struct CatalogCodaCompactTrackCell: View {
                 .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(localized("播放《%@》", track.displayTitle))
 
-                // Title & `Artist - Album` subtitle
+                // 曲名标签与歌手专辑副标题
                 VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 5) {
                         CompactTrackTitleLeaf(title: track.displayTitle, trackID: track.uniqueId)
@@ -1089,7 +1089,7 @@ struct DesktopShelf<Content: View>: View {
     }
 }
 
-/// Widescreen `16:9` MV / Music Video card with Liquid Glass play overlay, spring hover lift, and monospaced duration badge.
+/// 十六比九宽屏音乐视频卡片。
 struct DesktopVideoCard: View {
     let track: QipaoTrack
     let onPlay: () -> Void
@@ -1274,7 +1274,7 @@ private struct DesktopVideoCardContextMenu: View {
     }
 }
 
-// MARK: - Home Pane (`推荐` + `为你精选` + `听歌模式` + `个性电台`)
+// MARK: - 推荐主页
 
 struct DesktopHomePane: View {
     @Environment(DesktopAppModel.self) private var model
@@ -1524,7 +1524,7 @@ private struct DesktopActiveSceneModeBadge: View {
     }
 }
 
-// MARK: - Discover & Playlist Square Pane (`发现` + `官方排行榜` + `歌单广场`)
+// MARK: - 发现与歌单广场面板
 
 struct DesktopDiscoverPane: View {
     @Environment(DesktopAppModel.self) private var model
@@ -1574,7 +1574,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qipao `听视频` / `MV` Widescreen Feed (`GET /luna/v2/feed/listen-video/module` + `POST /luna/feed/listen-video-tab`)
+                // 宽屏音乐视频与听视频信息流
                 if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed || !catalog.listenVideoCategories.isEmpty {
                     let activeVideos = catalog.displayedListenVideoTracks()
                     VStack(alignment: .leading, spacing: 15) {
@@ -1628,7 +1628,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qishui `#音乐话题广场` (`GET /luna/hashtag/recommend`)
+                // 音乐话题广场推荐卡片网格
                 if !catalog.recommendedHashtags.isEmpty {
                     VStack(alignment: .leading, spacing: 15) {
                         Text(tr("音乐话题广场"))
@@ -1648,7 +1648,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
 
-                // Official Qipao `歌单广场` (`FeedPlaylistSquare` 14 Genre/Mood Categories)
+                // 歌单广场分类筛选与网格
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 8) {
                         Text(tr("歌单广场"))
@@ -1816,7 +1816,7 @@ private struct DesktopHashtagTopicGlassCard: View {
     }
 }
 
-// MARK: - Playlists Pane (Cloud + Collected + Local)
+// MARK: - 歌单管理面板
 
 /// 歌单页收藏与本机首曲封面缓存盒，避免输入歌单名时重复查询数据库。
 @MainActor
@@ -2001,7 +2001,7 @@ struct DesktopPlaylistsPane: View {
     }
 }
 
-// MARK: - Cloud Playlist, Local Playlist, Album, and Artist Detail Pages
+// MARK: - 歌单、专辑与歌手详情页
 
 struct DesktopCloudPlaylistDetail: View {
     @Environment(DesktopAppModel.self) private var model
@@ -2829,7 +2829,7 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    // MARK: - Horizontal Coda Hero Header (`192×192pt` Circle Portrait + Right Info + Coda 3-Button Row)
+    // MARK: - 歌手详情顶部横向信息区
 
     private func heroHeader(
         activeArtist: QipaoArtist,
@@ -2839,7 +2839,7 @@ struct DesktopArtistDetail: View {
         footprint: (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?)
     ) -> some View {
         HStack(alignment: .top, spacing: 32) {
-            // Left: 192×192pt Circular Portrait
+            // 左侧圆形歌手肖像
             ArtistHeroPortraitLeaf(
                 avatarURL: activeArtist.avatarURL,
                 hdPreviewURL: Self.upgradedHDURL(from: activeArtist.avatarURL),
@@ -2848,7 +2848,7 @@ struct DesktopArtistDetail: View {
                 heroAppeared: heroAppeared
             )
 
-            // Right: Bold Name (28pt), Role, Stats, Collapsible Bio, and Bottom-Aligned Coda Action Row
+            // 右侧歌手姓名、统计摘要、可折叠简介与操作栏
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(activeArtist.displayName.isEmpty ? artist.name : activeArtist.displayName)
@@ -2905,10 +2905,10 @@ struct DesktopArtistDetail: View {
 
                 Spacer(minLength: 16)
 
-                // Coda Signature 3-Button Liquid Glass Action Row
+                // 歌手详情三键玻璃操作栏
                 CatalogCodaGlassGroup(spacing: 12) {
                     HStack(spacing: 12) {
-                        // 1. Circular Liquid Glass Follow Button (38×38pt)
+                        // 关注切换圆形按钮
                         Button {
                             Task { await catalog.toggleArtistCollected(activeArtist) }
                         } label: {
@@ -2922,7 +2922,7 @@ struct DesktopArtistDetail: View {
                         .help(tr(followed ? "已关注（点击取消关注）" : "关注歌手"))
                         .accessibilityLabel(Text(tr(followed ? "已关注" : "关注")))
 
-                        // 2. Wide Capsule Primary Play Button (`▶ 播放`, ~142×40pt)
+                        // 热门单曲主播放胶囊按钮
                         Button {
                             guard let first = tracks.first else { return }
                             model.player.play(first, in: tracks)
@@ -2938,7 +2938,7 @@ struct DesktopArtistDetail: View {
                         .disabled(tracks.isEmpty)
                         .help(tr("播放热门单曲"))
 
-                        // 3. Circular Liquid Glass More (`...`, 38×38pt) Menu Button
+                        // 更多操作圆形菜单按钮
                         CircularGlassMoreMenuButton(diameter: 38) {
                             Button(tr("随机播放"), systemImage: "shuffle") {
                                 guard let randomTrack = tracks.randomElement() ?? tracks.first else { return }
@@ -3016,7 +3016,7 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    // MARK: - `热门单曲 >` 2-Column Compact Track Grid
+    // MARK: - 热门单曲双列紧凑网格
 
     private func topSongsSection(filteredCount: Int, shownTracks: [QipaoTrack]) -> some View {
         let trimmedQuery = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3039,7 +3039,7 @@ struct DesktopArtistDetail: View {
                             ProgressView().controlSize(.mini)
                         }
 
-                        // Liquid Glass Sort Mode Pills (`最热` / `最新`)
+                        // 最热与最新排序切换胶囊
                         HStack(spacing: 4) {
                             ForEach(TrackSortMode.allCases) { mode in
                                 let selected = sortMode == mode
@@ -3120,7 +3120,7 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    // MARK: - `专辑 >` & `单曲与 EP >` Apple Music Carousels / Expandable Grids
+    // MARK: - 专辑与单曲迷你辑展架
 
     private func albumShelfSection(
         title: String,
@@ -3210,7 +3210,7 @@ struct DesktopArtistDetail: View {
         )
     }
 
-    // MARK: - `热门视频 >` Shelf
+    // MARK: - 热门音乐视频展架
 
     private var mvShelfSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -3265,7 +3265,7 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    // MARK: - `相似歌手 >` Shelf
+    // MARK: - 相似歌手展架
 
     private var relatedArtistsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -3314,7 +3314,7 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    // MARK: - Data Loading & Helpers
+    // MARK: - 数据加载与辅助方法
 
     private func loadRelatedArtists(
         for target: QipaoArtist,
@@ -3476,7 +3476,7 @@ struct DesktopArtistDetail: View {
     }
 }
 
-/// Clean Apple Music / Coda Artist Biography & Personal Listening Footprint Sheet (`查看歌手简介与档案`).
+/// 歌手简介与个人收听足迹档案弹窗。
 private struct DesktopArtistBioSheet: View {
     @Environment(\.dismiss) private var dismiss
     let artist: QipaoArtist
@@ -3674,7 +3674,7 @@ struct DesktopPlaylistDetail: View {
     }
 }
 
-// MARK: - Shared Coda × Apple Music Playlist & Album Detail Hero Page
+// MARK: - 歌单与专辑通用详情页
 
 /// 歌单与专辑曲目排序维度。
 private enum CollectionTrackSortOrder: Hashable {
@@ -3871,7 +3871,7 @@ private struct DesktopCollectionHeroPage: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                // 1. Top In-Playlist Search Pill Bar (matching Coda Image 3 Left!)
+                // 顶部列表内歌曲胶囊搜索栏
                 CatalogCodaSearchPillBar(
                     query: $filterQuery,
                     placeholder: searchPlaceholder,
@@ -3879,7 +3879,7 @@ private struct DesktopCollectionHeroPage: View {
                     totalCount: tracks.count
                 )
 
-                // 2. Horizontal Coda Hero Header (`196×196pt` rounded-square cover + Coda 3-button row)
+                // 横向圆角封面与三键操作头图区
                 DesktopCollectionHeaderView(
                     eyebrow: eyebrow,
                     title: title,
@@ -3975,7 +3975,7 @@ private struct DesktopCollectionHeroPage: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
 
-                // 3. Clean Coda / Apple Music Track List
+                // 曲目列表主体与空状态占位
                 if isLoading && tracks.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -4182,7 +4182,7 @@ private struct DesktopCollectionHeaderView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 30) {
-            // Left: 196×196pt Rounded-Square Cover Artwork (`cornerRadius: 16`, rich ambient shadow + hairline specular rim)
+            // 左侧圆角歌单或专辑封面
             CollectionHeroCoverLeaf(
                 artworkURL: artworkURL,
                 hdPreviewURL: Self.upgradedHDURL(from: artworkURL),
@@ -4191,7 +4191,7 @@ private struct DesktopCollectionHeaderView: View {
                 cornerRadius: Self.coverRadius
             )
 
-            // Right: Bold Title (`26pt`), Creator Row (`22pt` circle avatar + nickname), Metadata, Collapsible Desc, and Coda Action Row
+            // 右侧标题、创建者、统计摘要、可折叠简介与三键操作栏
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(title)
@@ -4244,12 +4244,12 @@ private struct DesktopCollectionHeaderView: View {
 
                 Spacer(minLength: 14)
 
-                // Coda Signature 3-Button Liquid Glass Action Row
+                // 歌单与专辑三键玻璃操作栏
                 CatalogCodaGlassGroup(spacing: 12) {
                     HStack(spacing: 12) {
                         leadingCircleActionButton
 
-                        // Wide Capsule Primary Play Button (`▶ 播放`, ~142pt × 40pt)
+                        // 全部歌曲主播放胶囊按钮
                         Button {
                             guard let first = tracksToPlay.first else { return }
                             model.player.play(first, in: tracksToPlay)
@@ -4265,7 +4265,7 @@ private struct DesktopCollectionHeaderView: View {
                         .disabled(tracksToPlay.isEmpty)
                         .help(tr("播放全部"))
 
-                        // Circular Liquid Glass More (`ellipsis` `...`, 38×38pt) Menu Button
+                        // 更多操作圆形菜单按钮
                         CircularGlassMoreMenuButton(diameter: 38, isHighlighted: isPicking) {
                             moreMenuItems
                         }

@@ -2,6 +2,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
+/// 推荐页顶部精选快捷入口枚举。
 enum DesktopHomeAction: String, CaseIterable, Identifiable {
     case dailyRadio, resume, liked, discover, playlists, downloaded
 
@@ -78,6 +79,7 @@ enum DesktopHomeAction: String, CaseIterable, Identifiable {
     }
 }
 
+/// 推荐页为你精选横向卡片展架。
 struct DesktopHomeHeroes: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -167,6 +169,7 @@ struct DesktopHomeHeroes: View {
     }
 }
 
+/// 三比四比例精选渐变入口卡片。
 struct DesktopHeroCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

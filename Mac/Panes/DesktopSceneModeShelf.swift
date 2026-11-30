@@ -4,8 +4,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Authentic Qipao `SceneMode` (`听歌模式`) + `DiscoverMix` (`探索更多新模式`) shelves,
-/// upgraded with Coda × Apple Music Liquid Glass pills, interactive glass cards, and spring choreography.
+/// 听歌模式与探索电台双层展架。
 struct DesktopSceneModeSection: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
@@ -25,7 +24,7 @@ struct DesktopSceneModeSection: View {
     var body: some View {
         let _ = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 28) {
-            // 1. Official Qipao Scene & Mood Modes (`常用模式` / `场景音乐`)
+            // 场景与心情听歌模式网格
             VStack(alignment: .leading, spacing: 15) {
                 HStack(alignment: .center, spacing: 10) {
                     Text(tr("听歌模式"))
@@ -79,7 +78,7 @@ struct DesktopSceneModeSection: View {
                 .clipped()
             }
 
-            // 2. Official Qipao Discover Mix Radios (`探索更多新模式`)
+            // 探索更多电台卡片网格
             if !catalog.discoverRadios.isEmpty {
                 VStack(alignment: .leading, spacing: 15) {
                     HStack(alignment: .center, spacing: 10) {
@@ -129,8 +128,7 @@ struct DesktopSceneModeSection: View {
     }
 }
 
-/// Synchronous single-pass adaptive grid (`SwiftUI.Layout`) so expanding/collapsing `听歌模式` (`全部 / 收起`)
-/// updates `ScrollView` content height instantaneously on every frame without `LazyVGrid`'s delayed blank gap.
+/// 单趟同步自适应网格布局，消除展开收起时的滚动高度跳变。
 private struct DesktopAdaptiveGridLayout: Layout {
     var minItemWidth: CGFloat
     var maxItemWidth: CGFloat
@@ -191,8 +189,7 @@ private struct DesktopAdaptiveGridLayout: Layout {
     }
 }
 
-/// Faithful Liquid Glass translation of Qipao's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24×24` official PNG icon,
-/// Coda high-contrast active/hover state, tactile spring press, and live animated 3-bar equalizer).
+/// 听歌模式液态玻璃胶囊按钮。
 struct QipaoFeedModePill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -377,7 +374,7 @@ private enum QipaoEmbeddedModeIconCache {
     }
 }
 
-/// Faithful Apple Music × Liquid Glass translation of Qipao's `DiscoverMixItem` (`3:2` card with server `dominantHexRGB` backdrop & masked cover).
+/// 三比二比例探索电台渐变卡片。
 struct QipaoDiscoverRadioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -581,8 +578,7 @@ private struct ActiveDiscoverRadioHoverIconLeaf: View {
     }
 }
 
-/// Crisp 3-bar equalizer matching Qipao's `SoundWave` indicator.
-/// Rendered inside a fixed `14×14` `Canvas` so phase updates trigger zero AutoLayout / `ForEach` layout passes.
+/// 三柱动态声波指示器，暂停或离屏时自动停表。
 struct QipaoSoundWaveBars: View {
     @Environment(DesktopAppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -640,7 +636,7 @@ struct QipaoSoundWaveBars: View {
     }
 }
 
-/// Unified 3-Tab Qipao Audio Studio (`预设音效` | `10段均衡` | `K歌伴奏`) popover.
+/// 音效工坊三栏弹出面板。
 struct QipaoAudioEffectPopover: View {
     @EnvironmentObject private var player: Player
 
@@ -650,7 +646,7 @@ struct QipaoAudioEffectPopover: View {
     }
 }
 
-/// Official Qipao `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & Liquid Glass control popover.
+/// 音质规格、倍速播放与输出设备控制弹窗。
 struct QipaoSoundQualityPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player

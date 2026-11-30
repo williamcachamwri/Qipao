@@ -73,6 +73,7 @@ final class PlayableTrackFilterMemo {
     }
 }
 
+/// 通用歌曲列表面板，支持筛选、批量操作与音频拖入导入。
 struct DesktopTrackPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -382,6 +383,7 @@ struct DesktopTrackPane: View {
     }
 }
 
+/// 内联紧凑型曲目筛选输入框。
 struct DesktopInlineTrackFilterField: View {
     @Binding var query: String
 
@@ -434,6 +436,7 @@ struct DesktopInlineTrackFilterField: View {
     }
 }
 
+/// 桌面端曲库聚合与分类数据源门面。
 @MainActor
 enum DesktopPanes {
     private static var allCache: (
@@ -544,7 +547,7 @@ enum DesktopPanes {
     }
 }
 
-// MARK: - Shared Liquid Glass Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
+// MARK: - 批量选择操作栏
 
 /// 批量选择状态缓存盒，避免悬停菜单时重复遍历过滤全量歌曲。
 @MainActor
@@ -584,6 +587,7 @@ private final class BatchSelectionMemo {
     }
 }
 
+/// 歌单与曲目列表通用批量操作栏。
 struct DesktopBatchPickbar: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QipaoSession
