@@ -692,8 +692,12 @@ private struct DesktopMenuBarMiniPlayerView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let closePopover: () -> Void
+
+    @State private var isProgressHovered = false
+    @State private var heartBounceCount = 0
 
     private var isKept: Bool {
         player.current.map { library.isFavorite($0.uniqueId) } == true
@@ -724,6 +728,10 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .lineLimit(1)
 
+                        if player.current != nil {
+                            QipaoPlayingWaveformView(isPlaying: player.isPlaying, height: 11)
+                        }
+
                         if player.current?.isVIPTrack == true {
                             QipaoTrackVIPBadge()
                         }
@@ -736,45 +744,52 @@ private struct DesktopMenuBarMiniPlayerView: View {
 
                 Spacer(minLength: 4)
 
-                if let track = player.current {
-                    Button {
-                        library.toggleFavorite(track)
-                    } label: {
-                        Image(systemName: isKept ? "heart.fill" : "heart")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isKept ? MusicTint.accent : .secondary)
-                            .frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr(isKept ? "取消喜欢" : "喜欢"))
+                QipaoGlassCluster(spacing: 5) {
+                    HStack(spacing: 5) {
+                        if let track = player.current {
+                            Button {
+                                if !reduceMotion { heartBounceCount += 1 }
+                                library.toggleFavorite(track)
+                            } label: {
+                                Image(systemName: isKept ? "heart.fill" : "heart")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .symbolEffect(.bounce, options: .speed(1.3), value: heartBounceCount)
+                            }
+                            .buttonStyle(
+                                QipaoGlassCircleButtonStyle(
+                                    size: 28,
+                                    tint: isKept ? MusicTint.accent : nil,
+                                    isSelected: isKept,
+                                    showsShadow: false
+                                )
+                            )
+                            .help(tr(isKept ? "取消喜欢" : "喜欢"))
 
-                    Button {
-                        Task { await catalog.dislike(track, player: player) }
-                    } label: {
-                        Image(systemName: "hand.thumbsdown")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr("不喜欢此歌曲"))
-                }
+                            Button {
+                                Task { await catalog.dislike(track, player: player) }
+                            } label: {
+                                Image(systemName: "hand.thumbsdown")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(QipaoGlassCircleButtonStyle(size: 28, showsShadow: false))
+                            .help(tr("不喜欢此歌曲"))
+                        }
 
-                Button {
-                    closePopover()
-                    NSApp.activate(ignoringOtherApps: true)
-                    for win in NSApp.windows where win.canBecomeMain {
-                        win.makeKeyAndOrderFront(nil)
-                        break
+                        Button {
+                            closePopover()
+                            NSApp.activate(ignoringOtherApps: true)
+                            for win in NSApp.windows where win.canBecomeMain {
+                                win.makeKeyAndOrderFront(nil)
+                                break
+                            }
+                        } label: {
+                            Image(systemName: "macwindow")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(QipaoGlassCircleButtonStyle(size: 28, showsShadow: false))
+                        .help(tr("显示主窗口"))
                     }
-                } label: {
-                    Image(systemName: "macwindow")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.plain)
-                .help(tr("显示主窗口"))
             }
 
             // 2. Progress & Chorus Bar
@@ -783,26 +798,33 @@ private struct DesktopMenuBarMiniPlayerView: View {
                     let w = geo.size.width
                     let dur = max(player.duration, 1)
                     let frac = CGFloat(min(max(player.clock.elapsed / dur, 0), 1))
+                    let barHeight: CGFloat = isProgressHovered ? 7 : 4.5
 
                     ZStack(alignment: .leading) {
                         Capsule()
                             .fill(Color.primary.opacity(0.14))
-                            .frame(height: 4)
+                            .frame(height: barHeight)
 
                         if let chorus = player.effectiveChorus, player.duration > 0 {
                             let sFrac = CGFloat(min(max(chorus.start / dur, 0), 1))
                             let lFrac = CGFloat(min(max(chorus.duration / dur, 0.02), 1 - Double(sFrac)))
                             Capsule()
                                 .fill(MusicTint.accent.opacity(0.55))
-                                .frame(width: max(4, w * lFrac), height: 4)
+                                .frame(width: max(4, w * lFrac), height: barHeight)
                                 .offset(x: w * sFrac)
                         }
 
                         Capsule()
-                            .fill(Color.primary.opacity(0.85))
-                            .frame(width: w * frac, height: 4)
+                            .fill(Color.primary.opacity(0.88))
+                            .frame(width: w * frac, height: barHeight)
                     }
+                    .frame(maxHeight: .infinity)
                     .contentShape(.rect)
+                    .onHover { hovering in
+                        withAnimation(QipaoGlassMotion.resolve(QipaoGlassMotion.hoverSpring, reduceMotion: reduceMotion)) {
+                            isProgressHovered = hovering
+                        }
+                    }
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
@@ -811,111 +833,142 @@ private struct DesktopMenuBarMiniPlayerView: View {
                             }
                     )
                 }
-                .frame(height: 8)
+                .frame(height: 10)
 
                 HStack {
                     Text(clock(player.clock.elapsed))
+                        .contentTransition(.numericText())
                     if player.activeChorus != nil {
-                        Button(tr("跳至副歌")) {
+                        Button {
                             player.seekToChorus()
+                        } label: {
+                            Text(tr("跳至副歌"))
+                                .font(.system(size: 10, weight: .semibold))
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(MusicTint.accent)
+                        .buttonStyle(
+                            QipaoGlassChipButtonStyle(
+                                isSelected: false,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 7,
+                                verticalPadding: 2
+                            )
+                        )
                     }
                     Spacer()
                     Text(clock(player.duration))
+                        .contentTransition(.numericText())
                 }
                 .font(.system(size: 10.5).monospacedDigit())
                 .foregroundStyle(.secondary)
             }
 
             // 3. Transport Row
-            HStack {
-                Button {
-                    player.setShuffled(!player.isShuffled)
-                } label: {
-                    Image(systemName: "shuffle")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(player.isShuffled ? MusicTint.accent : .secondary)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Button {
-                    player.previous()
-                } label: {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .disabled(!player.hasPrevious)
-
-                Spacer()
-
-                Button {
-                    if player.current == nil, let first = catalog.feedTracks.first {
-                        player.play(first, in: catalog.feedTracks)
-                    } else {
-                        player.toggle()
+            QipaoGlassCluster(spacing: 10) {
+                HStack {
+                    Button {
+                        player.setShuffled(!player.isShuffled)
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 12, weight: .semibold))
                     }
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 34))
-                        .foregroundStyle(.primary)
+                    .buttonStyle(
+                        QipaoGlassCircleButtonStyle(
+                            size: 30,
+                            tint: player.isShuffled ? MusicTint.accent : nil,
+                            isSelected: player.isShuffled,
+                            showsShadow: false
+                        )
+                    )
+
+                    Spacer()
+
+                    Button {
+                        player.previous()
+                    } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                    }
+                    .buttonStyle(QipaoGlassCircleButtonStyle(size: 34, showsShadow: false))
+                    .disabled(!player.hasPrevious)
+
+                    Spacer()
+
+                    Button {
+                        if player.current == nil, let first = catalog.feedTracks.first {
+                            player.play(first, in: catalog.feedTracks)
+                        } else {
+                            player.toggle()
+                        }
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .offset(x: player.isPlaying ? 0 : 1)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(
+                        QipaoCodaPrimaryPlayButtonStyle(
+                            minWidth: 68,
+                            height: 36,
+                            horizontalPadding: 18
+                        )
+                    )
+
+                    Spacer()
+
+                    Button {
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                    }
+                    .buttonStyle(QipaoGlassCircleButtonStyle(size: 34, showsShadow: false))
+                    .disabled(!player.hasNext)
+
+                    Spacer()
+
+                    Button {
+                        player.cycleRepeatMode()
+                    } label: {
+                        Image(systemName: player.repeatSystemImage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(
+                        QipaoGlassCircleButtonStyle(
+                            size: 30,
+                            tint: player.repeatMode == .off ? nil : MusicTint.accent,
+                            isSelected: player.repeatMode != .off,
+                            showsShadow: false
+                        )
+                    )
                 }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Button {
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .disabled(!player.hasNext)
-
-                Spacer()
-
-                Button {
-                    player.cycleRepeatMode()
-                } label: {
-                    Image(systemName: player.repeatSystemImage)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(player.repeatMode == .off ? Color.secondary : MusicTint.accent)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
             }
 
             Divider()
 
             // 4. Quick Scene Switcher & Desktop / Menu Bar Lyrics Footer
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(catalog.sceneModes.prefix(6)) { mode in
-                        let active = catalog.activeSceneModeID == mode.id
-                        Button {
-                            Task { await catalog.playSceneMode(mode, player: player, library: library) }
-                        } label: {
-                            Text(mode.localizedTitle)
-                                .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(active ? MusicTint.accent : .primary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4.5)
-                                .background(
-                                    active ? MusicTint.accent.opacity(0.14) : Color.primary.opacity(0.06),
-                                    in: .capsule
+                QipaoGlassCluster(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(catalog.sceneModes.prefix(6)) { mode in
+                            let active = catalog.activeSceneModeID == mode.id
+                            Button {
+                                Task { await catalog.playSceneMode(mode, player: player, library: library) }
+                            } label: {
+                                Text(mode.localizedTitle)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(
+                                QipaoGlassChipButtonStyle(
+                                    isSelected: active,
+                                    tint: MusicTint.accent,
+                                    horizontalPadding: 10,
+                                    verticalPadding: 4.5
                                 )
+                            )
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -967,37 +1020,53 @@ private struct DesktopMenuBarMiniPlayerView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: true, vertical: false)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
-                Button {
-                    mbPrefs.showsLyricsInMenuBar.toggle()
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "menubar.rectangle")
-                        Text(tr("状态栏词"))
-                            .lineLimit(1)
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(mbPrefs.showsLyricsInMenuBar ? MusicTint.accent : .secondary)
-                }
-                .buttonStyle(.plain)
-                .help(tr("在顶部状态栏实时显示当前歌词（⌃⌥M）"))
+                QipaoGlassCluster(spacing: 5) {
+                    HStack(spacing: 5) {
+                        Button {
+                            mbPrefs.showsLyricsInMenuBar.toggle()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "menubar.rectangle")
+                                Text(tr("状态栏词"))
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(
+                            QipaoGlassChipButtonStyle(
+                                isSelected: mbPrefs.showsLyricsInMenuBar,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 8,
+                                verticalPadding: 4
+                            )
+                        )
+                        .help(tr("在顶部状态栏实时显示当前歌词（⌃⌥M）"))
 
-                Button {
-                    model.floatingLyrics.toggle()
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "captions.bubble")
-                        Text(tr("桌面词"))
-                            .lineLimit(1)
+                        Button {
+                            model.floatingLyrics.toggle()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "captions.bubble")
+                                Text(tr("桌面词"))
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(
+                            QipaoGlassChipButtonStyle(
+                                isSelected: lyricsPrefs.desktopLyricsEnabled,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 8,
+                                verticalPadding: 4
+                            )
+                        )
+                        .help(tr("打开或关闭悬浮桌面歌词"))
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(lyricsPrefs.desktopLyricsEnabled ? MusicTint.accent : .secondary)
                 }
-                .buttonStyle(.plain)
-                .help(tr("打开或关闭悬浮桌面歌词"))
             }
             .frame(maxWidth: .infinity)
         }
