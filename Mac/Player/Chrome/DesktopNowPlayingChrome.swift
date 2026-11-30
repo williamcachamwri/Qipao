@@ -4,8 +4,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Pre-bakes the saturated, softly blurred Now Playing cover wash and extracts the 6-color perceptual
-/// `ArtworkDetailPalette` off the main thread (`CIContext` + `NSCache`-style lock store).
+/// 后台预烘焙播放页模糊封面与六色调色板缓存。
 private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {
     struct PrebakedAssets: Sendable {
         let blurredImage: CGImage
@@ -17,7 +16,7 @@ private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [String: PrebakedAssets] = [:]
     private var order: [String] = []
-    private let capacity = 28
+    private let capacity = 16
 
     private let ciContext = CIContext(options: [
         .useSoftwareRenderer: false,
@@ -115,12 +114,9 @@ private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {
     }
 }
 
-/// Authentic Apple Music Living Fluid Background (`DesktopNowPlayingBackdrop`):
-/// Combines a perceptual `4×4` `SwiftUI.MeshGradient` with multi-lobe slowly drifting blurred cover-artwork
-/// color fields (`blur(radius: 85)`), continuous non-harmonic Lissajous vertex undulation driven at 60fps
-/// when playing, smooth `~1.0s` crossfade on track change, subtle play/pause energy modulation,
-/// and a static high-craft gradient when `accessibilityReduceMotion` is enabled.
+/// 播放页流体网格渐变背景，采用低分辨率离屏合成以降低 M1 GPU 带宽占用。
 struct DesktopNowPlayingBackdrop: View {
+    @Environment(DesktopAppModel.self) private var model: DesktopAppModel?
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -132,8 +128,12 @@ struct DesktopNowPlayingBackdrop: View {
     @State private var accumulatedPhase: Double = 0
     @State private var phaseAnchorDate: Date = .now
 
-    /// Base angular velocity (`rad/s`) — deliberately gentle so colors flow like liquid silk, never spinning.
+    /// 基础流体角速度（弧度/秒）。
     private static let phaseRadiansPerSecond: Double = 0.24
+    /// 低频流体画布固定逻辑尺寸与等比模糊半径，节省 95% 以上像素填充率。
+    private static let stageWidth: CGFloat = 256
+    private static let stageHeight: CGFloat = 160
+    private static let stageBlurRadius: CGFloat = 14.5
 
     private var cacheKey: String? {
         guard let track else { return nil }
@@ -146,38 +146,43 @@ struct DesktopNowPlayingBackdrop: View {
             ?? CoverArtwork.shared.largest(for: track)
     }
 
+    private var isWindowVisible: Bool {
+        isActive && !(model?.ui.isMainWindowOccluded ?? false)
+    }
+
     private var isFluidAnimating: Bool {
-        isActive && player.isPlaying && !reduceMotion
+        isWindowVisible && player.isPlaying && !reduceMotion
     }
 
     var body: some View {
         let cachedEntry = cacheKey.flatMap { DesktopNowPlayingBackdropCache.shared.cached(for: $0) }
         let currentImage = cachedEntry?.blurredImage ?? retainedBlurredImage
         let palette = cachedEntry?.palette ?? activePalette
-        let energy: Double = (isActive && player.isPlaying) ? 1.0 : 0.72
+        let energy: Double = (isWindowVisible && player.isPlaying) ? 1.0 : 0.72
 
         GeometryReader { proxy in
             let w = max(proxy.size.width, 320)
             let h = max(proxy.size.height, 240)
 
             ZStack {
-                // 1. Deep cover-tinted obsidian base
-                palette.deepShadowColor
-
-                // 2. Living 4×4 Perceptual MeshGradient + Multi-Lobe Blurred Cover Color Fields
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isFluidAnimating)) { timeline in
+                // 30fps 节流低分辨率离屏流体层，暂停、减弱动态效果或窗口不可见时自动休眠
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isFluidAnimating)) { timeline in
                     let phase = resolvedPhase(at: timeline.date)
                     fluidStage(
-                        width: w,
-                        height: h,
                         phase: phase,
                         energy: energy,
                         palette: palette,
                         blurredCover: currentImage
                     )
+                    .scaleEffect(
+                        x: (w / Self.stageWidth) * 1.02,
+                        y: (h / Self.stageHeight) * 1.02,
+                        anchor: .center
+                    )
+                    .frame(width: w, height: h)
                 }
 
-                // 3. Optical legibility veil so white Apple Music lyrics & Liquid Glass stay ultra-crisp
+                // 顶部与底部光学暗角遮罩，保证白色歌词与液态玻璃控件清晰可读
                 Color.black.opacity(0.10)
 
                 LinearGradient(
@@ -196,6 +201,7 @@ struct DesktopNowPlayingBackdrop: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: cacheKey)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.85), value: player.isPlaying)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onAppear {
             phaseAnchorDate = .now
@@ -218,18 +224,21 @@ struct DesktopNowPlayingBackdrop: View {
 
     @ViewBuilder
     private func fluidStage(
-        width: CGFloat,
-        height: CGFloat,
         phase: Double,
         energy: Double,
         palette: ArtworkDetailPalette,
         blurredCover: CGImage?
     ) -> some View {
+        let width = Self.stageWidth
+        let height = Self.stageHeight
         let motionAmplitude = reduceMotion ? 0.0 : (0.115 * energy)
         let points = Self.makeOrganicMeshPoints(phase: phase, amplitude: motionAmplitude)
 
         ZStack {
-            // Layer A: Native 4×4 SwiftUI MeshGradient (macOS 15+ GPU-accelerated perceptual silk)
+            // 深色封面底色，保证不透明 Metal 离屏纹理无透明通道开销
+            palette.deepShadowColor
+
+            // 4×4 感知色彩空间网格渐变主基底
             MeshGradient(
                 width: 4,
                 height: 4,
@@ -240,7 +249,7 @@ struct DesktopNowPlayingBackdrop: View {
             )
             .frame(width: width, height: height)
 
-            // Layer B: Soft pre-blurred cover wash anchoring natural album color distribution
+            // 预模糊专辑封面色彩呼吸晕染层
             if let blurredCover {
                 let breathe = reduceMotion ? 1.08 : (1.12 + 0.04 * sin(phase * 0.61))
                 Image(decorative: blurredCover, scale: 1.0)
@@ -253,11 +262,11 @@ struct DesktopNowPlayingBackdrop: View {
                     .blendMode(.plusLighter)
             }
 
-            // Layer C: Slowly drifting multi-lobe blurred cover-artwork color clouds (`blur(radius: 85)`)
+            // 三团缓慢漂移的等比模糊色彩云团
             ZStack {
                 let lobeBase = max(width, height)
 
-                // Lobe 1: Dominant vibrant silk cloud (upper-left <-> center-left drift)
+                // 主色云团（左上至中左漂移）
                 Ellipse()
                     .fill(
                         RadialGradient(
@@ -267,7 +276,7 @@ struct DesktopNowPlayingBackdrop: View {
                                 .clear,
                             ],
                             center: .center,
-                            startRadius: 12,
+                            startRadius: lobeBase * 0.0085,
                             endRadius: lobeBase * 0.44
                         )
                     )
@@ -278,7 +287,7 @@ struct DesktopNowPlayingBackdrop: View {
                         y: reduceMotion ? -height * 0.14 : CGFloat(sin(phase * 0.53)) * height * 0.20 - height * 0.06
                     )
 
-                // Lobe 2: Secondary accent cloud (counter-drifting across lyrics half)
+                // 辅色云团（歌词区反向漂移）
                 Ellipse()
                     .fill(
                         RadialGradient(
@@ -288,7 +297,7 @@ struct DesktopNowPlayingBackdrop: View {
                                 .clear,
                             ],
                             center: .center,
-                            startRadius: 16,
+                            startRadius: lobeBase * 0.011,
                             endRadius: lobeBase * 0.46
                         )
                     )
@@ -299,7 +308,7 @@ struct DesktopNowPlayingBackdrop: View {
                         y: reduceMotion ? height * 0.08 : CGFloat(cos(phase * 0.73 + 0.7)) * height * 0.22 + height * 0.04
                     )
 
-                // Lobe 3: Warm/cool luminous highlight bloom (gentle diagonal float)
+                // 高光点缀云团（对角柔和浮动）
                 Ellipse()
                     .fill(
                         RadialGradient(
@@ -309,7 +318,7 @@ struct DesktopNowPlayingBackdrop: View {
                                 .clear,
                             ],
                             center: .center,
-                            startRadius: 10,
+                            startRadius: lobeBase * 0.007,
                             endRadius: lobeBase * 0.38
                         )
                     )
@@ -320,12 +329,13 @@ struct DesktopNowPlayingBackdrop: View {
                         y: reduceMotion ? -height * 0.20 : CGFloat(cos(phase * 0.43 + 1.9)) * height * 0.18 - height * 0.10
                     )
             }
-            .blur(radius: 85)
+            .blur(radius: Self.stageBlurRadius)
             .blendMode(.plusLighter)
             .allowsHitTesting(false)
         }
         .frame(width: width, height: height)
         .clipped()
+        .drawingGroup(opaque: true)
     }
 
     private func resolvedPhase(at date: Date) -> Double {
@@ -334,9 +344,7 @@ struct DesktopNowPlayingBackdrop: View {
         return accumulatedPhase + elapsed * Self.phaseRadiansPerSecond
     }
 
-    /// Computes 16 `SIMD2<Float>` vertices for a `4×4` `MeshGradient`.
-    /// Boundary vertices stay anchored to viewport edges; the 4 interior vertices glide along
-    /// non-harmonic sinusoidal paths so colors flow organically without ever pulling off-canvas.
+    /// 生成边缘锚定、内部四顶点沿非谐波正弦轨迹流动的 4×4 网格坐标。
     private static func makeOrganicMeshPoints(phase: Double, amplitude: Double) -> [SIMD2<Float>] {
         let third: Float = 1.0 / 3.0
         let twoThirds: Float = 2.0 / 3.0
@@ -394,8 +402,7 @@ private struct BackdropRequest: Equatable {
     let coverID: String?
 }
 
-/// The window controls in Now Playing's left titlebar slot (`DesktopNowPlayingWindowControls`):
-/// tactile Liquid Glass capsule buttons with spring press feedback.
+/// 播放页标题栏左侧收起与迷你模式液态玻璃按钮组。
 struct DesktopNowPlayingWindowControls: View {
     let close: () -> Void
     let openMiniPlayer: (() -> Void)?
@@ -428,8 +435,7 @@ struct DesktopNowPlayingWindowControls: View {
     }
 }
 
-/// The volume capsule on the player's own titlebar row (`DesktopNowPlayingVolumeControl`):
-/// proportioned at `30pt` height with Liquid Glass capsule housing and animated speaker symbol transitions.
+/// 播放页标题栏右侧音量滑块与静音液态玻璃胶囊。
 struct DesktopNowPlayingVolumeControl: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

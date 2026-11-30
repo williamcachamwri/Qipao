@@ -55,6 +55,7 @@ struct DesktopTabBottomPlayer: View {
             .padding(.trailing, 24 + reservedTrailingWidth)
             .padding(.bottom, 10)
             .opacity(isHiddenByNowPlaying ? 0 : 1)
+            .allowsHitTesting(!isHiddenByNowPlaying)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isHiddenByNowPlaying)
             .animation(reduceMotion ? nil : DesktopMainWindowMetrics.presentationAnimation,
                        value: model.ui.inspector != nil)
@@ -80,11 +81,11 @@ struct DesktopTabBottomPlayerInset: View {
     }
 }
 
+/// 底部 758×54 悬浮液态玻璃迷你播放栏。
 struct DesktopBottomPlayer: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @State private var isVolumeExpanded = false
     @State private var showsAudioStudioPopover = false
     @State private var showsListenTogetherPopover = false

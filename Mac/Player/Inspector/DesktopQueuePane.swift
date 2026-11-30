@@ -70,6 +70,7 @@ struct DesktopQueueMetrics {
     }
 }
 
+/// 待播队列侧栏与播放页队列面板，避免高频状态广播引起整表重算。
 struct DesktopQueuePane: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,7 +80,7 @@ struct DesktopQueuePane: View {
         DesktopQueueMetrics(presentation: presentation)
     }
 
-    private var upcoming: [(offset: Int, track: any Playable)] {
+    private func makeUpcomingEntries() -> [(offset: Int, track: any Playable)] {
         player.upcomingIndices.map { ($0, player.queue[$0]) }
     }
 
@@ -88,12 +89,13 @@ struct DesktopQueuePane: View {
     }
 
     var body: some View {
+        let upcomingEntries = makeUpcomingEntries()
         VStack(spacing: 0) {
             modeRow
                 .padding(.horizontal, metrics.modeHorizontalPadding)
                 .padding(.top, metrics.modeTopPadding)
 
-            list
+            list(upcomingEntries: upcomingEntries)
                 .padding(.bottom, metrics.bottomInset)
         }
     }
@@ -136,20 +138,20 @@ struct DesktopQueuePane: View {
         .accessibilityValue(Text(tr(isSelected ? "已开启" : "已关闭")))
     }
 
-    private var list: some View {
+    private func list(upcomingEntries: [(offset: Int, track: any Playable)]) -> some View {
         GeometryReader { geometry in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    header
+                    header(upcomingEntries: upcomingEntries)
 
-                    if upcoming.isEmpty {
+                    if upcomingEntries.isEmpty {
                         Text(tr("待播队列为空"))
                             .font(.system(size: 15))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity,
                                    minHeight: max(geometry.size.height - metrics.headerHeight, 55))
                     } else {
-                        rows
+                        rows(upcomingEntries: upcomingEntries)
                     }
                 }
             }
@@ -164,7 +166,7 @@ struct DesktopQueuePane: View {
         }
     }
 
-    private var header: some View {
+    private func header(upcomingEntries: [(offset: Int, track: any Playable)]) -> some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(tr("接下来播放"))
@@ -180,7 +182,7 @@ struct DesktopQueuePane: View {
             Spacer()
 
             Button {
-                player.remove(at: IndexSet(upcoming.map(\.offset)))
+                player.remove(at: IndexSet(upcomingEntries.map(\.offset)))
             } label: {
                 Text(tr("清空"))
                     .font(metrics.clearFont)
@@ -192,24 +194,31 @@ struct DesktopQueuePane: View {
                     verticalPadding: 4
                 )
             )
-            .disabled(upcoming.isEmpty)
+            .disabled(upcomingEntries.isEmpty)
         }
         .padding(.horizontal, metrics.headerHorizontalPadding)
         .frame(height: metrics.headerHeight)
         .textCase(nil)
     }
 
-    private var rows: some View {
-        ForEach(upcoming, id: \.track.uniqueId) { entry in
+    private func rows(upcomingEntries: [(offset: Int, track: any Playable)]) -> some View {
+        let lastOffset = upcomingEntries.last?.offset
+        let heldPlayer = player
+        return ForEach(upcomingEntries, id: \.track.uniqueId) { entry in
             DesktopQueueRow(
+                trackID: entry.track.uniqueId,
                 track: entry.track,
                 offset: entry.offset,
+                presentation: presentation,
                 metrics: metrics,
-                overDarkBackdrop: isOverDarkNowPlaying
+                overDarkBackdrop: isOverDarkNowPlaying,
+                onPlay: { heldPlayer.play(at: entry.offset) },
+                onRemove: { heldPlayer.remove(at: IndexSet(integer: entry.offset)) }
             )
+            .equatable()
             .padding(.horizontal, 6)
 
-            if entry.offset != upcoming.last?.offset {
+            if entry.offset != lastOffset {
                 Divider()
                     .overlay(separatorColor)
                     .padding(.leading, metrics.rowLeadingInset)
@@ -224,21 +233,30 @@ struct DesktopQueuePane: View {
     }
 }
 
-struct DesktopQueueRow: View {
-    @EnvironmentObject private var player: Player
+/// 值等判重的待播队列单行视图，避免订阅播放器全局状态引起无效重绘。
+struct DesktopQueueRow: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    nonisolated let trackID: String
     let track: any Playable
-    let offset: Int
+    nonisolated let offset: Int
+    nonisolated let presentation: DesktopQueuePresentation
     let metrics: DesktopQueueMetrics
-    var overDarkBackdrop: Bool = false
+    nonisolated var overDarkBackdrop: Bool = false
+    let onPlay: () -> Void
+    let onRemove: () -> Void
 
     @State private var isRowHovered = false
 
+    nonisolated static func == (lhs: DesktopQueueRow, rhs: DesktopQueueRow) -> Bool {
+        lhs.trackID == rhs.trackID
+            && lhs.offset == rhs.offset
+            && lhs.presentation == rhs.presentation
+            && lhs.overDarkBackdrop == rhs.overDarkBackdrop
+    }
+
     var body: some View {
         HStack(spacing: metrics.rowOuterSpacing) {
-            Button {
-                player.play(at: offset)
-            } label: {
+            Button(action: onPlay) {
                 HStack(spacing: metrics.rowContentSpacing) {
                     DesktopArtworkView(track: track, side: metrics.artworkSize, cornerRadius: 6)
                         .frame(width: metrics.artworkSize, height: metrics.artworkSize)
@@ -274,10 +292,8 @@ struct DesktopQueueRow: View {
             .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.985, hoverScale: 1.0))
 
             Menu {
-                Button(tr("立即播放"), systemImage: "play.fill") { player.play(at: offset) }
-                Button(tr("从队列移除"), systemImage: "minus.circle", role: .destructive) {
-                    player.remove(at: IndexSet(integer: offset))
-                }
+                Button(tr("立即播放"), systemImage: "play.fill", action: onPlay)
+                Button(tr("从队列移除"), systemImage: "minus.circle", role: .destructive, action: onRemove)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13.5, weight: .semibold))

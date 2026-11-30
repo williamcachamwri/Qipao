@@ -9,37 +9,60 @@ enum DesktopBottomProgressMetrics {
     static let collapsedProgressHorizontalScale: CGFloat = 0.985
 }
 
+/// 底部迷你播放栏进度条容器，将高频时钟读取收敛至叶子视图。
 struct DesktopBottomSeekBar: View {
-    @EnvironmentObject private var player: Player
+    let clock: PlayerProgressClock
+    let duration: TimeInterval
+    let activeChorus: (start: TimeInterval, duration: TimeInterval)?
+    let isExpanded: Bool
+    let isPressed: Bool
+    let isVisible: Bool
+    let onSeek: (TimeInterval) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            DesktopBottomSeekTrackLeaf(
+                clock: clock,
+                width: width,
+                duration: duration,
+                activeChorus: activeChorus,
+                isExpanded: isExpanded,
+                isPressed: isPressed,
+                isVisible: isVisible
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let fraction = min(max(value.location.x / width, 0), 1)
+                        onSeek(Double(fraction) * max(duration, 0))
+                    }
+            )
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Text(tr("播放进度")))
+    }
+}
+
+/// 隔离 5Hz 播放进度刷新的底部进度轨道叶子视图。
+private struct DesktopBottomSeekTrackLeaf: View {
+    let clock: PlayerProgressClock
+    let width: CGFloat
+    let duration: TimeInterval
+    let activeChorus: (start: TimeInterval, duration: TimeInterval)?
     let isExpanded: Bool
     let isPressed: Bool
     let isVisible: Bool
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = max(geometry.size.width, 1)
-            progressTrack(width: width)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .contentShape(.rect)
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let fraction = min(max(value.location.x / width, 0), 1)
-                            player.seek(to: Double(fraction) * max(player.duration, 0))
-                        }
-                )
-        }
-        .accessibilityElement()
-        .accessibilityLabel(Text(tr("播放进度")))
-    }
-
-    private func progressTrack(width: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             Capsule().fill(.primary.opacity(trackOpacity))
 
-            if let chorus = player.activeChorus, player.duration > 0 {
-                let startFrac = CGFloat(min(max(chorus.start / player.duration, 0), 1))
-                let lenFrac = CGFloat(min(max(chorus.duration / player.duration, 0.015), 1 - Double(startFrac)))
+            if let chorus = activeChorus, duration > 0 {
+                let startFrac = CGFloat(min(max(chorus.start / duration, 0), 1))
+                let lenFrac = CGFloat(min(max(chorus.duration / duration, 0.015), 1 - Double(startFrac)))
                 Capsule()
                     .fill(Color.primary.opacity(isExpanded ? 0.45 : 0.30))
                     .frame(width: max(4, width * lenFrac), height: trackHeight)
@@ -60,9 +83,9 @@ struct DesktopBottomSeekBar: View {
 
     private var progressFraction: CGFloat {
         guard isVisible else { return 0 }
-        let duration = max(player.duration, 0)
-        guard duration > 0 else { return 0 }
-        return CGFloat(min(max(player.clock.elapsed / duration, 0), 1))
+        let safeDuration = max(duration, 0)
+        guard safeDuration > 0 else { return 0 }
+        return CGFloat(min(max(clock.elapsed / safeDuration, 0), 1))
     }
 
     private var trackHeight: CGFloat {
@@ -73,6 +96,40 @@ struct DesktopBottomSeekBar: View {
 
     private var trackOpacity: Double { isExpanded ? 0.28 : 0.20 }
     private var fillOpacity: Double { isExpanded ? 0.88 : 0.72 }
+}
+
+/// 隔离 1Hz 秒级时间戳刷新的底部展开时间栏叶子视图。
+private struct DesktopBottomTimestampsRowLeaf: View {
+    let clock: PlayerProgressClock
+    let duration: TimeInterval
+    let hasActiveChorus: Bool
+    let onSeekToChorus: () -> Void
+
+    var body: some View {
+        let elapsedSec = Double(clock.elapsedSecond)
+        HStack {
+            Text(Self.formatClock(elapsedSec))
+            if hasActiveChorus {
+                Button(action: onSeekToChorus) {
+                    Text(tr("跳至副歌"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.95, hoverScale: 1.02))
+            }
+            Spacer()
+            Text("−" + Self.formatClock(max(duration - elapsedSec, 0)))
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(.primary)
+        .frame(height: 15)
+    }
+
+    private static func formatClock(_ time: TimeInterval) -> String {
+        guard time.isFinite else { return "0:00" }
+        let seconds = max(Int(time), 0)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
 }
 
 struct DesktopBottomMetadataSlot: View {
@@ -189,31 +246,23 @@ struct DesktopBottomMetadataSlot: View {
     private var progressOverlay: some View {
         VStack(spacing: 4) {
             if isProgressExpanded {
-                HStack {
-                    Text(clock(Double(player.clock.elapsedSecond)))
-                    if player.activeChorus != nil {
-                        Button {
-                            player.seekToChorus()
-                        } label: {
-                            Text(tr("跳至副歌"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.primary)
-                        }
-                        .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.95, hoverScale: 1.02))
-                    }
-                    Spacer()
-                    Text("−" + clock(max(player.duration - Double(player.clock.elapsedSecond), 0)))
-                }
-                .font(.system(size: 12).monospacedDigit())
-                .foregroundStyle(.primary)
-                .frame(height: 15)
+                DesktopBottomTimestampsRowLeaf(
+                    clock: player.clock,
+                    duration: player.duration,
+                    hasActiveChorus: player.activeChorus != nil,
+                    onSeekToChorus: { player.seekToChorus() }
+                )
                 .transition(.blurReplace.combined(with: .scale(0.94, anchor: .bottom)))
             }
 
             DesktopBottomSeekBar(
+                clock: player.clock,
+                duration: player.duration,
+                activeChorus: player.activeChorus,
                 isExpanded: isProgressExpanded,
                 isPressed: isProgressPressed,
-                isVisible: !model.ui.isNowPlayingPresented
+                isVisible: !model.ui.isNowPlayingPresented && !model.ui.isMainWindowOccluded,
+                onSeek: { player.seek(to: $0) }
             )
             .frame(height: DesktopBottomProgressMetrics.interactionStripHeight)
             .contentShape(.rect)
@@ -324,11 +373,5 @@ struct DesktopBottomMetadataSlot: View {
         withAnimation(reduceMotion ? nil : DesktopPlayerMotion.progress(expanded: expanded)) {
             isProgressExpanded = expanded
         }
-    }
-
-    private func clock(_ time: TimeInterval) -> String {
-        guard time.isFinite else { return "0:00" }
-        let seconds = max(Int(time), 0)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }

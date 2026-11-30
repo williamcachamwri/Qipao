@@ -5,7 +5,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Layer-backed `AVPlayerLayer` surface for rendering decrypted Qipao MV / Douyin `ugc_video` streams inside Now Playing and Stream Feed.
+/// 基于 AVPlayerLayer 的内联视频渲染表面。
 struct DesktopInlineVideoSurface: NSViewRepresentable {
     let avPlayer: AVPlayer
     var videoGravity: AVLayerVideoGravity = .resizeAspect
@@ -55,27 +55,29 @@ struct DesktopInlineVideoSurface: NSViewRepresentable {
     }
 }
 
+/// 播放页封面、视频与黑胶舞台视图，避免无关播放器属性广播触发重绘。
 struct DesktopNowPlayingArtwork: View {
     private static let pausedArtworkScale: CGFloat = 0.87
     private static let artworkPhysicsSpring = Animation.spring(response: 0.52, dampingFraction: 0.76)
 
-    @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: (any Playable)?
     let pausedSize: CGFloat
     let isPlaying: Bool
+    let isVisibleOnScreen: Bool
+    let isVinylTurntableMode: Bool
+    let activeVideoPlayer: AVPlayer?
+    let activeVideoAspectRatio: CGFloat?
+    let onTogglePlay: () -> Void
 
     @State private var ambientPalette: ArtworkDetailPalette = .nowPlayingDefault
 
     private var showsVideo: Bool {
-        model.ui.isNowPlayingPresented
-            && !model.ui.isMainWindowOccluded
-            && player.activeVideoPlayer != nil
+        isVisibleOnScreen && activeVideoPlayer != nil
     }
 
     private var videoAspect: CGFloat {
-        player.activeVideoAspectRatio ?? (16.0 / 9.0)
+        activeVideoAspectRatio ?? (16.0 / 9.0)
     }
 
     private var paletteCacheKey: String? {
@@ -89,7 +91,7 @@ struct DesktopNowPlayingArtwork: View {
         let glowColor = resolvedPalette.ambientGlowColor
 
         Group {
-            if showsVideo, let avPlayer = player.activeVideoPlayer {
+            if showsVideo, let avPlayer = activeVideoPlayer {
                 let targetWidth = pausedSize
                 let fittedHeight = min(targetWidth, targetWidth / max(videoAspect, 0.56))
                 let fittedWidth = fittedHeight * videoAspect
@@ -102,10 +104,8 @@ struct DesktopNowPlayingArtwork: View {
                     }
                     .shadow(color: glowColor.opacity(isPlaying ? 0.44 : 0.16), radius: isPlaying ? 30 : 14, y: 14)
                     .shadow(color: .black.opacity(0.38), radius: 22, y: 12)
-                    .onTapGesture {
-                        player.toggle()
-                    }
-            } else if player.isVinylTurntableMode {
+                    .onTapGesture(perform: onTogglePlay)
+            } else if isVinylTurntableMode {
                 let stageSide = pausedSize * 1.02
                 DesktopVinylTurntableView(
                     track: track,
@@ -115,7 +115,7 @@ struct DesktopNowPlayingArtwork: View {
                 .frame(width: pausedSize, height: pausedSize)
             } else {
                 ZStack {
-                    // Deep Apple Music colorful ambient shadow bloom
+                    // 专辑封面彩色环境光晕阴影
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(glowColor)
                         .frame(width: pausedSize * 0.90, height: pausedSize * 0.90)
@@ -158,9 +158,7 @@ struct DesktopNowPlayingArtwork: View {
                         y: isPlaying ? 16 : 7
                     )
                     .contentShape(.rect(cornerRadius: 14, style: .continuous))
-                    .onTapGesture {
-                        player.toggle()
-                    }
+                    .onTapGesture(perform: onTogglePlay)
                 }
                 .frame(width: pausedSize, height: pausedSize)
             }
@@ -387,7 +385,7 @@ struct DesktopNowPlayingProgress: View {
     }
 }
 
-/// Isolated 5Hz seek-bar fill leaf so `player.clock.elapsed` never invalidates `DesktopNowPlayingProgress` or `.popover` anchors.
+/// 隔离 5Hz 播放进度刷新的播放页进度轨道叶子视图。
 private struct NowPlayingSeekTrackLeaf: View {
     let clock: PlayerProgressClock
     let width: CGFloat
@@ -429,7 +427,7 @@ private struct NowPlayingSeekTrackLeaf: View {
 
             Rectangle()
                 .fill(tint.opacity(isExpanded ? 0.98 : 0.84))
-                .frame(width: width * fraction)
+                .frame(width: ((width * fraction) * 2).rounded() / 2)
         }
         .clipShape(.capsule)
         .overlay {
@@ -444,7 +442,7 @@ private struct NowPlayingSeekTrackLeaf: View {
     }
 }
 
-/// Isolated 1Hz timestamp leaf with crisp tabular `.contentTransition(.numericText())`.
+/// 隔离 1Hz 时间戳刷新的播放页等宽数字时间行叶子视图。
 private struct NowPlayingTimestampsRowLeaf: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let clock: PlayerProgressClock
@@ -508,10 +506,16 @@ struct DesktopNowPlayingColumn: View {
         let elementScale = layout.elementScale
 
         VStack(alignment: .leading, spacing: 0) {
+            let heldPlayer = player
             DesktopNowPlayingArtwork(
                 track: player.current,
                 pausedSize: layout.artworkSize,
-                isPlaying: isActive && player.isPlaying
+                isPlaying: isActive && player.isPlaying,
+                isVisibleOnScreen: isActive,
+                isVinylTurntableMode: player.isVinylTurntableMode,
+                activeVideoPlayer: player.activeVideoPlayer,
+                activeVideoAspectRatio: player.activeVideoAspectRatio,
+                onTogglePlay: { heldPlayer.toggle() }
             )
             .frame(maxWidth: .infinity)
             .padding(.top, layout.artworkTopInset)
@@ -1080,8 +1084,7 @@ struct DesktopNowPlayingControls: View {
     }
 }
 
-/// Centered, true-aspect-ratio Cinema Stage for Qipao MVs & Douyin Music Videos (`16:9`, `21:9`, `4:3`, or `9:16` vertical).
-/// Replaces the 2-column lyrics split when playing a video so there is no empty "No Lyrics Available" pane on the right.
+/// 居中保持原始画幅比例的播放页视频影院舞台。
 struct DesktopNowPlayingVideoCinemaView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
@@ -1140,7 +1143,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 10 * scale)
 
-            // True-Aspect-Ratio Video Surface (Zero Cropping)
+            // 无裁切原始画幅视频画面层
             ZStack {
                 Color.black
 
@@ -1173,7 +1176,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
 
             Spacer(minLength: 14 * scale)
 
-            // Centered Cinema Control Deck
+            // 居中影院播放控制区
             VStack(spacing: 0) {
                 HStack(alignment: .bottom, spacing: 10 * scale) {
                     VStack(alignment: .leading, spacing: 4 * scale) {
@@ -1297,6 +1300,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                     DesktopNowPlayingVideoChapterStrip(
                         chapters: chapters,
                         clock: player.clock,
+                        isActive: isActive,
                         scale: scale,
                         onSelect: { chapter in
                             player.seek(to: chapter.startSeconds)
@@ -1427,14 +1431,16 @@ struct DesktopNowPlayingVideoCinemaView: View {
     }
 }
 
-/// Interactive horizontal chapter strip for long `听视频` compilations and multi-segment MVs.
+/// 长视频与多段落 MV 的横向章节快跳条。
 private struct DesktopNowPlayingVideoChapterStrip: View {
     let chapters: [QipaoVideoChapter]
     let clock: PlayerProgressClock
+    let isActive: Bool
     let scale: CGFloat
     let onSelect: (QipaoVideoChapter) -> Void
 
     private var activeIndex: Int {
+        guard isActive else { return 0 }
         let now = Double(clock.elapsedSecond)
         var best = 0
         for (idx, chapter) in chapters.enumerated() where now + 0.5 >= chapter.startSeconds {
@@ -1491,9 +1497,7 @@ private struct DesktopNowPlayingVideoChapterStrip: View {
     }
 }
 
-/// Official Qishui Mobile `合集 · 选集` Compilation Episodes Sheet (`土耳其合集 · 232集`)
-/// with quick action controls (`倍速播放`, `关闭画面`, `少推荐`, `查看作者`, `定时`), range jump tabs (`1–50`, `51–100`, ...),
-/// `顺序播放 / 倒序排列`, and 1-click episode queue playback.
+/// 视频合集选集面板，支持分集区间跳转与倒序排列。
 struct DesktopVideoEpisodesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DesktopAppModel.self) private var model
@@ -1544,7 +1548,7 @@ struct DesktopVideoEpisodesSheet: View {
         let _ = AppLocalization.shared.language
 
         VStack(spacing: 0) {
-            // 1. Mobile-Faithful Compilation Header (`土耳其合集 · 232集` / `锁屏也能继续听`)
+            // 合集标题与搜索栏
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 7) {
@@ -1602,14 +1606,14 @@ struct DesktopVideoEpisodesSheet: View {
             .padding(.top, 16)
             .padding(.bottom, 12)
 
-            // 2. Quick Action Strip (`倍速播放`, `关闭画面`, `少推荐`, `查看作者`, `定时`)
+            // 快捷操作栏
             quickActionBar
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
 
             Divider()
 
-            // 3. Playlist Header + Range Jump Pills + Order Toggle (`播放列表` + `顺序播放`)
+            // 播放列表头部与分集区间胶囊
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1679,7 +1683,7 @@ struct DesktopVideoEpisodesSheet: View {
 
             Divider()
 
-            // 4. Scrollable Episode Rows (`第 187 集 | ... 21:00 ♡ 7609`)
+            // 可滚动剧集列表
             if isLoading && episodes.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
