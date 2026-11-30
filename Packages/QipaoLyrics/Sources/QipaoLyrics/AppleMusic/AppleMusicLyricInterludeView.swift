@@ -223,7 +223,7 @@ struct AppleMusicLyricInterludeView: View {
                 TimelineView(
                     .animation(
                         minimumInterval:
-                            effectiveLyricsRefreshRate.minimumInterval,
+                            effectiveLyricsRefreshRate.timelineMinimumInterval,
                         paused: !player.isPlaying || !isAnimationActive
                     )
                 ) { timeline in

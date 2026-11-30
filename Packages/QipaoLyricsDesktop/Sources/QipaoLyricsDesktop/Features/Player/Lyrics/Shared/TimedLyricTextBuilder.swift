@@ -207,32 +207,78 @@ enum TimedLyricTextBuilder {
     private static func timedCharacters(
         from syllables: [LyricSyllable]
     ) -> [TimedCharacter] {
-        syllables.flatMap { syllable -> [TimedCharacter] in
+        guard !syllables.isEmpty else { return [] }
+        var output: [TimedCharacter] = []
+        output.reserveCapacity(syllables.count * 4)
+
+        for idx in syllables.indices {
+            let syllable = syllables[idx]
             let characters = Array(syllable.text)
-            guard !characters.isEmpty else { return [] }
+            guard !characters.isEmpty else { continue }
 
-            let duration = max(
-                syllable.endTime - syllable.startTime,
-                0
-            )
-            let characterDuration = duration / Double(characters.count)
+            var effectiveEnd = max(syllable.endTime, syllable.startTime)
+            if let lastChar = characters.last,
+               lastChar.isWhitespace,
+               idx + 1 < syllables.count {
+                let nextStart = syllables[idx + 1].startTime
+                let gap = nextStart - effectiveEnd
+                // 短词间气口平滑桥接尾随空格时间片，消除跨词跳变。
+                if gap > 0, gap <= 0.16 {
+                    effectiveEnd = nextStart
+                }
+            }
 
-            return characters.enumerated().map { entry in
-                let startTime = syllable.startTime
-                    + Double(entry.offset) * characterDuration
-                let endTime = entry.offset == characters.count - 1
-                    ? max(syllable.endTime, startTime)
-                    : startTime + characterDuration
-                return TimedCharacter(
-                    text: String(entry.element),
-                    startTime: startTime,
-                    endTime: endTime,
-                    syllableStartTime: syllable.startTime,
-                    syllableEndTime: syllable.endTime,
-                    characterIndex: entry.offset,
-                    characterCount: characters.count
+            let duration = max(effectiveEnd - syllable.startTime, 0)
+            let weights = characters.map(Self.opticalTimingWeight)
+            let weightSum = max(weights.reduce(0, +), 0.0001)
+            var cursorTime = syllable.startTime
+
+            for (offset, char) in characters.enumerated() {
+                let slice = duration * (weights[offset] / weightSum)
+                let startTime = cursorTime
+                let endTime = offset == characters.count - 1
+                    ? max(effectiveEnd, startTime)
+                    : startTime + slice
+                cursorTime = endTime
+                output.append(
+                    TimedCharacter(
+                        text: String(char),
+                        startTime: startTime,
+                        endTime: endTime,
+                        syllableStartTime: syllable.startTime,
+                        syllableEndTime: effectiveEnd,
+                        characterIndex: offset,
+                        characterCount: characters.count
+                    )
                 )
             }
+        }
+        return output
+    }
+
+    /// 按字形视觉宽度分配逐字时长权重，使拉丁单词与中日韩字符扫光速度恒定。
+    private static func opticalTimingWeight(for character: Character) -> Double {
+        if character.isWhitespace {
+            return 0.26
+        }
+        guard let scalar = character.unicodeScalars.first else {
+            return 1.0
+        }
+        let v = scalar.value
+        if v >= 0x2E80 {
+            return 1.32
+        }
+        switch scalar {
+        case "i", "l", "j", "I", "'", ".", ",", "!", ":", ";", "|", "`":
+            return 0.62
+        case "f", "t", "r", "1", "(", ")", "[", "]", "-":
+            return 0.78
+        case "m", "w", "M", "W", "@", "%":
+            return 1.42
+        case "A"..."Z":
+            return 1.16
+        default:
+            return 1.0
         }
     }
 

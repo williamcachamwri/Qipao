@@ -105,6 +105,13 @@ struct DesktopLyricsPane: View {
         if settings.lyricsCurrentLineScale < 1.03 {
             settings.lyricsCurrentLineScale = 1.04
         }
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "qipao.lyrics.upgraded120fps.v1") {
+            defaults.set(true, forKey: "qipao.lyrics.upgraded120fps.v1")
+            if settings.lyricsRefreshRate == .fps60 {
+                settings.lyricsRefreshRate = .fps120
+            }
+        }
     }
 }
 
@@ -181,15 +188,10 @@ private struct DesktopLyricsPaneIsolator: View {
         }
         .onReceive(player.elapsedSubject) { seconds in
             guard isPresented || isActive else { return }
-            let target = seconds + LyricsPreferences.shared.offset
-            let estimated = store.estimatedProgress()
-            let drift = abs(target - estimated)
-            if !store.isPlaying || drift > 0.045 {
-                store.progress = target
-                if drift > 0.28 {
-                    store.seekRevision += 1
-                }
-            }
+            let now = Date.now
+            let liveSeconds = player.isPlaying ? player.smoothPlaybackTime(at: now) : seconds
+            let target = liveSeconds + LyricsPreferences.shared.offset
+            store.syncClock(targetProgress: target, at: now, forceSnap: !store.isPlaying)
         }
         .onReceive(player.$isPlaying) { _ in
             syncPlaybackClockFromEngine(bumpSeekRevision: false)
@@ -228,7 +230,7 @@ private struct DesktopLyricsPaneIsolator: View {
     @MainActor
     private func syncPlaybackClockFromEngine(bumpSeekRevision: Bool) {
         let actuallyPlaying = player.isPlaying && !player.isFetchingFile && !player.isBuffering
-        store.progress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
+        let now = Date.now
         if store.isPlaying != actuallyPlaying {
             store.isPlaying = actuallyPlaying
         }
@@ -236,6 +238,8 @@ private struct DesktopLyricsPaneIsolator: View {
         if store.rate != targetRate {
             store.rate = targetRate
         }
+        let targetProgress = player.smoothPlaybackTime(at: now) + LyricsPreferences.shared.offset
+        store.syncClock(targetProgress: targetProgress, at: now, forceSnap: bumpSeekRevision || !actuallyPlaying)
         if bumpSeekRevision {
             store.seekRevision += 1
         }
@@ -270,10 +274,7 @@ private struct DesktopLyricsPaneIsolator: View {
         }
 
         let actuallyPlaying = player.isPlaying && !player.isFetchingFile && !player.isBuffering
-        let targetProgress = player.smoothPlaybackTime() + LyricsPreferences.shared.offset
-        if forceProgress || !actuallyPlaying || abs(targetProgress - store.estimatedProgress()) > 0.045 {
-            store.progress = targetProgress
-        }
+        let now = Date.now
         if store.isPlaying != actuallyPlaying {
             store.isPlaying = actuallyPlaying
         }
@@ -281,6 +282,8 @@ private struct DesktopLyricsPaneIsolator: View {
         if store.rate != targetRate {
             store.rate = targetRate
         }
+        let targetProgress = player.smoothPlaybackTime(at: now) + LyricsPreferences.shared.offset
+        store.syncClock(targetProgress: targetProgress, at: now, forceSnap: forceProgress || !actuallyPlaying)
         store.onSeek = { [weak store, player] seconds in
             let audioTarget = max(0, seconds - LyricsPreferences.shared.offset)
             player.seek(to: audioTarget)

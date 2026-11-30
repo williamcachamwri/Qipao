@@ -177,13 +177,19 @@ struct LyricGlowTextRenderer: TextRenderer {
         }
     }
 
-    /// 沉浸模式按整条视觉行共享单一水平扫光前锋，确保中日韩逐字渲染平滑连贯。
+    /// 沉浸模式按整条视觉行单次合成遮罩与长音辉光，消除逐字符离屏图层开销。
     private func drawAppleMusicLine(
         _ line: Text.Layout.Line,
         effectsStrength: Double,
         in context: inout GraphicsContext
     ) {
         let revealMask = appleMusicLineRevealMask(for: line)
+        var preparedRuns: ContiguousArray<PreparedTimedRun> = []
+        preparedRuns.reserveCapacity(48)
+        var straddlingUnionBounds = CGRect.null
+        var hasStraddlingRuns = false
+        var hasGlowingRuns = false
+
         for run in line {
             guard let timing = run[LyricTimingTextAttribute.self] else {
                 var runContext = context
@@ -194,16 +200,9 @@ struct LyricGlowTextRenderer: TextRenderer {
 
             let state = visualState(for: timing)
             let bounds = run.typographicBounds.rect
-            var runContext = context
-            applyRubyOffset(for: run, to: &runContext)
-            applyLift(
-                to: &runContext,
-                progress: state.liftProgress,
-                effectsStrength: effectsStrength
-            )
-            let expansionScale = 1
-                + (state.expansionScale - 1)
-                    * CGFloat(effectsStrength)
+            let rubyOffset = run[LyricRubyPlacementTextAttribute.self]?.horizontalOffset ?? 0
+            let verticalLift = liftOffset(at: state.liftProgress) * CGFloat(effectsStrength)
+            let expansionScale = 1 + (state.expansionScale - 1) * CGFloat(effectsStrength)
             let rawExpansionOffset = expansionOffset(
                 layoutDirection: run.layoutDirection,
                 bounds: bounds,
@@ -213,60 +212,163 @@ struct LyricGlowTextRenderer: TextRenderer {
                 width: rawExpansionOffset.width * CGFloat(effectsStrength),
                 height: rawExpansionOffset.height * CGFloat(effectsStrength)
             )
-            if expansionScale != 1 || expansionOffset != .zero {
-                applyExpansion(
-                    to: &runContext,
-                    scale: expansionScale,
-                    anchor: CGPoint(x: bounds.midX, y: bounds.midY),
-                    offset: expansionOffset
-                )
+            let glowStrength = state.glowStrength * effectsStrength
+
+            let phase: RunRevealPhase
+            if let revealMask, timing.startTime <= revealMask.activePhraseEndTime {
+                if revealMask.layoutDirection == .rightToLeft {
+                    if bounds.maxX <= revealMask.frontX - revealMask.featherWidth {
+                        phase = .unplayed
+                    } else if bounds.minX >= revealMask.frontX {
+                        phase = .revealed
+                    } else {
+                        phase = .straddling
+                    }
+                } else {
+                    if bounds.minX >= revealMask.frontX + revealMask.featherWidth {
+                        phase = .unplayed
+                    } else if bounds.maxX <= revealMask.frontX {
+                        phase = .revealed
+                    } else {
+                        phase = .straddling
+                    }
+                }
+            } else {
+                phase = .unplayed
             }
 
-            let glowStrength = state.glowStrength * effectsStrength
-            // 精确边界剔除：完全未扫及字形仅绘暗态，完全扫过且无辉光字形直接单次绘制。
-            if let revealMask {
-                let isHidden = revealMask.layoutDirection == .rightToLeft
-                    ? (bounds.maxX <= revealMask.frontX - revealMask.featherWidth)
-                    : (bounds.minX >= revealMask.frontX + revealMask.featherWidth)
-                if isHidden {
-                    drawUnplayed(
-                        run,
-                        blurRadius: 0,
-                        effectsStrength: effectsStrength,
-                        in: &runContext
-                    )
-                    continue
-                }
-
-                let isFullyRevealed = revealMask.layoutDirection == .rightToLeft
-                    ? (bounds.minX >= revealMask.frontX)
-                    : (bounds.maxX <= revealMask.frontX)
-                if isFullyRevealed && glowStrength < 0.08 {
-                    runContext.draw(run)
-                    continue
-                }
-
-                drawUnplayed(
-                    run,
-                    blurRadius: 0,
-                    effectsStrength: effectsStrength,
-                    in: &runContext
+            if phase == .straddling, bounds.width > 0, bounds.height > 0 {
+                let shiftedBounds = bounds.offsetBy(
+                    dx: rubyOffset + expansionOffset.width,
+                    dy: verticalLift + expansionOffset.height
                 )
-                drawPlayed(
-                    run,
-                    revealMask: revealMask,
+                straddlingUnionBounds = straddlingUnionBounds.isNull
+                    ? shiftedBounds
+                    : straddlingUnionBounds.union(shiftedBounds)
+                hasStraddlingRuns = true
+            }
+            if phase != .unplayed, glowStrength >= 0.08, style.drawsGlow {
+                hasGlowingRuns = true
+            }
+
+            preparedRuns.append(
+                PreparedTimedRun(
+                    run: run,
+                    bounds: bounds,
+                    rubyOffset: rubyOffset,
+                    verticalLift: verticalLift,
+                    expansionScale: expansionScale,
+                    expansionOffset: expansionOffset,
                     glowStrength: glowStrength,
-                    in: &runContext
+                    phase: phase
                 )
+            )
+        }
+
+        guard !preparedRuns.isEmpty else { return }
+
+        // 第一遍直接绘制未唱与羽化过渡基底字形，零离屏纹理分配。
+        var unplayedContext = context
+        unplayedContext.opacity = resolvedUnplayedOpacity(effectsStrength: effectsStrength)
+        for item in preparedRuns where item.phase != .revealed {
+            drawPreparedRun(item, in: &unplayedContext)
+        }
+
+        // 第二遍直接绘制已完全扫过的清晰亮白字形。
+        for item in preparedRuns where item.phase == .revealed {
+            drawPreparedRun(item, in: &context)
+        }
+
+        // 第三遍整行共享单一线性渐变遮罩绘制羽化前锋字形。
+        if hasStraddlingRuns, let revealMask, !straddlingUnionBounds.isNull {
+            let padY = abs(style.playedRise) + max(style.longSyllableExpansionPadding, 0) + 10
+            let clipRect = straddlingUnionBounds.insetBy(dx: -8, dy: -padY)
+            let startPoint: CGPoint
+            let endPoint: CGPoint
+            if revealMask.layoutDirection == .rightToLeft {
+                startPoint = CGPoint(x: revealMask.frontX - revealMask.featherWidth, y: clipRect.midY)
+                endPoint = CGPoint(x: revealMask.frontX, y: clipRect.midY)
             } else {
-                drawUnplayed(
-                    run,
-                    blurRadius: 0,
-                    effectsStrength: effectsStrength,
-                    in: &runContext
+                startPoint = CGPoint(x: revealMask.frontX, y: clipRect.midY)
+                endPoint = CGPoint(x: revealMask.frontX + revealMask.featherWidth, y: clipRect.midY)
+            }
+
+            var featherContext = context
+            featherContext.clipToLayer { maskContext in
+                maskContext.fill(
+                    Path(clipRect),
+                    with: .linearGradient(
+                        revealMask.gradient,
+                        startPoint: startPoint,
+                        endPoint: endPoint
+                    )
                 )
+            }
+            for item in preparedRuns where item.phase == .straddling {
+                drawPreparedRun(item, in: &featherContext)
             }
         }
+
+        // 第四遍仅在存在长音强调时整行共享单一高斯模糊层合成辉光。
+        if hasGlowingRuns, let revealMask {
+            let radius = style.glowRadius * 0.72
+            if radius > 0 {
+                var glowContext = context
+                glowContext.blendMode = .plusLighter
+                glowContext.addFilter(.blur(radius: radius))
+                glowContext.drawLayer { layer in
+                    for item in preparedRuns where item.phase != .unplayed && item.glowStrength >= 0.08 {
+                        let coverage: Double
+                        if item.phase == .revealed {
+                            coverage = 1.0
+                        } else if revealMask.layoutDirection == .rightToLeft {
+                            let span = max(item.bounds.width + revealMask.featherWidth, 1)
+                            coverage = unitProgress(Double((item.bounds.maxX - (revealMask.frontX - revealMask.featherWidth)) / span))
+                        } else {
+                            let span = max(item.bounds.width + revealMask.featherWidth, 1)
+                            coverage = unitProgress(Double((revealMask.frontX + revealMask.featherWidth - item.bounds.minX) / span))
+                        }
+                        let op = min(style.glowOpacity * item.glowStrength * coverage * 1.18, 1.0)
+                        guard op >= 0.025 else { continue }
+                        var itemLayer = layer
+                        itemLayer.opacity = op
+                        drawPreparedRun(item, in: &itemLayer)
+                    }
+                }
+            }
+        }
+    }
+
+    private func resolvedUnplayedOpacity(effectsStrength: Double) -> Double {
+        if let endpoints = style.focusOpacityEndpoints {
+            return endpoints.relativeUpcomingOpacity(at: effectsStrength)
+        }
+        let unplayedOpacity = min(max(style.unplayedOpacity, 0), 1)
+        return 1 - (1 - unplayedOpacity) * effectsStrength
+    }
+
+    private func drawPreparedRun(
+        _ item: PreparedTimedRun,
+        in context: inout GraphicsContext
+    ) {
+        var runContext = context
+        if item.rubyOffset != 0 {
+            runContext.translateBy(x: item.rubyOffset, y: 0)
+        }
+        if abs(item.verticalLift) > 0.005 {
+            runContext.translateBy(x: 0, y: item.verticalLift)
+        }
+        if item.expansionScale > 1.0002
+            || abs(item.expansionOffset.width) > 0.01
+            || abs(item.expansionOffset.height) > 0.01 {
+            applyExpansion(
+                to: &runContext,
+                scale: item.expansionScale,
+                anchor: CGPoint(x: item.bounds.midX, y: item.bounds.midY),
+                offset: item.expansionOffset
+            )
+        }
+        runContext.draw(item.run)
     }
 
     private func applyRubyOffset(
@@ -280,57 +382,116 @@ struct LyricGlowTextRenderer: TextRenderer {
         context.translateBy(x: horizontalOffset, y: 0)
     }
 
+    /// 计算连贯乐句亚像素扫光前锋，跨空格平滑推进并在真实换气停顿处精准驻留。
     private func appleMusicLineRevealMask(
         for line: Text.Layout.Line
     ) -> RevealMask? {
-        var hasFirst = false
+        struct TimedSpan {
+            let startTime: TimeInterval
+            let endTime: TimeInterval
+            let minX: CGFloat
+            let maxX: CGFloat
+        }
+
+        var spans: ContiguousArray<TimedSpan> = []
+        spans.reserveCapacity(48)
         var direction: LayoutDirection = .leftToRight
-        var frontX: CGFloat = 0
+        var hasDirection = false
 
         for run in line {
-            guard let timing = run[LyricTimingTextAttribute.self],
-                  !timing.isWhitespace else { continue }
-            if !hasFirst {
-                guard playbackTime >= timing.startTime else { return nil }
-                direction = run.layoutDirection
-                frontX = direction == .rightToLeft
-                    ? run.typographicBounds.rect.maxX
-                    : run.typographicBounds.rect.minX
-                hasFirst = true
-            }
+            guard let timing = run[LyricTimingTextAttribute.self] else { continue }
             let bounds = run.typographicBounds.rect
             guard bounds.width.isFinite, bounds.width > 0 else { continue }
-            if playbackTime < timing.startTime {
-                break
+            if !hasDirection {
+                direction = run.layoutDirection
+                hasDirection = true
             }
-            if playbackTime >= timing.endTime {
-                frontX = direction == .rightToLeft
-                    ? bounds.minX
-                    : bounds.maxX
-                continue
-            }
-
-            let duration = timing.endTime - timing.startTime
-            let progress = duration > 0
-                ? unitProgress(
-                    (playbackTime - timing.startTime) / duration
+            let offset = run[LyricRubyPlacementTextAttribute.self]?.horizontalOffset ?? 0
+            spans.append(
+                TimedSpan(
+                    startTime: timing.startTime,
+                    endTime: max(timing.endTime, timing.startTime),
+                    minX: bounds.minX + offset,
+                    maxX: bounds.maxX + offset
                 )
-                : 1
-            frontX = direction == .rightToLeft
-                ? bounds.maxX - bounds.width * CGFloat(progress)
-                : bounds.minX + bounds.width * CGFloat(progress)
-            break
+            )
         }
-        guard hasFirst else { return nil }
 
+        guard let first = spans.first, playbackTime >= first.startTime else {
+            return nil
+        }
+
+        let pauseThreshold: TimeInterval = 0.18
+        var phraseStartIdx = 0
+        var phraseEndIdx = 0
+
+        for idx in 1..<spans.count {
+            let gap = spans[idx].startTime - spans[idx - 1].endTime
+            if gap > pauseThreshold {
+                if playbackTime < spans[idx].startTime {
+                    break
+                }
+                phraseStartIdx = idx
+            }
+            phraseEndIdx = idx
+        }
+
+        let phraseFirst = spans[phraseStartIdx]
+        let phraseLast = spans[phraseEndIdx]
         let featherWidth = max(
-            style.lineProgressionGradientFeather
-                ?? Metrics.minimumRevealFeatherWidth,
+            style.lineProgressionGradientFeather ?? Metrics.minimumRevealFeatherWidth,
             Metrics.minimumRevealFeatherWidth
         )
+
+        var cursorX: CGFloat = direction == .rightToLeft ? phraseFirst.maxX : phraseFirst.minX
+        for idx in phraseStartIdx...phraseEndIdx {
+            let s = spans[idx]
+            if playbackTime < s.startTime {
+                if idx > phraseStartIdx {
+                    let prev = spans[idx - 1]
+                    let gapDur = s.startTime - prev.endTime
+                    if gapDur > 0 {
+                        let gapProg = CGFloat(unitProgress((playbackTime - prev.endTime) / gapDur))
+                        cursorX = direction == .rightToLeft
+                            ? prev.minX - (prev.minX - s.maxX) * gapProg
+                            : prev.maxX + (s.minX - prev.maxX) * gapProg
+                    }
+                }
+                break
+            }
+            if playbackTime >= s.endTime {
+                cursorX = direction == .rightToLeft ? s.minX : s.maxX
+                continue
+            }
+            let dur = s.endTime - s.startTime
+            let prog = dur > 0 ? CGFloat(unitProgress((playbackTime - s.startTime) / dur)) : 1
+            cursorX = direction == .rightToLeft
+                ? s.maxX - (s.maxX - s.minX) * prog
+                : s.minX + (s.maxX - s.minX) * prog
+            break
+        }
+
+        let frontX: CGFloat
+        if direction == .rightToLeft {
+            let phraseStartEdge = phraseFirst.maxX
+            let phraseEndEdge = phraseLast.minX
+            let phraseWidth = max(phraseStartEdge - phraseEndEdge, 1)
+            let phraseFrac = min(max((phraseStartEdge - cursorX) / phraseWidth, 0), 1)
+            let leadPullback = featherWidth * (1 - phraseFrac)
+            frontX = cursorX + leadPullback
+        } else {
+            let phraseStartEdge = phraseFirst.minX
+            let phraseEndEdge = phraseLast.maxX
+            let phraseWidth = max(phraseEndEdge - phraseStartEdge, 1)
+            let phraseFrac = min(max((cursorX - phraseStartEdge) / phraseWidth, 0), 1)
+            let leadPullback = featherWidth * (1 - phraseFrac)
+            frontX = cursorX - leadPullback
+        }
+
         return RevealMask(
             frontX: frontX,
             featherWidth: featherWidth,
+            activePhraseEndTime: phraseLast.endTime,
             gradient: highlightGradient(
                 reduction: 0,
                 layoutDirection: direction
@@ -395,6 +556,7 @@ struct LyricGlowTextRenderer: TextRenderer {
         return RevealMask(
             frontX: frontX,
             featherWidth: featherWidth,
+            activePhraseEndTime: timing.endTime,
             gradient: highlightGradient(
                 reduction: Double(gradientReduction),
                 layoutDirection: direction
@@ -678,16 +840,16 @@ struct LyricGlowTextRenderer: TextRenderer {
         anchor: CGPoint,
         offset: CGSize
     ) {
-        let quantizedScale = (max(scale, 1) * 200).rounded() / 200
-        guard quantizedScale > 1.001 || abs(offset.width) > 0.04 || abs(offset.height) > 0.04 else { return }
+        let smoothScale = max(scale, 1)
+        guard smoothScale > 1.0002 || abs(offset.width) > 0.01 || abs(offset.height) > 0.01 else { return }
         context.concatenate(
             CGAffineTransform(
-                a: quantizedScale,
+                a: smoothScale,
                 b: 0,
                 c: 0,
-                d: quantizedScale,
-                tx: anchor.x * (1 - quantizedScale) + offset.width,
-                ty: anchor.y * (1 - quantizedScale) + offset.height
+                d: smoothScale,
+                tx: anchor.x * (1 - smoothScale) + offset.width,
+                ty: anchor.y * (1 - smoothScale) + offset.height
             )
         )
     }
@@ -866,9 +1028,27 @@ struct LyricGlowTextRenderer: TextRenderer {
 }
 
 private extension LyricGlowTextRenderer {
+    enum RunRevealPhase {
+        case unplayed
+        case straddling
+        case revealed
+    }
+
+    struct PreparedTimedRun {
+        let run: Text.Layout.Run
+        let bounds: CGRect
+        let rubyOffset: CGFloat
+        let verticalLift: CGFloat
+        let expansionScale: CGFloat
+        let expansionOffset: CGSize
+        let glowStrength: Double
+        let phase: RunRevealPhase
+    }
+
     struct RevealMask {
         let frontX: CGFloat
         let featherWidth: CGFloat
+        let activePhraseEndTime: TimeInterval
         let gradient: Gradient
         let layoutDirection: LayoutDirection
     }

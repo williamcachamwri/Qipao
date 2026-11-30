@@ -17,7 +17,7 @@ public struct LyricRowPresentationTimeline<Content: View>: View {
     public var body: some View {
         TimelineView(
             .animation(
-                minimumInterval: effectiveLyricsRefreshRate.minimumInterval,
+                minimumInterval: effectiveLyricsRefreshRate.timelineMinimumInterval,
                 paused: !requiresContinuousUpdates || !isActive
             )
         ) { context in

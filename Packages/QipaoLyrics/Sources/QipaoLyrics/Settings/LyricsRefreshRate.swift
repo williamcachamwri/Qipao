@@ -6,7 +6,7 @@ public enum LyricsRefreshRate: Int, CaseIterable, Identifiable {
     case fps90 = 90
     case fps120 = 120
 
-    public static let defaultValue = LyricsRefreshRate.fps60
+    public static let defaultValue = LyricsRefreshRate.fps120
     public static let lowPowerValue = LyricsRefreshRate.fps30
 
     public var id: Int { rawValue }
@@ -17,6 +17,16 @@ public enum LyricsRefreshRate: Int, CaseIterable, Identifiable {
 
     public var minimumInterval: TimeInterval {
         1.0 / Double(rawValue)
+    }
+
+    /// 高刷档位直接绑定系统垂直同步脉冲，消除固定间隔与屏幕刷新周期错位掉帧。
+    public var timelineMinimumInterval: TimeInterval? {
+        switch self {
+        case .fps120:
+            nil
+        case .fps30, .fps60, .fps90:
+            1.0 / Double(rawValue)
+        }
     }
 }
 

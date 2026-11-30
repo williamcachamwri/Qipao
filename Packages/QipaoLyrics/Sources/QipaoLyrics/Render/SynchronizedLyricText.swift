@@ -373,13 +373,13 @@ public struct SynchronizedLyricText: View {
     private var romanizationLyric: some View {
         TimelineView(
             .animation(
-                minimumInterval: effectiveLyricsRefreshRate.minimumInterval,
+                minimumInterval: effectiveLyricsRefreshRate.timelineMinimumInterval,
                 paused: !presentsTimedRomanization || !player.isPlaying
                     || !isAnimationActive || !displaysRomanization
             )
-        ) { _ in
+        ) { context in
             rubyText(
-                at: player.estimatedProgress(at: .now)
+                at: player.estimatedProgress(at: context.date)
                     + settings.wordByWordLyricsAdvanceTime
                     + (motionProfile?.animationHeadstart ?? 0),
                 appliesTimingEffects: supportsTimedLyrics,
@@ -468,12 +468,12 @@ public struct SynchronizedLyricText: View {
     private var synchronizedPrimaryLyric: some View {
         TimelineView(
             .animation(
-                minimumInterval: effectiveLyricsRefreshRate.minimumInterval,
+                minimumInterval: effectiveLyricsRefreshRate.timelineMinimumInterval,
                 paused: !presentsTimedLyrics
                     || !player.isPlaying || !isAnimationActive
             )
-        ) { _ in
-            let playbackTime = player.estimatedProgress(at: .now)
+        ) { context in
+            let playbackTime = player.estimatedProgress(at: context.date)
                 + settings.wordByWordLyricsAdvanceTime
                 + (motionProfile?.animationHeadstart ?? 0)
 

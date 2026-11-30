@@ -21,7 +21,7 @@ struct LyricRowPresentationTimeline<Content: View>: View {
         // 静止态直接暂停时间线而不卸载容器，完整保留文本缩放、悬停与副文本动画状态。
         TimelineView(
             .animation(
-                minimumInterval: effectiveLyricsRefreshRate.minimumInterval,
+                minimumInterval: effectiveLyricsRefreshRate.timelineMinimumInterval,
                 paused: !requiresContinuousUpdates || !lyricsRenderingIsActive
             )
         ) { context in

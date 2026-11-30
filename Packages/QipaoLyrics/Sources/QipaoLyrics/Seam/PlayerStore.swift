@@ -41,28 +41,68 @@ public final class PlayerStore {
     public var currentSong: Song?
     public var isPlaying = false
 
-    /// 记录最近一次采样时刻的歌曲播放秒数。
+    /// 记录最近一次显式同步时刻的歌曲播放秒数。
     public var progress: TimeInterval = 0 {
-        didSet { sampledAt = .now }
+        didSet {
+            let now = Date.now
+            anchorProgress = progress
+            anchorDate = now
+        }
     }
 
     /// 每次手动跳转进度时递增的修订号，用于区分用户跳转与自然播放推进。
     public var seekRevision = 0
 
     /// 当前音频播放倍速（每秒真实时间对应的歌曲推进秒数）。
-    public var rate: Double = 0
+    public var rate: Double = 0 {
+        didSet {
+            guard oldValue != rate else { return }
+            let now = Date.now
+            anchorProgress = estimatedProgress(at: now)
+            anchorDate = now
+        }
+    }
 
     /// 点击歌词行触发跳转播放位置时的回调闭包。
     public var onSeek: ((TimeInterval) -> Void)?
 
-    @ObservationIgnored private var sampledAt = Date()
+    @ObservationIgnored private var anchorProgress: TimeInterval = 0
+    @ObservationIgnored private var anchorDate = Date()
 
     public init() {}
 
-    /// 根据最近采样点与当前播放倍速线性外推指定时刻的精确歌曲进度。
+    /// 平滑锁相校准连续播放时钟，微小漂移渐进收敛且不触发可观察视图重建。
+    public func syncClock(
+        targetProgress: TimeInterval,
+        at date: Date = .now,
+        forceSnap: Bool = false
+    ) {
+        if forceSnap || !isPlaying || rate <= 0 {
+            anchorProgress = targetProgress
+            anchorDate = date
+            if abs(progress - targetProgress) > 0.0005 {
+                progress = targetProgress
+            }
+            return
+        }
+        let currentEstimate = estimatedProgress(at: date)
+        let error = targetProgress - currentEstimate
+        if abs(error) > 0.22 {
+            anchorProgress = targetProgress
+            anchorDate = date
+            progress = targetProgress
+            seekRevision += 1
+        } else {
+            // 将采样抖动按比例平滑吸收到非观察锚点，消除逐字扫光跳帧。
+            anchorProgress = currentEstimate + error * 0.22
+            anchorDate = date
+        }
+    }
+
+    /// 根据锁相锚点与当前播放倍速外推指定垂直同步时刻的亚毫秒歌曲进度。
     public func estimatedProgress(at date: Date = .now) -> TimeInterval {
-        guard isPlaying, rate > 0 else { return progress }
-        return progress + date.timeIntervalSince(sampledAt) * rate
+        guard isPlaying, rate > 0 else { return anchorProgress }
+        return anchorProgress + max(0, date.timeIntervalSince(anchorDate)) * rate
     }
 
     public func seek(to time: TimeInterval) {

@@ -43,7 +43,7 @@ struct DesktopFloatingLyricsView: View {
                 Spacer().frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
             }
 
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: shouldPauseTimeline)) { context in
+            TimelineView(.animation(minimumInterval: nil, paused: shouldPauseTimeline)) { context in
                 let smoothTime = player.smoothPlaybackTime(at: context.date)
                 let snap = lyrics.activeSnapshot(at: smoothTime)
                 lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)
@@ -250,9 +250,8 @@ struct DesktopFloatingLyricsView: View {
                         Text(roma)
                             .font(romaFont)
                             .foregroundStyle(palette.activeGradient)
-                            .mask(alignment: .leading) {
-                                Rectangle()
-                                    .scaleEffect(x: max(0.0001, progress), y: 1, anchor: .leading)
+                            .mask {
+                                Self.featheredKaraokeMask(progress: progress)
                             }
                     }
                     .lineLimit(1)
@@ -313,33 +312,98 @@ struct DesktopFloatingLyricsView: View {
             Text(line.text)
                 .font(font)
                 .foregroundStyle(palette.activeGradient)
-                .mask(alignment: .leading) {
-                    Rectangle()
-                        .scaleEffect(x: max(0.0001, progress), y: 1, anchor: .leading)
+                .mask {
+                    Self.featheredKaraokeMask(progress: progress)
                 }
         }
         .lineLimit(1)
     }
 
+    private static func featheredKaraokeMask(progress: CGFloat) -> some View {
+        let p = min(max(progress, 0), 1)
+        let feather: CGFloat = 0.055
+        let lead = min(max(p * (1 + feather) - feather, 0), 1)
+        let tail = min(max(p * (1 + feather), 0), 1)
+        return LinearGradient(
+            stops: [
+                .init(color: .white, location: 0),
+                .init(color: .white, location: lead),
+                .init(color: .clear, location: max(lead + 0.0001, tail)),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
     private func syllableProgressFraction(for line: LyricLine, at now: TimeInterval) -> CGFloat {
         if !line.syllables.isEmpty {
-            let totalChars = max(line.syllables.reduce(0) { $0 + max($1.text.count, 1) }, 1)
-            var sungChars: Double = 0
+            let count = line.syllables.count
+            var totalWeight: Double = 0
+            var weights: [Double] = []
+            weights.reserveCapacity(count)
             for syl in line.syllables {
-                let weight = Double(max(syl.text.count, 1))
-                if now >= syl.endTime {
-                    sungChars += weight
+                let w = Self.opticalSyllableWeight(syl.text)
+                weights.append(w)
+                totalWeight += w
+            }
+            guard totalWeight > 0 else { return 1 }
+
+            var sungWeight: Double = 0
+            for idx in 0..<count {
+                let syl = line.syllables[idx]
+                let weight = weights[idx]
+                var effectiveEnd = syl.endTime
+                if idx + 1 < count {
+                    let nextStart = line.syllables[idx + 1].startTime
+                    let gap = nextStart - effectiveEnd
+                    if gap > 0, gap <= 0.16 {
+                        effectiveEnd = nextStart
+                    }
+                }
+                if now >= effectiveEnd {
+                    sungWeight += weight
                 } else if now > syl.startTime {
-                    let span = max(syl.endTime - syl.startTime, 0.01)
-                    sungChars += weight * ((now - syl.startTime) / span)
+                    let span = max(effectiveEnd - syl.startTime, 0.008)
+                    sungWeight += weight * ((now - syl.startTime) / span)
                     break
                 } else {
                     break
                 }
             }
-            return CGFloat(min(max(sungChars / Double(totalChars), 0), 1))
+            return CGFloat(min(max(sungWeight / totalWeight, 0), 1))
         }
         guard let dur = line.duration, dur > 0 else { return 1 }
         return CGFloat(min(max((now - line.time) / dur, 0), 1))
+    }
+
+    private static func opticalSyllableWeight(_ text: String) -> Double {
+        guard !text.isEmpty else { return 0.5 }
+        var sum: Double = 0
+        for ch in text {
+            if ch.isWhitespace {
+                sum += 0.28
+            } else if let sc = ch.unicodeScalars.first {
+                if sc.value >= 0x2E80 {
+                    sum += 1.32
+                } else {
+                    switch sc {
+                    case "i", "l", "j", "I", "'", ".", ",", "!":
+                        sum += 0.62
+                    case "f", "t", "r", "1":
+                        sum += 0.78
+                    case "m", "w", "M", "W":
+                        sum += 1.42
+                    case "A"..."Z":
+                        sum += 1.16
+                    default:
+                        sum += 1.0
+                    }
+                }
+            } else {
+                sum += 1.0
+            }
+        }
+        return max(sum, 0.25)
     }
 }

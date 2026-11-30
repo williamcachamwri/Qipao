@@ -428,12 +428,12 @@ struct SynchronizedLyricText: View {
     private var synchronizedPrimaryLyric: some View {
         TimelineView(
             .animation(
-                minimumInterval: effectiveLyricsRefreshRate.minimumInterval,
+                minimumInterval: effectiveLyricsRefreshRate.timelineMinimumInterval,
                 paused: !presentsTimedLyrics
                     || !player.isPlaying || !lyricsRenderingIsActive
             )
-        ) { _ in
-            let playbackTime = player.estimatedProgress(at: .now)
+        ) { context in
+            let playbackTime = player.estimatedProgress(at: context.date)
                 + settings.wordByWordLyricsAdvanceTime
                 + (motionProfile?.animationHeadstart ?? 0)
 
@@ -505,7 +505,7 @@ struct SynchronizedLyricText: View {
             glowsLongSyllablesOnly:
                 motionProfile == nil
                     ? settings.lyricsGlowLongSyllablesOnly
-                    : false,
+                    : true,
             longSyllableDetectionMode:
                 settings.lyricsLongSyllableDetectionMode,
             longSyllableDurationThreshold:

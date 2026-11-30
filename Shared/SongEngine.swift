@@ -993,8 +993,13 @@ final class AVPlayerSongEngine: SongEngine {
                 return max(0, paused)
             }
             if avPlayer.timeControlStatus == .playing, !isSeekInFlight {
+                let liveTime = avPlayer.currentTime()
+                if liveTime.isNumeric {
+                    let liveSeconds = max(0, CMTimeGetSeconds(liveTime))
+                    return cachedDurationSeconds > 0 ? min(liveSeconds, cachedDurationSeconds) : liveSeconds
+                }
                 let delta = max(0, Date.now.timeIntervalSince(observedTimeHostDate)) * Double(desiredRate)
-                let extrapolated = observedTimeSeconds + min(delta, 0.35)
+                let extrapolated = observedTimeSeconds + min(delta, 0.5)
                 return cachedDurationSeconds > 0 ? min(extrapolated, cachedDurationSeconds) : extrapolated
             }
             return max(0, observedTimeSeconds)

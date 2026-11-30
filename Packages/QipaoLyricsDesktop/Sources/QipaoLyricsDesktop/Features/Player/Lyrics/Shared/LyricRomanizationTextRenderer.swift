@@ -39,6 +39,9 @@ struct LyricRomanizationTextRenderer: TextRenderer {
         in context: inout GraphicsContext
     ) {
         let effectsStrength = effectiveTimingEffectsStrength
+        let normalizedUnplayedOpacity = min(max(unplayedOpacity, 0), 1)
+        let dimOpacity = 1 - (1 - normalizedUnplayedOpacity) * effectsStrength
+
         for line in layout {
             for run in line {
                 let horizontalOffset =
@@ -65,12 +68,16 @@ struct LyricRomanizationTextRenderer: TextRenderer {
                     runContext.draw(run)
                     continue
                 }
+                if progress <= 0 {
+                    var unplayedContext = runContext
+                    unplayedContext.opacity = dimOpacity
+                    unplayedContext.draw(run)
+                    continue
+                }
 
-                drawUnplayed(
-                    run,
-                    effectsStrength: effectsStrength,
-                    in: &runContext
-                )
+                var unplayedContext = runContext
+                unplayedContext.opacity = dimOpacity
+                unplayedContext.draw(run)
                 drawPlayed(
                     run,
                     progress: progress,
