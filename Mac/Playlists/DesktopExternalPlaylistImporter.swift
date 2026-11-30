@@ -48,12 +48,14 @@ struct DesktopExternalPlaylistImporterSheet: View {
     var onImported: ((QipaoPlaylist) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
 
+    @Namespace private var filterNamespace
     @FocusState private var isInputFocused: Bool
     @FocusState private var isTitleFocused: Bool
 
@@ -188,20 +190,43 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 activeTask?.cancel()
                 dismiss()
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(isHoveringClose ? Color.primary : Color.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        Color.primary.opacity(isHoveringClose ? 0.10 : 0.05),
-                        in: .circle
-                    )
-                    .contentShape(.circle)
+                importerCloseGlyph
             }
             .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
             .onHover { isHoveringClose = $0 }
             .keyboardShortcut(.cancelAction)
         }
+    }
+
+    @ViewBuilder
+    private var importerCloseGlyph: some View {
+        let icon = Image(systemName: "xmark")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(isHoveringClose ? Color.primary : Color.secondary)
+            .frame(width: 27, height: 27)
+            .contentShape(.circle)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            icon
+                .background(Color.primary.opacity(isHoveringClose ? 0.08 : 0.0), in: .circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            icon
+                .background(.ultraThinMaterial, in: .circle)
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.56), lineWidth: 0.6)
+                }
+        }
+        #else
+        icon
+            .background(.ultraThinMaterial, in: .circle)
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.56), lineWidth: 0.6)
+            }
+        #endif
     }
 
     // MARK: - Stage 1: Clean Input Canvas + 1-Click Clipboard Detection
@@ -238,23 +263,18 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 }
 
                 if !rawInput.isEmpty && !isExtractingSource {
-                    Button {
+                    importerGlassCapsuleButton(
+                        title: tr("清空"),
+                        systemImage: "xmark.circle.fill",
+                        isProminent: false,
+                        isCompact: true,
+                        isDisabled: false
+                    ) {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
                             rawInput = ""
                             errorBanner = nil
                         }
-                    } label: {
-                        Text(tr("清空"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(.regularMaterial, in: .capsule)
-                            .overlay {
-                                Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                            }
                     }
-                    .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
@@ -285,90 +305,77 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 .transition(.opacity.combined(with: .offset(y: -3)))
             }
 
-            HStack(spacing: 10) {
-                Button {
-                    if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !clip.isEmpty {
-                        rawInput = clip
-                        errorBanner = nil
-                    }
-                } label: {
-                    HStack(spacing: 5.5) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Text(tr("粘贴剪贴板"))
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundStyle(.primary.opacity(0.86))
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                    }
-                }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-                .disabled(isExtractingSource)
-
-                Spacer(minLength: 12)
-
-                Button {
-                    activeTask?.cancel()
-                    dismiss()
-                } label: {
-                    Text(tr("取消"))
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 14)
-                        .frame(height: 32)
-                        .background(Color.primary.opacity(0.045), in: .rect(cornerRadius: 8, style: .continuous))
-                }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-
-                Button {
-                    startImportMatching()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isExtractingSource {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(.white)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.right.circle.fill")
-                                .font(.system(size: 12.5, weight: .semibold))
-                        }
-                        Text(tr(isExtractingSource ? "正在解析外部歌单曲目…" : "解析并匹配曲库"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 15)
-                    .frame(height: 32)
-                    .background(
-                        MusicTint.accent.opacity(
-                            rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isExtractingSource ? 0.42 : 1.0
-                        ),
-                        in: .rect(cornerRadius: 8, style: .continuous)
-                    )
-                }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isExtractingSource)
-            }
+            importerInputFooter
         }
         .padding(.horizontal, 26)
         .padding(.top, 16)
         .padding(.bottom, 22)
     }
 
+    @ViewBuilder
+    private var importerInputFooter: some View {
+        let isPrimaryDisabled = rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isExtractingSource
+        let row = HStack(spacing: 10) {
+            importerGlassCapsuleButton(
+                title: tr("粘贴剪贴板"),
+                systemImage: "doc.on.clipboard",
+                isProminent: false,
+                isCompact: false,
+                isDisabled: isExtractingSource
+            ) {
+                if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !clip.isEmpty {
+                    rawInput = clip
+                    errorBanner = nil
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            importerGlassCapsuleButton(
+                title: tr("取消"),
+                systemImage: nil,
+                isProminent: false,
+                isCompact: false,
+                isDisabled: false
+            ) {
+                activeTask?.cancel()
+                dismiss()
+            }
+
+            importerGlassCapsuleButton(
+                title: tr(isExtractingSource ? "正在解析外部歌单曲目…" : "解析并匹配曲库"),
+                systemImage: isExtractingSource ? nil : "arrow.right.circle.fill",
+                showsSpinner: isExtractingSource,
+                isProminent: true,
+                isCompact: false,
+                isDisabled: isPrimaryDisabled
+            ) {
+                startImportMatching()
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+        }
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                row
+            }
+        } else {
+            row
+        }
+        #else
+        row
+        #endif
+    }
+
     private func clipboardSuggestionBanner(link: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "link")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MusicTint.accent)
                 .frame(width: 24, height: 24)
-                .background(Color.primary.opacity(0.06), in: .circle)
+                .background(MusicTint.accent.opacity(0.10), in: .circle)
 
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(tr("剪贴板检测到歌单链接"))
@@ -383,29 +390,24 @@ struct DesktopExternalPlaylistImporterSheet: View {
 
             Spacer(minLength: 8)
 
-            Button {
+            importerGlassCapsuleButton(
+                title: tr("一键填入并解析"),
+                systemImage: "sparkles",
+                isProminent: false,
+                isCompact: true,
+                isDisabled: false
+            ) {
                 rawInput = link
                 detectedClipboardLink = nil
                 startImportMatching()
-            } label: {
-                Text(tr("一键填入并解析"))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 26)
-                    .background(Color.primary.opacity(0.08), in: .capsule)
-                    .overlay {
-                        Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-                    }
             }
-            .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 10, style: .continuous))
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 11, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.085), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.095), lineWidth: 0.5)
         }
     }
 
@@ -480,7 +482,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
                         }()
 
                         Button {
-                            withAnimation(reduceMotion ? nil : .spring(duration: 0.18, bounce: 0.0)) {
+                            withAnimation(reduceMotion ? nil : DesktopNavigationMotion.sidebarSelectionSpring) {
                                 reviewFilter = filter
                             }
                         } label: {
@@ -489,42 +491,37 @@ struct DesktopExternalPlaylistImporterSheet: View {
                                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
                                 Text("\(count)")
                                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(Color.primary.opacity(isSelected ? 0.82 : 0.38))
+                                    .foregroundStyle(Color.primary.opacity(isSelected ? 0.82 : 0.42))
                             }
                             .foregroundStyle(isSelected ? .primary : .secondary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(
-                                Color.primary.opacity(isSelected ? 0.095 : 0.0),
-                                in: .capsule
-                            )
-                            .overlay {
+                            .padding(.horizontal, 11)
+                            .frame(height: 26)
+                            .background {
                                 if isSelected {
-                                    Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.5)
+                                    importerFilterSelectedPill
+                                        .matchedGeometryEffect(id: "importerFilterPill", in: filterNamespace)
                                 }
                             }
                             .contentShape(.capsule)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
                     }
 
                     Spacer(minLength: 8)
 
                     if matchedItemsCount > 0 {
-                        Button {
+                        importerGlassCapsuleButton(
+                            title: tr(allMatchedSelected ? "取消全选" : "全选"),
+                            systemImage: allMatchedSelected ? "checkmark.circle" : "circle.grid.2x2",
+                            isProminent: false,
+                            isCompact: true,
+                            isDisabled: false
+                        ) {
                             let target = !allMatchedSelected
                             for idx in items.indices where items[idx].matchedTrack != nil {
                                 items[idx].isSelected = target
                             }
-                        } label: {
-                            Text(tr(allMatchedSelected ? "取消全选" : "全选"))
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 8)
-                                .frame(height: 24)
-                                .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -578,77 +575,221 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 .frame(height: 0.5)
 
             // 4. Footer Bar
-            HStack(spacing: 10) {
-                Button {
-                    activeTask?.cancel()
-                    activeTask = nil
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
-                        isMatchingCatalog = false
-                        items = []
-                        reviewFilter = .all
-                        errorBanner = nil
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(tr("重新输入"))
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundStyle(.primary.opacity(0.86))
-                    .padding(.horizontal, 13)
-                    .frame(height: 32)
-                    .background(Color.primary.opacity(0.055), in: .rect(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                    }
+            importerReviewFooter
+                .padding(.horizontal, 26)
+                .padding(.vertical, 15)
+        }
+    }
+
+    @ViewBuilder
+    private var importerFilterSelectedPill: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            Capsule()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.07))
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.54), lineWidth: 0.6)
                 }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-                .disabled(isCreatingPlaylist)
+        }
+        #else
+        Capsule()
+            .fill(.ultraThinMaterial)
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.54), lineWidth: 0.6)
+            }
+        #endif
+    }
 
-                Spacer(minLength: 12)
+    @ViewBuilder
+    private var importerReviewFooter: some View {
+        let importButtonTitle = isCreatingPlaylist
+            ? tr("正在创建歌单…")
+            : QipaoL10n.tr(
+                "导入 \(selectedTracks.count) 首至云端歌单",
+                "匯入 \(selectedTracks.count) 首至雲端歌單",
+                "Import \(selectedTracks.count) Songs to Cloud"
+            )
 
-                Button {
-                    commitCreateImportedPlaylist()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isCreatingPlaylist {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(.white)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "icloud.and.arrow.up.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        Text(
-                            isCreatingPlaylist
-                                ? tr("正在创建歌单…")
-                                : QipaoL10n.tr(
-                                    "导入 \(selectedTracks.count) 首至云端歌单",
-                                    "匯入 \(selectedTracks.count) 首至雲端歌單",
-                                    "Import \(selectedTracks.count) Songs to Cloud"
-                                )
-                        )
-                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .frame(height: 32)
-                    .background(
-                        MusicTint.accent.opacity(selectedTracks.isEmpty || isCreatingPlaylist ? 0.40 : 1.0),
-                        in: .rect(cornerRadius: 8, style: .continuous)
+        let row = HStack(spacing: 10) {
+            importerGlassCapsuleButton(
+                title: tr("重新输入"),
+                systemImage: "chevron.backward",
+                isProminent: false,
+                isCompact: false,
+                isDisabled: isCreatingPlaylist
+            ) {
+                activeTask?.cancel()
+                activeTask = nil
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                    isMatchingCatalog = false
+                    items = []
+                    reviewFilter = .all
+                    errorBanner = nil
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            importerGlassCapsuleButton(
+                title: importButtonTitle,
+                systemImage: isCreatingPlaylist ? nil : "icloud.and.arrow.up.fill",
+                showsSpinner: isCreatingPlaylist,
+                isProminent: true,
+                isCompact: false,
+                isDisabled: selectedTracks.isEmpty || isCreatingPlaylist
+            ) {
+                commitCreateImportedPlaylist()
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+        }
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                row
+            }
+        } else {
+            row
+        }
+        #else
+        row
+        #endif
+    }
+
+    @ViewBuilder
+    private func importerGlassCapsuleButton(
+        title: String,
+        systemImage: String?,
+        showsSpinner: Bool = false,
+        isProminent: Bool,
+        isCompact: Bool,
+        isDisabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if isProminent {
+                Button(action: action) {
+                    importerButtonLabel(
+                        title: title,
+                        systemImage: systemImage,
+                        showsSpinner: showsSpinner,
+                        isCompact: isCompact,
+                        forceWhite: false
                     )
                 }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(selectedTracks.isEmpty || isCreatingPlaylist)
+                .buttonStyle(.glassProminent)
+                .tint(MusicTint.accent)
+                .controlSize(isCompact ? .small : .regular)
+                .disabled(isDisabled)
+            } else {
+                Button(action: action) {
+                    importerButtonLabel(
+                        title: title,
+                        systemImage: systemImage,
+                        showsSpinner: showsSpinner,
+                        isCompact: isCompact,
+                        forceWhite: false
+                    )
+                }
+                .buttonStyle(.glass)
+                .controlSize(isCompact ? .small : .regular)
+                .disabled(isDisabled)
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 15)
+        } else {
+            importerFallbackButton(
+                title: title,
+                systemImage: systemImage,
+                showsSpinner: showsSpinner,
+                isProminent: isProminent,
+                isCompact: isCompact,
+                isDisabled: isDisabled,
+                action: action
+            )
         }
+        #else
+        importerFallbackButton(
+            title: title,
+            systemImage: systemImage,
+            showsSpinner: showsSpinner,
+            isProminent: isProminent,
+            isCompact: isCompact,
+            isDisabled: isDisabled,
+            action: action
+        )
+        #endif
+    }
+
+    private func importerButtonLabel(
+        title: String,
+        systemImage: String?,
+        showsSpinner: Bool,
+        isCompact: Bool,
+        forceWhite: Bool
+    ) -> some View {
+        HStack(spacing: isCompact ? 4.5 : 6) {
+            if showsSpinner {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.74)
+            } else if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
+            }
+            Text(title)
+                .font(.system(size: isCompact ? 11.5 : 12.5, weight: forceWhite ? .semibold : .medium).monospacedDigit())
+                .contentTransition(reduceMotion ? .identity : .numericText())
+        }
+        .foregroundStyle(forceWhite ? Color.white : Color.primary)
+        .padding(.horizontal, isCompact ? 6 : 9)
+        .frame(minHeight: isCompact ? 20 : 24)
+    }
+
+    private func importerFallbackButton(
+        title: String,
+        systemImage: String?,
+        showsSpinner: Bool,
+        isProminent: Bool,
+        isCompact: Bool,
+        isDisabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            importerButtonLabel(
+                title: title,
+                systemImage: systemImage,
+                showsSpinner: showsSpinner,
+                isCompact: isCompact,
+                forceWhite: isProminent
+            )
+            .padding(.horizontal, isCompact ? 5 : 7)
+            .frame(height: isCompact ? 26 : 32)
+            .background {
+                if isProminent {
+                    Capsule().fill(MusicTint.accent.opacity(isDisabled ? 0.42 : 1.0))
+                } else {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay { Capsule().fill(Color.primary.opacity(0.045)) }
+                }
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        Color.white.opacity(isProminent ? 0.34 : (colorScheme == .dark ? 0.24 : 0.56)),
+                        lineWidth: 0.65
+                    )
+            }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
+        .disabled(isDisabled)
     }
 
     // MARK: - Clipboard & Source Auto-Detection
@@ -897,35 +1038,41 @@ private struct DesktopImportedTrackRow: View {
                             .foregroundStyle(.quaternary)
                     }
                 }
-                .frame(width: 18, height: 18)
-                .contentShape(.rect)
+                .frame(width: 22, height: 22)
+                .contentShape(.circle)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
             .disabled(item.matchedTrack == nil)
 
-            // 3. Artwork (with 1-click inline play/pause audition) + Track Metadata
+            // 3. Artwork (with 1-click inline Liquid Glass play/pause audition) + Track Metadata
             switch item.state {
             case let .matched(track):
                 Button {
                     onAudition(track)
                 } label: {
                     ZStack {
-                        DesktopArtworkView(track: track, side: 36, cornerRadius: 6)
+                        DesktopArtworkView(track: track, side: 36, cornerRadius: 6.5)
                             .frame(width: 36, height: 36)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                            }
 
                         if isHoveringArtwork || isAuditioning {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.black.opacity(0.44))
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .fill(Color.black.opacity(0.32))
                                 .frame(width: 36, height: 36)
 
                             Image(systemName: isAuditioning ? "pause.fill" : "play.fill")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
+                                .background(.ultraThinMaterial, in: .circle)
                                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
                 .onHover { isHoveringArtwork = $0 }
                 .help(tr(isAuditioning ? "暂停" : "立即播放"))
 
