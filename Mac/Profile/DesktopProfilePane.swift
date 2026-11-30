@@ -5,8 +5,8 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-/// Native macOS Profile page (`个人主页`), faithful to Qipao (`Me`) and Apple Music HIG.
-/// Open canvas header without boxed hero cards, colored-icon KPI bento grids, or pill clutter.
+/// Native macOS Profile page (`个人主页`) and Public User Profile (`DesktopUserDetail`)
+/// upgraded with Coda / Apple Music circular portraits, Liquid Glass action rows, and capsule filter tabs.
 struct DesktopProfilePane: View {
     private enum SectionTab: String, CaseIterable, Identifiable {
         case playlists = "歌单"
@@ -90,7 +90,49 @@ struct DesktopProfilePane: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        ScrollView {
+        profileScrollContainer
+            .navigationTitle(Text(tr("个人主页")))
+            .onAppear {
+                applyDefaultRelationScenesIfNeeded()
+            }
+            .onChange(of: session.stats) { _, _ in
+                applyDefaultRelationScenesIfNeeded()
+            }
+            .onChange(of: selectedTab) { _, _ in
+                applyDefaultRelationScenesIfNeeded()
+            }
+            .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
+                await loadFollowTabIfNeeded()
+            }
+            .alert(tr("获赞详情"), isPresented: $showsLikedPraiseAlert) {
+                Button(tr("知道啦"), role: .cancel) {}
+            } message: {
+                let praised = session.stats?.allCommentsLikedDetail?.count ?? 0
+                Text(tr("你分享的音乐及评论共获得了 \(praised) 次赞。"))
+            }
+            .confirmationDialog(
+                tr("确定要退出汽水音乐登录吗？"),
+                isPresented: $confirmsLogout,
+                titleVisibility: .visible
+            ) {
+                Button(tr("退出登录"), role: .destructive) {
+                    let appModel = model
+                    Task { await appModel.signOut() }
+                }
+                Button(tr("取消"), role: .cancel) {}
+            } message: {
+                Text(tr("当前账号的登录凭证、试听缓存与封面缓存将被清理。"))
+            }
+            .sheet(isPresented: $showsEditProfile) {
+                DesktopEditProfileSheet()
+                    .environmentObject(session)
+                    .environmentObject(catalog)
+            }
+    }
+
+    @ViewBuilder
+    private var profileScrollContainer: some View {
+        let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 profileHeader
                     .padding(.bottom, 22)
@@ -105,59 +147,44 @@ struct DesktopProfilePane: View {
             .padding(.bottom, 56)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .navigationTitle(Text(tr("个人主页")))
-        .onAppear {
-            applyDefaultRelationScenesIfNeeded()
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            scroll.scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            scroll
         }
-        .onChange(of: session.stats) { _, _ in
-            applyDefaultRelationScenesIfNeeded()
-        }
-        .onChange(of: selectedTab) { _, _ in
-            applyDefaultRelationScenesIfNeeded()
-        }
-        .task(id: "\(selectedTab.rawValue)|\(followingScene.rawValue)|\(followerScene.rawValue)|\(session.profile?.id ?? "")") {
-            await loadFollowTabIfNeeded()
-        }
-        .alert(tr("获赞详情"), isPresented: $showsLikedPraiseAlert) {
-            Button(tr("知道啦"), role: .cancel) {}
-        } message: {
-            let praised = session.stats?.allCommentsLikedDetail?.count ?? 0
-            Text(tr("你分享的音乐及评论共获得了 \(praised) 次赞。"))
-        }
-        .confirmationDialog(
-            tr("确定要退出汽水音乐登录吗？"),
-            isPresented: $confirmsLogout,
-            titleVisibility: .visible
-        ) {
-            Button(tr("退出登录"), role: .destructive) {
-                let appModel = model
-                Task { await appModel.signOut() }
-            }
-            Button(tr("取消"), role: .cancel) {}
-        } message: {
-            Text(tr("当前账号的登录凭证、试听缓存与封面缓存将被清理。"))
-        }
-        .sheet(isPresented: $showsEditProfile) {
-            DesktopEditProfileSheet()
-                .environmentObject(session)
-                .environmentObject(catalog)
-        }
+        #else
+        scroll
+        #endif
     }
 
-    // MARK: - Open Canvas Header
+    // MARK: - Coda / Apple Music Hero Header
 
     private var profileHeader: some View {
-        HStack(alignment: .top, spacing: 22) {
-            DesktopAccountMark(size: 80)
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                }
+        HStack(alignment: .top, spacing: 24) {
+            ZStack(alignment: .bottomTrailing) {
+                DesktopAccountMark(size: 96)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.7)
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
 
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 8) {
+                Circle()
+                    .fill(Color(red: 0.298, green: 0.788, blue: 0.122))
+                    .frame(width: 14, height: 14)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2.5)
+                    }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 9) {
                     Text(session.profile?.displayName ?? tr("汽水音乐用户"))
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 25, weight: .bold))
+                        .kerning(-0.4)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
@@ -167,90 +194,95 @@ struct DesktopProfilePane: View {
 
                     Spacer(minLength: 16)
 
-                    HStack(spacing: 8) {
-                        Button {
-                            guard !isRefreshing else { return }
-                            isRefreshing = true
-                            Task {
-                                await session.verifySessionAndLoadProfile()
-                                catalog.syncAll(into: library)
-                                await loadFollowTabIfNeeded(force: true)
-                                try? await Task.sleep(for: .milliseconds(450))
-                                isRefreshing = false
+                    SurfaceGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button {
+                                guard !isRefreshing else { return }
+                                isRefreshing = true
+                                Task {
+                                    await session.verifySessionAndLoadProfile()
+                                    catalog.syncAll(into: library)
+                                    await loadFollowTabIfNeeded(force: true)
+                                    try? await Task.sleep(for: .milliseconds(450))
+                                    isRefreshing = false
+                                }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .rotationEffect(.degrees(isRefreshing ? 360 : 0))
+                                    .animation(
+                                        isRefreshing && !reduceMotion
+                                            ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                                            : .default,
+                                        value: isRefreshing
+                                    )
                             }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                                .animation(
-                                    isRefreshing && !reduceMotion
-                                        ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                                        : .default,
-                                    value: isRefreshing
-                                )
-                                .frame(width: 28, height: 28)
-                                .contentShape(.circle)
-                        }
-                        .buttonStyle(.plain)
-                        .help(tr("刷新资料"))
+                            .buttonStyle(SurfaceGlassCircleButtonStyle(size: 31))
+                            .help(tr("刷新资料"))
 
-                        Button {
-                            model.ui.showsAICreationStudioSheet = true
-                        } label: {
-                            Label(tr("AI 创作"), systemImage: "sparkles")
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button {
-                            guard !isClaimingVIP else { return }
-                            isClaimingVIP = true
-                            Task {
-                                await catalog.claimFreeDailyVIP(session: session)
-                                isClaimingVIP = false
+                            Button {
+                                model.ui.showsAICreationStudioSheet = true
+                            } label: {
+                                Label(tr("AI 创作"), systemImage: "sparkles")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
-                        } label: {
-                            Text(tr(isClaimingVIP ? "领取中…" : (catalog.freeVIPStatus?.formattedExpiryDate.map { "VIP · \($0)" } ?? "免费领 VIP")))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isClaimingVIP)
-                        .help(tr("查看或领取汽水每日免费 VIP 畅听权益"))
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, minHeight: 31))
 
-                        Button {
-                            model.ui.showsListeningReportSheet = true
-                        } label: {
-                            Label(tr("听歌报告"), systemImage: "chart.bar.xaxis")
-                                .lineLimit(1)
+                            Button {
+                                guard !isClaimingVIP else { return }
+                                isClaimingVIP = true
+                                Task {
+                                    await catalog.claimFreeDailyVIP(session: session)
+                                    isClaimingVIP = false
+                                }
+                            } label: {
+                                let vipText = catalog.freeVIPStatus?.formattedExpiryDate.map { "VIP · \($0)" } ?? "免费领 VIP"
+                                HStack(spacing: 4) {
+                                    Image(systemName: "crown.fill")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(QipaoBrandTokens.vipGold)
+                                    Text(tr(isClaimingVIP ? "领取中…" : vipText))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                }
                                 .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                            }
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, minHeight: 31))
+                            .disabled(isClaimingVIP)
+                            .help(tr("查看或领取汽水每日免费 VIP 畅听权益"))
 
-                        Button {
-                            showsEditProfile = true
-                        } label: {
-                            Text(tr("编辑资料"))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                            Button {
+                                model.ui.showsListeningReportSheet = true
+                            } label: {
+                                Label(tr("听歌报告"), systemImage: "chart.bar.xaxis")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, minHeight: 31))
 
-                        Button {
-                            confirmsLogout = true
-                        } label: {
-                            Text(tr("退出登录"))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                            Button {
+                                showsEditProfile = true
+                            } label: {
+                                Text(tr("编辑资料"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 5.5, minHeight: 31))
+
+                            Button {
+                                confirmsLogout = true
+                            } label: {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(MusicTint.accent)
+                            }
+                            .buttonStyle(SurfaceGlassCircleButtonStyle(size: 31))
+                            .help(tr("退出登录"))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -282,14 +314,15 @@ struct DesktopProfilePane: View {
 
     private var statsAndListeningLine: some View {
         let hm = listenHoursAndMinutes
-        let serverHasExact = (session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds ?? 0) > 0
+        let serverSeconds = session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds
+        let serverHasExact = (serverSeconds ?? 0) > 0
 
         return HStack(alignment: .firstTextBaseline, spacing: 18) {
             clickableStat(
                 count: session.stats?.countFollowing ?? 0,
                 label: tr("关注")
             ) {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
                     selectedTab = .following
                 }
             }
@@ -298,7 +331,7 @@ struct DesktopProfilePane: View {
                 count: session.stats?.countFollower ?? 0,
                 label: tr("粉丝")
             ) {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
                     selectedTab = .followers
                 }
             }
@@ -326,7 +359,7 @@ struct DesktopProfilePane: View {
                         .padding(.trailing, 2)
 
                     Text(Self.formatGroupedInteger(hm.hours))
-                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .contentTransition(.numericText(value: Double(hm.hours)))
@@ -337,7 +370,7 @@ struct DesktopProfilePane: View {
                         .padding(.trailing, 2)
 
                     Text("\(hm.minutes)")
-                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .contentTransition(.numericText(value: Double(hm.minutes)))
@@ -348,7 +381,7 @@ struct DesktopProfilePane: View {
 
                     if !library.hasCalibratedListenDuration && !serverHasExact {
                         Text(tr("同步App时长"))
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(MusicTint.accent)
                             .lineLimit(1)
                             .padding(.leading, 4)
@@ -359,18 +392,20 @@ struct DesktopProfilePane: View {
                             .padding(.leading, 3)
                     }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 7))
             .onHover { isListenStatHovered = $0 }
             .help(tr("点击校准或同步汽水音乐手机 App 累计/年度听歌时长"))
             .popover(isPresented: $showsListenCalibration, arrowEdge: .bottom) {
                 ListenDurationCalibrationPopover(
                     initialHours: hm.hours,
                     initialMinutes: hm.minutes,
-                    serverSyncedSeconds: session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds,
+                    serverSyncedSeconds: serverSeconds,
                     weekListenSeconds: session.stats?.weekListenDurationSeconds,
                     serverSubtitle: session.stats?.listenDurationSubtitle,
                     hasCalibration: library.hasCalibratedListenDuration,
@@ -403,7 +438,7 @@ struct DesktopProfilePane: View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(Self.formatCompactCount(count))
-                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                    .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(label)
@@ -411,11 +446,13 @@ struct DesktopProfilePane: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 7))
     }
 
     private var metadataSummaryLine: String {
@@ -455,49 +492,45 @@ struct DesktopProfilePane: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    // MARK: - Underline Tab Strip
+    // MARK: - Liquid Glass Capsule Tab Strip
 
     private var tabBar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 24) {
-                ForEach(SectionTab.allCases) { tab in
-                    let isSelected = selectedTab == tab
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                            selectedTab = tab
-                        }
-                    } label: {
-                        VStack(spacing: 8) {
-                            HStack(spacing: 4) {
+        SurfaceGlassContainer(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SectionTab.allCases) { tab in
+                        let isSelected = selectedTab == tab
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.08)) {
+                                selectedTab = tab
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
                                 Text(tab.displayTitle)
-                                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                                     .lineLimit(1)
 
                                 if let countText = badgeCount(for: tab) {
                                     Text(countText)
-                                        .font(.system(size: 11.5).monospacedDigit())
-                                        .foregroundStyle(.tertiary)
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .opacity(0.76)
                                         .lineLimit(1)
                                 }
                             }
                             .fixedSize(horizontal: true, vertical: false)
-
-                            Capsule()
-                                .fill(isSelected ? MusicTint.accent : Color.clear)
-                                .frame(width: 20, height: 2.5)
                         }
-                        .padding(.top, 2)
-                        .contentShape(.rect)
+                        .buttonStyle(
+                            SurfaceGlassChipButtonStyle(
+                                isSelected: isSelected,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 14,
+                                verticalPadding: 6.5
+                            )
+                        )
                     }
-                    .buttonStyle(.plain)
                 }
-
-                Spacer(minLength: 0)
+                .padding(.vertical, 2)
             }
-
-            Divider()
-                .opacity(0.6)
         }
     }
 
@@ -513,10 +546,12 @@ struct DesktopProfilePane: View {
         case .recent:
             return recentTracks.isEmpty ? nil : "\(recentTracks.count)"
         case .following:
-            let c = session.stats?.countFollowing ?? (followingItems[.qipao]?.count ?? 0)
+            let fallback = followingItems[.qipao]?.count ?? 0
+            let c = session.stats?.countFollowing ?? fallback
             return c > 0 ? "\(c)" : nil
         case .followers:
-            let c = session.stats?.countFollower ?? (followerItems[.qipao]?.count ?? 0)
+            let fallback = followerItems[.qipao]?.count ?? 0
+            let c = session.stats?.countFollower ?? fallback
             return c > 0 ? "\(c)" : nil
         }
     }
@@ -633,7 +668,6 @@ struct DesktopProfilePane: View {
             .padding(.top, 48)
         } else {
             VStack(alignment: .leading, spacing: 26) {
-                // 1. Weekly Listening & Rank Summary Strip (Minimalist Editorial Hairlines)
                 if (weeklyDuration ?? 0) > 0 || (weeklyRank ?? 0) > 0 || !catalog.musicWallTracks.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 28) {
                         if let w = weeklyDuration, w > 0 {
@@ -668,61 +702,71 @@ struct DesktopProfilePane: View {
 
                         Spacer()
                     }
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 14)
-                    .overlay(alignment: .top) { Divider().opacity(0.45) }
-                    .overlay(alignment: .bottom) { Divider().opacity(0.45) }
+                    .surfaceLiquidGlass(
+                        in: RoundedRectangle(cornerRadius: 15, style: .continuous),
+                        shadowRadius: 6,
+                        shadowY: 2
+                    )
                 }
 
-                // 2. Top Listened Artists Strip
                 if !topArtists.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(tr("最常听歌手"))
-                            .font(.system(size: 14.5, weight: .semibold))
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(.primary)
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 18) {
-                                ForEach(Array(topArtists.enumerated()), id: \.element.artist.id) { idx, entry in
-                                    Button {
-                                        model.ui.navigate(to: .artist(entry.artist))
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            Text(String(format: "%02d", idx + 1))
-                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                                .foregroundStyle(.tertiary)
+                        SurfaceGlassContainer(spacing: 12) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(Array(topArtists.enumerated()), id: \.element.artist.id) { idx, entry in
+                                        Button {
+                                            model.ui.navigate(to: .artist(entry.artist))
+                                        } label: {
+                                            HStack(spacing: 10) {
+                                                Text(String(format: "%02d", idx + 1))
+                                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                    .foregroundStyle(idx == 0 ? MusicTint.accent : Color.secondary.opacity(0.65))
 
-                                            DesktopArtworkView(url: entry.artist.avatarURL, side: 38, cornerRadius: 19)
-                                                .frame(width: 38, height: 38)
-                                                .clipShape(.circle)
+                                                DesktopArtworkView(url: entry.artist.avatarURL, side: 38, cornerRadius: 19)
+                                                    .frame(width: 38, height: 38)
+                                                    .clipShape(.circle)
 
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(entry.artist.name)
-                                                    .font(.system(size: 13, weight: .medium))
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(entry.artist.name)
+                                                        .font(.system(size: 13, weight: .semibold))
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(1)
 
-                                                Text(tr("\(entry.trackCount) 首常听"))
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(.secondary)
+                                                    Text(tr("\(entry.trackCount) 首常听"))
+                                                        .font(.system(size: 11))
+                                                        .foregroundStyle(.secondary)
+                                                }
                                             }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .surfaceLiquidGlass(
+                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                                                interactive: true,
+                                                shadowRadius: 4,
+                                                shadowY: 2
+                                            )
                                         }
-                                        .padding(.trailing, 8)
-                                        .padding(.vertical, 4)
-                                        .contentShape(.rect)
+                                        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 12, showsHoverSurface: false))
                                     }
-                                    .buttonStyle(.plain)
                                 }
+                                .padding(.vertical, 2)
                             }
                         }
                     }
                 }
 
-                // 3. Friend Weekly Leaderboard (`好友听歌周榜`)
                 if !friendRows.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(tr("好友听歌周榜"))
-                                .font(.system(size: 14.5, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .bold))
                             Spacer()
                             if let total = session.listenStats?.friendRankings?.total, total > 0 {
                                 Text(tr("共 \(total) 位好友"))
@@ -731,7 +775,7 @@ struct DesktopProfilePane: View {
                             }
                         }
 
-                        VStack(spacing: 2) {
+                        VStack(spacing: 3) {
                             ForEach(Array(friendRows.prefix(15).enumerated()), id: \.element.id) { idx, row in
                                 FriendWeeklyRankRow(
                                     index: row.rank ?? (idx + 1),
@@ -754,10 +798,9 @@ struct DesktopProfilePane: View {
                     }
                 }
 
-                // 4. Ranked Songs (`常听歌曲排行`)
                 if !catalog.musicWallTracks.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Button {
                                 if let first = catalog.musicWallTracks.first {
                                     player.play(first, in: catalog.musicWallTracks)
@@ -765,8 +808,7 @@ struct DesktopProfilePane: View {
                             } label: {
                                 Label(tr("播放常听排行"), systemImage: "play.fill")
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MusicTint.accent)
+                            .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 136, height: 36))
 
                             if !catalog.musicWallTags.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
@@ -777,7 +819,7 @@ struct DesktopProfilePane: View {
                                                 .foregroundStyle(.secondary)
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 4)
-                                                .background(Color.primary.opacity(0.05), in: .capsule)
+                                                .surfaceLiquidGlass(in: Capsule(), shadowRadius: 2, shadowY: 1)
                                         }
                                     }
                                 }
@@ -809,7 +851,7 @@ struct DesktopProfilePane: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .font(.system(size: 16, weight: .bold).monospacedDigit())
                 .foregroundStyle(.primary)
         }
     }
@@ -881,7 +923,8 @@ struct DesktopProfilePane: View {
                         DesktopMediaCard(
                             title: art.name,
                             subtitle: art.countTracks.map { tr("歌手 · \($0) 首歌曲") } ?? tr("关注的歌手"),
-                            artwork: .url(art.avatarURL)
+                            artwork: .url(art.avatarURL),
+                            isCircular: true
                         ) {
                             model.ui.navigate(to: .artist(art))
                         }
@@ -901,19 +944,31 @@ struct DesktopProfilePane: View {
             .padding(.top, 48)
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Button {
-                        if let first = recentTracks.first {
-                            player.play(first, in: recentTracks)
+                SurfaceGlassContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            if let first = recentTracks.first {
+                                player.setShuffled(true)
+                                player.play(first, in: recentTracks)
+                            }
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 13.5, weight: .semibold))
                         }
-                    } label: {
-                        Label(tr("播放全部"), systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(MusicTint.accent)
-                    .controlSize(.regular)
+                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 36))
+                        .help(tr("随机播放"))
 
-                    Spacer()
+                        Button {
+                            if let first = recentTracks.first {
+                                player.play(first, in: recentTracks)
+                            }
+                        } label: {
+                            Label(tr("播放全部"), systemImage: "play.fill")
+                        }
+                        .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 124, height: 36))
+
+                        Spacer()
+                    }
                 }
 
                 LazyVStack(spacing: 2) {
@@ -940,19 +995,38 @@ struct DesktopProfilePane: View {
         onLoadMore: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Picker("", selection: scene) {
+            SurfaceGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
                     ForEach(RelationScene.allCases) { sc in
+                        let isSel = scene.wrappedValue == sc
                         let cnt = sc == .qipao ? qipaoCount : douyinCount
-                        Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
-                            .tag(sc)
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.06)) {
+                                scene.wrappedValue = sc
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(sc.title)
+                                    .font(.system(size: 12.5, weight: isSel ? .semibold : .medium))
+                                if let cnt {
+                                    Text("\(cnt)")
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .opacity(0.78)
+                                }
+                            }
+                        }
+                        .buttonStyle(
+                            SurfaceGlassChipButtonStyle(
+                                isSelected: isSel,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 13,
+                                verticalPadding: 5.5
+                            )
+                        )
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
 
-                Spacer()
+                    Spacer()
+                }
             }
 
             if isLoadingFollows && items.isEmpty {
@@ -965,7 +1039,7 @@ struct DesktopProfilePane: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
             } else {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 3) {
                     ForEach(items) { item in
                         ProfileFollowRow(
                             item: item,
@@ -993,7 +1067,7 @@ struct DesktopProfilePane: View {
                             Text(tr(isLoadingFollows ? "正在加载…" : "加载更多"))
                                 .font(.system(size: 13, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 18, verticalPadding: 7, minHeight: 33))
                         .disabled(isLoadingFollows)
                         Spacer()
                     }
@@ -1114,7 +1188,7 @@ struct DesktopProfilePane: View {
         player.play(first, in: detail.tracks)
     }
 
-    private static func formatCompactCount(_ count: Int) -> String {
+    fileprivate static func formatCompactCount(_ count: Int) -> String {
         switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 {
@@ -1129,7 +1203,7 @@ struct DesktopProfilePane: View {
                 return String(format: "%.1f億", Double(count) / 100_000_000.0)
             }
             if count >= 10_000 {
-                return String(format: "%.1f萬", Double(count) / 10_000.0)
+                return String(format: "%.1f萬", Double(count) / 100_000_000.0)
             }
             return "\(count)"
         case .zhHans:
@@ -1178,11 +1252,10 @@ private struct ListenDurationCalibrationPopover: View {
     }
 
     var body: some View {
-        let _ = AppLocalization.shared.language
         let lang = AppLocalization.shared.language
         VStack(alignment: .leading, spacing: 14) {
             Text(tr("同步汽水音乐累计听歌时长"))
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.system(size: 14.5, weight: .bold))
 
             if let srv = serverSyncedSeconds, srv > 0 {
                 VStack(alignment: .leading, spacing: 5) {
@@ -1209,9 +1282,12 @@ private struct ListenDurationCalibrationPopover: View {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     TextField("1500", text: $hoursString)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
                         .font(.system(size: 13.5, weight: .medium).monospacedDigit())
-                        .frame(width: 84)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(width: 88)
+                        .surfaceLiquidGlass(in: RoundedRectangle(cornerRadius: 8, style: .continuous), shadowRadius: 2, shadowY: 1)
                     Text(tr("小时"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
@@ -1219,40 +1295,55 @@ private struct ListenDurationCalibrationPopover: View {
 
                 HStack(spacing: 6) {
                     TextField("0", text: $minutesString)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
                         .font(.system(size: 13.5, weight: .medium).monospacedDigit())
-                        .frame(width: 62)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(width: 66)
+                        .surfaceLiquidGlass(in: RoundedRectangle(cornerRadius: 8, style: .continuous), shadowRadius: 2, shadowY: 1)
                     Text(tr("分钟"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
             }
 
-            HStack {
-                if hasCalibration {
-                    Button(tr("恢复自动估算")) {
-                        onReset()
+            SurfaceGlassContainer(spacing: 8) {
+                HStack {
+                    if hasCalibration {
+                        Button {
+                            onReset()
+                        } label: {
+                            Text(tr("恢复自动估算"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 5, minHeight: 28))
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                }
 
-                Spacer()
+                    Spacer()
 
-                Button(tr("保存同步")) {
-                    let h = max(0, Int(hoursString.filter(\.isNumber)) ?? 0)
-                    let m = min(59, max(0, Int(minutesString.filter(\.isNumber)) ?? 0))
-                    onSave(h, m)
+                    Button {
+                        let h = max(0, Int(hoursString.filter(\.isNumber)) ?? 0)
+                        let m = min(59, max(0, Int(minutesString.filter(\.isNumber)) ?? 0))
+                        onSave(h, m)
+                    } label: {
+                        Text(tr("保存同步"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .buttonStyle(
+                        SurfaceGlassPillButtonStyle(
+                            prominent: true,
+                            tint: MusicTint.accent,
+                            horizontalPadding: 14,
+                            verticalPadding: 5,
+                            minHeight: 28
+                        )
+                    )
+                    .keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .controlSize(.small)
-                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(16)
-        .frame(width: 330)
+        .padding(18)
+        .frame(width: 344)
     }
 }
 
@@ -1263,8 +1354,6 @@ private struct ProfileFollowRow: View {
     var myUserID: String? = nil
     let onNavigate: () -> Void
     var onToggleFollow: (() -> Void)? = nil
-
-    @State private var isHovered = false
 
     private var isSelf: Bool {
         guard let myUserID, !myUserID.isEmpty else { return false }
@@ -1292,7 +1381,7 @@ private struct ProfileFollowRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(item.displayName)
-                                .font(.system(size: 13.5, weight: .medium))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
 
@@ -1311,37 +1400,33 @@ private struct ProfileFollowRow: View {
 
                     Spacer(minLength: 12)
                 }
+                .padding(.vertical, 6)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 9))
             .disabled(!isNavigable)
 
             if let onToggleFollow, !isSelf {
                 Button(action: onToggleFollow) {
                     Text(isFollowed ? tr(item.resolvedFollowStatus == 2 ? "互相关注" : "已关注") : item.followButtonTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isFollowed ? Color.secondary : MusicTint.accent)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            isFollowed ? Color.primary.opacity(0.06) : MusicTint.accent.opacity(0.12),
-                            in: .capsule
-                        )
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(
+                    SurfaceGlassChipButtonStyle(
+                        isSelected: !isFollowed,
+                        tint: MusicTint.accent,
+                        horizontalPadding: 12,
+                        verticalPadding: 5
+                    )
+                )
             } else if isNavigable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 58)
-        .background(
-            isHovered ? Color.primary.opacity(0.045) : Color.clear,
-            in: .rect(cornerRadius: 8, style: .continuous)
-        )
-        .onHover { isHovered = $0 }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 56)
     }
 }
 
@@ -1352,7 +1437,7 @@ private struct FriendWeeklyRankRow: View {
     let onNavigate: () -> Void
     let onToggleLike: () -> Void
 
-    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var weekDurationLabel: String {
         let secs = max(0, item.weekDuration ?? 0)
@@ -1391,9 +1476,9 @@ private struct FriendWeeklyRankRow: View {
                             Text(tr("我"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal, 5)
+                                .padding(.horizontal, 5.5)
                                 .padding(.vertical, 1)
-                                .background(Color.primary.opacity(0.06), in: .capsule)
+                                .background(Color.primary.opacity(0.07), in: .capsule)
                         }
 
                         if let vip = item.userBrief?.vipTier, vip != .none {
@@ -1403,43 +1488,37 @@ private struct FriendWeeklyRankRow: View {
 
                     Spacer(minLength: 10)
                 }
+                .padding(.vertical, 5)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 8))
 
             Text(weekDurationLabel)
                 .font(.system(size: 12.5).monospacedDigit())
                 .foregroundStyle(.secondary)
 
             Button(action: onToggleLike) {
-                HStack(spacing: 3.5) {
+                HStack(spacing: 4) {
                     Image(systemName: liked ? "heart.fill" : "heart")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(liked ? MusicTint.accent : .secondary)
+                        .symbolEffect(.bounce.up.byLayer, options: .speed(1.3), value: liked && !reduceMotion)
                     if likeCount > 0 {
                         Text("\(likeCount)")
-                            .font(.system(size: 11.5).monospacedDigit())
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(liked ? MusicTint.accent : .secondary)
                     }
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .contentShape(.capsule)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 9, verticalPadding: 4))
             .help(tr("为本周听歌时长点赞"))
         }
         .padding(.horizontal, 10)
-        .frame(height: 50)
-        .background(
-            isHovered ? Color.primary.opacity(0.04) : Color.clear,
-            in: .rect(cornerRadius: 8, style: .continuous)
-        )
-        .onHover { isHovered = $0 }
+        .frame(minHeight: 50)
     }
 }
 
-// MARK: - Public Qipao User Profile Page (`/user/:id`)
+// MARK: - Public Qipao User Profile Page (`/user/:id`) — Coda v0.1.4 Hero & Action Row
 
 struct DesktopUserDetail: View {
     private enum PublicTab: String, CaseIterable, Identifiable {
@@ -1493,8 +1572,8 @@ struct DesktopUserDetail: View {
         let _ = AppLocalization.shared.language
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
-                    .padding(.bottom, 22)
+                codaHeroHeader
+                    .padding(.bottom, 24)
 
                 tabBar
                     .padding(.bottom, 24)
@@ -1503,7 +1582,7 @@ struct DesktopUserDetail: View {
             }
             .padding(.horizontal, 36)
             .padding(.top, 26)
-            .padding(.bottom, 36)
+            .padding(.bottom, 42)
         }
         .navigationTitle(Text(profile.displayName))
         .task(id: initialProfile.id) {
@@ -1514,110 +1593,48 @@ struct DesktopUserDetail: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 22) {
-            DesktopArtworkView(url: profile.bestAvatarURL, side: 80, cornerRadius: 40)
-                .frame(width: 80, height: 80)
+    // Coda v0.1.4 Portrait + Metadata + Signature 3-Button Action Row
+    private var codaHeroHeader: some View {
+        let creatorVideos = catalog.discoveredVideos(forUserID: profile.id, nickname: profile.displayName)
+        let canQuickPlay = !playlists.isEmpty || !creatorVideos.isEmpty
+
+        return HStack(alignment: .center, spacing: 28) {
+            DesktopArtworkView(url: profile.bestAvatarURL, side: 152, cornerRadius: 76)
+                .frame(width: 152, height: 152)
                 .clipShape(.circle)
                 .overlay {
                     Circle()
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
                 }
+                .shadow(color: .black.opacity(0.20), radius: 16, y: 8)
 
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 8) {
                     Text(profile.displayName.isEmpty ? tr("汽水音乐用户") : profile.displayName)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 28, weight: .bold))
+                        .kerning(-0.5)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     if profile.vipTier != .none {
                         QipaoProfileVIPBadge(tier: profile.vipTier, size: .small)
                     }
-
-                    Spacer(minLength: 16)
-
-                    HStack(spacing: 8) {
-                        if let artist = profile.artistBrief, !artist.id.isEmpty {
-                            Button {
-                                model.ui.navigate(to: .artist(artist))
-                            } label: {
-                                Label(tr("歌手页"), systemImage: "music.mic")
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-
-                        if !isMe && !profile.id.isEmpty {
-                            Button {
-                                toggleFollow()
-                            } label: {
-                                Label(
-                                    tr(isFollowing ? "已关注" : "关注"),
-                                    systemImage: isFollowing ? "checkmark" : "plus"
-                                )
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(isFollowing ? .secondary : MusicTint.accent)
-                        }
-
-                        Button {
-                            let uid = profile.id
-                            let uname = profile.displayName
-                            Task {
-                                await catalog.copyShareLink(
-                                    itemType: "user",
-                                    itemID: uid,
-                                    title: uname
-                                )
-                            }
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .buttonStyle(.bordered)
-                        .help(tr("复制用户主页分享链接"))
-
-                        if !isMe && !profile.id.isEmpty {
-                            Menu {
-                                Button(
-                                    tr(isBlocked ? "解除拉黑该用户" : "拉黑该用户"),
-                                    systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
-                                    role: isBlocked ? nil : .destructive
-                                ) {
-                                    let targetBlocked = !isBlocked
-                                    isBlocked = targetBlocked
-                                    if targetBlocked { isFollowing = false }
-                                    let uid = profile.id
-                                    let uname = profile.displayName
-                                    Task {
-                                        await catalog.setAccountBlocked(id: uid, itemType: "user", name: uname, blocked: targetBlocked)
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                            }
-                            .menuStyle(.borderedButton)
-                            .menuIndicator(.hidden)
-                            .fixedSize()
-                        }
-                    }
-                    .controlSize(.small)
-                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
                     statButton(count: stats?.countFollowing ?? 0, label: tr("关注")) {
-                        selectedTab = .following
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                            selectedTab = .following
+                        }
                     }
                     statButton(count: stats?.countFollower ?? 0, label: tr("粉丝")) {
-                        selectedTab = .followers
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0)) {
+                            selectedTab = .followers
+                        }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(stats?.allCommentsLikedDetail?.count ?? 0)")
-                            .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        Text(DesktopProfilePane.formatCompactCount(stats?.allCommentsLikedDetail?.count ?? 0))
+                            .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                             .lineLimit(1)
                         Text(tr("获赞"))
                             .font(.system(size: 13))
@@ -1642,26 +1659,132 @@ struct DesktopUserDetail: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 1)
                 }
+
+                // Coda v0.1.4 Signature Action Row (`[✓/+ Circle] [▶ 播放 Wide Capsule] [歌手页] [Share Circle] [... Circle]`)
+                SurfaceGlassContainer(spacing: 12) {
+                    HStack(spacing: 12) {
+                        if !isMe && !profile.id.isEmpty {
+                            Button {
+                                toggleFollow()
+                            } label: {
+                                Image(systemName: isFollowing ? "checkmark" : "plus")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(isFollowing ? MusicTint.accent : Color.primary)
+                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            }
+                            .buttonStyle(
+                                SurfaceGlassCircleButtonStyle(
+                                    size: 40,
+                                    tint: isFollowing ? MusicTint.accent.opacity(0.14) : nil
+                                )
+                            )
+                            .help(tr(isFollowing ? "已关注（点击取消关注）" : "关注该用户"))
+                        }
+
+                        if canQuickPlay {
+                            Button {
+                                Task { await quickPlayUserTopCollection(videos: creatorVideos) }
+                            } label: {
+                                Label(tr("播放"), systemImage: "play.fill")
+                            }
+                            .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 132, height: 40))
+                        }
+
+                        if let artist = profile.artistBrief, !artist.id.isEmpty {
+                            Button {
+                                model.ui.navigate(to: .artist(artist))
+                            } label: {
+                                Label(tr("歌手页"), systemImage: "music.mic")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            }
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 14, verticalPadding: 7, minHeight: 40))
+                        }
+
+                        Button {
+                            let uid = profile.id
+                            let uname = profile.displayName
+                            Task {
+                                await catalog.copyShareLink(
+                                    itemType: "user",
+                                    itemID: uid,
+                                    title: uname
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13.5, weight: .semibold))
+                        }
+                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 40))
+                        .help(tr("复制用户主页分享链接"))
+
+                        if !isMe && !profile.id.isEmpty {
+                            Menu {
+                                Button(
+                                    tr(isBlocked ? "解除拉黑该用户" : "拉黑该用户"),
+                                    systemImage: isBlocked ? "hand.raised" : "hand.raised.slash",
+                                    role: isBlocked ? nil : .destructive
+                                ) {
+                                    let targetBlocked = !isBlocked
+                                    isBlocked = targetBlocked
+                                    if targetBlocked { isFollowing = false }
+                                    let uid = profile.id
+                                    let uname = profile.displayName
+                                    Task {
+                                        await catalog.setAccountBlocked(id: uid, itemType: "user", name: uname, blocked: targetBlocked)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .frame(width: 40, height: 40)
+                                    .contentShape(.circle)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .surfaceLiquidGlass(in: Circle(), interactive: true, shadowRadius: 5, shadowY: 2)
+                        }
+                    }
+                }
+                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func quickPlayUserTopCollection(videos: [QipaoTrack]) async {
+        if let firstPl = playlists.first,
+           let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: firstPl.id, count: 80),
+           let firstTrack = det.tracks.first {
+            library.upsertQipaoTracks(det.tracks)
+            player.play(firstTrack, in: det.tracks)
+            return
+        }
+        if let firstVid = videos.first {
+            player.prefersVideoDisplay = true
+            player.play(firstVid, in: videos)
+            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                model.ui.isNowPlayingPresented = true
+            }
         }
     }
 
     private func statButton(count: Int, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(count)")
-                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                Text(DesktopProfilePane.formatCompactCount(count))
+                    .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.primary)
                 Text(label)
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 7))
     }
 
     private var metadataLine: String {
@@ -1681,32 +1804,29 @@ struct DesktopUserDetail: View {
     }
 
     private var tabBar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 26) {
+        SurfaceGlassContainer(spacing: 8) {
+            HStack(spacing: 8) {
                 ForEach(PublicTab.allCases) { tab in
                     let isSelected = selectedTab == tab
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.08)) {
                             selectedTab = tab
                         }
                     } label: {
-                        VStack(spacing: 8) {
-                            Text(tab.displayTitle)
-                                .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-
-                            Capsule()
-                                .fill(isSelected ? MusicTint.accent : Color.clear)
-                                .frame(width: 20, height: 2.5)
-                        }
-                        .padding(.top, 2)
-                        .contentShape(.rect)
+                        Text(tab.displayTitle)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(
+                        SurfaceGlassChipButtonStyle(
+                            isSelected: isSelected,
+                            tint: MusicTint.accent,
+                            horizontalPadding: 15,
+                            verticalPadding: 6.5
+                        )
+                    )
                 }
                 Spacer(minLength: 0)
             }
-            Divider().opacity(0.6)
         }
     }
 
@@ -1729,7 +1849,7 @@ struct DesktopUserDetail: View {
                                 DesktopVideoCard(track: vid) {
                                     player.prefersVideoDisplay = true
                                     player.play(vid, in: creatorVideos)
-                                    withAnimation(DesktopPlayerMotion.nowPlayingPresentation) {
+                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                         model.ui.isNowPlayingPresented = true
                                     }
                                 }
@@ -1803,7 +1923,8 @@ struct DesktopUserDetail: View {
                             DesktopMediaCard(
                                 title: art.name,
                                 subtitle: tr("关注的歌手"),
-                                artwork: .url(art.avatarURL)
+                                artwork: .url(art.avatarURL),
+                                isCircular: true
                             ) {
                                 model.ui.navigate(to: .artist(art))
                             }
@@ -1846,19 +1967,38 @@ struct DesktopUserDetail: View {
         onLoadMore: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Picker("", selection: scene) {
+            SurfaceGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
                     ForEach(DesktopProfilePane.RelationScene.allCases) { sc in
+                        let isSel = scene.wrappedValue == sc
                         let cnt = sc == .qipao ? qipaoCount : douyinCount
-                        Text(cnt != nil ? "\(sc.title) \(cnt!)" : sc.title)
-                            .tag(sc)
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.06)) {
+                                scene.wrappedValue = sc
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(sc.title)
+                                    .font(.system(size: 12.5, weight: isSel ? .semibold : .medium))
+                                if let cnt {
+                                    Text("\(cnt)")
+                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                        .opacity(0.78)
+                                }
+                            }
+                        }
+                        .buttonStyle(
+                            SurfaceGlassChipButtonStyle(
+                                isSelected: isSel,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 13,
+                                verticalPadding: 5.5
+                            )
+                        )
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
 
-                Spacer()
+                    Spacer()
+                }
             }
 
             if isLoadingFollows && items.isEmpty {
@@ -1868,7 +2008,7 @@ struct DesktopUserDetail: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
             } else {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 3) {
                     ForEach(items) { item in
                         ProfileFollowRow(
                             item: item,
@@ -1893,7 +2033,7 @@ struct DesktopUserDetail: View {
                             Text(tr(isLoadingFollows ? "正在加载…" : "加载更多"))
                                 .font(.system(size: 13, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 18, verticalPadding: 7, minHeight: 33))
                         .disabled(isLoadingFollows)
                         Spacer()
                     }
@@ -2029,18 +2169,16 @@ private struct DesktopEditProfileSheet: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text(tr("编辑个人资料"))
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 18, weight: .bold))
                 Spacer()
                 Button {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.06), in: .circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 28))
             }
 
             HStack(spacing: 16) {
@@ -2068,20 +2206,22 @@ private struct DesktopEditProfileSheet: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
-                            .background(Color.black.opacity(0.72), in: .circle)
+                            .background(MusicTint.accent, in: .circle)
                             .overlay {
-                                Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
+                                Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.6)
                             }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 34, showsHoverSurface: false))
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Button(tr("更换头像…")) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
                         chooseAvatarFromDisk()
+                    } label: {
+                        Label(tr("更换头像…"), systemImage: "photo")
+                            .font(.system(size: 12, weight: .medium))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 5, minHeight: 28))
 
                     Text(tr("支持 JPG / PNG 高清头像，自动同步至汽水音乐资料"))
                         .font(.system(size: 11.5))
@@ -2092,24 +2232,24 @@ private struct DesktopEditProfileSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(tr("昵称"))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
 
                     TextField(tr("输入你的昵称"), text: $nickname)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13.5))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 7, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .surfaceLiquidGlass(
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous),
+                            shadowRadius: 2,
+                            shadowY: 1
+                        )
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(tr("性别"))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
 
                     Picker("", selection: $genderSelection) {
@@ -2124,7 +2264,7 @@ private struct DesktopEditProfileSheet: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(tr("个人简介"))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
 
                     TextField(tr("写一句关于你喜欢的音乐…"), text: $signature, axis: .vertical)
@@ -2132,35 +2272,39 @@ private struct DesktopEditProfileSheet: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
                         .padding(10)
-                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 7, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                        }
+                        .surfaceLiquidGlass(
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous),
+                            shadowRadius: 2,
+                            shadowY: 1
+                        )
                 }
             }
 
-            HStack {
-                Spacer()
-                Button(tr("取消")) {
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
+            SurfaceGlassContainer(spacing: 10) {
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(tr("取消"))
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 15, verticalPadding: 6, minHeight: 33))
 
-                Button {
-                    saveChanges()
-                } label: {
-                    Text(tr(isSaving ? "保存中…" : "保存资料"))
-                        .font(.system(size: 13, weight: .semibold))
+                    Button {
+                        saveChanges()
+                    } label: {
+                        Text(tr(isSaving ? "保存中…" : "保存资料"))
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .buttonStyle(SurfaceCodaPrimaryPlayButtonStyle(minWidth: 112, height: 33, usesAccentFill: true))
+                    .disabled(isSaving || nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .disabled(isSaving || nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.top, 4)
         }
         .padding(24)
-        .frame(width: 440)
+        .frame(width: 448)
         .onAppear {
             if let me = session.profile {
                 nickname = me.nickname
