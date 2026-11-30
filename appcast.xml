@@ -6,67 +6,26 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.2.4</title>
-      <pubDate>Mon, 30 Nov 2026 11:31:27 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.4</link>
-      <sparkle:version>9000204</sparkle:version>
-      <sparkle:shortVersionString>0.2.4</sparkle:shortVersionString>
+      <title>气泡音 0.2.5</title>
+      <pubDate>Mon, 30 Nov 2026 18:34:18 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.5</link>
+      <sparkle:version>9000205</sparkle:version>
+      <sparkle:shortVersionString>0.2.5</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.2.4</h2>
+<h2>版本 0.2.5</h2>
 <ul>
-  <li><strong>桌面与逐字歌词：</strong>重构逐字卡拉单通道行级合成与 120Hz 垂直同步锁相时钟</li>
-  <li><strong>design：</strong>清理设计文档外部品牌引用并统一构建脚本精简中文注释</li>
-  <li><strong>profile：</strong>缓存听歌报告样条几何与个人主页列表并统一精简中文注释</li>
-  <li><strong>search：</strong>隔离搜索识曲声纹脉冲与AI工坊播放器高频刷新并缓存筛选列表</li>
-  <li><strong>douyin：</strong>优化听抖音流光背景离屏光栅化、封面取色缓存与播放进度隔离</li>
-  <li><strong>播放内核：</strong>统一播放器模块全部 17 个文件为精炼单行简体中文注释</li>
-  <li><strong>播放内核：</strong>栅格化黑胶沟槽与唱臂图层并缓存评论表情分词与均衡器路径</li>
-  <li><strong>播放内核：</strong>降采样播放页流体背景离屏光栅化并隔离进度时钟叶子刷新</li>
-  <li><strong>comments：</strong>精简浏览与曲库面板注释为简短中文并移除外部引用</li>
-  <li><strong>catalog：</strong>缓存歌单专辑与歌手页曲目过滤排序及统计计算</li>
-  <li><strong>browse：</strong>隔离播放器高频状态订阅并暂停离屏声波动画</li>
-  <li><strong>panels：</strong>降采样程序坞封面模糊背景并阻断菜单栏与桌面歌词后台刷新</li>
-  <li><strong>chrome：</strong>消除根窗口与全屏工具栏布局回环并精简状态分发</li>
-  <li><strong>sidebar：</strong>隔离侧边栏播放状态订阅并缓存歌单行视图模型</li>
-  <li><strong>桌面与逐字歌词：</strong>消除逐字扫光与间奏每帧堆分配、缓存滚动布局度量并统一精简中文注释</li>
-  <li><strong>shared-ui：</strong>隔离曲目行播放订阅、静态栅格化缓存会员徽标并按点尺寸降采样封面</li>
-  <li><strong>design-system：</strong>静态缓存液态玻璃镜面渐变与失焦波形暂停并统一精简中文注释</li>
-  <li><strong>comments：</strong>统一共享层与核心支持包全量源码为单行精简简体中文注释</li>
-  <li><strong>core：</strong>抑制播放器与资料库冗余广播并优化集合索引与持久预编译查询</li>
-  <li><strong>memory：</strong>优化封面硬件降采样解码、并发请求合并与系统内存压力缓存驱逐</li>
-  <li><strong>界面交互：</strong>恢复经典迷你播放栏与无环控制键并修复播放页交互冻结、标题栏对齐与卡片过渡</li>
-  <li><strong>design：</strong>切换自适应黑白单色强调体系并保留官方会员徽标与全量多语言词条</li>
-  <li><strong>界面交互：</strong>优化液态玻璃着色对比度并补全多语言本地化词条</li>
-  <li><strong>菜单栏控制：</strong>升级菜单栏迷你播放器弹窗为全量液态玻璃按钮与弹性动效</li>
-  <li><strong>profile：</strong>焕新个人主页用户详情与听歌报告Coda液态玻璃视觉</li>
-  <li><strong>search：</strong>升级搜索听歌识曲与AI创作找歌工坊液态玻璃动效</li>
-  <li><strong>douyin：</strong>重构听抖音沉浸式液态玻璃剧场舞台与流光动态背景</li>
-  <li><strong>界面交互：</strong>升级账号登录设置程序坞与桌面歌词全量液态玻璃交互</li>
-  <li><strong>studio：</strong>全面升级音效工坊、一起听、海报工坊、队列与评论面板液态玻璃交互</li>
-  <li><strong>播放内核：</strong>重构底部悬浮液态玻璃播放栏与 Coda 风格交互控件</li>
-  <li><strong>nowplaying：</strong>升级 Apple Music 封面弹簧物理、交互进度条与同步歌词体验</li>
-  <li><strong>palette：</strong>增强封面感知多色流体调色板并构建动态流体背景与玻璃原语</li>
-  <li><strong>track-pane：</strong>升级曲目列表页、胶囊搜索栏与液态玻璃批量操作栏</li>
-  <li><strong>home：</strong>升级推荐页、发现页、精选英雄卡与听歌模式栏为液态玻璃动效</li>
-  <li><strong>playlist：</strong>重构歌单与专辑详情页为顶部胶囊搜索栏与 Coda 玻璃英雄区</li>
-  <li><strong>artist：</strong>重构歌手主页为 Coda 圆形头像英雄区与双列热门单曲网格</li>
-  <li><strong>playlists：</strong>全面升级新建歌单弹窗与外部歌单导入器液态玻璃交互</li>
-  <li><strong>chrome：</strong>升级顶栏液态玻璃返回按钮与平滑路由转场编排</li>
-  <li><strong>sidebar：</strong>重构液态玻璃悬浮侧边栏并新增创建与收藏歌单分区</li>
-  <li><strong>navigation：</strong>升级桌面导航状态机与主窗口液态玻璃边缘度量</li>
-  <li><strong>design：</strong>完善简体中文液态玻璃设计规范并补充设计系统单元测试</li>
-  <li><strong>界面交互：</strong>升级媒体卡片、封面视图与会员徽标的液态玻璃镜面描边与悬停抬升动效</li>
-  <li><strong>界面交互：</strong>升级桌面曲目行组件支持四柱律动波形、悬浮液态玻璃操作与极细分割线</li>
-  <li><strong>design-system：</strong>新增液态玻璃材质原语、Coda 按钮样式与物理弹性动效令牌</li>
+  <li><strong>桌面架构：</strong>恢复通用架构签名动态库并支持 Apple Silicon 与 Intel 双独立安装包构建</li>
+  <li><strong>readme：</strong>为多语言 README 顶部应用图标启用原生连续圆角</li>
+  <li><strong>readme：</strong>更新全功能实机高清截图与 v0.2.4 最新特性文档</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.4/Qipao-0.2.4-macos-arm64.zip"
-        sparkle:version="9000204"
-        sparkle:shortVersionString="0.2.4"
-        sparkle:edSignature="KINBMQ0Gdmcaj/9tFFXzxglnUHqQDtI8PgROJ7oGmdEyBKvFUpIGI5csgLvH0U/Kl+yPszjvbHGF5m4FmDU8Dg=="
-        length="14670807"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.5/Qipao-0.2.5-macos-arm64.zip"
+        sparkle:version="9000205"
+        sparkle:shortVersionString="0.2.5"
+        sparkle:edSignature="I5PTkY0t+Lj1pSYspCy9BYc9Lqc44y8wHNGtWKvu0YKM/4WzDT97Yvyzxckmk6de9UxlOKTegikUMjGJRE26Dg=="
+        length="14246506"
         type="application/octet-stream" />
     </item>
   </channel>
