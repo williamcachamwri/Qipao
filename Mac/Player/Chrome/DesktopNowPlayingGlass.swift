@@ -249,12 +249,12 @@ private struct PlayerGlassCircleButtonBody: View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let base: Glass = overDarkBackdrop ? .clear : .regular
-            let tinted = effectiveTint.map { base.tint($0.opacity(isSelected ? 0.34 : 0.20)) } ?? base
+            let tinted = effectiveTint.map { base.tint($0.opacity(isSelected ? 0.16 : 0.10)) } ?? base
             configuration.label
                 .frame(width: size, height: size)
                 .background(
                     (effectiveTint ?? .primary).opacity(
-                        configuration.isPressed ? 0.16 : (isHovered ? 0.09 : (isSelected ? 0.12 : 0.0))
+                        configuration.isPressed ? 0.14 : (isHovered ? 0.08 : (isSelected ? 0.05 : 0.0))
                     ),
                     in: .circle
                 )

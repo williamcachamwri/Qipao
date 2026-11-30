@@ -330,9 +330,9 @@ struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
                 }
             } else if let tint {
                 if interactive {
-                    content.glassEffect(.regular.tint(tint).interactive(), in: shape)
+                    content.glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: shape)
                 } else {
-                    content.glassEffect(.regular.tint(tint), in: shape)
+                    content.glassEffect(.regular.tint(tint.opacity(0.16)), in: shape)
                 }
             } else {
                 if interactive {
@@ -511,7 +511,7 @@ private struct SurfaceGlassPillButtonBody: View {
                 } else if let tint {
                     baseLabel
                         .background(Color.primary.opacity(isHovered ? 0.05 : 0.0), in: .capsule)
-                        .glassEffect(.regular.tint(tint).interactive(), in: .capsule)
+                        .glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: .capsule)
                 } else {
                     baseLabel
                         .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .capsule)
@@ -640,7 +640,7 @@ private struct SurfaceGlassCircleButtonBody: View {
                 } else if let tint {
                     core
                         .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)
-                        .glassEffect(.regular.tint(tint).interactive(), in: .circle)
+                        .glassEffect(.regular.tint(tint.opacity(0.16)).interactive(), in: .circle)
                 } else {
                     core
                         .background(Color.primary.opacity(isHovered ? 0.06 : 0.0), in: .circle)

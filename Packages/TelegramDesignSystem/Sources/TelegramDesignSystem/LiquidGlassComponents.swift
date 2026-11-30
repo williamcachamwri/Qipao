@@ -188,8 +188,9 @@ public struct QipaoLiquidGlassSurfaceModifier: ViewModifier {
     @ViewBuilder
     private func nativeTahoeGlassSurface(_ content: Content) -> some View {
         let baseGlass: Glass = (prominence == .clear) ? .clear : .regular
+        let nativeTintOpacity: Double = (prominence == .prominent) ? 0.92 : 0.16
         let tintedGlass: Glass = if let resolvedTint {
-            baseGlass.tint(resolvedTint)
+            baseGlass.tint(resolvedTint.opacity(nativeTintOpacity))
         } else {
             baseGlass
         }

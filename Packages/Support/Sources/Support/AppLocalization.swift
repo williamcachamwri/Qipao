@@ -2030,6 +2030,15 @@ public enum QipaoL10n {
         "设为隐私": ("設為隱私", "Make Private"),
         "选集": ("選集", "Episodes"),
         "锁屏与后台也能继续听": ("鎖屏與背景也能繼續聽", "Keep listening in background or Audio-Only mode"),
-        "领取失败，请稍后重试": ("領取失敗，請稍後重試", "Failed to claim, please try again")
+        "领取失败，请稍后重试": ("領取失敗，請稍後重試", "Failed to claim, please try again"),
+        "我的": ("我的", "Library"),
+        "我的收藏": ("我的收藏", "Collections"),
+        "搜索歌单内歌曲": ("搜尋歌單內歌曲", "Search in playlist"),
+        "搜索专辑内歌曲": ("搜尋專輯內歌曲", "Search in album"),
+        "新建第一个歌单…": ("新建第一個歌單…", "Create your first playlist…"),
+        "取消收藏歌单…": ("取消收藏歌單…", "Remove from Collected…"),
+        "单曲与 EP": ("單曲與 EP", "Singles & EPs"),
+        "相似歌手": ("相似歌手", "Similar Artists"),
+        "热门视频": ("熱門影片", "Music Videos")
     ]
 }
