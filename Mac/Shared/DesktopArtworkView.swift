@@ -3,8 +3,22 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
+/// 桌面端封面与头像视图，按目标点尺寸与屏幕倍率精确请求降采样缩略图。
 struct DesktopArtworkView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    private static let placeholderGradient = LinearGradient(
+        colors: [
+            Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 1.15),
+            Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 0.72)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    @MainActor
+    private static var canonicalKeyMemo: [String: String] = [:]
 
     let track: (any Playable)?
     let remoteURL: URL?
@@ -13,7 +27,7 @@ struct DesktopArtworkView: View {
     var showsSpecularRim: Bool = true
 
     @State private var loadedImage: QipaoImage?
-    @State private var loadedIdentity: String
+    @State private var loadedIdentity: String = ""
 
     init(
         track: any Playable,
@@ -26,9 +40,6 @@ struct DesktopArtworkView: View {
         self.side = side
         self.cornerRadius = cornerRadius
         self.showsSpecularRim = showsSpecularRim
-        let identity = Self.makeIdentity(track: track, remoteURL: nil, side: side)
-        _loadedImage = State(initialValue: CoverArtwork.shared.cachedImage(for: track, side: side))
-        _loadedIdentity = State(initialValue: identity)
     }
 
     init(
@@ -42,23 +53,33 @@ struct DesktopArtworkView: View {
         self.side = side
         self.cornerRadius = cornerRadius
         self.showsSpecularRim = showsSpecularRim
-        let identity = Self.makeIdentity(track: nil, remoteURL: url, side: side)
-        _loadedImage = State(initialValue: CoverArtwork.shared.cachedImage(forURL: url, side: side))
-        _loadedIdentity = State(initialValue: identity)
     }
 
     private var isCircularShape: Bool {
         side > 0 && cornerRadius >= side * 0.48
     }
 
-    var body: some View {
-        let currentIdentity = taskIdentity
-        // Strictly reject `@State loadedImage` whenever `loadedIdentity != currentIdentity`
-        // so switching from Song A -> Song B NEVER shows Song A's stale cover!
-        let validLoaded = (loadedIdentity == currentIdentity) ? loadedImage : nil
-        let displayImage = immediateCachedImage ?? validLoaded
+    /// 结合目标点尺寸与显示器缩放倍率计算精确的逻辑采样边长并限制统一内存峰值。
+    private var effectivePointSide: CGFloat {
+        let baseSide = (side.isFinite && side > 0) ? side : 36
+        let clampedScale = min(max(displayScale, 1.0), 2.0)
+        let scaledPoints = (baseSide * (clampedScale / 2.0)).rounded(.up)
+        return min(max(scaledPoints, 16), 384)
+    }
 
-        placeholderSurface
+    var body: some View {
+        let targetSide = effectivePointSide
+        let currentIdentity = Self.makeIdentity(
+            track: track,
+            remoteURL: remoteURL,
+            effectiveSide: targetSide
+        )
+        // 严格校验加载标识，防止切歌或复用行时短暂闪现旧封面。
+        let cachedHit = immediateCachedImage(forSide: targetSide)
+        let validLoaded = (loadedIdentity == currentIdentity) ? loadedImage : nil
+        let displayImage = cachedHit ?? validLoaded
+
+        Self.placeholderGradient
             .overlay {
                 if let displayImage {
                     Image(qipao: displayImage)
@@ -68,7 +89,7 @@ struct DesktopArtworkView: View {
                         .transition(.opacity)
                 } else {
                     Image(systemName: "music.note")
-                        .font(.system(size: min(side * 0.36, 48), weight: .medium))
+                        .font(.system(size: min(max(side, 16) * 0.36, 48), weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -79,7 +100,7 @@ struct DesktopArtworkView: View {
                 showsSpecularRim: showsSpecularRim && cornerRadius > 0
             ))
             .task(id: currentIdentity) {
-                if let hit = immediateCachedImage {
+                if let hit = immediateCachedImage(forSide: targetSide) {
                     if loadedImage !== hit || loadedIdentity != currentIdentity {
                         loadedImage = hit
                         loadedIdentity = currentIdentity
@@ -91,7 +112,7 @@ struct DesktopArtworkView: View {
                     loadedIdentity = currentIdentity
                 }
                 if let track {
-                    if let fetched = await CoverArtwork.shared.load(track: track, side: side) {
+                    if let fetched = await CoverArtwork.shared.load(track: track, side: targetSide) {
                         guard !Task.isCancelled else { return }
                         withAnimation(reduceMotion ? nil : MusicArtworkMetrics.loadFade) {
                             loadedImage = fetched
@@ -99,7 +120,7 @@ struct DesktopArtworkView: View {
                         }
                     }
                 } else if let remoteURL {
-                    if let fetched = await CoverArtwork.shared.load(url: remoteURL, side: side) {
+                    if let fetched = await CoverArtwork.shared.load(url: remoteURL, side: targetSide) {
                         guard !Task.isCancelled else { return }
                         withAnimation(reduceMotion ? nil : MusicArtworkMetrics.loadFade) {
                             loadedImage = fetched
@@ -110,39 +131,43 @@ struct DesktopArtworkView: View {
             }
     }
 
-    private var placeholderSurface: some View {
-        LinearGradient(
-            colors: [
-                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 1.15),
-                Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 0.72)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    private var immediateCachedImage: QipaoImage? {
+    private func immediateCachedImage(forSide targetSide: CGFloat) -> QipaoImage? {
         if let track {
-            return CoverArtwork.shared.cachedImage(for: track, side: side)
+            return CoverArtwork.shared.cachedImage(for: track, side: targetSide)
         }
         if let remoteURL {
-            return CoverArtwork.shared.cachedImage(forURL: remoteURL, side: side)
+            return CoverArtwork.shared.cachedImage(forURL: remoteURL, side: targetSide)
         }
         return nil
     }
 
-    private var taskIdentity: String {
-        Self.makeIdentity(track: track, remoteURL: remoteURL, side: side)
+    @MainActor
+    private static func memoizedCanonicalKey(forRaw raw: String) -> String {
+        if let hit = canonicalKeyMemo[raw] {
+            return hit
+        }
+        let resolved = QipaoImageURLBuilder.canonicalCacheKey(forRawURL: raw)
+        if canonicalKeyMemo.count >= 2_048 {
+            canonicalKeyMemo.removeAll(keepingCapacity: true)
+        }
+        canonicalKeyMemo[raw] = resolved
+        return resolved
     }
 
-    private static func makeIdentity(track: (any Playable)?, remoteURL: URL?, side: CGFloat) -> String {
-        let px = CoverArtwork.pixels(forSide: side)
+    @MainActor
+    private static func makeIdentity(
+        track: (any Playable)?,
+        remoteURL: URL?,
+        effectiveSide: CGFloat
+    ) -> String {
+        let px = Int((effectiveSide * 2).rounded(.up))
         if let track {
-            let coverKey = track.coverUniqueId.map(QipaoImageURLBuilder.canonicalCacheKey(forRawURL:)) ?? ""
+            let coverKey = track.coverUniqueId.map(memoizedCanonicalKey(forRaw:)) ?? ""
             return "t:\(track.uniqueId):\(coverKey)@\(px)"
         }
         if let remoteURL {
-            return "u:\(QipaoImageURLBuilder.canonicalCacheKey(for: remoteURL))@\(px)"
+            let urlKey = memoizedCanonicalKey(forRaw: remoteURL.absoluteString)
+            return "u:\(urlKey)@\(px)"
         }
         return "none"
     }

@@ -3,10 +3,9 @@ import QipaoCore
 import SwiftUI
 import TelegramDesignSystem
 
-/// Official Qipao (`汽水音乐`) vector SVGs and VIP / SVIP badges extracted verbatim
-/// from `packages/renderers/main/src/main.ts` (`CommentVipLogoUrl`, `CommentSvipLogoUrl`, `VipLogoSvg`, `SvipLogoSvg`, `ThumbUpSolidSvg`, `ThumbUpOutlineSvg`).
+/// 矢量会员徽标与点赞图标缓存库，按矢量键与目标像素尺寸静态栅格化复用。
 enum QipaoNativeSVG {
-    /// `24×14` comment author VIP pill (`#012814 -> #028441` capsule + `#50F53D` VIP mark).
+    /// 评论作者普通会员胶囊矢量定义（24×14）。
     static let commentVIP = """
     <svg width="24" height="14" viewBox="0 0 24 14" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M0 7C0 3.13401 3.13401 0 7 0H17C20.866 0 24 3.13401 24 7C24 10.866 20.866 14 17 14H7C3.13401 14 0 10.866 0 7Z" fill="url(#vip_bg)"/>
@@ -22,7 +21,7 @@ enum QipaoNativeSVG {
     </svg>
     """
 
-    /// `31×14` comment author SVIP pill (`#FFD6A7 -> #FFCCBC -> #FFFCE4 -> #54DD00` capsule + `#250800` SVIP mark).
+    /// 评论作者超级会员胶囊矢量定义（31×14）。
     static let commentSVIP = """
     <svg width="31" height="14" viewBox="0 0 31 14" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M0 7C0 3.13401 3.13401 0 7 0H23.1111C26.9771 0 30.1111 3.13401 30.1111 7C30.1111 10.866 26.9771 14 23.1111 14H7.00001C3.13401 14 0 10.866 0 7Z" fill="url(#svip_bg)"/>
@@ -41,7 +40,7 @@ enum QipaoNativeSVG {
     </svg>
     """
 
-    /// `26×10` template `VipLogoSvg` glyph (`main.ts:23306`).
+    /// 普通会员单色模板字标矢量定义（26×10）。
     static let vipWordmark = """
     <svg xmlns="http://www.w3.org/2000/svg" width="26" height="10" fill="none" viewBox="0 0 26 10">
       <path fill="#000000" d="M6.68 0h3.452l-6.16 8.857c-.622.944-1.546 1.316-2.492.995C.522 9.528-.006 8.65 0 7.5.015 4.797.002 2.703.002 0h2.977v5.639C4.32 3.83 5.454 1.885 6.68 0m6.941 10h-2.81V.028h2.811z"/>
@@ -49,7 +48,7 @@ enum QipaoNativeSVG {
     </svg>
     """
 
-    /// `29×8` template `SvipLogoSvg` glyph (`main.ts:23310`).
+    /// 超级会员单色模板字标矢量定义（29×8）。
     static let svipWordmark = """
     <svg xmlns="http://www.w3.org/2000/svg" width="29" height="8" fill="none" viewBox="0 0 29 8">
       <path fill="#000000" d="M2.504 4.958C1.12 4.958 0 3.848 0 2.478 0 1.11 1.121 0 2.504 0h4.68l.848 1.967H2.759a.516.516 0 0 0-.519.513c0 .284.232.514.519.514h2.769c1.383 0 2.504 1.11 2.504 2.479S6.91 7.952 5.528 7.952H.388V5.964h4.896c.28 0 .507-.225.507-.503a.505.505 0 0 0-.507-.503zm17.321 2.994H17.57V.022h2.257z"/>
@@ -58,14 +57,14 @@ enum QipaoNativeSVG {
     </svg>
     """
 
-    /// `20×20` `ThumbUpSolidSvg` (`main.ts:28406`).
+    /// 已点赞实心拇指矢量定义（20×20）。
     static let thumbUpSolid = """
     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 20 20">
       <path fill="#000000" d="M11.347 2.925a1.65 1.65 0 0 1 .772 1.934q-.128.405-.302.86l-.434 1.132a.205.205 0 0 0 .195.28h3.761a2.16 2.16 0 0 1 2.13 2.527l-.845 4.874a3.326 3.326 0 0 1-3.277 2.76H3.718A1.21 1.21 0 0 1 2.5 16.089V8.876a1.21 1.21 0 0 1 1.218-1.203h2.787a.63.63 0 0 0 .561-.345l.261-.511.676-1.285L9.06 3.547a1.687 1.687 0 0 1 2.286-.622m-5.305 7.364a.62.62 0 0 0-.622.559l-.003.06v3.294c0 .342.28.618.625.618a.62.62 0 0 0 .622-.558l.003-.06v-3.295a.62.62 0 0 0-.625-.618"/>
     </svg>
     """
 
-    /// `20×20` `ThumbUpOutlineSvg` (`main.ts:28410`).
+    /// 未点赞描边拇指矢量定义（20×20）。
     static let thumbUpOutline = """
     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 20 20">
       <path fill="#000000" d="M6.042 10.417a.625.625 0 0 0-.625.625v3.333a.625.625 0 1 0 1.25 0v-3.333a.625.625 0 0 0-.625-.625"/>
@@ -74,32 +73,107 @@ enum QipaoNativeSVG {
     """
 
     @MainActor
-    private static var cache: [String: NSImage] = [:]
+    private static var vectorCache: [String: NSImage] = [:]
 
     @MainActor
+    private static let rasterCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 2 * 1024 * 1024
+        return cache
+    }()
+
+    /// 获取只解析一次的原始矢量图像。
+    @MainActor
     static func image(key: String, xml: String, isTemplate: Bool) -> NSImage? {
-        if let existing = cache[key] {
+        if let existing = vectorCache[key] {
             return existing
         }
         guard let img = NSImage(data: Data(xml.utf8)) else {
             return nil
         }
         img.isTemplate = isTemplate
-        cache[key] = img
+        vectorCache[key] = img
         return img
+    }
+
+    /// 按目标点尺寸与显示器倍率静态栅格化并缓存位图，避免滚动时重复遍历矢量路径。
+    @MainActor
+    static func rasterizedImage(
+        key: String,
+        xml: String,
+        pointSize: NSSize,
+        scale: CGFloat = 2.0,
+        isTemplate: Bool
+    ) -> NSImage? {
+        let clampedScale = min(max(scale, 1.0), 3.0)
+        let pixelW = max(1, Int((pointSize.width * clampedScale).rounded(.up)))
+        let pixelH = max(1, Int((pointSize.height * clampedScale).rounded(.up)))
+        let cacheKey = "\(key)@\(pixelW)x\(pixelH)t\(isTemplate ? 1 : 0)" as NSString
+        if let cached = rasterCache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let source = image(key: key, xml: xml, isTemplate: isTemplate) else {
+            return nil
+        }
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW,
+            pixelsHigh: pixelH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return source
+        }
+        rep.size = pointSize
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            source.draw(
+                in: NSRect(origin: .zero, size: pointSize),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1.0
+            )
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let bitmapImage = NSImage(size: pointSize)
+        bitmapImage.addRepresentation(rep)
+        bitmapImage.isTemplate = isTemplate
+        rasterCache.setObject(bitmapImage, forKey: cacheKey, cost: pixelW * pixelH * 4)
+        return bitmapImage
     }
 }
 
-/// Official Qipao `CommentVipBadge` (`24×14` VIP / `30.5×14` SVIP) rendered next to comment & reply authors.
+/// 评论区与回复作者昵称旁的官方会员胶囊徽标。
 struct QipaoCommentVIPBadge: View, Equatable {
+    @Environment(\.displayScale) private var displayScale
+
     let tier: QipaoVIPTier
+
+    nonisolated static func == (lhs: QipaoCommentVIPBadge, rhs: QipaoCommentVIPBadge) -> Bool {
+        lhs.tier == rhs.tier
+    }
 
     var body: some View {
         switch tier {
         case .none:
             EmptyView()
         case .vip:
-            if let img = QipaoNativeSVG.image(key: "commentVIP", xml: QipaoNativeSVG.commentVIP, isTemplate: false) {
+            if let img = QipaoNativeSVG.rasterizedImage(
+                key: "commentVIP",
+                xml: QipaoNativeSVG.commentVIP,
+                pointSize: NSSize(width: 24, height: 14),
+                scale: displayScale,
+                isTemplate: false
+            ) {
                 Image(nsImage: img)
                     .resizable()
                     .interpolation(.high)
@@ -112,7 +186,13 @@ struct QipaoCommentVIPBadge: View, Equatable {
                     .accessibilityLabel("VIP")
             }
         case .svip:
-            if let img = QipaoNativeSVG.image(key: "commentSVIP", xml: QipaoNativeSVG.commentSVIP, isTemplate: false) {
+            if let img = QipaoNativeSVG.rasterizedImage(
+                key: "commentSVIP",
+                xml: QipaoNativeSVG.commentSVIP,
+                pointSize: NSSize(width: 30.5, height: 14),
+                scale: displayScale,
+                isTemplate: false
+            ) {
                 Image(nsImage: img)
                     .resizable()
                     .interpolation(.high)
@@ -128,8 +208,8 @@ struct QipaoCommentVIPBadge: View, Equatable {
     }
 }
 
-/// Restrained Apple Music-grade micro-tag for AI-created songs (`AI`).
-struct QipaoTrackAIBadge: View {
+/// 曲目行内指示人工智能创作歌曲的紧凑微标。
+struct QipaoTrackAIBadge: View, Equatable {
     var darkBackground: Bool = false
 
     var body: some View {
@@ -149,24 +229,58 @@ struct QipaoTrackAIBadge: View {
     }
 }
 
-/// Intentionally suppressed to keep track rows clean without non-essential `[Original]` pills.
-struct QipaoTrackOriginalBadge: View {
+/// 空占位的原唱微标类型，保持曲目行整洁并兼容既有调用点。
+struct QipaoTrackOriginalBadge: View, Equatable {
     var body: some View {
         EmptyView()
     }
 }
 
-/// Official Qipao profile / sidebar / quality `VipBadge` (`[data-v-b395b691]` / `[data-v-f7848ae5]`)
-/// with exact Qipao emerald (`#012814 -> #028441`, `#50F53D`) and gold-lime SVIP (`#FFD6A7 -> #FFCCBC -> #FFFCE4 -> #54DD00`, `#250800`) gradients.
-struct QipaoProfileVIPBadge: View {
-    enum Size {
-        case compact   // 34 × 14 (sidebar / quality menu)
-        case small     // 37 × 16 (Me header)
-        case normal    // 46 × 20 (Account sheet)
+/// 个人主页、侧边栏与音质菜单共用的渐变胶囊会员徽标。
+struct QipaoProfileVIPBadge: View, Equatable {
+    enum Size: Equatable {
+        case compact   // 侧边栏与音质菜单紧凑尺寸
+        case small     // 个人主页头部尺寸
+        case normal    // 账号详情弹窗标准尺寸
     }
+
+    @Environment(\.displayScale) private var displayScale
+
+    private static let svipFillGradient = LinearGradient(
+        stops: [
+            .init(color: Color(rgb: 0xFFD6A7), location: 0.04),
+            .init(color: Color(rgb: 0xFFCCBC), location: 0.24),
+            .init(color: Color(rgb: 0xFFFCE4), location: 0.78),
+            .init(color: Color(rgb: 0x54DD00), location: 1.00)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    private static let svipBorderGradient = LinearGradient(
+        colors: [Color.white.opacity(0.62), Color.black.opacity(0.10)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    private static let vipFillGradient = LinearGradient(
+        colors: [Color(rgb: 0x028441), Color(rgb: 0x012814)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    private static let vipBorderGradient = LinearGradient(
+        colors: [Color(rgb: 0x50F53D).opacity(0.46), Color.white.opacity(0.08)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     let tier: QipaoVIPTier
     var size: Size = .small
+
+    nonisolated static func == (lhs: QipaoProfileVIPBadge, rhs: QipaoProfileVIPBadge) -> Bool {
+        lhs.tier == rhs.tier && lhs.size == rhs.size
+    }
 
     private var dimensions: (width: CGFloat, height: CGFloat, logoHeight: CGFloat) {
         switch (tier, size) {
@@ -185,31 +299,20 @@ struct QipaoProfileVIPBadge: View {
             ZStack {
                 if tier == .svip {
                     Capsule()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color(rgb: 0xFFD6A7), location: 0.04),
-                                    .init(color: Color(rgb: 0xFFCCBC), location: 0.24),
-                                    .init(color: Color(rgb: 0xFFFCE4), location: 0.78),
-                                    .init(color: Color(rgb: 0x54DD00), location: 1.00)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                        .fill(Self.svipFillGradient)
                         .overlay {
                             Capsule()
-                                .strokeBorder(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.62), Color.black.opacity(0.10)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.6
-                                )
+                                .strokeBorder(Self.svipBorderGradient, lineWidth: 0.6)
                         }
 
-                    if let glyph = QipaoNativeSVG.image(key: "svipWordmark", xml: QipaoNativeSVG.svipWordmark, isTemplate: true) {
+                    let logoWidth = (dims.logoHeight * (29.0 / 8.0)).rounded(.up)
+                    if let glyph = QipaoNativeSVG.rasterizedImage(
+                        key: "svipWordmark",
+                        xml: QipaoNativeSVG.svipWordmark,
+                        pointSize: NSSize(width: logoWidth, height: dims.logoHeight),
+                        scale: displayScale,
+                        isTemplate: true
+                    ) {
                         Image(nsImage: glyph)
                             .resizable()
                             .renderingMode(.template)
@@ -219,26 +322,20 @@ struct QipaoProfileVIPBadge: View {
                     }
                 } else {
                     Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(rgb: 0x028441), Color(rgb: 0x012814)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
+                        .fill(Self.vipFillGradient)
                         .overlay {
                             Capsule()
-                                .strokeBorder(
-                                    LinearGradient(
-                                        colors: [Color(rgb: 0x50F53D).opacity(0.46), Color.white.opacity(0.08)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.6
-                                )
+                                .strokeBorder(Self.vipBorderGradient, lineWidth: 0.6)
                         }
 
-                    if let glyph = QipaoNativeSVG.image(key: "vipWordmark", xml: QipaoNativeSVG.vipWordmark, isTemplate: true) {
+                    let logoWidth = (dims.logoHeight * (26.0 / 10.0)).rounded(.up)
+                    if let glyph = QipaoNativeSVG.rasterizedImage(
+                        key: "vipWordmark",
+                        xml: QipaoNativeSVG.vipWordmark,
+                        pointSize: NSSize(width: logoWidth, height: dims.logoHeight),
+                        scale: displayScale,
+                        isTemplate: true
+                    ) {
                         Image(nsImage: glyph)
                             .resizable()
                             .renderingMode(.template)
@@ -255,14 +352,43 @@ struct QipaoProfileVIPBadge: View {
     }
 }
 
-/// Official Qipao track-row VIP tag (`[data-v-80668455]` + `VipLogoSvg` `#0DF283`).
-struct QipaoTrackVIPBadge: View {
+/// 曲目列表行内的翠绿边框会员专享微标。
+struct QipaoTrackVIPBadge: View, Equatable {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    private static let darkBorderGradient = LinearGradient(
+        colors: [
+            Color(rgb: 0x0DF283).opacity(0.42),
+            Color(rgb: 0x0DF283).opacity(0.14)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    private static let lightBorderGradient = LinearGradient(
+        colors: [
+            Color(rgb: 0x0DF283).opacity(0.34),
+            Color(rgb: 0x0DF283).opacity(0.14)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    nonisolated static func == (lhs: QipaoTrackVIPBadge, rhs: QipaoTrackVIPBadge) -> Bool {
+        true
+    }
 
     var body: some View {
         let isDark = colorScheme == .dark
         HStack(spacing: 0) {
-            if let glyph = QipaoNativeSVG.image(key: "vipWordmark", xml: QipaoNativeSVG.vipWordmark, isTemplate: true) {
+            if let glyph = QipaoNativeSVG.rasterizedImage(
+                key: "vipWordmark",
+                xml: QipaoNativeSVG.vipWordmark,
+                pointSize: NSSize(width: 17, height: 6.5),
+                scale: displayScale,
+                isTemplate: true
+            ) {
                 Image(nsImage: glyph)
                     .resizable()
                     .renderingMode(.template)
@@ -277,14 +403,7 @@ struct QipaoTrackVIPBadge: View {
         .overlay {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color(rgb: 0x0DF283).opacity(isDark ? 0.42 : 0.34),
-                            Color(rgb: 0x0DF283).opacity(0.14)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
+                    isDark ? Self.darkBorderGradient : Self.lightBorderGradient,
                     lineWidth: 0.55
                 )
         }
@@ -292,18 +411,29 @@ struct QipaoTrackVIPBadge: View {
     }
 }
 
-/// Official Qipao comment thumbs-up icon (`ThumbUpSolidSvg` / `ThumbUpOutlineSvg`).
-struct QipaoThumbUpIcon: View {
+/// 评论点赞实心与描边拇指图标视图。
+struct QipaoThumbUpIcon: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     let isDigged: Bool
     var side: CGFloat = 15
+
+    nonisolated static func == (lhs: QipaoThumbUpIcon, rhs: QipaoThumbUpIcon) -> Bool {
+        lhs.isDigged == rhs.isDigged && lhs.side == rhs.side
+    }
 
     var body: some View {
         let key = isDigged ? "thumbUpSolid" : "thumbUpOutline"
         let xml = isDigged ? QipaoNativeSVG.thumbUpSolid : QipaoNativeSVG.thumbUpOutline
         Group {
-            if let img = QipaoNativeSVG.image(key: key, xml: xml, isTemplate: true) {
+            if let img = QipaoNativeSVG.rasterizedImage(
+                key: key,
+                xml: xml,
+                pointSize: NSSize(width: side, height: side),
+                scale: displayScale,
+                isTemplate: true
+            ) {
                 Image(nsImage: img)
                     .resizable()
                     .renderingMode(.template)

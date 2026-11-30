@@ -2,6 +2,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
+/// 媒体卡片封面数据源枚举。
 enum DesktopCardArtwork {
     case track(any Playable)
     case url(URL?)
@@ -9,8 +10,18 @@ enum DesktopCardArtwork {
     case glyph(String)
 }
 
+/// 桌面端歌单、专辑、单曲与歌手卡片，按需懒挂载悬停播放浮钮。
 struct DesktopMediaCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let placeholderGradient = LinearGradient(
+        colors: [
+            Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 1.2),
+            Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 0.72)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     let title: String
     let subtitle: String?
@@ -139,9 +150,9 @@ struct DesktopMediaCard: View {
         let clipRadius = isCircular ? 999 : cornerRadius
         switch artwork {
         case let .track(track):
-            DesktopArtworkView(track: track, side: 180, cornerRadius: clipRadius)
+            DesktopArtworkView(track: track, side: MusicFeedMetrics.cardArtwork, cornerRadius: clipRadius)
         case let .url(url):
-            DesktopArtworkView(url: url, side: 180, cornerRadius: clipRadius)
+            DesktopArtworkView(url: url, side: MusicFeedMetrics.cardArtwork, cornerRadius: clipRadius)
         case let .image(image):
             if let image {
                 let rawImage = Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
@@ -172,14 +183,7 @@ struct DesktopMediaCard: View {
     @ViewBuilder
     private func glyph(_ name: String, radius: CGFloat) -> some View {
         let tile = ZStack {
-            LinearGradient(
-                colors: [
-                    Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 1.2),
-                    Color.secondary.opacity(MusicArtworkMetrics.placeholderFill * 0.72)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Self.placeholderGradient
             Image(systemName: name)
                 .font(MusicArtworkMetrics.placeholderGlyph)
                 .foregroundStyle(.tertiary)
