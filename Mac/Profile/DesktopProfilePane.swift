@@ -5,8 +5,7 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-/// Native macOS Profile page (`个人主页`) and Public User Profile (`DesktopUserDetail`)
-/// upgraded with Coda / Apple Music circular portraits, Liquid Glass action rows, and capsule filter tabs.
+/// 个人主页与公开用户主页视图。
 struct DesktopProfilePane: View {
     private enum SectionTab: String, CaseIterable, Identifiable {
         case playlists = "歌单"
@@ -20,7 +19,7 @@ struct DesktopProfilePane: View {
         var displayTitle: String { tr(rawValue) }
     }
 
-    /// Official `FollowListSceneType` (`SourceLuna = 2`, `SourceAweme = 1`).
+    /// 关注与粉丝双来源场景类型。
     fileprivate enum RelationScene: Int, CaseIterable, Identifiable, Hashable {
         case qipao = 2
         case douyin = 1
@@ -29,11 +28,17 @@ struct DesktopProfilePane: View {
         var title: String { tr(self == .qipao ? "汽水音乐" : "抖音同步") }
     }
 
+    fileprivate struct TopArtistMetric: Identifiable {
+        var id: String { artist.id }
+        let artist: QipaoArtist
+        let score: Int
+        let trackCount: Int
+    }
+
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedTab: SectionTab = .playlists
@@ -56,7 +61,22 @@ struct DesktopProfilePane: View {
     @State private var followerHasMore: [RelationScene: Bool] = [:]
     @State private var isLoadingFollows = false
 
+    @State private var cachedFavorites: [any Playable] = []
+    @State private var cachedRecentTracks: [any Playable] = []
+    @State private var cachedCreatedPlaylists: [QipaoPlaylist] = []
+    @State private var cachedTopArtists: [TopArtistMetric] = []
+
     private let accountService = QipaoAccountService()
+
+    private static let groupedIntegerFormatter: NumberFormatter = {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        return fmt
+    }()
+
+    private var profileCollectionsFingerprint: String {
+        "\(session.profile?.id ?? "")|\(catalog.cloudPlaylists.count)|\(catalog.likedTracks.count)|\(catalog.musicWallTracks.count)|\(catalog.cloudRecentTracks.count)|\(library.favorites.count)|\(library.recentlyPlayed.count)"
+    }
 
     private var totalListenSeconds: Int {
         let serverSeconds = session.stats?.listenDurationSeconds ?? catalog.musicWallListenSeconds
@@ -71,21 +91,44 @@ struct DesktopProfilePane: View {
         return (secs / 3600, (secs % 3600) / 60)
     }
 
-    private var favorites: [any Playable] {
-        DesktopPanes.favorites(model)
-    }
+    private func rebuildProfileCaches() {
+        cachedFavorites = DesktopPanes.favorites(model)
+        cachedRecentTracks = DesktopPanes.recent(model)
 
-    private var recentTracks: [any Playable] {
-        DesktopPanes.recent(model)
-    }
-
-    private var createdPlaylists: [QipaoPlaylist] {
         let myID = session.profile?.id
         if let myID, !myID.isEmpty {
             let owned = catalog.cloudPlaylists.filter { $0.owner?.id == myID || $0.isFavoritePlaylist }
-            if !owned.isEmpty { return owned }
+            cachedCreatedPlaylists = owned.isEmpty ? catalog.cloudPlaylists : owned
+        } else {
+            cachedCreatedPlaylists = catalog.cloudPlaylists
         }
-        return catalog.cloudPlaylists
+
+        var bucket: [String: (artist: QipaoArtist, score: Int, trackIDs: Set<String>)] = [:]
+        func ingest(_ list: [QipaoTrack], weight: Int) {
+            for track in list {
+                for art in track.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
+                    var entry = bucket[art.id] ?? (artist: art, score: 0, trackIDs: [])
+                    if entry.artist.urlAvatar == nil, art.urlAvatar != nil {
+                        entry.artist = art
+                    }
+                    entry.score += weight
+                    entry.trackIDs.insert(track.id)
+                    bucket[art.id] = entry
+                }
+            }
+        }
+        ingest(catalog.musicWallTracks, weight: 4)
+        ingest(catalog.likedTracks, weight: 2)
+        ingest(Array(catalog.cloudRecentTracks.prefix(80)), weight: 1)
+
+        cachedTopArtists = bucket.values
+            .map { TopArtistMetric(artist: $0.artist, score: $0.score, trackCount: $0.trackIDs.count) }
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                return $0.trackCount > $1.trackCount
+            }
+            .prefix(8)
+            .map { $0 }
     }
 
     var body: some View {
@@ -93,7 +136,11 @@ struct DesktopProfilePane: View {
         profileScrollContainer
             .navigationTitle(Text(tr("个人主页")))
             .onAppear {
+                rebuildProfileCaches()
                 applyDefaultRelationScenesIfNeeded()
+            }
+            .onChange(of: profileCollectionsFingerprint) { _, _ in
+                rebuildProfileCaches()
             }
             .onChange(of: session.stats) { _, _ in
                 applyDefaultRelationScenesIfNeeded()
@@ -159,7 +206,7 @@ struct DesktopProfilePane: View {
         #endif
     }
 
-    // MARK: - Coda / Apple Music Hero Header
+    // MARK: - 个人主页顶部身份与操作区
 
     private var profileHeader: some View {
         HStack(alignment: .top, spacing: 24) {
@@ -429,9 +476,7 @@ struct DesktopProfilePane: View {
     }
 
     private static func formatGroupedInteger(_ value: Int) -> String {
-        let fmt = NumberFormatter()
-        fmt.numberStyle = .decimal
-        return fmt.string(from: NSNumber(value: value)) ?? "\(value)"
+        groupedIntegerFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     private func clickableStat(count: Int, label: String, action: @escaping () -> Void) -> some View {
@@ -492,7 +537,7 @@ struct DesktopProfilePane: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    // MARK: - Liquid Glass Capsule Tab Strip
+    // MARK: - 分栏胶囊切换条
 
     private var tabBar: some View {
         SurfaceGlassContainer(spacing: 8) {
@@ -537,14 +582,14 @@ struct DesktopProfilePane: View {
     private func badgeCount(for tab: SectionTab) -> String? {
         switch tab {
         case .playlists:
-            let total = createdPlaylists.count + (createdPlaylists.contains(where: \.isFavoritePlaylist) ? 0 : 1)
+            let total = cachedCreatedPlaylists.count + (cachedCreatedPlaylists.contains(where: \.isFavoritePlaylist) ? 0 : 1)
             return total > 0 ? "\(total)" : nil
         case .musicWall:
             return catalog.musicWallTracks.isEmpty ? nil : "\(catalog.musicWallTracks.count)"
         case .collections:
             return catalog.mixedCollections.isEmpty ? nil : "\(catalog.mixedCollections.count)"
         case .recent:
-            return recentTracks.isEmpty ? nil : "\(recentTracks.count)"
+            return cachedRecentTracks.isEmpty ? nil : "\(cachedRecentTracks.count)"
         case .following:
             let fallback = followingItems[.qipao]?.count ?? 0
             let c = session.stats?.countFollowing ?? fallback
@@ -556,7 +601,7 @@ struct DesktopProfilePane: View {
         }
     }
 
-    // MARK: - Tab Contents
+    // MARK: - 分栏内容主体
 
     @ViewBuilder private var tabContent: some View {
         switch selectedTab {
@@ -592,8 +637,8 @@ struct DesktopProfilePane: View {
     }
 
     private var playlistsSection: some View {
-        let nonFavoritePlaylists = createdPlaylists.filter { !$0.isFavoritePlaylist }
-        let favPlaylist = createdPlaylists.first(where: \.isFavoritePlaylist)
+        let nonFavoritePlaylists = cachedCreatedPlaylists.filter { !$0.isFavoritePlaylist }
+        let favPlaylist = cachedCreatedPlaylists.first(where: \.isFavoritePlaylist)
 
         return LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 24)],
@@ -602,23 +647,20 @@ struct DesktopProfilePane: View {
         ) {
             DesktopMediaCard(
                 title: tr("我喜欢的音乐"),
-                subtitle: tr("\(max(favorites.count, favPlaylist?.countTracks ?? 0)) 首"),
+                subtitle: tr("\(max(cachedFavorites.count, favPlaylist?.countTracks ?? 0)) 首"),
                 artwork: favPlaylist?.coverURL != nil
                     ? .url(favPlaylist?.coverURL)
-                    : (favorites.first.map { .track($0) } ?? .glyph("heart.fill"))
+                    : (cachedFavorites.first.map { .track($0) } ?? .glyph("heart.fill"))
             ) {
                 model.ui.selection = .liked
             } playAction: {
-                if let first = favorites.first {
-                    player.play(first, in: favorites)
+                if let first = cachedFavorites.first {
+                    model.player.play(first, in: cachedFavorites)
                 }
             }
 
             if !catalog.aiCreations.isEmpty {
                 let author = session.profile?.displayName ?? "汽水 AI 创作"
-                let aiPlayables = catalog.aiCreations
-                    .filter(\.isPlayableReady)
-                    .map { $0.asPlayableTrack(fallbackAuthor: author) }
                 DesktopMediaCard(
                     title: tr("我的 AI 创作"),
                     subtitle: tr("\(catalog.aiCreations.count) 首原创"),
@@ -626,10 +668,13 @@ struct DesktopProfilePane: View {
                 ) {
                     model.ui.showsAICreationStudioSheet = true
                 } playAction: {
+                    let aiPlayables = catalog.aiCreations
+                        .filter(\.isPlayableReady)
+                        .map { $0.asPlayableTrack(fallbackAuthor: author) }
                     if let first = aiPlayables.first {
                         catalog.aiCreationService.registerStreams(for: catalog.aiCreations, authorName: author)
                         library.upsertQipaoTracks(aiPlayables)
-                        player.play(first, in: aiPlayables)
+                        model.player.play(first, in: aiPlayables)
                     } else {
                         model.ui.showsAICreationStudioSheet = true
                     }
@@ -656,7 +701,7 @@ struct DesktopProfilePane: View {
         let weeklyRank = session.listenStats?.resolvedListenDuration?.weekRank
         let durationLikes = session.listenStats?.resolvedListenDuration?.likeCount
         let friendRows = session.listenStats?.friendRankings?.rankings ?? []
-        let topArtists = computedTopArtists
+        let topArtists = cachedTopArtists
 
         if catalog.musicWallTracks.isEmpty && friendRows.isEmpty && (weeklyDuration ?? 0) == 0 {
             ContentUnavailableView(
@@ -803,7 +848,7 @@ struct DesktopProfilePane: View {
                         HStack(spacing: 12) {
                             Button {
                                 if let first = catalog.musicWallTracks.first {
-                                    player.play(first, in: catalog.musicWallTracks)
+                                    model.player.play(first, in: catalog.musicWallTracks)
                                 }
                             } label: {
                                 Label(tr("播放常听排行"), systemImage: "play.fill")
@@ -856,35 +901,6 @@ struct DesktopProfilePane: View {
         }
     }
 
-    private var computedTopArtists: [(artist: QipaoArtist, score: Int, trackCount: Int)] {
-        var bucket: [String: (artist: QipaoArtist, score: Int, trackIDs: Set<String>)] = [:]
-        func ingest(_ list: [QipaoTrack], weight: Int) {
-            for track in list {
-                for art in track.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
-                    var entry = bucket[art.id] ?? (artist: art, score: 0, trackIDs: [])
-                    if entry.artist.urlAvatar == nil, art.urlAvatar != nil {
-                        entry.artist = art
-                    }
-                    entry.score += weight
-                    entry.trackIDs.insert(track.id)
-                    bucket[art.id] = entry
-                }
-            }
-        }
-        ingest(catalog.musicWallTracks, weight: 4)
-        ingest(catalog.likedTracks, weight: 2)
-        ingest(Array(catalog.cloudRecentTracks.prefix(80)), weight: 1)
-
-        return bucket.values
-            .map { (artist: $0.artist, score: $0.score, trackCount: $0.trackIDs.count) }
-            .sorted {
-                if $0.score != $1.score { return $0.score > $1.score }
-                return $0.trackCount > $1.trackCount
-            }
-            .prefix(8)
-            .map { $0 }
-    }
-
     @ViewBuilder private var collectionsSection: some View {
         if catalog.mixedCollections.isEmpty {
             ContentUnavailableView(
@@ -935,7 +951,8 @@ struct DesktopProfilePane: View {
     }
 
     @ViewBuilder private var recentTracksSection: some View {
-        if recentTracks.isEmpty {
+        let recent = cachedRecentTracks
+        if recent.isEmpty {
             ContentUnavailableView(
                 tr("暂无播放记录"),
                 systemImage: "clock"
@@ -947,9 +964,9 @@ struct DesktopProfilePane: View {
                 SurfaceGlassContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         Button {
-                            if let first = recentTracks.first {
-                                player.setShuffled(true)
-                                player.play(first, in: recentTracks)
+                            if let first = recent.first {
+                                model.player.setShuffled(true)
+                                model.player.play(first, in: recent)
                             }
                         } label: {
                             Image(systemName: "shuffle")
@@ -959,8 +976,8 @@ struct DesktopProfilePane: View {
                         .help(tr("随机播放"))
 
                         Button {
-                            if let first = recentTracks.first {
-                                player.play(first, in: recentTracks)
+                            if let first = recent.first {
+                                model.player.play(first, in: recent)
                             }
                         } label: {
                             Label(tr("播放全部"), systemImage: "play.fill")
@@ -972,11 +989,11 @@ struct DesktopProfilePane: View {
                 }
 
                 LazyVStack(spacing: 2) {
-                    ForEach(Array(recentTracks.prefix(120).enumerated()), id: \.element.uniqueId) { idx, track in
+                    ForEach(Array(recent.prefix(120).enumerated()), id: \.element.uniqueId) { idx, track in
                         DesktopTrackRow(
                             track: track,
                             index: idx,
-                            tracks: recentTracks,
+                            tracks: recent,
                             showsArtwork: true
                         )
                     }
@@ -1077,7 +1094,7 @@ struct DesktopProfilePane: View {
         }
     }
 
-    // MARK: - Data Loading
+    // MARK: - 关系列表与歌单异步加载
 
     private func applyDefaultRelationScenesIfNeeded() {
         guard !didAutoSelectFollowScene,
@@ -1185,7 +1202,7 @@ struct DesktopProfilePane: View {
         guard let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
               let first = detail.tracks.first else { return }
         library.upsertQipaoTracks(detail.tracks)
-        player.play(first, in: detail.tracks)
+        model.player.play(first, in: detail.tracks)
     }
 
     fileprivate static func formatCompactCount(_ count: Int) -> String {
@@ -1218,7 +1235,7 @@ struct DesktopProfilePane: View {
     }
 }
 
-// MARK: - Listen Duration Calibration Popover (`同步汽水 App 累计听歌时长`)
+// MARK: - 累计听歌时长同步校准弹窗
 
 private struct ListenDurationCalibrationPopover: View {
     let serverSyncedSeconds: Int?
@@ -1518,7 +1535,7 @@ private struct FriendWeeklyRankRow: View {
     }
 }
 
-// MARK: - Public Qipao User Profile Page (`/user/:id`) — Coda v0.1.4 Hero & Action Row
+// MARK: - 公开用户个人主页详情视图
 
 struct DesktopUserDetail: View {
     private enum PublicTab: String, CaseIterable, Identifiable {
@@ -1535,7 +1552,6 @@ struct DesktopUserDetail: View {
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let initialProfile: QipaoUserProfile
@@ -1549,6 +1565,7 @@ struct DesktopUserDetail: View {
     @State private var followerScene: DesktopProfilePane.RelationScene = .qipao
     @State private var playlists: [QipaoPlaylist] = []
     @State private var collections: [QipaoMixedCollectionItem] = []
+    @State private var cachedCreatorVideos: [QipaoTrack] = []
     @State private var followingItems: [DesktopProfilePane.RelationScene: [QipaoFollowItem]] = [:]
     @State private var followingCursor: [DesktopProfilePane.RelationScene: String] = [:]
     @State private var followingHasMore: [DesktopProfilePane.RelationScene: Bool] = [:]
@@ -1568,11 +1585,19 @@ struct DesktopUserDetail: View {
         !profile.id.isEmpty && profile.id == session.profile?.id
     }
 
+    private var creatorVideosFingerprint: String {
+        "\(profile.id)|\(profile.displayName)|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)|\(catalog.myPublishedVideos.count)"
+    }
+
+    private func refreshCreatorVideos() {
+        cachedCreatorVideos = catalog.discoveredVideos(forUserID: profile.id, nickname: profile.displayName)
+    }
+
     var body: some View {
         let _ = AppLocalization.shared.language
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                codaHeroHeader
+                userHeroHeader
                     .padding(.bottom, 24)
 
                 tabBar
@@ -1585,6 +1610,12 @@ struct DesktopUserDetail: View {
             .padding(.bottom, 42)
         }
         .navigationTitle(Text(profile.displayName))
+        .onAppear {
+            refreshCreatorVideos()
+        }
+        .onChange(of: creatorVideosFingerprint) { _, _ in
+            refreshCreatorVideos()
+        }
         .task(id: initialProfile.id) {
             await loadAll()
         }
@@ -1593,9 +1624,9 @@ struct DesktopUserDetail: View {
         }
     }
 
-    // Coda v0.1.4 Portrait + Metadata + Signature 3-Button Action Row
-    private var codaHeroHeader: some View {
-        let creatorVideos = catalog.discoveredVideos(forUserID: profile.id, nickname: profile.displayName)
+    // 用户圆形头像、数据统计与操作按钮栏
+    private var userHeroHeader: some View {
+        let creatorVideos = cachedCreatorVideos
         let canQuickPlay = !playlists.isEmpty || !creatorVideos.isEmpty
 
         return HStack(alignment: .center, spacing: 28) {
@@ -1661,7 +1692,7 @@ struct DesktopUserDetail: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                // Coda v0.1.4 Signature Action Row (`[✓/+ Circle] [▶ 播放 Wide Capsule] [歌手页] [Share Circle] [... Circle]`)
+                // 用户主页核心液态玻璃操作按钮行
                 SurfaceGlassContainer(spacing: 12) {
                     HStack(spacing: 12) {
                         if !isMe && !profile.id.isEmpty {
@@ -1758,12 +1789,12 @@ struct DesktopUserDetail: View {
            let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: firstPl.id, count: 80),
            let firstTrack = det.tracks.first {
             library.upsertQipaoTracks(det.tracks)
-            player.play(firstTrack, in: det.tracks)
+            model.player.play(firstTrack, in: det.tracks)
             return
         }
         if let firstVid = videos.first {
-            player.prefersVideoDisplay = true
-            player.play(firstVid, in: videos)
+            model.player.prefersVideoDisplay = true
+            model.player.play(firstVid, in: videos)
             withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                 model.ui.isNowPlayingPresented = true
             }
@@ -1833,7 +1864,7 @@ struct DesktopUserDetail: View {
     @ViewBuilder private var tabBody: some View {
         switch selectedTab {
         case .playlists:
-            let creatorVideos = catalog.discoveredVideos(forUserID: profile.id, nickname: profile.displayName)
+            let creatorVideos = cachedCreatorVideos
             VStack(alignment: .leading, spacing: 26) {
                 if !creatorVideos.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
@@ -1847,8 +1878,8 @@ struct DesktopUserDetail: View {
                         ) {
                             ForEach(creatorVideos) { vid in
                                 DesktopVideoCard(track: vid) {
-                                    player.prefersVideoDisplay = true
-                                    player.play(vid, in: creatorVideos)
+                                    model.player.prefersVideoDisplay = true
+                                    model.player.play(vid, in: creatorVideos)
                                     withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                         model.ui.isNowPlayingPresented = true
                                     }
@@ -1881,7 +1912,7 @@ struct DesktopUserDetail: View {
                                     if let det = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                        let first = det.tracks.first {
                                         library.upsertQipaoTracks(det.tracks)
-                                        player.play(first, in: det.tracks)
+                                        model.player.play(first, in: det.tracks)
                                     }
                                 }
                             }
@@ -2150,7 +2181,7 @@ struct DesktopUserDetail: View {
     }
 }
 
-// MARK: - Inline Profile & Avatar Editor (`编辑个人资料`)
+// MARK: - 个人资料与头像编辑弹窗
 
 private struct DesktopEditProfileSheet: View {
     @Environment(\.dismiss) private var dismiss

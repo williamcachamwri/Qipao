@@ -4,8 +4,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Minimalist macOS QR Login container (`396×468`) upgraded with concentric Liquid Glass framing,
-/// optical-white scannable QR plinth, and tactile spring micro-interactions.
+/// 桌面端扫码登录窗口主视图。
 struct DesktopLoginView: View {
     @ObservedObject var session: QipaoSession
     @ObservedObject private var qr: QipaoPassportQRController
@@ -66,7 +65,7 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Ambient Studio Canvas
+    // MARK: - 氛围渐变背景画布
 
     private var studioBackdrop: some View {
         ZStack {
@@ -87,7 +86,7 @@ struct DesktopLoginView: View {
         .ignoresSafeArea()
     }
 
-    // MARK: - Top Utility Bar (Traffic Lights Left · Liquid Glass Language Capsule Right)
+    // MARK: - 顶部窗口控制与语言切换胶囊
 
     private func topUtilityBar(language: Binding<AppLanguage>) -> some View {
         HStack {
@@ -128,7 +127,7 @@ struct DesktopLoginView: View {
         .frame(height: 36)
     }
 
-    // MARK: - Editorial Header
+    // MARK: - 品牌标题与扫码状态提示
 
     private var editorialHeader: some View {
         VStack(spacing: 7) {
@@ -174,7 +173,7 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Concentric Liquid Glass + Optical QR Plinth
+    // MARK: - 同心液态玻璃扫码二维码底座
 
     private var opticalQRStage: some View {
         ZStack {
@@ -344,7 +343,7 @@ struct DesktopLoginView: View {
         )
     }
 
-    // MARK: - Liquid Glass Refresh Action
+    // MARK: - 底部二维码刷新操作按钮
 
     private var editorialFooter: some View {
         Button {
@@ -375,10 +374,9 @@ struct DesktopLoginView: View {
     }
 }
 
-// MARK: - Compact Login Window Sizing & Restoration
+// MARK: - 登录态紧凑窗口尺寸锁定与登录成功后尺寸还原
 
-/// Sizes the host `NSWindow` tightly around the `396×468` QR container while logged out,
-/// and smoothly restores the `1272×680` resizable workspace geometry when sign-in completes.
+/// 未登录时锁定紧凑扫码窗口尺寸，登录完成后平滑恢复主窗口工作区几何尺寸。
 private struct DesktopLoginWindowConfiguration: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator()

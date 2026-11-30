@@ -39,12 +39,23 @@ struct DesktopAccountSheet: View {
     @EnvironmentObject private var library: Library
     @State private var confirmsLogout = false
     @State private var isClaimingFreeVIP = false
+    @State private var cachedFavoritesCount = 0
+    @State private var cachedSavedVideosCount = 0
+
+    private var countsFingerprint: String {
+        "\(library.favorites.count)|\(catalog.likedTracks.count)|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)"
+    }
+
+    private func refreshCachedCounts() {
+        cachedFavoritesCount = DesktopPanes.favorites(model).count
+        cachedSavedVideosCount = catalog.savedVideoTracks(library: library).count
+    }
 
     var body: some View {
         let _ = AppLocalization.shared.language
 
         VStack(spacing: 16) {
-            // Coda-style Account Identity Header
+            // 顶部账号头像与昵称状态栏
             HStack(spacing: 13) {
                 ZStack(alignment: .bottomTrailing) {
                     DesktopAccountMark(size: 54)
@@ -104,7 +115,7 @@ struct DesktopAccountSheet: View {
                 .help(tr("打开个人主页"))
             }
 
-            // Stats Strip
+            // 关注、粉丝与获赞数据栏
             HStack(spacing: 22) {
                 statPill(title: "关注", value: session.stats?.countFollowing ?? 0)
                 statPill(title: "粉丝", value: session.stats?.countFollower ?? 0)
@@ -115,10 +126,10 @@ struct DesktopAccountSheet: View {
 
             vipStatusCard
 
-            // Cloud & Local Counts Card
+            // 云端与本地媒体统计卡片
             VStack(spacing: 8) {
-                countRow("我喜欢的音乐", systemImage: "heart.fill", tint: MusicTint.accent, value: DesktopPanes.favorites(model).count)
-                countRow("收藏的视频", systemImage: "play.tv.fill", tint: .primary.opacity(0.75), value: catalog.savedVideoTracks(library: library).count)
+                countRow("我喜欢的音乐", systemImage: "heart.fill", tint: MusicTint.accent, value: cachedFavoritesCount)
+                countRow("收藏的视频", systemImage: "play.tv.fill", tint: .primary.opacity(0.75), value: cachedSavedVideosCount)
                 countRow("AI 创作歌曲", systemImage: "sparkles", tint: .primary.opacity(0.75), value: catalog.aiCreations.count)
                 countRow("创建的歌单", systemImage: "music.note.list", tint: .primary.opacity(0.75), value: catalog.cloudPlaylists.count)
                 countRow("已下载歌曲", systemImage: "arrow.down.circle.fill", tint: .primary.opacity(0.75), value: library.downloadedCount)
@@ -126,7 +137,7 @@ struct DesktopAccountSheet: View {
             .padding(13)
             .surfaceLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-            // Footer Actions
+            // 底部完成与退出登录操作栏
             SurfaceGlassContainer(spacing: 12) {
                 HStack {
                     Button {
@@ -153,6 +164,12 @@ struct DesktopAccountSheet: View {
         }
         .padding(20)
         .frame(width: 376)
+        .onAppear {
+            refreshCachedCounts()
+        }
+        .onChange(of: countsFingerprint) { _, _ in
+            refreshCachedCounts()
+        }
         .task {
             if catalog.freeVIPStatus == nil {
                 await catalog.refreshVIPBenefits()
@@ -279,9 +296,9 @@ struct DesktopAccountSheet: View {
     }
 }
 
-// MARK: - Shared Surface Liquid Glass Primitives (`macOS 26.0+` Native + `macOS 15.0` Optical Specular Fallback)
+// MARK: - 共享液态玻璃材质与按钮样式原语
 
-/// Groups neighboring Liquid Glass controls inside `GlassEffectContainer` on macOS 26.0+.
+/// 在 macOS 26 及以上系统将相邻液态玻璃控件归组至原生容器。
 struct SurfaceGlassContainer<Content: View>: View {
     var spacing: CGFloat = 12
     @ViewBuilder var content: () -> Content
@@ -301,7 +318,7 @@ struct SurfaceGlassContainer<Content: View>: View {
     }
 }
 
-/// Applies native `.glassEffect` on macOS 26.0+ with a faithful Coda / Apple Music `.ultraThinMaterial` + specular rim fallback on macOS 15.0.
+/// 统一液态玻璃表面修饰器（原生玻璃效果与光学高光材质回退）。
 struct SurfaceLiquidGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
@@ -422,14 +439,14 @@ extension View {
         )
     }
 
-    /// Uses macOS 26.0+ `.buttonStyle(.glass)` with high-contrast monochrome prominent fallback.
+    /// 便捷应用胶囊液态玻璃按钮样式。
     @ViewBuilder
     func surfaceNativeGlassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
         self.buttonStyle(SurfaceGlassPillButtonStyle(prominent: prominent, tint: tint))
     }
 }
 
-/// Tactile Capsule Liquid Glass ButtonStyle for actions, toolbar triggers, and secondary controls.
+/// 胶囊液态玻璃按钮样式。
 struct SurfaceGlassPillButtonStyle: ButtonStyle {
     var prominent: Bool = false
     var tint: Color? = nil
@@ -562,7 +579,7 @@ private struct SurfaceGlassPillButtonBody: View {
     }
 }
 
-/// Circular Liquid Glass ButtonStyle matching Coda v0.1.4 action circles (`32–44pt`) and utility icon buttons.
+/// 圆形液态玻璃图标按钮样式。
 struct SurfaceGlassCircleButtonStyle: ButtonStyle {
     var size: CGFloat = 34
     var tint: Color? = nil
@@ -680,7 +697,7 @@ private struct SurfaceGlassCircleButtonBody: View {
     }
 }
 
-/// Coda v0.1.4 Wide Primary Capsule ButtonStyle: high-contrast inverse solid/glass capsule (`▶ 播放` / `开始创作`).
+/// 高对比度主操作宽胶囊按钮样式。
 struct SurfaceCodaPrimaryPlayButtonStyle: ButtonStyle {
     var minWidth: CGFloat = 128
     var height: CGFloat = 40
@@ -740,7 +757,7 @@ private struct SurfaceCodaPrimaryPlayButtonBody: View {
     }
 }
 
-/// Liquid Glass Chip ButtonStyle for search suggestions, filter pills, `#hashtags`, and AI preset prompts.
+/// 紧凑筛选标签与话题胶囊按钮样式。
 struct SurfaceGlassChipButtonStyle: ButtonStyle {
     var isSelected: Bool = false
     var tint: Color = MusicTint.accent
@@ -809,7 +826,7 @@ private struct SurfaceGlassChipButtonBody: View {
     }
 }
 
-/// Interactive Liquid Glass Row / Card ButtonStyle for clickable list items, stat triggers, and settings rows.
+/// 列表行与卡片轻量按压悬停按钮样式。
 struct SurfaceGlassRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 10
     var showsHoverSurface: Bool = true

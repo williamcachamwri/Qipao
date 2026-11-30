@@ -6,7 +6,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - Storage & Cache Section (`存储`)
+// MARK: - 存储与缓存空间管理分区
 
 struct DesktopStorageSection: View {
     @EnvironmentObject private var library: Library
@@ -197,7 +197,7 @@ struct DesktopStorageSection: View {
     }
 }
 
-// MARK: - Global Media Shortcut Recorder Section (`快捷键`)
+// MARK: - 全局媒体快捷键录制分区
 
 struct DesktopShortcutsSection: View {
     @Environment(DesktopAppModel.self) private var model
@@ -327,7 +327,7 @@ struct DesktopShortcutsSection: View {
     }
 }
 
-// MARK: - Cloud Privacy Visibility & Blacklist Section (`隐私`)
+// MARK: - 云端隐私可见性与黑名单管理分区
 
 struct DesktopPrivacyAndBlacklistSection: View {
     @EnvironmentObject private var catalog: QipaoCatalogController

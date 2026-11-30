@@ -5,12 +5,10 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Inline, open-canvas Settings view (`设置`) upgraded with Coda / Apple Music Liquid Glass
-/// tab capsule choreography, concentric grouped glass sections, and tactile spring buttons.
+/// 桌面端开放式液态玻璃设置面板主视图。
 struct DesktopSettingsView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -62,7 +60,7 @@ struct DesktopSettingsView: View {
         #endif
     }
 
-    // MARK: - Open Canvas Header & Liquid Glass Capsule Tab Strip
+    // MARK: - 顶部设置标题与分栏胶囊切换条
 
     private var headerBar: some View {
         HStack(alignment: .center) {
@@ -139,7 +137,7 @@ struct DesktopSettingsView: View {
         case .general:
             generalSection
         case .playback:
-            playbackAndLyricsSection
+            DesktopPlaybackAndLyricsSettingsSection()
         case .shortcuts:
             DesktopShortcutsSection()
         case .privacy:
@@ -151,7 +149,7 @@ struct DesktopSettingsView: View {
         }
     }
 
-    // MARK: - General (`通用`)
+    // MARK: - 通用与外观设置分区
 
     private var generalSection: some View {
         @Bindable var appLoc = AppLocalization.shared
@@ -290,12 +288,42 @@ struct DesktopSettingsView: View {
         }
     }
 
-    // MARK: - Playback & Lyrics (`播放与歌词`)
+    private func resetPreferences() {
+        let player = model.player
+        player.preferredQuality = .highest
+        player.isBitPerfectSampleRateEnabled = false
+        player.crossfadeSeconds = 0
+        player.isLoudnessNormalizationEnabled = true
+        player.isVinylTurntableMode = false
+        player.isDanmakuEnabled = false
+        Lyrics.settings.lyricsFontSize = 26
+        Lyrics.settings.lyricsRomanizationEnabled = true
+        Lyrics.settings.lyricsRomanizationDisplayMode = .allLines
+        lyricsPrefs.networkAllowed = true
+        lyricsPrefs.offset = 0
+        lyricsPrefs.showPlain = true
+        lyricsPrefs.desktopLyricsRomanization = true
+        lyricsPrefs.desktopLyricsLocked = false
+        lyricsPrefs.desktopLyricsFontSize = 28
+        lyricsPrefs.desktopLyricsPaletteRaw = "classicCrimson"
+        model.floatingLyrics.setLocked(false)
+        model.menuBarPrefs.resetDefaultHotKeys()
+        model.dockPlayerPrefs.iconStyle = .albumArtwork
+        model.dockPlayerPrefs.widthPreset = .compact
+    }
+}
 
-    private var playbackAndLyricsSection: some View {
+// MARK: - 独立播放与歌词设置叶子分区（按需订阅播放器状态）
+
+private struct DesktopPlaybackAndLyricsSettingsSection: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var lyricsPrefs: LyricsPreferences
+
+    var body: some View {
         @Bindable var lyricSettings = Lyrics.settings
 
-        return VStack(alignment: .leading, spacing: 26) {
+        VStack(alignment: .leading, spacing: 26) {
             SettingsSection(title: "音频与播放") {
                 SettingsRow(
                     title: "在线播放音质",
@@ -601,32 +629,9 @@ struct DesktopSettingsView: View {
         }
         return nil
     }
-
-    private func resetPreferences() {
-        player.preferredQuality = .highest
-        player.isBitPerfectSampleRateEnabled = false
-        player.crossfadeSeconds = 0
-        player.isLoudnessNormalizationEnabled = true
-        player.isVinylTurntableMode = false
-        player.isDanmakuEnabled = false
-        Lyrics.settings.lyricsFontSize = 26
-        Lyrics.settings.lyricsRomanizationEnabled = true
-        Lyrics.settings.lyricsRomanizationDisplayMode = .allLines
-        lyricsPrefs.networkAllowed = true
-        lyricsPrefs.offset = 0
-        lyricsPrefs.showPlain = true
-        lyricsPrefs.desktopLyricsRomanization = true
-        lyricsPrefs.desktopLyricsLocked = false
-        lyricsPrefs.desktopLyricsFontSize = 28
-        lyricsPrefs.desktopLyricsPaletteRaw = "classicCrimson"
-        model.floatingLyrics.setLocked(false)
-        model.menuBarPrefs.resetDefaultHotKeys()
-        model.dockPlayerPrefs.iconStyle = .albumArtwork
-        model.dockPlayerPrefs.widthPreset = .compact
-    }
 }
 
-// MARK: - Concentric Liquid Glass Section & Row Primitives
+// MARK: - 分组设置容器与设置行通用原语
 
 struct SettingsSection<Content: View>: View {
     let title: String?

@@ -9,7 +9,7 @@ struct DesktopAboutSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
-            // Liquid Glass App Identity Hero Card
+            // 应用版本与更新概览卡片
             HStack(alignment: .center, spacing: 18) {
                 QipaoLogo(side: 62)
                     .overlay {
