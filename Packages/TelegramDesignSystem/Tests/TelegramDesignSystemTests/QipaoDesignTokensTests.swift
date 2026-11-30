@@ -17,4 +17,11 @@ struct QipaoDesignTokensTests {
         let starts = Set(QipaoDesktopLyricsTokens.PalettePreset.allCases.map(\.activeStartRGB))
         #expect(starts.count == 5)
     }
+
+    @Test("Coda crimson companion tokens match v0.1.4 hex palette")
+    func codaCrimsonPalette() {
+        #expect(QipaoBrandTokens.codaCrimsonRGB == 0xEC4949)
+        #expect(QipaoBrandTokens.codaCrimsonDeepRGB == 0xC92929)
+        #expect(MusicTint.codaAccentRGB == QipaoBrandTokens.codaCrimsonRGB)
+    }
 }
