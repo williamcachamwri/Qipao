@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 
 struct DesktopTrackPane: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var player: Player
     @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -209,7 +208,7 @@ struct DesktopTrackPane: View {
                     Button {
                         let list = shown.isEmpty ? tracks : shown
                         guard let first = list.first else { return }
-                        player.play(first, in: list)
+                        model.player.play(first, in: list)
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "play.fill")
@@ -223,8 +222,8 @@ struct DesktopTrackPane: View {
                     Button {
                         let list = shown.isEmpty ? tracks : shown
                         guard let randomTrack = list.randomElement() ?? list.first else { return }
-                        player.setShuffled(true)
-                        player.play(randomTrack, in: list)
+                        model.player.setShuffled(true)
+                        model.player.play(randomTrack, in: list)
                     } label: {
                         Image(systemName: "shuffle")
                             .font(.system(size: 13.5, weight: .semibold))
@@ -392,10 +391,10 @@ enum DesktopPanes {
 // MARK: - Shared Liquid Glass Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
 
 struct DesktopBatchPickbar: View {
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let allTracks: [any Playable]
@@ -454,7 +453,7 @@ struct DesktopBatchPickbar: View {
 
                 Button {
                     guard let first = picked.first else { return }
-                    player.play(first, in: picked)
+                    model.player.play(first, in: picked)
                 } label: {
                     Label(tr("播放选中"), systemImage: "play.fill")
                 }
@@ -514,7 +513,7 @@ struct DesktopBatchPickbar: View {
                         return
                     }
                     catalog.showToast("已开始后台下载 \(downloadable.count) 首歌曲")
-                    let sound = player
+                    let sound = model.player
                     Task {
                         for item in downloadable {
                             await sound.download(item)

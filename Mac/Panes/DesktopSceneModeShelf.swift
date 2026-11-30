@@ -7,9 +7,9 @@ import TelegramDesignSystem
 /// Authentic Qipao `SceneMode` (`听歌模式`) + `DiscoverMix` (`探索更多新模式`) shelves,
 /// upgraded with Coda × Apple Music Liquid Glass pills, interactive glass cards, and spring choreography.
 struct DesktopSceneModeSection: View {
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isExpandedAllModes = false
@@ -66,9 +66,9 @@ struct DesktopSceneModeSection: View {
                             let isActive = catalog.activeSceneModeID == mode.id
                             QipaoFeedModePill(
                                 mode: mode,
-                                isActive: isActive,
-                                isPlaying: isActive && player.isPlaying
+                                isActive: isActive
                             ) {
+                                let player = model.player
                                 Task {
                                     await catalog.playSceneMode(mode, player: player, library: library)
                                 }
@@ -114,9 +114,9 @@ struct DesktopSceneModeSection: View {
                             let isActive = catalog.activeRadioID == radio.id
                             QipaoDiscoverRadioCard(
                                 radio: radio,
-                                isActive: isActive,
-                                isPlaying: isActive && player.isPlaying
+                                isActive: isActive
                             ) {
+                                let player = model.player
                                 Task {
                                     await catalog.playDiscoverRadio(radio, player: player, library: library)
                                 }
@@ -199,11 +199,23 @@ struct QipaoFeedModePill: View {
 
     let mode: QipaoSceneModeItem
     let isActive: Bool
-    let isPlaying: Bool
+    private let explicitIsPlaying: Bool?
     let action: () -> Void
 
     @State private var isHovered = false
     @State private var remoteIconImage: NSImage?
+
+    init(
+        mode: QipaoSceneModeItem,
+        isActive: Bool,
+        isPlaying: Bool? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.mode = mode
+        self.isActive = isActive
+        self.explicitIsPlaying = isPlaying
+        self.action = action
+    }
 
     private var isInverted: Bool {
         isActive || isHovered
@@ -274,13 +286,17 @@ struct QipaoFeedModePill: View {
     }
 
     @ViewBuilder private var leadingIconView: some View {
-        if isHovered {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+        if isActive {
+            ActiveFeedModeLeadingIconLeaf(
+                explicitIsPlaying: explicitIsPlaying,
+                isHovered: isHovered,
+                foregroundColor: foregroundColor
+            )
+        } else if isHovered {
+            Image(systemName: (explicitIsPlaying == true) ? "pause.fill" : "play.fill")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(foregroundColor)
                 .contentTransition(.symbolEffect(.replace))
-        } else if isActive {
-            QipaoSoundWaveBars(isPlaying: isPlaying, color: foregroundColor)
         } else if let iconImage = resolvedNativeIcon {
             Image(nsImage: iconImage)
                 .resizable()
@@ -310,6 +326,26 @@ struct QipaoFeedModePill: View {
     }
 }
 
+/// 激活态模式胶囊图标叶节点，仅当前激活项订阅播放器状态。
+private struct ActiveFeedModeLeadingIconLeaf: View {
+    @EnvironmentObject private var player: Player
+    let explicitIsPlaying: Bool?
+    let isHovered: Bool
+    let foregroundColor: Color
+
+    var body: some View {
+        let playing = explicitIsPlaying ?? player.isPlaying
+        if isHovered {
+            Image(systemName: playing ? "pause.fill" : "play.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(foregroundColor)
+                .contentTransition(.symbolEffect(.replace))
+        } else {
+            QipaoSoundWaveBars(isPlaying: playing, color: foregroundColor)
+        }
+    }
+}
+
 private extension View {
     @ViewBuilder
     func colorInvertIfNeeded(shouldInvert: Bool) -> some View {
@@ -323,15 +359,20 @@ private extension View {
 
 @MainActor
 private enum QipaoEmbeddedModeIconCache {
-    private static var cache: [String: NSImage] = [:]
+    private static let cache: NSCache<NSString, NSImage> = {
+        let store = NSCache<NSString, NSImage>()
+        store.countLimit = 48
+        return store
+    }()
 
     static func image(forKey key: String, base64: String) -> NSImage? {
-        if let hit = cache[key] { return hit }
+        let nsKey = key as NSString
+        if let hit = cache.object(forKey: nsKey) { return hit }
         guard let data = Data(base64Encoded: base64),
               let img = NSImage(data: data) else {
             return nil
         }
-        cache[key] = img
+        cache.setObject(img, forKey: nsKey)
         return img
     }
 }
@@ -342,14 +383,33 @@ struct QipaoDiscoverRadioCard: View {
 
     let radio: QipaoDiscoverRadio
     let isActive: Bool
-    let isPlaying: Bool
+    private let explicitIsPlaying: Bool?
+    private let baseTint: Color
     let action: () -> Void
 
     @State private var isHovered = false
 
-    private var baseTint: Color {
-        if let hex = radio.dominantHexRGB,
-           let parsed = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) {
+    init(
+        radio: QipaoDiscoverRadio,
+        isActive: Bool,
+        isPlaying: Bool? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.radio = radio
+        self.isActive = isActive
+        self.explicitIsPlaying = isPlaying
+        self.baseTint = Self.parseTint(hex: radio.dominantHexRGB)
+        self.action = action
+    }
+
+    private static func parseTint(hex: String?) -> Color {
+        guard var raw = hex, !raw.isEmpty else {
+            return Color(rgb: 0x2C3440)
+        }
+        if raw.hasPrefix("#") {
+            raw.removeFirst()
+        }
+        if let parsed = UInt32(raw, radix: 16) {
             return Color(rgb: parsed)
         }
         return Color(rgb: 0x2C3440)
@@ -368,6 +428,12 @@ struct QipaoDiscoverRadioCard: View {
         endPoint: .trailing
     )
 
+    private static let bottomScrim = LinearGradient(
+        colors: [.clear, .black.opacity(0.56)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
     var body: some View {
         Button(action: action) {
             GeometryReader { geo in
@@ -375,7 +441,7 @@ struct QipaoDiscoverRadioCard: View {
                     radioBackdrop(size: geo.size)
 
                     if isActive {
-                        QipaoSoundWaveBars(isPlaying: isPlaying, color: .white)
+                        ActiveDiscoverRadioWaveLeaf(explicitIsPlaying: explicitIsPlaying)
                             .padding(12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
@@ -463,31 +529,55 @@ struct QipaoDiscoverRadioCard: View {
 
             leftTintScrim
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.56)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            Self.bottomScrim
         }
     }
 
     private var hoverPlayOverlay: some View {
         ZStack {
             Color.black.opacity(0.24)
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(.white)
-                .modifier(
-                    CatalogCodaCircleGlassModifier(
-                        diameter: 42,
-                        isHighlighted: false,
-                        isHovered: true
-                    )
+            Group {
+                if isActive {
+                    ActiveDiscoverRadioHoverIconLeaf(explicitIsPlaying: explicitIsPlaying)
+                } else {
+                    Image(systemName: (explicitIsPlaying == true) ? "pause.fill" : "play.fill")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .modifier(
+                CatalogCodaCircleGlassModifier(
+                    diameter: 42,
+                    isHighlighted: false,
+                    isHovered: true
                 )
-                .environment(\.colorScheme, .dark)
+            )
+            .environment(\.colorScheme, .dark)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transition(.scale(scale: 0.88).combined(with: .opacity))
+    }
+}
+
+/// 激活态探索电台声波叶节点，避免未激活卡片订阅播放器状态。
+private struct ActiveDiscoverRadioWaveLeaf: View {
+    @EnvironmentObject private var player: Player
+    let explicitIsPlaying: Bool?
+
+    var body: some View {
+        QipaoSoundWaveBars(isPlaying: explicitIsPlaying ?? player.isPlaying, color: .white)
+    }
+}
+
+/// 激活态探索电台悬停播放图标叶节点。
+private struct ActiveDiscoverRadioHoverIconLeaf: View {
+    @EnvironmentObject private var player: Player
+    let explicitIsPlaying: Bool?
+
+    var body: some View {
+        Image(systemName: (explicitIsPlaying ?? player.isPlaying) ? "pause.fill" : "play.fill")
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(.white)
     }
 }
 
@@ -495,28 +585,56 @@ struct QipaoDiscoverRadioCard: View {
 /// Rendered inside a fixed `14×14` `Canvas` so phase updates trigger zero AutoLayout / `ForEach` layout passes.
 struct QipaoSoundWaveBars: View {
     @Environment(DesktopAppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isPlaying: Bool
     let color: Color
 
+    @State private var isOnScreen = true
+    @State private var isInViewport = true
+
+    private var isAnimating: Bool {
+        isPlaying && isOnScreen && isInViewport && !model.ui.isMainWindowOccluded && !reduceMotion
+    }
+
     var body: some View {
-        let active = isPlaying && !model.ui.isMainWindowOccluded
-        TimelineView(.animation(minimumInterval: 0.14, paused: !active)) { context in
-            let t = active ? context.date.timeIntervalSinceReferenceDate : 0.4
-            Canvas { ctx, size in
-                let barWidth: CGFloat = 2.4
-                let spacing: CGFloat = 2.2
-                let totalWidth = barWidth * 3 + spacing * 2
-                let originX = (size.width - totalWidth) * 0.5
-                for idx in 0..<3 {
-                    let phase = sin(t * 7.2 + Double(idx) * 1.9)
-                    let fraction = active ? CGFloat(0.35 + 0.65 * abs(phase)) : (idx == 1 ? 0.75 : 0.42)
-                    let barHeight = max(3, 13 * fraction)
-                    let x = originX + CGFloat(idx) * (barWidth + spacing)
-                    let rect = CGRect(x: x, y: size.height - barHeight, width: barWidth, height: barHeight)
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: barWidth * 0.5), with: .color(color))
+        Group {
+            if isAnimating {
+                TimelineView(.animation(minimumInterval: 0.14, paused: false)) { context in
+                    barsCanvas(active: true, time: context.date.timeIntervalSinceReferenceDate)
                 }
+            } else {
+                barsCanvas(active: false, time: 0)
             }
-            .frame(width: 14, height: 14)
+        }
+        .frame(width: 14, height: 14)
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            if isInViewport != visible {
+                isInViewport = visible
+            }
+        }
+    }
+
+    private func barsCanvas(active: Bool, time: TimeInterval) -> some View {
+        Canvas { ctx, size in
+            let barWidth: CGFloat = 2.4
+            let spacing: CGFloat = 2.2
+            let totalWidth = barWidth * 3 + spacing * 2
+            let originX = (size.width - totalWidth) * 0.5
+            for idx in 0..<3 {
+                let fraction: CGFloat
+                if active {
+                    let phase = sin(time * 7.2 + Double(idx) * 1.9)
+                    fraction = CGFloat(0.35 + 0.65 * abs(phase))
+                } else {
+                    fraction = idx == 1 ? 0.75 : 0.42
+                }
+                let barHeight = max(3, 13 * fraction)
+                let x = originX + CGFloat(idx) * (barWidth + spacing)
+                let rect = CGRect(x: x, y: size.height - barHeight, width: barWidth, height: barHeight)
+                ctx.fill(Path(roundedRect: rect, cornerRadius: barWidth * 0.5), with: .color(color))
+            }
         }
         .frame(width: 14, height: 14)
     }

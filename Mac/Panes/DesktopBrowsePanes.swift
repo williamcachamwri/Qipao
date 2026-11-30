@@ -576,8 +576,6 @@ struct CatalogCodaSearchPillBar: View {
 /// accent red title + animated equalizer bars when playing, hover Liquid Glass actions, and `54pt`-inset hairline bottom divider).
 struct CatalogCodaCompactTrackCell: View {
     @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var player: Player
-    @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let track: any Playable
@@ -590,28 +588,33 @@ struct CatalogCodaCompactTrackCell: View {
     var onMoveToTop: (() -> Void)? = nil
     var removeLabel: String = "从歌单移除"
 
+    private let subtitleLine: String
+    private let durationText: String
+
     @State private var isHovered = false
 
-    private var isCurrent: Bool {
-        player.current?.uniqueId == track.uniqueId
-    }
-
-    private var isKept: Bool {
-        library.isFavorite(track.uniqueId)
-    }
-
-    private var isAuditioning: Bool {
-        player.auditionTrackID == track.uniqueId
-    }
-
-    private var subtitleLine: String {
-        let performer = track.displayPerformer.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let album = track.albumSubtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !album.isEmpty,
-           album != track.displayTitle {
-            return performer.isEmpty ? album : "\(performer) - \(album)"
-        }
-        return performer
+    init(
+        track: any Playable,
+        tracks: [any Playable],
+        isPicking: Bool = false,
+        isSelected: Bool = false,
+        showsBottomDivider: Bool = true,
+        onToggleSelect: (() -> Void)? = nil,
+        onRemove: ((any Playable) -> Void)? = nil,
+        onMoveToTop: (() -> Void)? = nil,
+        removeLabel: String = "从歌单移除"
+    ) {
+        self.track = track
+        self.tracks = tracks
+        self.isPicking = isPicking
+        self.isSelected = isSelected
+        self.showsBottomDivider = showsBottomDivider
+        self.onToggleSelect = onToggleSelect
+        self.onRemove = onRemove
+        self.onMoveToTop = onMoveToTop
+        self.removeLabel = removeLabel
+        self.subtitleLine = Self.makeSubtitleLine(for: track)
+        self.durationText = Self.formatDuration(track.duration)
     }
 
     var body: some View {
@@ -646,12 +649,7 @@ struct CatalogCodaCompactTrackCell: View {
                             }
 
                         if isHovered && !isPicking {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(.black.opacity(0.42))
-                                .frame(width: 42, height: 42)
-                            Image(systemName: (isCurrent && player.isPlaying) ? "pause.fill" : "play.fill")
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundStyle(.white)
+                            CompactTrackHoverPlayScrim(trackID: track.uniqueId)
                         }
                     }
                     .frame(width: 42, height: 42)
@@ -662,10 +660,7 @@ struct CatalogCodaCompactTrackCell: View {
                 // Title & `Artist - Album` subtitle
                 VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 5) {
-                        Text(track.displayTitle)
-                            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
-                            .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
-                            .lineLimit(1)
+                        CompactTrackTitleLeaf(title: track.displayTitle, trackID: track.uniqueId)
 
                         if track.qipaoMediaType == "mv" {
                             Text("MV")
@@ -736,14 +731,23 @@ struct CatalogCodaCompactTrackCell: View {
         }
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
-        .contextMenu { contextMenuItems }
+        .contextMenu {
+            CompactTrackContextMenuContent(
+                track: track,
+                tracks: tracks,
+                onRemove: onRemove,
+                onMoveToTop: onMoveToTop,
+                removeLabel: removeLabel
+            )
+        }
     }
 
     private func playTrack() {
+        let player = model.player
         if track.isVideoMedia {
             player.prefersVideoDisplay = true
         }
-        if isCurrent {
+        if player.current?.uniqueId == track.uniqueId {
             player.toggle()
         } else {
             player.play(track, in: tracks)
@@ -758,48 +762,19 @@ struct CatalogCodaCompactTrackCell: View {
     @ViewBuilder
     private var trailingAccessory: some View {
         HStack(spacing: 6) {
-            if isAuditioning || isHovered {
-                Button {
-                    player.toggleChorusAudition(track, in: tracks)
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
-                            .font(.system(size: 8.5, weight: .bold))
-                        Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .foregroundStyle(isAuditioning ? MusicTint.onAccent : Color.secondary)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        isAuditioning ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.065)),
-                        in: .capsule
-                    )
-                }
-                .buttonStyle(CatalogCodaTactileButtonStyle())
-                .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
-            }
+            CompactTrackAuditionSlot(track: track, tracks: tracks, isHovered: isHovered)
 
-            if isKept || isHovered {
-                Button {
-                    library.toggleFavorite(track)
-                } label: {
-                    Image(systemName: isKept ? "heart.fill" : "heart")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isKept ? MusicTint.accent : .secondary)
-                        .symbolEffect(.bounce, value: isKept)
-                        .frame(width: 24, height: 24)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(CatalogCodaTactileButtonStyle())
-                .help(tr(isKept ? "取消喜欢" : "喜欢"))
-            }
+            CompactTrackFavoriteSlot(track: track, isHovered: isHovered)
 
             if isHovered {
                 Menu {
-                    contextMenuItems
+                    CompactTrackContextMenuContent(
+                        track: track,
+                        tracks: tracks,
+                        onRemove: onRemove,
+                        onMoveToTop: onMoveToTop,
+                        removeLabel: removeLabel
+                    )
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 12.5, weight: .semibold))
@@ -810,20 +785,156 @@ struct CatalogCodaCompactTrackCell: View {
                 .menuIndicator(.hidden)
                 .frame(width: 28, height: 28)
                 .foregroundStyle(.secondary)
-            } else if isCurrent {
-                QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
-                    .frame(width: 38, alignment: .trailing)
             } else {
-                Text(Self.formatDuration(track.duration))
-                    .font(.system(size: 12, weight: .regular).monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                    .frame(minWidth: 38, alignment: .trailing)
+                CompactTrackDurationOrWaveLeaf(trackID: track.uniqueId, durationText: durationText)
             }
         }
     }
 
-    @ViewBuilder
-    private var contextMenuItems: some View {
+    private static func makeSubtitleLine(for track: any Playable) -> String {
+        let performer = track.displayPerformer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let album = track.albumSubtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !album.isEmpty,
+           album != track.displayTitle {
+            return performer.isEmpty ? album : "\(performer) - \(album)"
+        }
+        return performer
+    }
+
+    private static func formatDuration(_ seconds: Int?) -> String {
+        guard let seconds, seconds > 0 else { return "0:00" }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// 紧凑歌曲封面悬停遮罩，仅在指针悬停时按需挂载并读取播放态。
+private struct CompactTrackHoverPlayScrim: View {
+    @EnvironmentObject private var player: Player
+    let trackID: String
+
+    var body: some View {
+        let isPlayingCurrent = (player.current?.uniqueId == trackID) && player.isPlaying
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.black.opacity(0.42))
+                .frame(width: 42, height: 42)
+            Image(systemName: isPlayingCurrent ? "pause.fill" : "play.fill")
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(.white)
+        }
+    }
+}
+
+/// 紧凑歌曲标题叶节点，将当前曲目高亮隔离在单行文本内。
+private struct CompactTrackTitleLeaf: View {
+    @EnvironmentObject private var player: Player
+    let title: String
+    let trackID: String
+
+    var body: some View {
+        let isCurrent = player.current?.uniqueId == trackID
+        Text(title)
+            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
+            .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+            .lineLimit(1)
+    }
+}
+
+/// 紧凑歌曲副歌试听叶节点，仅在试听中或悬停时挂载按钮。
+private struct CompactTrackAuditionSlot: View {
+    @EnvironmentObject private var player: Player
+    let track: any Playable
+    let tracks: [any Playable]
+    let isHovered: Bool
+
+    var body: some View {
+        let isAuditioning = player.auditionTrackID == track.uniqueId
+        if isAuditioning || isHovered {
+            Button {
+                player.toggleChorusAudition(track, in: tracks)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
+                        .font(.system(size: 8.5, weight: .bold))
+                    Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .foregroundStyle(isAuditioning ? MusicTint.onAccent : Color.secondary)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2.5)
+                .background(
+                    isAuditioning ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.065)),
+                    in: .capsule
+                )
+            }
+            .buttonStyle(CatalogCodaTactileButtonStyle())
+            .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
+        }
+    }
+}
+
+/// 紧凑歌曲红心收藏叶节点，将本地曲库订阅限制在图标内。
+private struct CompactTrackFavoriteSlot: View {
+    @EnvironmentObject private var library: Library
+    let track: any Playable
+    let isHovered: Bool
+
+    var body: some View {
+        let isKept = library.isFavorite(track.uniqueId)
+        if isKept || isHovered {
+            Button {
+                library.toggleFavorite(track)
+            } label: {
+                Image(systemName: isKept ? "heart.fill" : "heart")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isKept ? MusicTint.accent : .secondary)
+                    .symbolEffect(.bounce, value: isKept)
+                    .frame(width: 24, height: 24)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(CatalogCodaTactileButtonStyle())
+            .help(tr(isKept ? "取消喜欢" : "喜欢"))
+        }
+    }
+}
+
+/// 紧凑歌曲尾部时长或播放声波叶节点。
+private struct CompactTrackDurationOrWaveLeaf: View {
+    @EnvironmentObject private var player: Player
+    let trackID: String
+    let durationText: String
+
+    var body: some View {
+        if player.current?.uniqueId == trackID {
+            QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
+                .frame(width: 38, alignment: .trailing)
+        } else {
+            Text(durationText)
+                .font(.system(size: 12, weight: .regular).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(minWidth: 38, alignment: .trailing)
+        }
+    }
+}
+
+/// 紧凑歌曲上下文菜单内容，按需在菜单展开时读取播放与收藏状态。
+private struct CompactTrackContextMenuContent: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+
+    let track: any Playable
+    let tracks: [any Playable]
+    let onRemove: ((any Playable) -> Void)?
+    let onMoveToTop: (() -> Void)?
+    let removeLabel: String
+
+    var body: some View {
+        let isAuditioning = player.auditionTrackID == track.uniqueId
+        let isKept = library.isFavorite(track.uniqueId)
+
         Button(tr("立即播放"), systemImage: "play.fill") {
             player.play(track, in: tracks)
         }
@@ -916,11 +1027,6 @@ struct CatalogCodaCompactTrackCell: View {
             }
         }
     }
-
-    private static func formatDuration(_ seconds: Int?) -> String {
-        guard let seconds, seconds > 0 else { return "0:00" }
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
 }
 
 struct DesktopShelf<Content: View>: View {
@@ -987,14 +1093,25 @@ struct DesktopShelf<Content: View>: View {
 struct DesktopVideoCard: View {
     let track: QipaoTrack
     let onPlay: () -> Void
+    private let durationLabel: String?
 
-    @Environment(DesktopAppModel.self) private var model
-    @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
-    private var durationLabel: String? {
-        guard let secs = track.durationSeconds, secs > 0 else { return nil }
+    private static let bottomScrim = LinearGradient(
+        colors: [.clear, .black.opacity(0.56)],
+        startPoint: .center,
+        endPoint: .bottom
+    )
+
+    init(track: QipaoTrack, onPlay: @escaping () -> Void) {
+        self.track = track
+        self.onPlay = onPlay
+        self.durationLabel = Self.formatDuration(track.durationSeconds)
+    }
+
+    private static func formatDuration(_ secs: Int?) -> String? {
+        guard let secs, secs > 0 else { return nil }
         if secs >= 3600 {
             return String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
         }
@@ -1020,11 +1137,7 @@ struct DesktopVideoCard: View {
                                 .clipped()
                                 .scaleEffect(isHovered && !reduceMotion ? 1.035 : 1.0)
 
-                            LinearGradient(
-                                colors: [.clear, .black.opacity(0.56)],
-                                startPoint: .center,
-                                endPoint: .bottom
-                            )
+                            Self.bottomScrim
 
                             HStack {
                                 Text(badgeTitle)
@@ -1102,46 +1215,58 @@ struct DesktopVideoCard: View {
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
         .contextMenu {
-            let isLiked = library.isFavorite(track.uniqueId)
-            Button(tr("立即播放视频"), systemImage: "play.fill", action: onPlay)
+            DesktopVideoCardContextMenu(track: track, onPlay: onPlay)
+        }
+    }
+}
+
+/// 视频卡片右键菜单叶节点，避免卡片主体订阅本地曲库。
+private struct DesktopVideoCardContextMenu: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var library: Library
+    let track: QipaoTrack
+    let onPlay: () -> Void
+
+    var body: some View {
+        let isLiked = library.isFavorite(track.uniqueId)
+        Button(tr("立即播放视频"), systemImage: "play.fill", action: onPlay)
+        Button(
+            tr(isLiked ? "取消收藏视频" : "收藏此视频"),
+            systemImage: isLiked ? "heart.slash" : "heart"
+        ) {
+            library.toggleFavorite(track)
+        }
+        if let firstArt = track.artists?.first, (!firstArt.id.isEmpty || firstArt.isPureUserCreator) {
             Button(
-                tr(isLiked ? "取消收藏视频" : "收藏此视频"),
-                systemImage: isLiked ? "heart.slash" : "heart"
+                tr(firstArt.isPureUserCreator ? "查看创作者主页" : "查看歌手详情"),
+                systemImage: "person.crop.circle"
             ) {
-                library.toggleFavorite(track)
+                model.catalog.navigateToArtistOrCreator(firstArt, ui: model.ui)
             }
-            if let firstArt = track.artists?.first, (!firstArt.id.isEmpty || firstArt.isPureUserCreator) {
+        }
+        ForEach(Array(track.extractedHashtags.prefix(3)), id: \.self) { tag in
+            Button("#\(tag)", systemImage: "number") {
+                model.catalog.openHashtagTopic(tag, ui: model.ui)
+            }
+        }
+        if let firstArt = track.artists?.first {
+            let targetID = firstArt.isPureUserCreator ? (firstArt.userInfo?.id ?? firstArt.id) : firstArt.id
+            let targetType = firstArt.isPureUserCreator ? "user" : "artist"
+            if !targetID.isEmpty {
+                Divider()
+                let blocked = model.catalog.isEntityBlocked(targetID)
                 Button(
-                    tr(firstArt.isPureUserCreator ? "查看创作者主页" : "查看歌手详情"),
-                    systemImage: "person.crop.circle"
+                    tr(blocked ? "移出黑名单" : "拉黑该创作者"),
+                    systemImage: blocked ? "hand.raised.slash" : "hand.raised"
                 ) {
-                    model.catalog.navigateToArtistOrCreator(firstArt, ui: model.ui)
-                }
-            }
-            ForEach(Array(track.extractedHashtags.prefix(3)), id: \.self) { tag in
-                Button("#\(tag)", systemImage: "number") {
-                    model.catalog.openHashtagTopic(tag, ui: model.ui)
-                }
-            }
-            if let firstArt = track.artists?.first {
-                let targetID = firstArt.isPureUserCreator ? (firstArt.userInfo?.id ?? firstArt.id) : firstArt.id
-                let targetType = firstArt.isPureUserCreator ? "user" : "artist"
-                if !targetID.isEmpty {
-                    Divider()
-                    let blocked = model.catalog.isEntityBlocked(targetID)
-                    Button(
-                        tr(blocked ? "移出黑名单" : "拉黑该创作者"),
-                        systemImage: blocked ? "hand.raised.slash" : "hand.raised"
-                    ) {
-                        let name = firstArt.displayName.isEmpty ? track.artistDisplayName : firstArt.displayName
-                        Task {
-                            await model.catalog.setAccountBlocked(
-                                id: targetID,
-                                itemType: targetType,
-                                name: name,
-                                blocked: !blocked
-                            )
-                        }
+                    let name = firstArt.displayName.isEmpty ? track.artistDisplayName : firstArt.displayName
+                    Task {
+                        await model.catalog.setAccountBlocked(
+                            id: targetID,
+                            itemType: targetType,
+                            name: name,
+                            blocked: !blocked
+                        )
                     }
                 }
             }
@@ -1155,7 +1280,6 @@ struct DesktopHomePane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var catalog: QipaoCatalogController
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRefreshingRadio = false
     @State private var homeAppeared = false
@@ -1170,15 +1294,7 @@ struct DesktopHomePane: View {
 
                     if let modeID = catalog.activeSceneModeID,
                        let active = catalog.sceneModes.first(where: { $0.id == modeID }) {
-                        HStack(spacing: 6) {
-                            QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
-                            Text(tr("正在播放：\(active.localizedTitle)"))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(MusicTint.accent)
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .catalogLiquidGlassCapsule(interactive: false)
+                        DesktopActiveSceneModeBadge(title: active.localizedTitle)
                     }
 
                     Spacer()
@@ -1201,6 +1317,7 @@ struct DesktopHomePane: View {
 
                             Button {
                                 isRefreshingRadio = true
+                                let player = model.player
                                 Task {
                                     await catalog.refreshDailyRadio(into: library, player: player)
                                     isRefreshingRadio = false
@@ -1223,6 +1340,7 @@ struct DesktopHomePane: View {
 
                             if !catalog.feedTracks.isEmpty {
                                 Button {
+                                    let player = model.player
                                     let first = catalog.feedTracks[0]
                                     if first.isVideoMedia {
                                         player.prefersVideoDisplay = true
@@ -1259,6 +1377,7 @@ struct DesktopHomePane: View {
                     DesktopShelf(title: "今日为你推荐") {
                         ForEach(catalog.feedTracks.prefix(12)) { track in
                             let startTrack = {
+                                let player = model.player
                                 if track.isVideoMedia {
                                     player.prefersVideoDisplay = true
                                 }
@@ -1328,6 +1447,7 @@ struct DesktopHomePane: View {
                         ) {
                             ForEach(catalog.videoFeedTracks.prefix(4)) { videoTrack in
                                 DesktopVideoCard(track: videoTrack) {
+                                    let player = model.player
                                     player.prefersVideoDisplay = true
                                     player.play(videoTrack, in: catalog.videoFeedTracks)
                                     withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
@@ -1339,22 +1459,23 @@ struct DesktopHomePane: View {
                     }
                 }
 
-                if !recent.isEmpty {
+                let recentTracks = recent
+                if !recentTracks.isEmpty {
                     DesktopShelf(
                         title: "继续收听",
-                        showsSeeAll: recent.count > 6,
+                        showsSeeAll: recentTracks.count > 6,
                         seeAll: { model.ui.selection = .recent }
                     ) {
-                        ForEach(Array(recent.prefix(6)), id: \.uniqueId) { track in
+                        ForEach(Array(recentTracks.prefix(6)), id: \.uniqueId) { track in
                             DesktopMediaCard(
                                 title: track.displayTitle,
                                 subtitle: track.displayPerformer,
                                 artwork: .track(track),
                                 cornerRadius: 12
                             ) {
-                                player.play(track, in: recent)
+                                model.player.play(track, in: recentTracks)
                             } playAction: {
-                                player.play(track, in: recent)
+                                model.player.play(track, in: recentTracks)
                             }
                         }
                     }
@@ -1381,7 +1502,25 @@ struct DesktopHomePane: View {
         guard let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
               let first = detail.tracks.first else { return }
         library.upsertQipaoTracks(detail.tracks)
-        player.play(first, in: detail.tracks)
+        model.player.play(first, in: detail.tracks)
+    }
+}
+
+/// 推荐页顶部当前模式声波胶囊叶节点，避免整个主页随播放器重绘。
+private struct DesktopActiveSceneModeBadge: View {
+    @EnvironmentObject private var player: Player
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
+            Text(tr("正在播放：\(title)"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(MusicTint.accent)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .catalogLiquidGlassCapsule(interactive: false)
     }
 }
 
@@ -1391,7 +1530,6 @@ struct DesktopDiscoverPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var squareCategoryNamespace
 
@@ -1429,7 +1567,7 @@ struct DesktopDiscoverPane: View {
                             } playAction: {
                                 if let first = chart.tracks.first {
                                     library.upsertQipaoTracks(chart.tracks)
-                                    player.play(first, in: chart.tracks)
+                                    model.player.play(first, in: chart.tracks)
                                 }
                             }
                         }
@@ -1477,6 +1615,7 @@ struct DesktopDiscoverPane: View {
                             ) {
                                 ForEach(activeVideos.prefix(12)) { videoTrack in
                                     DesktopVideoCard(track: videoTrack) {
+                                        let player = model.player
                                         player.prefersVideoDisplay = true
                                         player.play(videoTrack, in: activeVideos)
                                         withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
@@ -1539,6 +1678,7 @@ struct DesktopDiscoverPane: View {
                                 ) {
                                     model.ui.navigate(to: .cloudPlaylist(pl))
                                 } playAction: {
+                                    let player = model.player
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
@@ -1682,7 +1822,6 @@ struct DesktopPlaylistsPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var catalog: QipaoCatalogController
-    @EnvironmentObject private var player: Player
     @State private var showsCreation = false
     @State private var showsExternalImport = false
     @State private var name = ""
@@ -1738,6 +1877,7 @@ struct DesktopPlaylistsPane: View {
                                 ) {
                                     model.ui.navigate(to: .cloudPlaylist(pl))
                                 } playAction: {
+                                    let player = model.player
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
@@ -1760,6 +1900,7 @@ struct DesktopPlaylistsPane: View {
                                 ) {
                                     model.ui.navigate(to: .cloudPlaylist(pl))
                                 } playAction: {
+                                    let player = model.player
                                     Task {
                                         if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: pl.id, count: 80),
                                            let first = detail.tracks.first {
@@ -1785,7 +1926,7 @@ struct DesktopPlaylistsPane: View {
                                 } playAction: {
                                     let tracks = library.tracks(in: list.id)
                                     if let first = tracks.first {
-                                        player.play(first, in: tracks)
+                                        model.player.play(first, in: tracks)
                                     }
                                 }
                             }
@@ -1817,7 +1958,7 @@ struct DesktopPlaylistsPane: View {
             .environment(model)
             .environmentObject(catalog)
             .environmentObject(library)
-            .environmentObject(player)
+            .environmentObject(model.player)
         }
     }
 }
@@ -1830,7 +1971,6 @@ struct DesktopCloudPlaylistDetail: View {
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     let playlist: QipaoPlaylist
 
@@ -2005,7 +2145,7 @@ struct DesktopCloudPlaylistDetail: View {
                 }
             )
             .environment(model)
-            .environmentObject(player)
+            .environmentObject(model.player)
             .environmentObject(catalog)
             .environmentObject(session)
         }
@@ -2128,7 +2268,6 @@ struct DesktopArtistDetail: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var sortPillNamespace
@@ -2525,7 +2664,7 @@ struct DesktopArtistDetail: View {
                         // 2. Wide Capsule Primary Play Button (`▶ 播放`, ~142×40pt)
                         Button {
                             guard let first = tracks.first else { return }
-                            player.play(first, in: tracks)
+                            model.player.play(first, in: tracks)
                         } label: {
                             HStack(spacing: 7) {
                                 Image(systemName: "play.fill")
@@ -2542,12 +2681,13 @@ struct DesktopArtistDetail: View {
                         Menu {
                             Button(tr("随机播放"), systemImage: "shuffle") {
                                 guard let randomTrack = tracks.randomElement() ?? tracks.first else { return }
-                                player.setShuffled(true)
-                                player.play(randomTrack, in: tracks)
+                                model.player.setShuffled(true)
+                                model.player.play(randomTrack, in: tracks)
                             }
                             .disabled(tracks.isEmpty)
 
                             Button(tr("开启歌手电台"), systemImage: "dot.radiowaves.left.and.right") {
+                                let player = model.player
                                 Task {
                                     await catalog.startArtistRadio(
                                         artist: activeArtist,
@@ -2562,7 +2702,7 @@ struct DesktopArtistDetail: View {
                                 let topBatch = Array(tracks.prefix(15))
                                 guard !topBatch.isEmpty else { return }
                                 for item in topBatch.reversed() {
-                                    player.playNext(item)
+                                    model.player.playNext(item)
                                 }
                                 catalog.showToast("已将 \(topBatch.count) 首热门单曲加入下一首播放")
                             }
@@ -2815,6 +2955,7 @@ struct DesktopArtistDetail: View {
                 model.ui.navigate(to: .album(alb))
             },
             playAction: {
+                let player = model.player
                 Task {
                     if let resp = try? await catalog.catalogService.getAlbumDetail(albumID: alb.id) {
                         let playable = resp.allPlayableTracks
@@ -2875,6 +3016,7 @@ struct DesktopArtistDetail: View {
     }
 
     private func playMV(_ mv: QipaoTrack) {
+        let player = model.player
         player.prefersVideoDisplay = true
         player.play(mv, in: hotMVs)
         withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
@@ -3501,7 +3643,7 @@ private struct DesktopCollectionHeroPage: View {
 }
 
 private struct DesktopCollectionHeaderView: View {
-    @EnvironmentObject private var player: Player
+    @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -3676,7 +3818,7 @@ private struct DesktopCollectionHeaderView: View {
                         // Wide Capsule Primary Play Button (`▶ 播放`, ~142pt × 40pt)
                         Button {
                             guard let first = tracksToPlay.first else { return }
-                            player.play(first, in: tracksToPlay)
+                            model.player.play(first, in: tracksToPlay)
                         } label: {
                             HStack(spacing: 7) {
                                 Image(systemName: "play.fill")
@@ -3794,8 +3936,8 @@ private struct DesktopCollectionHeaderView: View {
         } else {
             Button {
                 guard let randomTrack = tracksToPlay.randomElement() ?? tracksToPlay.first else { return }
-                player.setShuffled(true)
-                player.play(randomTrack, in: tracksToPlay)
+                model.player.setShuffled(true)
+                model.player.play(randomTrack, in: tracksToPlay)
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 14, weight: .semibold))
@@ -3812,8 +3954,8 @@ private struct DesktopCollectionHeaderView: View {
     private var moreMenuItems: some View {
         Button(tr("随机播放"), systemImage: "shuffle") {
             guard let randomTrack = tracksToPlay.randomElement() ?? tracksToPlay.first else { return }
-            player.setShuffled(true)
-            player.play(randomTrack, in: tracksToPlay)
+            model.player.setShuffled(true)
+            model.player.play(randomTrack, in: tracksToPlay)
         }
         .disabled(tracksToPlay.isEmpty)
 
@@ -3821,7 +3963,7 @@ private struct DesktopCollectionHeaderView: View {
             let batch = Array(tracksToPlay.prefix(50))
             guard !batch.isEmpty else { return }
             for item in batch.reversed() {
-                player.playNext(item)
+                model.player.playNext(item)
             }
             catalog.showToast("已将 \(batch.count) 首歌曲加入下一首播放")
         }

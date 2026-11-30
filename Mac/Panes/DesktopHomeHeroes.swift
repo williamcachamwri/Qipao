@@ -82,7 +82,6 @@ struct DesktopHomeHeroes: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var catalog: QipaoCatalogController
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var appeared = false
@@ -129,8 +128,8 @@ struct DesktopHomeHeroes: View {
         DesktopHomeAction.allCases.filter { action in
             switch action {
             case .dailyRadio, .discover: true
-            case .resume: !DesktopPanes.recent(model).isEmpty
-            case .liked: !DesktopPanes.favorites(model).isEmpty
+            case .resume: !library.recentlyPlayed.isEmpty || !catalog.cloudRecentTracks.isEmpty
+            case .liked: !catalog.likedTracks.isEmpty || !library.favorites.isEmpty
             case .playlists: !catalog.cloudPlaylists.isEmpty || !library.playlists.isEmpty
             case .downloaded: library.downloadedCount > 0
             }
@@ -138,6 +137,7 @@ struct DesktopHomeHeroes: View {
     }
 
     private func perform(_ action: DesktopHomeAction) {
+        let player = model.player
         switch action {
         case .dailyRadio:
             let tracks = catalog.feedTracks
