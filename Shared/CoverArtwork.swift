@@ -1,28 +1,24 @@
 import AppKit
 import CryptoKit
+import Dispatch
 import Foundation
 import ImageIO
 import QipaoCore
 import Support
 
-/// Four-tier (`96, 192, 512, 768`), byte-budgeted `NSCache` + pinned LRU + disk cache for cover art,
-/// comment author avatars, comment attached photos, and local `file://` previews.
-///
-/// Key optimizations for Apple Silicon:
-/// - `96px` Retina avatar tier so `22–48pt` avatars & list rows decode 4× faster with 4× smaller RAM footprint
-/// - Direct in-memory `CGImageSourceCreateWithData` downsampling on network arrival (zero blocking disk round-trip)
-/// - True `Task` coalescing (`downloadTasks` + `decodeTasks`) eliminating polling sleeps and duplicate HTTP requests
-/// - High-concurrency HTTP/2 + HTTP/3 `URLSession` (`12` connections per CDN host) + automatic mirror fallback
-/// - Native `file://` URL support for instant 0ms comment upload previews & edited playlist covers
+// 面向八吉字节统一内存的多档位硬件降采样封面缓存与系统内存压力驱逐器
 @MainActor
 final class CoverArtwork: ObservableObject {
-    static let tiers = [96, 192, 512, 768]
-    private static let fetchWidth = 20
-    private static let queueLimit = 360
-    private static let pinnedBudget = 96 * 1024 * 1024
+    static let tiers = [96, 144, 288, 432, 640]
+    private static let fetchWidth = 12
+    private static let queueLimit = 240
+    private static let cacheCountLimit = 200
+    private static let cacheByteLimit = 48 * 1024 * 1024
+    private static let pinnedBudget = 12 * 1024 * 1024
 
     static func neededPixels(forSide points: CGFloat) -> Int {
-        Int((points * 2).rounded(.up))
+        let scale = min(max(NSScreen.main?.backingScaleFactor ?? 2.0, 1.0), 2.0)
+        return max(32, Int((points * scale).rounded(.up)))
     }
 
     static func pixels(forSide points: CGFloat) -> Int {
@@ -45,9 +41,12 @@ final class CoverArtwork: ObservableObject {
     private var decodeTasks: [NSString: Task<QipaoImage?, Never>] = [:]
     private var unreadableSources: Set<NSString> = []
     private var queued: [Ask] = []
+    private var queuedKeys: Set<NSString> = []
     private var draining = false
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     private struct Ask {
+        let key: NSString
         let token: String
         let remoteURL: URL?
         let localAudioPath: String?
@@ -58,20 +57,49 @@ final class CoverArtwork: ObservableObject {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 4.5
         cfg.timeoutIntervalForResource = 14
-        cfg.httpMaximumConnectionsPerHost = 16
+        cfg.httpMaximumConnectionsPerHost = 12
         cfg.waitsForConnectivity = false
         cfg.httpShouldSetCookies = false
         cfg.httpCookieAcceptPolicy = .never
         cfg.urlCache = URLCache(
-            memoryCapacity: 48 * 1024 * 1024,
-            diskCapacity: 240 * 1024 * 1024
+            memoryCapacity: 2 * 1024 * 1024,
+            diskCapacity: 180 * 1024 * 1024
         )
         cfg.requestCachePolicy = .returnCacheDataElseLoad
         return URLSession(configuration: cfg)
     }()
 
     init() {
-        cache.totalCostLimit = 192 * 1024 * 1024
+        cache.countLimit = Self.cacheCountLimit
+        cache.totalCostLimit = Self.cacheByteLimit
+        installMemoryPressureMonitor()
+    }
+
+    // 监听系统内存告警与临界压力并立即释放内存图像及调色板缓存
+    private func installMemoryPressureMonitor() {
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.evictMemoryCaches()
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    // 清空内存驻留位图、网络响应缓冲、封面调色板与歌词内存字典
+    func evictMemoryCaches() {
+        cache.removeAllObjects()
+        pinned.removeAll(keepingCapacity: false)
+        pinnedOrder.removeAll(keepingCapacity: false)
+        pinnedBytes = 0
+        urlSession.configuration.urlCache?.removeAllCachedResponses()
+        ArtworkFluidPaletteStore.shared.removeAll()
+        ArtworkPaletteProvider.removeAllCached()
+        Lyrics.shared.evictMemoryCache()
     }
 
     nonisolated static var sourceDirectory: URL {
@@ -98,10 +126,12 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
+    // 按上限像素尺寸加载自定义本地封面路径，避免原图全尺寸常驻内存
     func image(at path: String) -> QipaoImage? {
         let key = "path:\(path)" as NSString
         if let hit = held(key) { return hit }
-        guard let img = QipaoImage(contentsOfFile: path) else { return nil }
+        let fileURL = URL(fileURLWithPath: path)
+        guard let img = QipaoImage.downsampled(fromFileURL: fileURL, maxPixelSize: 432) else { return nil }
         hold(img, forKey: key)
         return img
     }
@@ -113,51 +143,38 @@ final class CoverArtwork: ObservableObject {
                 return hit
             }
         }
-        warmFromDiskIfPresent(token: token, pixels: Self.tiers.last ?? 768)
+        warmFromDiskIfPresent(token: token, pixels: Self.tiers.last ?? 640)
         return nil
     }
 
+    // 仅查询内存缓存避免在视图渲染主线程上同步解码磁盘文件
     func cachedImage(for track: any Playable, side points: CGFloat = 60) -> QipaoImage? {
         let px = Self.pixels(forSide: points)
         let token = Self.token(for: track)
         let key = Self.tileKey(token: token, pixels: px)
         if let hit = held(key) { return hit }
-        for larger in Self.tiers.reversed() where larger > px {
+        for larger in Self.tiers where larger > px {
             if let hit = held(Self.tileKey(token: token, pixels: larger)) {
                 return hit
-            }
-        }
-        let diskFile = Self.sourceFile(for: token)
-        if px <= 768, !unreadableSources.contains(key), FileManager.default.fileExists(atPath: diskFile.path) {
-            if let syncImg = Self.downsampleFileSync(file: diskFile, maxPixels: px) {
-                hold(syncImg, forKey: key)
-                return syncImg
             }
         }
         return nil
     }
 
+    // 查询内存缓存并对小尺寸本地上传预览提供降采样快路径
     func cachedImage(forURL url: URL?, side points: CGFloat = 60) -> QipaoImage? {
         guard let url else { return nil }
         let px = Self.pixels(forSide: points)
         let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
         let key = Self.tileKey(token: token, pixels: px)
         if let hit = held(key) { return hit }
-        for larger in Self.tiers.reversed() where larger > px {
+        for larger in Self.tiers where larger > px {
             if let hit = held(Self.tileKey(token: token, pixels: larger)) {
                 return hit
             }
         }
-        // Synchronous fast-path for local `file://` previews and persistent disk-cached thumbnails (zero blank flash on tab return)
-        if url.isFileURL, FileManager.default.fileExists(atPath: url.path) {
-            if let syncImg = Self.downsampleFileSync(file: url, maxPixels: px) {
-                hold(syncImg, forKey: key)
-                return syncImg
-            }
-        }
-        let diskFile = Self.sourceFile(for: token)
-        if px <= 768, !unreadableSources.contains(key), FileManager.default.fileExists(atPath: diskFile.path) {
-            if let syncImg = Self.downsampleFileSync(file: diskFile, maxPixels: px) {
+        if url.isFileURL, px <= 192, FileManager.default.fileExists(atPath: url.path) {
+            if let syncImg = QipaoImage.downsampled(fromFileURL: url, maxPixelSize: px) {
                 hold(syncImg, forKey: key)
                 return syncImg
             }
@@ -193,12 +210,17 @@ final class CoverArtwork: ObservableObject {
         )
     }
 
+    // 按规范化封面键去重预取曲目列表缩略图
     func prefetch(_ tracks: [any Playable], side points: CGFloat) {
         let px = Self.pixels(forSide: points)
+        var seen = Set<NSString>()
         let asks = tracks.compactMap { track -> Ask? in
             let token = Self.token(for: track)
-            if held(Self.tileKey(token: token, pixels: px)) != nil { return nil }
+            let key = Self.tileKey(token: token, pixels: px)
+            guard seen.insert(key).inserted else { return nil }
+            if held(key) != nil || decodeTasks[key] != nil || queuedKeys.contains(key) { return nil }
             return Ask(
+                key: key,
                 token: token,
                 remoteURL: track.coverUniqueId.flatMap(URL.init(string:)),
                 localAudioPath: track.localPath,
@@ -208,23 +230,31 @@ final class CoverArtwork: ObservableObject {
         enqueueAsks(asks)
     }
 
+    // 按规范化链接键去重预取远程图片
     func prefetchURLs(_ urls: [URL], side points: CGFloat) {
         let px = Self.pixels(forSide: points)
-        var seen = Set<String>()
+        var seen = Set<NSString>()
         let asks = urls.compactMap { url -> Ask? in
             let token = Self.hashToken(QipaoImageURLBuilder.canonicalCacheKey(for: url))
-            guard seen.insert(token).inserted else { return nil }
-            if held(Self.tileKey(token: token, pixels: px)) != nil { return nil }
-            return Ask(token: token, remoteURL: url, localAudioPath: nil, points: points)
+            let key = Self.tileKey(token: token, pixels: px)
+            guard seen.insert(key).inserted else { return nil }
+            if held(key) != nil || decodeTasks[key] != nil || queuedKeys.contains(key) { return nil }
+            return Ask(key: key, token: token, remoteURL: url, localAudioPath: nil, points: points)
         }
         enqueueAsks(asks)
     }
 
     private func enqueueAsks(_ asks: [Ask]) {
         guard !asks.isEmpty else { return }
-        queued.append(contentsOf: asks)
+        for ask in asks where queuedKeys.insert(ask.key).inserted {
+            queued.append(ask)
+        }
         if queued.count > Self.queueLimit {
-            queued.removeFirst(queued.count - Self.queueLimit)
+            let overflow = queued.count - Self.queueLimit
+            for idx in 0..<overflow {
+                queuedKeys.remove(queued[idx].key)
+            }
+            queued.removeFirst(overflow)
         }
         if !draining {
             Task { await drain() }
@@ -233,12 +263,8 @@ final class CoverArtwork: ObservableObject {
 
     @discardableResult
     func clearCache() -> Int64 {
-        cache.removeAllObjects()
-        pinned.removeAll()
-        pinnedOrder.removeAll()
-        pinnedBytes = 0
+        evictMemoryCaches()
         unreadableSources.removeAll()
-        urlSession.configuration.urlCache?.removeAllCachedResponses()
         let freed = DiskUsage.clear(Self.sourceDirectory)
         revision &+= 1
         return freed
@@ -258,6 +284,7 @@ final class CoverArtwork: ObservableObject {
     private func takeOne() async {
         while let ask = queued.first {
             queued.removeFirst()
+            queuedKeys.remove(ask.key)
             _ = await fill(
                 token: ask.token,
                 remoteURL: ask.remoteURL,
@@ -267,6 +294,7 @@ final class CoverArtwork: ObservableObject {
         }
     }
 
+    // 合并相同封面与尺寸的并发解码任务，杜绝同专辑列表重复解码
     @discardableResult
     private func fill(
         token: String,
@@ -287,30 +315,25 @@ final class CoverArtwork: ObservableObject {
         let task = Task<QipaoImage?, Never> { [weak self] in
             guard let self else { return nil }
 
-            // 1. Local `file://` URL fast path
+            // 本地文件链接直接在后台执行硬件降采样解码
             if let remoteURL, remoteURL.isFileURL {
-                guard FileManager.default.fileExists(atPath: remoteURL.path),
-                      let decoded = await Self.downsample(file: remoteURL, maxPixels: px) else {
+                guard let decoded = await Self.downsample(file: remoteURL, maxPixels: px) else {
                     return nil
                 }
                 self.hold(decoded, forKey: key)
-                if notifyGlobal || px >= 512 { self.revision &+= 1 }
+                if notifyGlobal || px >= 432 { self.revision &+= 1 }
                 return decoded
             }
 
-            // 2. Check existing persistent disk cache first
+            // 命中本地磁盘原图缓存时在后台执行按需降采样
             let diskFile = Self.sourceFile(for: token)
-            if FileManager.default.fileExists(atPath: diskFile.path) {
-                if let decoded = await Self.downsample(file: diskFile, maxPixels: px) {
-                    self.hold(decoded, forKey: key)
-                    if notifyGlobal || px >= 512 { self.revision &+= 1 }
-                    return decoded
-                } else {
-                    try? FileManager.default.removeItem(at: diskFile)
-                }
+            if let decoded = await Self.downsampleIfPresent(file: diskFile, maxPixels: px) {
+                self.hold(decoded, forKey: key)
+                if notifyGlobal || px >= 432 { self.revision &+= 1 }
+                return decoded
             }
 
-            // 3. Coalesced network fetch (or embedded audio tag read) -> decode straight from `Data` in RAM!
+            // 合并并发网络拉取后直接在后台完成内存降采样
             let rawData = await self.fetchRawData(
                 token: token,
                 remoteURL: remoteURL,
@@ -329,7 +352,7 @@ final class CoverArtwork: ObservableObject {
             }
 
             self.hold(decoded, forKey: key)
-            if notifyGlobal || px >= 512 {
+            if notifyGlobal || px >= 432 {
                 self.revision &+= 1
             }
             return decoded
@@ -341,6 +364,7 @@ final class CoverArtwork: ObservableObject {
         return result
     }
 
+    // 按统一令牌合并正在进行的网络下载请求
     private func fetchRawData(
         token: String,
         remoteURL: URL?,
@@ -356,16 +380,13 @@ final class CoverArtwork: ObservableObject {
             var fetchedBytes: Data?
             if let remoteURL, remoteURL.scheme?.hasPrefix("http") == true {
                 fetchedBytes = await Self.downloadWithFallback(url: remoteURL, session: session)
-            } else if let localAudioPath, FileManager.default.fileExists(atPath: localAudioPath) {
+            } else if let localAudioPath {
                 fetchedBytes = await AudioTags.artwork(path: localAudioPath)
             }
 
             if let bytes = fetchedBytes, bytes.count > 64 {
-                // Persist to disk asynchronously without delaying immediate in-memory CGImage decode
-                Task.detached(priority: .utility) {
-                    if !FileManager.default.fileExists(atPath: diskFile.path) {
-                        try? bytes.write(to: diskFile, options: .atomic)
-                    }
+                Task(priority: .utility) {
+                    await Self.persistRawBytes(bytes, to: diskFile)
                 }
             }
             return fetchedBytes
@@ -375,6 +396,12 @@ final class CoverArtwork: ObservableObject {
         let data = await dlTask.value
         downloadTasks.removeValue(forKey: token)
         return data
+    }
+
+    private nonisolated static func persistRawBytes(_ bytes: Data, to diskFile: URL) async {
+        if !FileManager.default.fileExists(atPath: diskFile.path) {
+            try? bytes.write(to: diskFile, options: .atomic)
+        }
     }
 
     private nonisolated static func downloadWithFallback(url: URL, session: URLSession) async -> Data? {
@@ -392,7 +419,7 @@ final class CoverArtwork: ObservableObject {
             return data
         }
 
-        // 1. Try pre-registered alternate signed CDN mirrors (e.g. `p11-sign` / `p6-sign` when `p3-sign` hiccups)
+        // 主节点异常时依次尝试已注册的备用签名镜像节点
         for mirrorURL in QipaoImageURLBuilder.fallbackURLs(for: url) {
             if let (data, resp) = try? await session.data(for: makeRequest(mirrorURL)),
                let http = resp as? HTTPURLResponse,
@@ -402,7 +429,7 @@ final class CoverArtwork: ObservableObject {
             }
         }
 
-        // 2. Automatic unsigned mirror fallback if primary CDN edge had a transient hiccup
+        // 非签名域名故障时自动回退至备用内容分发节点
         if var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let host = comps.host, !host.contains("-sign.") {
             if host == "p3-luna.douyinpic.com" {
@@ -427,10 +454,8 @@ final class CoverArtwork: ObservableObject {
         let key = Self.tileKey(token: token, pixels: pixels)
         guard decodeTasks[key] == nil, !unreadableSources.contains(key) else { return }
         let file = directLocalFile ?? Self.sourceFile(for: token)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
         let task = Task<QipaoImage?, Never> { [weak self] in
-            guard let img = await Self.downsample(file: file, maxPixels: pixels) else {
-                self?.unreadableSources.insert(key)
+            guard let img = await Self.downsampleIfPresent(file: file, maxPixels: pixels, purgeCorrupt: directLocalFile == nil) else {
                 return nil
             }
             self?.hold(img, forKey: key)
@@ -450,8 +475,9 @@ final class CoverArtwork: ObservableObject {
         return nil
     }
 
+    // 以真实像素字节数记录缓存成本并裁剪热集内存上限
     private func hold(_ image: QipaoImage, forKey key: NSString) {
-        let cost = max(Int(image.size.width * image.size.height * 4), 1024)
+        let cost = image.pixelByteCost
         cache.setObject(image, forKey: key, cost: cost)
         if pinned[key] == nil {
             pinned[key] = image
@@ -460,63 +486,48 @@ final class CoverArtwork: ObservableObject {
             while pinnedBytes > Self.pinnedBudget, let oldest = pinnedOrder.first {
                 pinnedOrder.removeFirst()
                 if let dropped = pinned.removeValue(forKey: oldest) {
-                    pinnedBytes -= max(Int(dropped.size.width * dropped.size.height * 4), 1024)
+                    pinnedBytes = max(0, pinnedBytes - dropped.pixelByteCost)
                 }
             }
         }
     }
 
-    private nonisolated static func downsampleFileSync(file: URL, maxPixels: Int) -> QipaoImage? {
-        let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
-            return nil
-        }
-        let thumbOpts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels
-        ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
+    private static func downsampleIfPresent(file: URL, maxPixels: Int, purgeCorrupt: Bool = true) async -> QipaoImage? {
+        guard let cg = await decodeExistingFileOffMain(file: file, maxPixels: maxPixels, purgeCorrupt: purgeCorrupt) else {
             return nil
         }
         return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     private static func downsample(file: URL, maxPixels: Int) async -> QipaoImage? {
-        let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-            let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
-            guard let src = CGImageSourceCreateWithURL(file as CFURL, srcOpts as CFDictionary) else {
-                return nil
-            }
-            let thumbOpts: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxPixels
-            ]
-            return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
-        }.value
-        guard let cg = handoff else { return nil }
+        guard let cg = await decodeFileOffMain(file: file, maxPixels: maxPixels) else { return nil }
         return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     private static func downsample(data: Data, maxPixels: Int) async -> QipaoImage? {
-        let handoff = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-            let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
-            guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else {
-                return nil
-            }
-            let thumbOpts: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxPixels
-            ]
-            return CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
-        }.value
-        guard let cg = handoff else { return nil }
+        guard let cg = await decodeDataOffMain(data: data, maxPixels: maxPixels) else { return nil }
         return QipaoImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    // 在并发协作线程池执行磁盘检查与图像降采样解码
+    private nonisolated static func decodeExistingFileOffMain(file: URL, maxPixels: Int, purgeCorrupt: Bool) async -> CGImage? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        if let cg = QipaoImage.downsampledCGImage(fromFileURL: file, maxPixelSize: maxPixels) {
+            return cg
+        }
+        if purgeCorrupt {
+            try? FileManager.default.removeItem(at: file)
+        }
+        return nil
+    }
+
+    private nonisolated static func decodeFileOffMain(file: URL, maxPixels: Int) async -> CGImage? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        return QipaoImage.downsampledCGImage(fromFileURL: file, maxPixelSize: maxPixels)
+    }
+
+    private nonisolated static func decodeDataOffMain(data: Data, maxPixels: Int) async -> CGImage? {
+        QipaoImage.downsampledCGImage(fromData: data, maxPixelSize: maxPixels)
     }
 
     private nonisolated static func token(for track: any Playable) -> String {
@@ -545,8 +556,8 @@ final class CoverArtwork: ObservableObject {
         let computed = String(decoding: chars, as: UTF8.self)
 
         tokenLock.lock()
-        if tokenMemo.count > 4_096 {
-            tokenMemo.removeAll(keepingCapacity: true)
+        if tokenMemo.count > 2_048 {
+            tokenMemo.removeAll(keepingCapacity: false)
         }
         tokenMemo[input] = computed
         tokenLock.unlock()
@@ -563,9 +574,8 @@ final class CoverArtwork: ObservableObject {
 }
 
 private extension AudioTags {
-    static func artwork(path: String) async -> Data? {
-        await Task.detached(priority: .utility) {
-            nil
-        }.value
+    static nonisolated func artwork(path: String) async -> Data? {
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        return nil
     }
 }

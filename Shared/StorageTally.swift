@@ -3,13 +3,13 @@ import QipaoCore
 import Support
 
 struct QipaoStorage: Equatable, Sendable {
-    /// Cached Qipao decrypted audio streams in `Caches/Qipao/AudioStreamCache`.
+    // 在线播放临时解密音频缓存占用字节数
     var streamCacheBytes: Int64
-    /// Offline songs downloaded or imported by the user in `Application Support/Qipao/Downloads` + `Music`.
+    // 用户下载或导入的本地离线歌曲占用字节数
     var offlineBytes: Int64
-    /// Cached high-resolution cover artwork and user avatars.
+    // 封面原图与用户头像缓存占用字节数
     var pictureBytes: Int64
-    /// SQLite library database and custom playlist covers.
+    // 本地资料库文件与自定义歌单封面占用字节数
     var libraryBytes: Int64
     var deviceTotalBytes: Int64?
     var deviceFreeBytes: Int64?
@@ -22,20 +22,23 @@ struct QipaoStorage: Equatable, Sendable {
 }
 
 enum StorageTally {
+    // 在后台异步统计各类缓存与资料库目录的磁盘占用
     static func measure() async -> QipaoStorage {
-        await Task.detached(priority: .utility) {
-            let capacity = DiskUsage.deviceCapacity()
-            return QipaoStorage(
-                streamCacheBytes: DiskUsage.bytes(at: QipaoAudioResolverService.streamCacheDirectory),
-                offlineBytes: DiskUsage.bytes(at: QipaoAudioResolverService.offlineDownloadsDirectory)
-                    + DiskUsage.bytes(at: Library.musicDirectory),
-                pictureBytes: DiskUsage.bytes(at: CoverArtwork.sourceDirectory),
-                libraryBytes: StorageTally.libraryDatabaseBytes()
-                    + DiskUsage.bytes(at: Library.coverDirectory),
-                deviceTotalBytes: capacity.total,
-                deviceFreeBytes: capacity.available
-            )
-        }.value
+        await measureOffMain()
+    }
+
+    private nonisolated static func measureOffMain() async -> QipaoStorage {
+        let capacity = DiskUsage.deviceCapacity()
+        return QipaoStorage(
+            streamCacheBytes: DiskUsage.bytes(at: QipaoAudioResolverService.streamCacheDirectory),
+            offlineBytes: DiskUsage.bytes(at: QipaoAudioResolverService.offlineDownloadsDirectory)
+                + DiskUsage.bytes(at: Library.musicDirectory),
+            pictureBytes: DiskUsage.bytes(at: CoverArtwork.sourceDirectory),
+            libraryBytes: StorageTally.libraryDatabaseBytes()
+                + DiskUsage.bytes(at: Library.coverDirectory),
+            deviceTotalBytes: capacity.total,
+            deviceFreeBytes: capacity.available
+        )
     }
 
     @MainActor

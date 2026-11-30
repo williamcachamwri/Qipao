@@ -55,12 +55,11 @@ final class LyricsPreferences: ObservableObject {
     }
 }
 
-/// Resolves word-synced lyrics for the active song:
-/// 1. Native Qipao KRC karaoke + LRC translation (`track_v2`) with sub-millisecond syllable accuracy.
-/// 2. Multi-provider fallback (`AMLL TTML`, `NetEase YRC`, `QQ Music QRC`, `LRCLIB`) when Qipao has none.
+// 解析当前歌曲的原生逐字歌词与多源外部回退歌词
 @MainActor
 final class Lyrics: ObservableObject {
     static let shared = Lyrics()
+    private static let memoryCacheLimit = 64
 
     @Published private(set) var lines: [LyricLine] = []
     @Published private(set) var errorMessage: String?
@@ -73,6 +72,7 @@ final class Lyrics: ObservableObject {
     private let prefs = LyricsPreferences.shared
     private var currentTrack: (any Playable)?
     private var qipaoMemoryCache: [String: (lines: [LyricLine], isPureMusic: Bool)] = [:]
+    private var qipaoMemoryOrder: [String] = []
 
     private static let fallbackSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -98,28 +98,50 @@ final class Lyrics: ObservableObject {
         }
     }
 
-    /// Receives native KRC word-synced lyrics already fetched alongside `track_v2` audio resolution.
+    // 系统内存压力下清理逐字歌词内存缓存
+    func evictMemoryCache() {
+        let activeID = currentTrack?.uniqueId
+        if let activeID, let kept = qipaoMemoryCache[activeID] {
+            qipaoMemoryCache = [activeID: kept]
+            qipaoMemoryOrder = [activeID]
+        } else {
+            qipaoMemoryCache.removeAll(keepingCapacity: false)
+            qipaoMemoryOrder.removeAll(keepingCapacity: false)
+        }
+    }
+
+    private func cacheInMemory(trackID: String, value: (lines: [LyricLine], isPureMusic: Bool)) {
+        if qipaoMemoryCache[trackID] == nil {
+            qipaoMemoryOrder.append(trackID)
+            if qipaoMemoryOrder.count > Self.memoryCacheLimit, let oldest = qipaoMemoryOrder.first {
+                qipaoMemoryOrder.removeFirst()
+                qipaoMemoryCache.removeValue(forKey: oldest)
+            }
+        }
+        qipaoMemoryCache[trackID] = value
+    }
+
+    // 接收随音频流接口一同返回的原生逐字歌词
     func acceptQipaoLyrics(trackID: String, lines: [LyricLine], isPureMusic: Bool) {
-        qipaoMemoryCache[trackID] = (lines, isPureMusic)
+        cacheInMemory(trackID: trackID, value: (lines, isPureMusic))
         guard currentTrack?.uniqueId == trackID,
               Self.settings.lyricsSourcePreference == .automatic else {
             return
         }
         if isPureMusic {
             task?.cancel()
-            isLoading = false
-            self.lines = []
-            self.errorMessage = "纯音乐，请欣赏"
+            if isLoading { isLoading = false }
+            if !self.lines.isEmpty { self.lines = [] }
+            if self.errorMessage != "纯音乐，请欣赏" { self.errorMessage = "纯音乐，请欣赏" }
         } else if !lines.isEmpty {
             task?.cancel()
-            isLoading = false
-            self.lines = lines
-            self.errorMessage = nil
+            if isLoading { isLoading = false }
+            if self.lines != lines { self.lines = lines }
+            if self.errorMessage != nil { self.errorMessage = nil }
         } else {
-            // Qipao cloud confirmed this track has no native lyrics: surface "暂无歌词" immediately
-            // so Now Playing never sits blank while external providers finish their quick fallback check.
-            isLoading = false
-            if self.lines.isEmpty {
+            // 云端确认无原生歌词时立即提示并继续执行快速外部回退查询
+            if isLoading { isLoading = false }
+            if self.lines.isEmpty && self.errorMessage != "暂无歌词" {
                 self.errorMessage = "暂无歌词"
             }
         }
@@ -133,72 +155,72 @@ final class Lyrics: ObservableObject {
         key = song
         task?.cancel()
 
-        // 1. Check in-memory Qipao KRC cache first when Automatic source is active
+        // 自动模式下优先命中内存中的原生逐字歌词缓存
         if preference == .automatic, let cachedQipao = qipaoMemoryCache[track.uniqueId] {
             if cachedQipao.isPureMusic {
-                isLoading = false
-                lines = []
-                errorMessage = "纯音乐，请欣赏"
+                if isLoading { isLoading = false }
+                if !lines.isEmpty { lines = [] }
+                if errorMessage != "纯音乐，请欣赏" { errorMessage = "纯音乐，请欣赏" }
                 return
             } else if !cachedQipao.lines.isEmpty {
-                isLoading = false
-                lines = cachedQipao.lines
-                errorMessage = nil
+                if isLoading { isLoading = false }
+                if lines != cachedQipao.lines { lines = cachedQipao.lines }
+                if errorMessage != nil { errorMessage = nil }
                 return
             }
         }
 
-        // 2. Check disk provider cache
+        // 其次检查本地磁盘持久化的歌词缓存
         if let stored = Self.read(song) {
-            isLoading = false
+            if isLoading { isLoading = false }
             apply(stored, track: track)
             return
         }
 
         guard prefs.networkAllowed else {
-            isLoading = false
+            if isLoading { isLoading = false }
             apply(.lrclib(.none), track: track)
             return
         }
 
         if preference == .automatic, let cachedEmpty = qipaoMemoryCache[track.uniqueId], cachedEmpty.lines.isEmpty {
-            // Already confirmed empty on Qipao; display "暂无歌词" immediately while doing fast fallback
-            isLoading = false
-            lines = []
-            errorMessage = "暂无歌词"
+            // 已知无云端原生歌词时立即展示空状态并在后台查询外部歌词源
+            if isLoading { isLoading = false }
+            if !lines.isEmpty { lines = [] }
+            if errorMessage != "暂无歌词" { errorMessage = "暂无歌词" }
         } else {
-            isLoading = true
-            lines = []
-            errorMessage = nil
+            if !isLoading { isLoading = true }
+            if !lines.isEmpty { lines = [] }
+            if errorMessage != nil { errorMessage = nil }
         }
 
         task = Task {
-            // Try Qipao native KRC endpoint first for cloud Qipao tracks
+            // 对云端曲目优先请求汽水原生逐字歌词接口
             if preference == .automatic, !track.uniqueId.hasPrefix("local:") {
                 if let qipaoResult = try? await QipaoAudioResolverService.shared.fetchLyrics(trackID: track.uniqueId) {
                     guard !Task.isCancelled, self.key == song else { return }
-                    qipaoMemoryCache[track.uniqueId] = qipaoResult
+                    cacheInMemory(trackID: track.uniqueId, value: qipaoResult)
                     if qipaoResult.isPureMusic {
-                        isLoading = false
-                        lines = []
-                        errorMessage = "纯音乐，请欣赏"
+                        if isLoading { isLoading = false }
+                        if !lines.isEmpty { lines = [] }
+                        if errorMessage != "纯音乐，请欣赏" { errorMessage = "纯音乐，请欣赏" }
                         return
                     }
                     if !qipaoResult.lines.isEmpty {
-                        isLoading = false
-                        lines = qipaoResult.lines
-                        errorMessage = nil
+                        if isLoading { isLoading = false }
+                        if lines != qipaoResult.lines { lines = qipaoResult.lines }
+                        if errorMessage != nil { errorMessage = nil }
                         return
                     }
-                    // Surface "暂无歌词" immediately while checking fast external providers
-                    isLoading = false
-                    if lines.isEmpty {
+                    // 原生歌词为空时先行显示暂无歌词并继续尝试外部回退源
+                    if isLoading { isLoading = false }
+                    if lines.isEmpty && errorMessage != "暂无歌词" {
                         errorMessage = "暂无歌词"
                     }
                 }
             }
 
-            // Fast-bounded fallback to external providers (max 2.2s so UI never hangs)
+            // 带超时保护查询外部多源歌词，避免慢速网络拖慢界面响应
             let duration = Double(track.duration ?? 0)
             let metadata = Self.metadata(track)
             let outcome = await Self.fetchExternalWithTimeout(
@@ -209,15 +231,16 @@ final class Lyrics: ObservableObject {
             guard !Task.isCancelled, self.key == song else { return }
             switch outcome {
             case .failed:
-                isLoading = false
+                if isLoading { isLoading = false }
                 if lines.isEmpty {
-                    errorMessage = (preference == .automatic && qipaoMemoryCache[track.uniqueId] != nil)
+                    let nextErr = (preference == .automatic && qipaoMemoryCache[track.uniqueId] != nil)
                         ? "暂无歌词"
                         : "无法连接歌词服务，请稍后重试"
+                    if errorMessage != nextErr { errorMessage = nextErr }
                 }
             case .none:
                 Self.write(.lrclib(.none), for: song)
-                isLoading = false
+                if isLoading { isLoading = false }
                 apply(.lrclib(.none), track: track)
             case .sources(let sources):
                 guard let payload = LyricsResolver.resolve(
@@ -226,12 +249,12 @@ final class Lyrics: ObservableObject {
                     preference: preference
                 ) else {
                     Self.write(.lrclib(.none), for: song)
-                    isLoading = false
+                    if isLoading { isLoading = false }
                     apply(.lrclib(.none), track: track)
                     return
                 }
                 Self.write(payload, for: song)
-                isLoading = false
+                if isLoading { isLoading = false }
                 apply(payload, track: track)
             }
         }
@@ -260,16 +283,21 @@ final class Lyrics: ObservableObject {
         }
     }
 
-    /// Computes the active and next lyric lines at `time` (including user `offset`) for Floating Desktop Lyrics.
+    // 根据当前播放时间与偏移量二分查找桌面歌词的当前行与下一行
     func activeSnapshot(at playbackTime: TimeInterval) -> (active: LyricLine?, next: LyricLine?, adjustedTime: TimeInterval) {
         let t = playbackTime + prefs.offset
         guard !lines.isEmpty else { return (nil, nil, t) }
+        let threshold = t + 0.04
+        var low = 0
+        var high = lines.count - 1
         var activeIdx: Int?
-        for idx in lines.indices {
-            if lines[idx].time <= t + 0.04 {
-                activeIdx = idx
+        while low <= high {
+            let mid = (low + high) >> 1
+            if lines[mid].time <= threshold {
+                activeIdx = mid
+                low = mid + 1
             } else {
-                break
+                high = mid - 1
             }
         }
         guard let idx = activeIdx else {
@@ -281,24 +309,29 @@ final class Lyrics: ObservableObject {
 
     private func apply(_ payload: LyricsPayload, track: any Playable) {
         if case .lrclib(.none) = payload {
-            lines = []
-            errorMessage = prefs.networkAllowed ? "暂无歌词" : "在线歌词加载已关闭"
+            if !lines.isEmpty { lines = [] }
+            let nextErr = prefs.networkAllowed ? "暂无歌词" : "在线歌词加载已关闭"
+            if errorMessage != nextErr { errorMessage = nextErr }
             return
         }
         if case .pureMusic = payload {
-            lines = []
-            errorMessage = "纯音乐，请欣赏"
+            if !lines.isEmpty { lines = [] }
+            if errorMessage != "纯音乐，请欣赏" { errorMessage = "纯音乐，请欣赏" }
             return
         }
         if case .lrclib(.plain) = payload, !prefs.showPlain {
-            lines = []
-            errorMessage = "当前仅提供无时间轴纯文本歌词"
+            if !lines.isEmpty { lines = [] }
+            if errorMessage != "当前仅提供无时间轴纯文本歌词" {
+                errorMessage = "当前仅提供无时间轴纯文本歌词"
+            }
             return
         }
-        lines = QipaoLyricRomanizer.enrich(
+        let enriched = QipaoLyricRomanizer.enrich(
             LyricsRenderer.lines(payload, duration: Double(track.duration ?? 0))
         )
-        errorMessage = lines.isEmpty ? "歌词解析失败" : nil
+        if lines != enriched { lines = enriched }
+        let nextErr: String? = enriched.isEmpty ? "歌词解析失败" : nil
+        if errorMessage != nextErr { errorMessage = nextErr }
     }
 
     private static func cacheKey(_ track: any Playable, preference: LyricSourcePreference) -> String {

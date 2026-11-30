@@ -5,26 +5,24 @@ import Foundation
 import SwiftUI
 import TelegramDesignSystem
 
-/// Perceptual multi-color cover palette powering Qipao's Apple Music living fluid Now Playing canvas,
-/// cover shadow bloom, detail screen tinting, and the floating Liquid Glass mini-player ambient wash.
-/// Preserves 100% source compatibility with `ArtworkAccentColorProvider` (`backgroundRGB`, `prefersDarkAppearance`).
+// 驱动播放页流体背景、封面弥散光与迷你播放栏着色的多色感知调色板
 struct ArtworkDetailPalette: Equatable, Sendable {
-    /// Primary surface background, in sRGB components 0…1.
+    // 主背景色彩分量（0…1）
     let backgroundRGB: SIMD3<Double>
-    /// Whether the interface this palette dresses should read as dark.
+    // 当前调色板是否适配深色前景外观
     let prefersDarkAppearance: Bool
 
-    /// Dominant vibrant hue extracted from the cover (gently boosted when cover is desaturated, brightness-clamped).
+    // 从封面提取并做亮度约束的主活力色
     let dominantVibrantRGB: SIMD3<Double>
-    /// Secondary harmonic or contrasting accent hue from the cover.
+    // 从封面提取的次级和谐或对比强调色
     let secondaryAccentRGB: SIMD3<Double>
-    /// Tertiary mid-tone color lobe for multi-lobe fluid depth.
+    // 用于增强多层次流体纵深感的第三中间调色
     let tertiaryBloomRGB: SIMD3<Double>
-    /// Deep hue-tinted shadow base (`L ≈ 0.05…0.10`) so dark regions carry cover warmth/coolness instead of flat grey.
+    // 带封面冷暖倾向的深色暗部基底色
     let deepShadowRGB: SIMD3<Double>
-    /// Warm/cool luminous silk highlight lobe (`L ≤ 0.44`) keeping white lyrics & Liquid Glass ultra-legible.
+    // 兼顾白色歌词与玻璃可读性的柔和丝光高光色
     let luminousHighlightRGB: SIMD3<Double>
-    /// Saturated ambient glow used for Now Playing artwork bloom and Bottom Mini-Player glass tint.
+    // 用于封面光晕与迷你播放栏玻璃染色的饱和环境光色
     let ambientGlowRGB: SIMD3<Double>
 
     init(
@@ -49,7 +47,7 @@ struct ArtworkDetailPalette: Equatable, Sendable {
         self.ambientGlowRGB = ambientGlowRGB ?? derived.ambientGlow
     }
 
-    /// What a screen wears when there is nothing to read: a calm atmospheric obsidian/slate fluid palette.
+    // 无封面可读时使用的沉静黑曜石默认流体调色板
     static func fallback(prefersDarkAppearance: Bool) -> Self {
         let baseScalar = prefersDarkAppearance
             ? MusicArtworkPalette.fallbackDark
@@ -100,8 +98,7 @@ struct ArtworkDetailPalette: Equatable, Sendable {
         Self.makeColor(ambientGlowRGB)
     }
 
-    /// 16 perceptually balanced colors arranged for a `4×4` `SwiftUI.MeshGradient` so adjacent vertices
-    /// weave dominant, secondary, tertiary, highlight, and deep-shadow stops like Apple Music silk.
+    // 为四乘四网格渐变生成的十六个感知均衡色彩顶点
     var fluidMeshColors: [Color] {
         let s = deepShadowRGB
         let d = dominantVibrantRGB
@@ -117,13 +114,13 @@ struct ArtworkDetailPalette: Equatable, Sendable {
         let bottomAnchor = ArtworkFluidColorMath.mix(s, t, t: 0.30)
 
         let stops: [SIMD3<Double>] = [
-            // Row 0 (top atmospheric rim)
+            // 顶部氛围边缘色带
             mixSD, d, mixAH, mixSA,
-            // Row 1 (upper luminous silk band)
+            // 中上部丝光高光色带
             d, h, a, mixDT,
-            // Row 2 (lower rich bloom band)
+            // 中下部饱满弥散色带
             t, mixDT, d, a,
-            // Row 3 (grounded shadow base for bottom controls legibility)
+            // 底部沉稳暗部基底以确保控件清晰可读
             s, mixTD, bottomAnchor, s,
         ]
         return stops.map(Self.makeColor)
@@ -134,12 +131,10 @@ struct ArtworkDetailPalette: Equatable, Sendable {
     }
 }
 
-/// The palette and the picture a backdrop is drawn from, computed together because both read the
-/// same downsampled bitmap.
+// 从同一降采样封面同步产出的调色板与预模糊背景图资产
 struct ArtworkDetailAssets: Sendable {
     let palette: ArtworkDetailPalette
-    /// Already blurred at the reference's own 160 px, so a screen can scale it to fill without a live
-    /// filter chasing the scroll.
+    // 已按低分辨率预渲染的高斯模糊背景位图
     let blurredBackdrop: CGImage?
 
     static func fallback(prefersDarkAppearance: Bool) -> Self {
@@ -147,7 +142,7 @@ struct ArtworkDetailAssets: Sendable {
     }
 }
 
-// MARK: - Perceptual Multi-Color Extractor (HSV / Luminance Clamped for Legibility)
+// MARK: - 感知多色提取与亮度约束算法
 
 enum ArtworkFluidColorMath {
     struct FluidStops: Sendable {
@@ -160,11 +155,11 @@ enum ArtworkFluidColorMath {
     }
 
     struct HSBSample: Sendable {
-        var h: Double // 0..<1
-        var s: Double // 0...1
-        var b: Double // 0...1
+        var h: Double // 色相归一化区间
+        var s: Double // 饱和度归一化区间
+        var b: Double // 明度归一化区间
         var rgb: SIMD3<Double>
-        var quadrant: Int // 0..3
+        var quadrant: Int // 所属象限编号
     }
 
     static func relativeLuminance(_ c: SIMD3<Double>) -> Double {
@@ -238,8 +233,7 @@ enum ArtworkFluidColorMath {
         return min(diff, 1.0 - diff)
     }
 
-    /// Gently boosts desaturated covers while clamping peak perceptual luminance so white lyrics
-    /// and Liquid Glass capsules always remain razor-sharp without neon blowout.
+    // 适度提振低饱和封面并限制峰值感知亮度，防止过曝影响白色文字可读性
     static func tuneFluidStop(
         hue: Double,
         saturation: Double,
@@ -333,7 +327,7 @@ enum ArtworkFluidColorMath {
         )
     }
 
-    /// Extracts a 6-color perceptual Apple Music palette from a `12×12` sRGB sample grid.
+    // 基于十二乘十二采样网格提取六色感知流体调色板
     static func extractFluidStops(from cgImage: CGImage) -> (average: SIMD3<Double>, stops: FluidStops) {
         let side = 12
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
@@ -375,7 +369,7 @@ enum ArtworkFluidColorMath {
         let avg = sumRGB / Double(side * side)
         let avgHSB = rgbToHSB(avg)
 
-        // Score 12 hue buckets (30° each) weighted by chroma & mid-tone perceptual presence
+        // 按色度与中间调感知权重对十二个色相分桶打分
         let bucketCount = 12
         var bucketWeight = [Double](repeating: 0, count: bucketCount)
         var bucketHueX = [Double](repeating: 0, count: bucketCount)
@@ -421,7 +415,7 @@ enum ArtworkFluidColorMath {
         let isNearMonochrome = primaryRaw.s < 0.10 && avgHSB.s < 0.09
         let domHue = isNearMonochrome ? (avgHSB.b > 0.5 ? 0.61 : 0.68) : primaryRaw.h
 
-        // Pick secondary bucket with meaningful angular hue separation (>= 28°) if present
+        // 挑选与主色具备明显色相角间距的次级色桶
         var secondaryRaw: (h: Double, s: Double, b: Double)?
         for idx in sortedBuckets.dropFirst() where bucketWeight[idx] > bucketWeight[primaryBucket] * 0.14 {
             let candidate = resolvedBucketHSB(idx)
@@ -436,7 +430,7 @@ enum ArtworkFluidColorMath {
             b: max(primaryRaw.b * 0.92, 0.38)
         )
 
-        // Pick tertiary bucket distinct from both dominant and secondary
+        // 挑选同时异于主色与次级色的第三色桶
         var tertiaryRaw: (h: Double, s: Double, b: Double)?
         for idx in sortedBuckets.dropFirst() where bucketWeight[idx] > bucketWeight[primaryBucket] * 0.08 {
             let candidate = resolvedBucketHSB(idx)
@@ -530,37 +524,98 @@ enum ArtworkFluidColorMath {
     }
 }
 
-/// Fast lock-backed palette cache shared by `DesktopNowPlayingBackdrop`, `DesktopNowPlayingArtwork`,
-/// and `DesktopBottomPlayer` so cover bloom & fluid mesh colors resolve with zero main-thread stalls.
+// 支持按键单飞合并与内存压力驱逐的共享流体调色板缓存
 final class ArtworkFluidPaletteStore: @unchecked Sendable {
     static let shared = ArtworkFluidPaletteStore()
 
-    private let lock = NSLock()
-    private var entries: [String: ArtworkDetailPalette] = [:]
-    private var order: [String] = []
-    private let capacity = 96
+    private final class PaletteBox: NSObject {
+        let palette: ArtworkDetailPalette
+        init(_ palette: ArtworkDetailPalette) {
+            self.palette = palette
+        }
+    }
+
+    private let cache = NSCache<NSString, PaletteBox>()
+    private let condition = NSCondition()
+    private var inFlightKeys: Set<String> = []
+    private var asyncTasks: [String: Task<ArtworkDetailPalette, Never>] = [:]
+
+    init() {
+        cache.countLimit = 128
+        cache.totalCostLimit = 512 * 1024
+    }
 
     func cached(for key: String) -> ArtworkDetailPalette? {
-        lock.lock()
-        defer { lock.unlock() }
-        return entries[key]
+        cache.object(forKey: key as NSString)?.palette
     }
 
     func store(_ palette: ArtworkDetailPalette, for key: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        if entries[key] == nil {
-            order.append(key)
-            if order.count > capacity, let oldest = order.first {
-                order.removeFirst()
-                entries.removeValue(forKey: oldest)
-            }
-        }
-        entries[key] = palette
+        cache.setObject(PaletteBox(palette), forKey: key as NSString, cost: 256)
     }
 
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+
+    // 合并相同封面键的并发提取请求，确保同一专辑二十行仅计算一次调色板
     func extractAndCache(from cgImage: CGImage, key: String) -> ArtworkDetailPalette {
         if let hit = cached(for: key) { return hit }
+
+        condition.lock()
+        while inFlightKeys.contains(key) {
+            condition.wait()
+            if let hit = cached(for: key) {
+                condition.unlock()
+                return hit
+            }
+        }
+        if let hit = cached(for: key) {
+            condition.unlock()
+            return hit
+        }
+        inFlightKeys.insert(key)
+        condition.unlock()
+
+        let palette = Self.computePalette(from: cgImage)
+        store(palette, for: key)
+
+        condition.lock()
+        inFlightKeys.remove(key)
+        condition.broadcast()
+        condition.unlock()
+        return palette
+    }
+
+    // 异步后台提取封面调色板并按封面键合并并发任务
+    func extract(from cgImage: CGImage, key: String) async -> ArtworkDetailPalette {
+        if let hit = cached(for: key) { return hit }
+        let task = acquireOrCreateAsyncTask(from: cgImage, key: key)
+        let result = await task.value
+        finishAsyncTask(for: key)
+        return result
+    }
+
+    private func acquireOrCreateAsyncTask(from cgImage: CGImage, key: String) -> Task<ArtworkDetailPalette, Never> {
+        condition.withLock {
+            if let existing = asyncTasks[key] {
+                return existing
+            }
+            let created = Task<ArtworkDetailPalette, Never> { [weak self] in
+                guard let self else { return Self.computePalette(from: cgImage) }
+                return self.extractAndCache(from: cgImage, key: key)
+            }
+            asyncTasks[key] = created
+            return created
+        }
+    }
+
+    private func finishAsyncTask(for key: String) {
+        condition.withLock {
+            _ = asyncTasks.removeValue(forKey: key)
+        }
+    }
+
+    private static func computePalette(from cgImage: CGImage) -> ArtworkDetailPalette {
         let extracted = ArtworkFluidColorMath.extractFluidStops(from: cgImage)
         let avg = extracted.average
         let prefersDark = ArtworkFluidColorMath.relativeLuminance(avg) < MusicArtworkPalette.darkLuminanceThreshold
@@ -572,7 +627,7 @@ final class ArtworkFluidPaletteStore: @unchecked Sendable {
             background = avg * MusicArtworkPalette.lightMix
                 + SIMD3<Double>(repeating: MusicArtworkPalette.lightLift) * (1 - MusicArtworkPalette.lightMix)
         }
-        let palette = ArtworkDetailPalette(
+        return ArtworkDetailPalette(
             backgroundRGB: ArtworkFluidColorMath.clamped(background),
             prefersDarkAppearance: prefersDark,
             dominantVibrantRGB: extracted.stops.dominant,
@@ -582,14 +637,10 @@ final class ArtworkFluidPaletteStore: @unchecked Sendable {
             luminousHighlightRGB: extracted.stops.highlight,
             ambientGlowRGB: extracted.stops.ambientGlow
         )
-        store(palette, for: key)
-        return palette
     }
 }
 
-/// A cover's palette, read the way MeloX reads one. The reference downloads a 160 px version of the
-/// artwork to do it (`:159-173`); this starts from the decoded bitmap already held and never touches the
-/// network. GPU-side work during a scrolling list, hence the actor.
+// 从已解码封面位图后台生成调色板与预模糊背景图的隔离执行器
 actor ArtworkPaletteProvider {
     static let shared = ArtworkPaletteProvider()
 
@@ -598,15 +649,17 @@ actor ArtworkPaletteProvider {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    /// A cover already read, without waiting on the actor. A detail screen seeds its palette from this at
-    /// init so the colours are right from the zoom transition's first frame, not 350 ms into it
-    /// (`PlaylistDetailView.swift:42-53`).
+    // 无锁读取已缓存的封面视觉资产，供详情页首帧同步着色
     nonisolated static func cached(forKey key: String) -> ArtworkDetailAssets? {
         cache.assets(forKey: key)
     }
 
-    /// The palette and blurred backdrop for one cover. `key` names the picture, and a cover the user
-    /// replaced is a different key, so nothing needs invalidating.
+    // 内存告警时立即清空缓存的模糊背景位图
+    nonisolated static func removeAllCached() {
+        cache.removeAll()
+    }
+
+    // 为单张封面计算并缓存调色板及模糊背景图
     func assets(from source: CGImage?, key: String,
                 fallbackPrefersDarkAppearance: Bool) -> ArtworkDetailAssets {
         guard let source else {
@@ -626,7 +679,7 @@ actor ArtworkPaletteProvider {
         return assets
     }
 
-    /// To 160 px on the longest side, which is what the reference reads and blurs (`:175-185`).
+    // 将源图最长边缩放至低开销采样尺寸
     private func downsampled(_ image: CIImage) -> CIImage {
         let maximumDimension = max(image.extent.width, image.extent.height)
         guard maximumDimension > MusicArtworkPalette.sourceMaxSide else { return image }
@@ -638,8 +691,7 @@ actor ArtworkPaletteProvider {
         return filter.outputImage ?? image
     }
 
-    /// `:187-204` — clamped at the edges so the blur has something to sample past the border, then cropped
-    /// back to the picture's own extent.
+    // 边缘延展后执行高斯模糊并裁剪回原图范围
     private func makeBlurredBackdrop(from image: CIImage) -> CGImage? {
         let extent = image.extent.integral
         guard !extent.isEmpty, !extent.isInfinite else { return nil }
@@ -652,7 +704,7 @@ actor ArtworkPaletteProvider {
         return context.createCGImage(output, from: extent, format: .RGBA8, colorSpace: colorSpace)
     }
 
-    /// One `areaAverage` down to a single pixel, read back as bytes (`:206-237`).
+    // 聚合全图平均色至单像素并读回色彩分量
     private func averageColor(of image: CIImage) -> SIMD3<Double> {
         let filter = CIFilter.areaAverage()
         filter.inputImage = image
@@ -668,8 +720,7 @@ actor ArtworkPaletteProvider {
         return SIMD3<Double>(Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
     }
 
-    /// `:273-291` — the luminance picks the appearance, and the background is the average pulled
-    /// toward black or toward white so text laid over it keeps its contrast either way.
+    // 根据平均亮度决定深浅外观并混合前景对比度基底色
     private func makePalette(from source: SIMD3<Double>, fluidSource: ArtworkDetailPalette) -> ArtworkDetailPalette {
         let prefersDark = relativeLuminance(source) < MusicArtworkPalette.darkLuminanceThreshold
         let background: SIMD3<Double>
@@ -701,8 +752,7 @@ actor ArtworkPaletteProvider {
     }
 }
 
-/// The read results, kept by the picture's own name: 80 covers, 12 MB, costed by the blurred
-/// bitmap's bytes (`ArtworkAccentColorProvider.swift:45-71`).
+// 按模糊位图真实字节数限流管理封面视觉资产的内存缓存
 private nonisolated final class ArtworkPaletteCache: @unchecked Sendable {
     private final class Box: NSObject {
         let assets: ArtworkDetailAssets
@@ -715,8 +765,8 @@ private nonisolated final class ArtworkPaletteCache: @unchecked Sendable {
     private let storage = NSCache<NSString, Box>()
 
     init() {
-        storage.countLimit = MusicArtworkPalette.cacheCount
-        storage.totalCostLimit = MusicArtworkPalette.cacheBytes
+        storage.countLimit = min(MusicArtworkPalette.cacheCount, 48)
+        storage.totalCostLimit = min(MusicArtworkPalette.cacheBytes, 6 * 1024 * 1024)
     }
 
     func assets(forKey key: String) -> ArtworkDetailAssets? {
@@ -724,7 +774,7 @@ private nonisolated final class ArtworkPaletteCache: @unchecked Sendable {
     }
 
     func insert(_ assets: ArtworkDetailAssets, forKey key: String) {
-        let cost = assets.blurredBackdrop.map { $0.width * $0.height * 4 } ?? 0
+        let cost = assets.blurredBackdrop.map { $0.width * $0.height * 4 } ?? 256
         storage.setObject(Box(assets), forKey: key as NSString, cost: cost)
     }
 

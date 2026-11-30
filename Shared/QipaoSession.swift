@@ -3,7 +3,7 @@ import Foundation
 import QipaoCore
 import Support
 
-/// Reactive Qipao authentication & user session coordinator (`@EnvironmentObject`).
+// 管理汽水音乐扫码登录态与用户资料的响应式会话协调器
 @MainActor
 final class QipaoSession: ObservableObject {
     @Published private(set) var hasAnswered = false
@@ -59,19 +59,19 @@ final class QipaoSession: ObservableObject {
             if client.cookieJar.hasAuthenticatedSession {
                 await verifySessionAndLoadProfile()
             } else {
-                hasAnswered = true
-                isAuthorized = false
+                if !hasAnswered { hasAnswered = true }
+                if isAuthorized { isAuthorized = false }
                 qrController.startQRSession()
             }
         }
     }
 
     func verifySessionAndLoadProfile() async {
-        isBusy = true
-        lastError = nil
+        if !isBusy { isBusy = true }
+        if lastError != nil { lastError = nil }
         defer {
-            isBusy = false
-            hasAnswered = true
+            if isBusy { isBusy = false }
+            if !hasAnswered { hasAnswered = true }
         }
 
         do {
@@ -82,8 +82,8 @@ final class QipaoSession: ObservableObject {
 
             if var me = resp.myInfo, !me.id.isEmpty {
                 me = applyStoredProfileOverride(to: me)
-                profile = me
-                self.listenStats = listenStats
+                if profile != me { profile = me }
+                if self.listenStats != listenStats { self.listenStats = listenStats }
                 var mergedStats = resp.myStats ?? QipaoUserStats()
                 if let dur = listenStats?.resolvedListenDuration {
                     if let totalSecs = dur.totalDuration, totalSecs > 0 {
@@ -97,15 +97,16 @@ final class QipaoSession: ObservableObject {
                         mergedStats.listenDurationSubtitle = sub
                     }
                 }
-                stats = mergedStats
+                if stats != mergedStats { stats = mergedStats }
                 let commerceTier = commerce?.membership?.vipTier ?? .none
-                vipTier = commerceTier != .none ? commerceTier : me.vipTier
-                isAuthorized = true
+                let resolvedTier = commerceTier != .none ? commerceTier : me.vipTier
+                if vipTier != resolvedTier { vipTier = resolvedTier }
+                if !isAuthorized { isAuthorized = true }
                 qrController.stopPolling()
                 await loadAvatar(from: me.bestAvatarURL)
             } else {
-                isAuthorized = false
-                vipTier = .none
+                if isAuthorized { isAuthorized = false }
+                if vipTier != .none { vipTier = .none }
                 lastError = tr("登录状态无效或已过期，请重新扫码登录")
                 client.cookieJar.clear()
                 qrController.startQRSession()
@@ -113,17 +114,17 @@ final class QipaoSession: ObservableObject {
         } catch {
             if case QipaoAPIError.sessionExpired = error {
                 client.cookieJar.clear()
-                isAuthorized = false
-                vipTier = .none
+                if isAuthorized { isAuthorized = false }
+                if vipTier != .none { vipTier = .none }
                 qrController.startQRSession()
             } else if client.cookieJar.hasAuthenticatedSession {
                 lastError = error.localizedDescription
-                isAuthorized = false
-                vipTier = .none
+                if isAuthorized { isAuthorized = false }
+                if vipTier != .none { vipTier = .none }
                 qrController.startQRSession()
             } else {
-                isAuthorized = false
-                vipTier = .none
+                if isAuthorized { isAuthorized = false }
+                if vipTier != .none { vipTier = .none }
                 qrController.startQRSession()
             }
         }
@@ -166,15 +167,14 @@ final class QipaoSession: ObservableObject {
 
     private func loadAvatar(from url: URL?) async {
         guard let url else { return }
-        if url.isFileURL, let localImg = QipaoImage(contentsOf: url) {
-            accountPhoto = localImg
+        if url.isFileURL {
+            accountPhoto = await CoverArtwork.shared.load(url: url, side: 96)
             return
         }
-        await CoverArtwork.shared.load(url: url, side: 96)
-        accountPhoto = CoverArtwork.shared.image(forURL: url, side: 96)
+        accountPhoto = await CoverArtwork.shared.load(url: url, side: 96)
     }
 
-    // MARK: - Profile & Avatar Editing (`UpdateLunaUser`)
+    // MARK: - 个人资料与头像编辑
 
     private struct StoredProfileOverride: Codable {
         var nickname: String?
@@ -247,7 +247,7 @@ final class QipaoSession: ObservableObject {
             let avatarFile = dir.appendingPathComponent("avatar-\(current.id).jpg")
             if (try? avatarJPEGData.write(to: avatarFile, options: .atomic)) != nil {
                 savedAvatarPath = avatarFile.path
-                if let img = QipaoImage(data: avatarJPEGData) {
+                if let img = QipaoImage.downsampled(fromData: avatarJPEGData, maxPixelSize: 192) {
                     accountPhoto = img
                 }
                 let fileInfo = QipaoURLInfo(urls: [avatarFile.absoluteString])

@@ -1,11 +1,7 @@
 import SwiftUI
 
 public extension Image {
-    /// A decoded cover, from whichever image type this platform reads.
-    ///
-    /// SwiftUI spells the same initializer `uiImage:` on the phone and `nsImage:` on the desktop, which
-    /// is a label difference and nothing else — so it belongs in one place rather than in every view
-    /// that shows a picture.
+    // 将跨平台解码图像桥接为视图图像
     init(qipao image: QipaoImage) {
         #if canImport(UIKit)
         self.init(uiImage: image)
