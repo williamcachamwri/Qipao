@@ -47,7 +47,7 @@ for raw in lines:
     if "|" not in raw:
         continue
     sha, subject = raw.split("|", 1)
-    if subject.strip().startswith("chore(release):"):
+    if subject.strip().startswith("chore(release):") or "[skip ci]" in subject:
         continue
     m = pat.match(subject.strip())
     if m:
