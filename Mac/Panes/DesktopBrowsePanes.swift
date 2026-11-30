@@ -5,6 +5,872 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
+// MARK: - Catalog Coda × Apple Music Liquid Glass Primitives
+
+enum CatalogCodaMotion {
+    static let heroAppear = Animation.spring(duration: 0.42, bounce: 0.14)
+    static let cardHover = Animation.spring(duration: 0.25, bounce: 0.10)
+    static let press = Animation.spring(duration: 0.15, bounce: 0.12)
+    static let shelfToggle = Animation.spring(duration: 0.34, bounce: 0.06)
+    static let filterMorph = Animation.snappy(duration: 0.24, extraBounce: 0.04)
+}
+
+/// Groups neighboring Liquid Glass controls in `GlassEffectContainer` on macOS 26+.
+struct CatalogCodaGlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
+    }
+}
+
+/// Reusable circular Liquid Glass surface (`38×38pt` Coda Follow / Collect / More button & carousel paddle).
+struct CatalogCodaCircleGlassModifier: ViewModifier {
+    var diameter: CGFloat = 38
+    var isHighlighted: Bool = false
+    var isHovered: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
+
+    func body(content: Content) -> some View {
+        let base = content
+            .frame(width: diameter, height: diameter)
+            .contentShape(.circle)
+            .opacity(appearsActive ? 1.0 : 0.72)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            base
+                .background(
+                    (isHighlighted ? MusicTint.accent.opacity(0.14) : Color.primary.opacity(isHovered ? 0.065 : 0.02)),
+                    in: .circle
+                )
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            fallbackCircle(base)
+        }
+        #else
+        fallbackCircle(base)
+        #endif
+    }
+
+    private func fallbackCircle<V: View>(_ content: V) -> some View {
+        let topSpecular = colorScheme == .dark ? 0.26 : 0.62
+        let fillSheen = colorScheme == .dark ? 0.12 : 0.44
+        return content
+            .background(.ultraThinMaterial, in: .circle)
+            .background(
+                (isHighlighted ? MusicTint.accent.opacity(0.14) : Color.primary.opacity(isHovered ? 0.055 : 0.02)),
+                in: .circle
+            )
+            .overlay {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [.white.opacity(fillSheen), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isHovered ? min(topSpecular + 0.12, 0.85) : topSpecular),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
+            .shadow(
+                color: .black.opacity(isHovered ? 0.16 : 0.09),
+                radius: isHovered ? 10 : 5,
+                y: isHovered ? 4 : 2
+            )
+    }
+}
+
+/// Coda signature `38×38pt` circular Liquid Glass button style with spring hover & press.
+struct CatalogCodaCircleGlassButtonStyle: ButtonStyle {
+    var diameter: CGFloat = 38
+    var isHighlighted: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(
+                CatalogCodaCircleGlassModifier(
+                    diameter: diameter,
+                    isHighlighted: isHighlighted,
+                    isHovered: isHovered
+                )
+            )
+            .scaleEffect(
+                configuration.isPressed
+                    ? 0.93
+                    : (isHovered && !reduceMotion ? 1.04 : 1.0)
+            )
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+    }
+}
+
+/// Coda signature wide high-contrast Primary Play Capsule (`~142pt × 40pt`, inverse obsidian/ivory fill + Liquid Glass sheen + `0.96` tactile spring press).
+struct CatalogCodaPrimaryPlayButtonStyle: ButtonStyle {
+    var minWidth: CGFloat = 142
+    var height: CGFloat = 40
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isDark = colorScheme == .dark
+        let fillColor = isDark
+            ? Color(red: 0.96, green: 0.965, blue: 0.98)
+            : Color(red: 0.055, green: 0.06, blue: 0.075)
+        let labelColor = isDark
+            ? Color(red: 0.06, green: 0.065, blue: 0.08)
+            : Color.white
+
+        let pill = configuration.label
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(labelColor)
+            .padding(.horizontal, 24)
+            .frame(minWidth: minWidth, minHeight: height, maxHeight: height)
+            .background(fillColor, in: .capsule)
+            .overlay {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isDark ? 0.32 : (isHovered ? 0.18 : 0.11)),
+                                .clear
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isDark ? 0.55 : 0.24),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(.capsule)
+            .shadow(
+                color: .black.opacity(isHovered ? 0.24 : 0.14),
+                radius: isHovered ? 14 : 8,
+                y: isHovered ? 6 : 3
+            )
+            .opacity(!isEnabled ? 0.45 : (appearsActive ? 1.0 : 0.78))
+
+        return glassEnhancedCapsule(pill)
+            .scaleEffect(
+                configuration.isPressed
+                    ? 0.96
+                    : (isHovered && !reduceMotion && isEnabled ? 1.02 : 1.0)
+            )
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+    }
+
+    @ViewBuilder
+    private func glassEnhancedCapsule<V: View>(_ content: V) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.clear.interactive(), in: .capsule)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Fallback pill Liquid Glass button style for macOS 15.0 when `.buttonStyle(.glass)` is unavailable.
+struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
+    var prominent: Bool = false
+    var tintColor: Color? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let resolvedTint = tintColor ?? MusicTint.accent
+        configuration.label
+            .font(.system(size: 12.5, weight: prominent ? .semibold : .medium))
+            .foregroundStyle(prominent ? Color.white : Color.primary.opacity(0.90))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background {
+                if prominent {
+                    Capsule().fill(resolvedTint.gradient)
+                } else {
+                    Capsule().fill(.ultraThinMaterial)
+                }
+            }
+            .background(
+                prominent ? Color.clear : Color.primary.opacity(isHovered ? 0.055 : 0.025),
+                in: .capsule
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(prominent ? 0.36 : (colorScheme == .dark ? 0.24 : 0.56)),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.65
+                    )
+            }
+            .shadow(
+                color: .black.opacity(isHovered ? 0.14 : 0.07),
+                radius: isHovered ? 8 : 4,
+                y: isHovered ? 3 : 1.5
+            )
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .scaleEffect(
+                configuration.isPressed
+                    ? 0.96
+                    : (isHovered && !reduceMotion && isEnabled ? 1.02 : 1.0)
+            )
+            .contentShape(.capsule)
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+    }
+}
+
+extension View {
+    /// Upgrades any standard action button to native Liquid Glass (`.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)`) on macOS 26+ with specular fallback on macOS 15.
+    @ViewBuilder
+    func catalogGlassActionButton(prominent: Bool = false, tintColor: Color? = nil) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if prominent {
+                if let tintColor {
+                    self.buttonStyle(.glassProminent).tint(tintColor)
+                } else {
+                    self.buttonStyle(.glassProminent)
+                }
+            } else {
+                if let tintColor {
+                    self.buttonStyle(.glass).tint(tintColor)
+                } else {
+                    self.buttonStyle(.glass)
+                }
+            }
+        } else {
+            self.buttonStyle(CatalogCodaFallbackGlassButtonStyle(prominent: prominent, tintColor: tintColor))
+        }
+        #else
+        self.buttonStyle(CatalogCodaFallbackGlassButtonStyle(prominent: prominent, tintColor: tintColor))
+        #endif
+    }
+
+    /// Wraps custom pill/card surfaces in Liquid Glass on macOS 26+ with `.ultraThinMaterial` specular fallback on macOS 15.
+    @ViewBuilder
+    func catalogLiquidGlassCapsule(interactive: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if interactive {
+                self.glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                self.glassEffect(.regular, in: .capsule)
+            }
+        } else {
+            self
+                .background(.ultraThinMaterial, in: .capsule)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.32), Color.primary.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.65
+                        )
+                }
+        }
+        #else
+        self
+            .background(.ultraThinMaterial, in: .capsule)
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.32), Color.primary.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.65
+                    )
+            }
+        #endif
+    }
+
+    @ViewBuilder
+    func catalogLiquidGlassRect(cornerRadius: CGFloat = 12, interactive: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if interactive {
+                self.glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+            } else {
+                self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            }
+        } else {
+            self
+                .background(.ultraThinMaterial, in: .rect(cornerRadius: cornerRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.28), Color.primary.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.65
+                        )
+                }
+        }
+        #else
+        self
+            .background(.ultraThinMaterial, in: .rect(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.28), Color.primary.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.65
+                    )
+            }
+        #endif
+    }
+}
+
+/// Interactive Coda section header (`热门单曲 >`, `专辑 >`, `单曲与 EP >`, `热门视频 >`, `相似歌手 >`).
+struct CatalogCodaChevronHeader<Trailing: View>: View {
+    let title: String
+    var isExpanded: Bool = false
+    var action: (() -> Void)? = nil
+    @ViewBuilder var trailing: () -> Trailing
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    init(
+        title: String,
+        isExpanded: Bool = false,
+        action: (() -> Void)? = nil,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
+        self.title = title
+        self.isExpanded = isExpanded
+        self.action = action
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let action {
+                Button(action: action) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(tr(title))
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(.primary)
+
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(MusicTint.accent)
+                            .offset(x: (!isExpanded && isHovered && !reduceMotion) ? 2.0 : 0)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { isHovered = $0 }
+                .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.12), value: isHovered)
+                .help(tr(isExpanded ? "收起\(title)" : "展开全部\(title)"))
+            } else {
+                Text(tr(title))
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.primary)
+            }
+
+            Spacer(minLength: 8)
+
+            trailing()
+        }
+    }
+}
+
+/// Full-width translucent Liquid Glass pill search bar matching Coda Playlist Detail's top bar (`magnifyingglass` + `搜索歌单内歌曲` + clear button).
+struct CatalogCodaSearchPillBar: View {
+    @Binding var query: String
+    var placeholder: String = "搜索歌单内歌曲"
+    var matchCount: Int? = nil
+    var totalCount: Int? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isFocused: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isFocused ? MusicTint.accent : .secondary)
+
+            TextField(tr(placeholder), text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($isFocused)
+
+            if !query.isEmpty {
+                if let matchCount, let totalCount, totalCount > 0 {
+                    Text("\(matchCount)/\(totalCount)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+
+                Button {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                        query = ""
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(tr("清除搜索"))
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 38)
+        .frame(maxWidth: .infinity)
+        .background(
+            Color.primary.opacity(isFocused ? 0.055 : (isHovered ? 0.042 : 0.03)),
+            in: .capsule
+        )
+        .catalogLiquidGlassCapsule(interactive: false)
+        .overlay {
+            if isFocused {
+                Capsule()
+                    .strokeBorder(MusicTint.accent.opacity(0.42), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
+    }
+}
+
+/// Coda × Apple Music compact track row (`42×42pt` `cornerRadius: 8` cover, `Artist - Album` subtitle,
+/// accent red title + animated equalizer bars when playing, hover Liquid Glass actions, and `54pt`-inset hairline bottom divider).
+struct CatalogCodaCompactTrackCell: View {
+    @Environment(DesktopAppModel.self) private var model
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let track: any Playable
+    let tracks: [any Playable]
+    var isPicking: Bool = false
+    var isSelected: Bool = false
+    var showsBottomDivider: Bool = true
+    var onToggleSelect: (() -> Void)? = nil
+    var onRemove: ((any Playable) -> Void)? = nil
+    var onMoveToTop: (() -> Void)? = nil
+    var removeLabel: String = "从歌单移除"
+
+    @State private var isHovered = false
+
+    private var isCurrent: Bool {
+        player.current?.uniqueId == track.uniqueId
+    }
+
+    private var isKept: Bool {
+        library.isFavorite(track.uniqueId)
+    }
+
+    private var isAuditioning: Bool {
+        player.auditionTrackID == track.uniqueId
+    }
+
+    private var subtitleLine: String {
+        let performer = track.displayPerformer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let album = track.albumSubtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !album.isEmpty,
+           album != track.displayTitle {
+            return performer.isEmpty ? album : "\(performer) - \(album)"
+        }
+        return performer
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                if isPicking {
+                    Button {
+                        onToggleSelect?()
+                    } label: {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isSelected ? MusicTint.accent : Color.secondary)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 42×42 rounded-square artwork (cornerRadius: 8) with hover play scrim
+                Button {
+                    if isPicking {
+                        onToggleSelect?()
+                    } else {
+                        playTrack()
+                    }
+                } label: {
+                    ZStack {
+                        DesktopArtworkView(track: track, side: 42, cornerRadius: 8)
+                            .frame(width: 42, height: 42)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                            }
+
+                        if isHovered && !isPicking {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(.black.opacity(0.42))
+                            Image(systemName: (isCurrent && player.isPlaying) ? "pause.fill" : "play.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .scaleEffect(isHovered && !reduceMotion ? 1.03 : 1.0)
+                }
+                .buttonStyle(.plain)
+                .help(localized("播放《%@》", track.displayTitle))
+
+                // Title & `Artist - Album` subtitle
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(spacing: 5) {
+                        Text(track.displayTitle)
+                            .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
+                            .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
+                            .lineLimit(1)
+
+                        if track.isVideoMedia {
+                            Text(track.qipaoMediaType == "mv" ? "MV" : tr("视频"))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.20), lineWidth: 0.65)
+                                }
+                        }
+
+                        if track.isVIPTrack {
+                            QipaoTrackVIPBadge()
+                        }
+
+                        if track.isAITrack {
+                            QipaoTrackAIBadge()
+                        } else if track.isOriginalTrack {
+                            QipaoTrackOriginalBadge()
+                        }
+                    }
+
+                    HStack(spacing: 4) {
+                        if track.isDownloaded {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tertiary)
+                        }
+                        Text(subtitleLine)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                trailingAccessory
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7.5)
+            .background(
+                isSelected
+                    ? MusicTint.accent.opacity(0.09)
+                    : (isHovered ? Color.primary.opacity(0.045) : Color.clear),
+                in: .rect(cornerRadius: 10, style: .continuous)
+            )
+            .contentShape(.rect)
+            .onTapGesture(count: 2) {
+                if isPicking {
+                    onToggleSelect?()
+                } else {
+                    playTrack()
+                }
+            }
+            .simultaneousGesture(
+                TapGesture(count: 1).onEnded {
+                    if isPicking {
+                        onToggleSelect?()
+                    }
+                }
+            )
+
+            if showsBottomDivider {
+                Rectangle()
+                    .fill(Color.primary.opacity(isHovered ? 0.0 : 0.065))
+                    .frame(height: 0.5)
+                    .padding(.leading, isPicking ? 96 : 62)
+                    .padding(.trailing, 8)
+            }
+        }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+        .contextMenu { contextMenuItems }
+    }
+
+    private func playTrack() {
+        if track.isVideoMedia {
+            player.prefersVideoDisplay = true
+        }
+        if isCurrent {
+            player.toggle()
+        } else {
+            player.play(track, in: tracks)
+        }
+        if track.isVideoMedia {
+            withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                model.ui.isNowPlayingPresented = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var trailingAccessory: some View {
+        HStack(spacing: 6) {
+            if isAuditioning || isHovered {
+                Button {
+                    player.toggleChorusAudition(track, in: tracks)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    }
+                    .foregroundStyle(isAuditioning ? .white : Color.secondary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        isAuditioning ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.065)),
+                        in: .capsule
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
+            }
+
+            if isKept || isHovered {
+                Button {
+                    library.toggleFavorite(track)
+                } label: {
+                    Image(systemName: isKept ? "heart.fill" : "heart")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isKept ? MusicTint.accent : .secondary)
+                        .symbolEffect(.bounce, value: isKept)
+                        .frame(width: 24, height: 24)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .help(tr(isKept ? "取消喜欢" : "喜欢"))
+            }
+
+            if isHovered {
+                Menu {
+                    contextMenuItems
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color.primary.opacity(0.06), in: .circle)
+                        .contentShape(.circle)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            } else if isCurrent {
+                QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
+                    .frame(width: 38, alignment: .trailing)
+            } else {
+                Text(Self.formatDuration(track.duration))
+                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(minWidth: 38, alignment: .trailing)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var contextMenuItems: some View {
+        Button(tr("立即播放"), systemImage: "play.fill") {
+            player.play(track, in: tracks)
+        }
+
+        Button(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"), systemImage: "waveform") {
+            player.toggleChorusAudition(track, in: tracks)
+        }
+
+        Button(tr("下一首播放"), systemImage: "text.line.first.and.arrowtriangle.forward") {
+            player.playNext(track)
+        }
+
+        if !track.uniqueId.hasPrefix("local:") {
+            Button(tr("开启相似歌曲漫游"), systemImage: "sparkles") {
+                let held = track
+                Task {
+                    await model.catalog.startRelatedRadio(seedTrack: held, player: player, library: library)
+                }
+            }
+        }
+
+        Divider()
+
+        Button(isKept ? tr("取消喜欢") : tr("喜欢"), systemImage: isKept ? "heart.slash" : "heart") {
+            library.toggleFavorite(track)
+        }
+
+        if !track.isDownloaded && !track.uniqueId.hasPrefix("local:") {
+            Button(tr("下载到本地"), systemImage: "arrow.down.circle") {
+                let sound = player, held = track
+                Task { await sound.download(held) }
+            }
+        }
+
+        if let qTrack = track as? QipaoTrack {
+            if let album = qTrack.album, !album.id.isEmpty {
+                Button(tr("查看专辑《\(album.name)》"), systemImage: "square.stack") {
+                    model.ui.navigate(to: .album(album))
+                }
+            }
+            if let firstArtist = qTrack.artists?.first,
+               (!firstArtist.id.isEmpty || firstArtist.isPureUserCreator) {
+                let targetLabel = firstArtist.isPureUserCreator
+                    ? tr("查看创作者「\(firstArtist.displayName)」")
+                    : tr("查看歌手「\(firstArtist.displayName)」")
+                Button(targetLabel, systemImage: firstArtist.isPureUserCreator ? "person.crop.circle" : "music.mic") {
+                    model.catalog.navigateToArtistOrCreator(firstArtist, ui: model.ui)
+                }
+            }
+        }
+
+        if let onMoveToTop {
+            Button(tr("置顶至歌单首位"), systemImage: "arrow.up.to.line") {
+                onMoveToTop()
+            }
+        }
+
+        Button(tr("查看歌曲评论"), systemImage: "bubble.left.and.bubble.right") {
+            if player.current?.uniqueId != track.uniqueId {
+                player.play(track, in: tracks)
+            }
+            model.ui.inspector = .comments
+        }
+
+        Button(tr("生成歌词海报…"), systemImage: "photo.artframe") {
+            model.ui.openLyricPoster(for: track)
+        }
+
+        if !track.uniqueId.hasPrefix("local:") {
+            Button(tr("复制分享口令"), systemImage: "square.and.arrow.up") {
+                let held = track
+                Task {
+                    await model.catalog.copyShareLink(
+                        itemType: "track",
+                        itemID: held.uniqueId,
+                        title: held.displayTitle,
+                        subtitle: held.displayPerformer
+                    )
+                }
+            }
+        }
+
+        Divider()
+        DesktopPlaylistMenuItems(track: track)
+
+        if let onRemove {
+            Divider()
+            Button(tr(removeLabel), systemImage: "minus.circle", role: .destructive) {
+                onRemove(track)
+            }
+        }
+    }
+
+    private static func formatDuration(_ seconds: Int?) -> String {
+        guard let seconds, seconds > 0 else { return "0:00" }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
 struct DesktopShelf<Content: View>: View {
     let title: String
     var showsSeeAll = false
@@ -1108,12 +1974,17 @@ struct DesktopArtistDetail: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var sortPillNamespace
 
     let artist: QipaoArtist
 
     @State private var tracks: [QipaoTrack] = []
     @State private var hotMVs: [QipaoTrack] = []
     @State private var albums: [QipaoAlbum] = []
+    @State private var relatedArtists: [QipaoArtist] = []
     @State private var fullArtist: QipaoArtist?
     @State private var sortMode: TrackSortMode = .hot
     @State private var isLoading = true
@@ -1126,24 +1997,70 @@ struct DesktopArtistDetail: View {
     @State private var isLoadingMoreAlbums = false
     @State private var filterQuery = ""
     @State private var isBioExpanded = false
+    @State private var showsBioSheet = false
+    @State private var isTopSongsExpanded = false
+    @State private var isAlbumsExpanded = false
+    @State private var isSinglesExpanded = false
+    @State private var isMVsExpanded = false
+    @State private var isRelatedExpanded = false
+    @State private var heroAppeared = false
+    @State private var isPortraitHovered = false
+    @State private var isMoreMenuHovered = false
+    @State private var contentWidth: CGFloat = 780
+
+    private static let portraitDiameter: CGFloat = 192
+    private static let compactTopSongsLimit = 14
+
+    private var info: QipaoArtist {
+        fullArtist ?? artist
+    }
 
     private var filteredTracks: [QipaoTrack] {
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return tracks }
         return tracks.filter {
             $0.name.localizedCaseInsensitiveContains(q)
+                || $0.artistDisplayName.localizedCaseInsensitiveContains(q)
                 || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
         }
     }
 
-    private func artistFootprint(for info: QipaoArtist) -> (
+    private var displayedTopTracks: [QipaoTrack] {
+        if isTopSongsExpanded {
+            return filteredTracks
+        }
+        return Array(tracks.prefix(Self.compactTopSongsLimit))
+    }
+
+    private var studioAlbums: [QipaoAlbum] {
+        let partitioned = albums.filter { !Self.isSingleOrEP($0) }
+        return partitioned.isEmpty ? albums : partitioned
+    }
+
+    private var singleAndEPAlbums: [QipaoAlbum] {
+        let hasDistinctStudio = albums.contains { !Self.isSingleOrEP($0) }
+        guard hasDistinctStudio else { return [] }
+        return albums.filter { Self.isSingleOrEP($0) }
+    }
+
+    private var gridColumns: [GridItem] {
+        if contentWidth >= 620 {
+            return [
+                GridItem(.flexible(minimum: 250), spacing: 28, alignment: .top),
+                GridItem(.flexible(minimum: 250), spacing: 28, alignment: .top)
+            ]
+        }
+        return [GridItem(.flexible(minimum: 240), spacing: 0, alignment: .top)]
+    }
+
+    private func artistFootprint(for target: QipaoArtist) -> (
         likedCount: Int,
         bestWallRank: Int?,
         heardSongs: Int,
         listenMinutes: Int?
     ) {
         let matchTrack: (QipaoTrack) -> Bool = { t in
-            (t.artists ?? []).contains { $0.id == info.id || (!info.name.isEmpty && $0.name == info.name) }
+            (t.artists ?? []).contains { $0.id == target.id || (!target.name.isEmpty && $0.name == target.name) }
         }
         let likedCount = catalog.likedTracks.filter(matchTrack).count
         let wallRank = catalog.musicWallTracks.firstIndex(where: matchTrack).map { $0 + 1 }
@@ -1152,15 +2069,15 @@ struct DesktopArtistDetail: View {
         for t in catalog.likedTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
         for t in catalog.cloudRecentTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
 
-        let serverMins = info.totalListenDurationMs.map { max(1, $0 / 60_000) }
+        let serverMins = target.totalListenDurationMs.map { max(1, $0 / 60_000) }
         let estimatedMins = uniqueIDs.isEmpty ? nil : max(uniqueIDs.count * 4, (wallRank != nil ? 28 : 0))
         return (likedCount, wallRank, uniqueIDs.count, serverMins ?? estimatedMins)
     }
 
-    private func artistAuthorLine(for info: QipaoArtist) -> String {
+    private func artistRoleSubtitle(for target: QipaoArtist) -> String {
         let lang = AppLocalization.shared.language
         var parts: [String] = []
-        if let nat = info.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let nat = target.artistProfile?.nationality?.trimmingCharacters(in: .whitespacesAndNewlines),
            !nat.isEmpty,
            nat.caseInsensitiveCompare("unknown") != .orderedSame,
            nat.caseInsensitiveCompare("n/a") != .orderedSame,
@@ -1168,300 +2085,740 @@ struct DesktopArtistDetail: View {
            nat != "-" {
             parts.append(lang == .zhHant ? QipaoL10n.toTraditionalChinese(nat) : tr(nat))
         }
-        if let occ = info.artistProfile?.occupations?.filter({
+        if let occ = target.artistProfile?.occupations?.filter({
             let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
             return !t.isEmpty && t.caseInsensitiveCompare("unknown") != .orderedSame && t != "未知"
         }), !occ.isEmpty {
-            let joined = occ.map { tr($0) }.joined(separator: " / ")
-            parts.append(joined)
+            parts.append(occ.map { tr($0) }.joined(separator: " / "))
         }
-        if let count = info.countTracks, count > 0 {
-            parts.append(tr("\(count) 首歌曲"))
+        return parts.isEmpty ? tr("歌手") : parts.joined(separator: " · ")
+    }
+
+    private func artistStatsSummary(for target: QipaoArtist) -> String {
+        let resolvedSongCount = max(target.countTracks ?? 0, tracks.count)
+        let resolvedAlbumCount = max(target.countAlbums ?? 0, albums.count)
+        var segments: [String] = []
+        if resolvedSongCount > 0 {
+            segments.append(tr("\(resolvedSongCount) 首歌曲"))
         }
-        return parts.isEmpty ? tr("汽水音乐人") : parts.joined(separator: "  ·  ")
+        if resolvedAlbumCount > 0 {
+            segments.append(tr("\(resolvedAlbumCount) 张专辑"))
+        }
+        if let followers = target.followerCount, followers > 0 {
+            segments.append("\(Self.compactArtistCount(followers)) \(tr("关注"))")
+        }
+        return segments.joined(separator: " · ")
     }
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let info = fullArtist ?? artist
-        let followed = catalog.isArtistCollected(info.id)
-        let footprint = artistFootprint(for: info)
+        let activeArtist = info
+        let followed = catalog.isArtistCollected(activeArtist.id)
+        let footprint = artistFootprint(for: activeArtist)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                DesktopCollectionHeaderView(
-                    eyebrow: tr("歌手"),
-                    title: info.name,
-                    authorLine: artistAuthorLine(for: info),
-                    descriptionLine: nil,
-                    artworkURL: info.avatarURL,
-                    tracks: tracks,
-                    isCollected: followed,
-                    collectLabelPair: (tr("关注"), tr("已关注")),
-                    onToggleCollect: {
-                        Task { await catalog.toggleArtistCollected(info) }
-                    },
-                    onStartRadio: {
-                        Task {
-                            await catalog.startArtistRadio(
-                                artist: info,
-                                seedTracks: tracks,
-                                player: model.player,
-                                library: library
-                            )
-                        }
-                    },
-                    onShare: {
-                        let target = info
-                        Task {
-                            await catalog.copyShareLink(
-                                itemType: "artist",
-                                itemID: target.id,
-                                title: target.name
-                            )
-                        }
-                    },
-                    isBlocked: info.id.isEmpty ? nil : catalog.isEntityBlocked(info.id),
-                    onToggleBlock: info.id.isEmpty ? nil : {
-                        let aid = info.id
-                        let aname = info.name
-                        let currentlyBlocked = catalog.isEntityBlocked(aid)
-                        Task {
-                            await catalog.setAccountBlocked(
-                                id: aid,
-                                itemType: "artist",
-                                name: aname,
-                                blocked: !currentlyBlocked
-                            )
-                        }
-                    }
-                )
-
-                // Artist Listening Milestones & Biography (`歌手听歌成就与档案`)
-                if footprint.heardSongs > 0 || (info.followerCount ?? 0) > 0 || info.resolvedIntro != nil {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if footprint.heardSongs > 0 || (info.followerCount ?? 0) > 0 || (info.consecutiveListenDays ?? 0) > 0 {
-                            HStack(alignment: .firstTextBaseline, spacing: 28) {
-                                if let followers = info.followerCount, followers > 0 {
-                                    artistMilestoneItem(
-                                        label: tr("关注乐迷"),
-                                        value: Self.compactArtistCount(followers)
-                                    )
-                                }
-
-                                if let rank = footprint.bestWallRank {
-                                    artistMilestoneItem(
-                                        label: tr("我的常听榜"),
-                                        value: "#\(rank)"
-                                    )
-                                }
-
-                                if footprint.likedCount > 0 {
-                                    artistMilestoneItem(
-                                        label: tr("我红心收藏"),
-                                        value: tr("\(footprint.likedCount) 首")
-                                    )
-                                }
-
-                                if let mins = footprint.listenMinutes, mins > 0 {
-                                    artistMilestoneItem(
-                                        label: tr("累计聆听"),
-                                        value: mins >= 60
-                                            ? tr("\(mins / 60) 小时 \(mins % 60) 分钟")
-                                            : tr("\(mins) 分钟")
-                                    )
-                                } else if footprint.heardSongs > 0 {
-                                    artistMilestoneItem(
-                                        label: tr("听过作品"),
-                                        value: tr("\(footprint.heardSongs) 首")
-                                    )
-                                }
-
-                                if let days = info.consecutiveListenDays, days > 0 {
-                                    artistMilestoneItem(
-                                        label: tr("连续收听"),
-                                        value: tr("\(days) 天")
-                                    )
-                                }
-
-                                Spacer()
-                            }
-                        }
-
-                        if let bio = info.resolvedIntro, !bio.isEmpty {
-                            let lang = AppLocalization.shared.language
-                            let localizedBio = lang == .zhHant ? QipaoL10n.toTraditionalChinese(bio) : bio
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(localizedBio)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.secondary)
-                                    .lineSpacing(3)
-                                    .lineLimit(isBioExpanded ? nil : 2)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                if localizedBio.count > 95 {
-                                    Button {
-                                        isBioExpanded.toggle()
-                                    } label: {
-                                        Text(tr(isBioExpanded ? "收起简介" : "展开全部简介"))
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(MusicTint.accent)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-
-                Divider()
+            VStack(alignment: .leading, spacing: 32) {
+                heroHeader(activeArtist: activeArtist, followed: followed, footprint: footprint)
 
                 if isLoading && tracks.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
+                    ProgressView()
+                        .controlSize(.regular)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
                 } else if !tracks.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .center, spacing: 12) {
-                            Text(tr("单曲与视频"))
-                                .font(.system(size: 18, weight: .bold))
+                    topSongsSection
+                }
 
-                            Picker("", selection: $sortMode) {
-                                ForEach(TrackSortMode.allCases) { mode in
-                                    Text(mode.label).lineLimit(1).tag(mode)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .fixedSize(horizontal: true, vertical: false)
+                if !studioAlbums.isEmpty {
+                    albumShelfSection(
+                        title: "专辑",
+                        items: studioAlbums,
+                        isExpanded: $isAlbumsExpanded,
+                        showsLoadMore: albumsHasMore && singleAndEPAlbums.isEmpty
+                    )
+                }
 
-                            if isSortingTracks {
-                                ProgressView().controlSize(.mini)
-                            }
-
-                            Spacer()
-
-                            if tracks.count >= 8 {
-                                DesktopInlineTrackFilterField(query: $filterQuery)
-                            }
-                        }
-
-                        if filteredTracks.isEmpty {
-                            ContentUnavailableView.search(text: filterQuery)
-                                .padding(.vertical, 28)
-                        } else {
-                            LazyVStack(spacing: 2) {
-                                ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { idx, track in
-                                    DesktopTrackRow(
-                                        track: track,
-                                        index: idx,
-                                        tracks: filteredTracks,
-                                        showsArtwork: true
-                                    )
-                                }
-                            }
-
-                            if tracksHasMore && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                HStack {
-                                    Spacer()
-                                    Button {
-                                        Task { await loadMoreArtistTracks() }
-                                    } label: {
-                                        Text(tr(isLoadingMoreTracks ? "正在加载单曲…" : "加载更多单曲"))
-                                            .font(.system(size: 13, weight: .medium))
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .disabled(isLoadingMoreTracks)
-                                    Spacer()
-                                }
-                                .padding(.top, 10)
-                            }
-                        }
-                    }
+                if !singleAndEPAlbums.isEmpty {
+                    albumShelfSection(
+                        title: "单曲与 EP",
+                        items: singleAndEPAlbums,
+                        isExpanded: $isSinglesExpanded,
+                        showsLoadMore: albumsHasMore
+                    )
                 }
 
                 if !hotMVs.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(tr("热门 MV 与视频（\(hotMVs.count)）"))
-                            .font(.system(size: 17, weight: .bold))
-
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 215, maximum: 295), spacing: 20)],
-                            alignment: .leading,
-                            spacing: 18
-                        ) {
-                            ForEach(hotMVs) { mv in
-                                DesktopVideoCard(track: mv) {
-                                    model.player.prefersVideoDisplay = true
-                                    model.player.play(mv, in: hotMVs)
-                                    withAnimation( DesktopPlayerMotion.nowPlayingPresentation) {
-                                        model.ui.isNowPlayingPresented = true
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    mvShelfSection
                 }
 
-                if !albums.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        DesktopShelf(title: tr("专辑与单曲（\(albums.count)）")) {
-                            ForEach(albums) { alb in
-                                DesktopMediaCard(
-                                    title: alb.name,
-                                    subtitle: alb.artistDisplayName,
-                                    artwork: .url(alb.coverURL)
-                                ) {
-                                    model.ui.navigate(to: .album(alb))
-                                }
-                            }
-                        }
-
-                        if albumsHasMore {
-                            HStack {
-                                Spacer()
-                                Button {
-                                    Task { await loadMoreArtistAlbums() }
-                                } label: {
-                                    Text(tr(isLoadingMoreAlbums ? "正在加载专辑…" : "加载更多专辑"))
-                                        .font(.system(size: 13, weight: .medium))
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(isLoadingMoreAlbums)
-                                Spacer()
-                            }
-                            .padding(.top, 4)
-                        }
-                    }
+                if !relatedArtists.isEmpty {
+                    relatedArtistsSection
                 }
             }
-            .padding(.horizontal, 42)
-            .padding(.top, 16)
-            .padding(.bottom, 34)
+            .padding(.horizontal, 40)
+            .padding(.top, 14)
+            .padding(.bottom, 42)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if abs(contentWidth - newWidth) > 1 {
+                    contentWidth = newWidth
+                }
+            }
         }
-        .navigationTitle(Text(info.name))
+        .navigationTitle(Text(activeArtist.displayName.isEmpty ? activeArtist.name : activeArtist.displayName))
+        .onAppear {
+            if reduceMotion {
+                heroAppeared = true
+            } else {
+                withAnimation(CatalogCodaMotion.heroAppear) {
+                    heroAppeared = true
+                }
+            }
+        }
+        .sheet(isPresented: $showsBioSheet) {
+            DesktopArtistBioSheet(
+                artist: activeArtist,
+                roleLine: artistRoleSubtitle(for: activeArtist),
+                statsLine: artistStatsSummary(for: activeArtist),
+                footprint: footprint
+            )
+        }
         .task(id: artist.id) {
             isLoading = true
             sortMode = .hot
+            isTopSongsExpanded = false
+            isAlbumsExpanded = false
+            isSinglesExpanded = false
+            isMVsExpanded = false
+            isRelatedExpanded = false
+            filterQuery = ""
             defer { isLoading = false }
+
             async let detailTask = try? catalog.catalogService.getArtistDetail(artistID: artist.id)
             async let tracksTask = try? catalog.catalogService.listArtistTracks(artistID: artist.id, count: 50, sortType: 0)
-            async let albumsTask = try? catalog.catalogService.listArtistAlbums(artistID: artist.id, count: 24)
+            async let albumsTask = try? catalog.catalogService.listArtistAlbums(artistID: artist.id, count: 30)
             let (det, trk, alb) = await (detailTask, tracksTask, albumsTask)
-            fullArtist = det?.artist ?? artist
+
+            let resolved = det?.artist ?? artist
+            fullArtist = resolved
             let songList = trk?.tracks ?? det?.hotTracks ?? []
             let mvList = (det?.hotMVs ?? []).compactMap { $0.asPlayableTrack() }
             hotMVs = mvList
-            tracks = Self.mergeUnique(songList + mvList)
+            let mergedTracks = Self.mergeUnique(songList + mvList)
+            tracks = mergedTracks
             tracksCursor = trk?.cursor ?? ""
             tracksHasMore = (trk?.hasMore ?? false) && !tracksCursor.isEmpty
-            albums = alb?.albums ?? det?.albums ?? []
+
+            let loadedAlbums = alb?.albums ?? det?.albums ?? []
+            albums = loadedAlbums
             albumsCursor = alb?.cursor ?? ""
             albumsHasMore = (alb?.hasMore ?? false) && !albumsCursor.isEmpty
-            library.upsertQipaoTracks(tracks)
+            library.upsertQipaoTracks(mergedTracks)
+
+            await loadRelatedArtists(for: resolved, tracks: mergedTracks, albums: loadedAlbums)
         }
         .onChange(of: sortMode) { _, newSort in
             Task { await reloadTracks(sort: newSort) }
         }
+    }
+
+    // MARK: - Horizontal Coda Hero Header (`192×192pt` Circle Portrait + Right Info + Coda 3-Button Row)
+
+    private func heroHeader(
+        activeArtist: QipaoArtist,
+        followed: Bool,
+        footprint: (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?)
+    ) -> some View {
+        HStack(alignment: .top, spacing: 32) {
+            // Left: 192×192pt Circular Portrait
+            DesktopArtworkView(
+                url: activeArtist.avatarURL,
+                side: Self.portraitDiameter,
+                cornerRadius: Self.portraitDiameter * 0.5
+            )
+            .frame(width: Self.portraitDiameter, height: Self.portraitDiameter)
+            .clipShape(.circle)
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(colorScheme == .dark ? 0.28 : 0.65),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
+            }
+            .shadow(
+                color: MusicTint.accent.opacity(isPortraitHovered ? 0.14 : 0.06),
+                radius: isPortraitHovered ? 26 : 18,
+                y: 8
+            )
+            .shadow(
+                color: .black.opacity(isPortraitHovered ? 0.24 : 0.16),
+                radius: isPortraitHovered ? 22 : 16,
+                y: isPortraitHovered ? 11 : 8
+            )
+            .scaleEffect(
+                (heroAppeared ? 1.0 : 0.93) * (isPortraitHovered && !reduceMotion ? 1.018 : 1.0)
+            )
+            .opacity(heroAppeared ? 1.0 : 0.0)
+            .onHover { isPortraitHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isPortraitHovered)
+            .onTapGesture(count: 2) {
+                if let url = Self.upgradedHDURL(from: activeArtist.avatarURL) {
+                    DesktopCommentImagePreviewController.shared.presentCover(url: url, title: activeArtist.displayName)
+                }
+            }
+            .contextMenu {
+                if let url = Self.upgradedHDURL(from: activeArtist.avatarURL) {
+                    Button(tr("查看高清头像"), systemImage: "magnifyingglass") {
+                        DesktopCommentImagePreviewController.shared.presentCover(url: url, title: activeArtist.displayName)
+                    }
+                    Button(tr("复制头像图片"), systemImage: "doc.on.doc") {
+                        Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
+                    }
+                    Button(tr("保存头像图片…"), systemImage: "arrow.down.to.line") {
+                        Task {
+                            await DesktopCommentImagePreviewController.saveRemoteImage(
+                                from: url,
+                                suggestedName: activeArtist.displayName
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right: Bold Name (28pt), Role, Stats, Collapsible Bio, and Bottom-Aligned Coda Action Row
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(activeArtist.displayName.isEmpty ? artist.name : activeArtist.displayName)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+
+                    Text(artistRoleSubtitle(for: activeArtist))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    let statsText = artistStatsSummary(for: activeArtist)
+                    if !statsText.isEmpty {
+                        HStack(spacing: 8) {
+                            Text(statsText)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText())
+
+                            if footprint.likedCount > 0 {
+                                Text(tr("红心 \(footprint.likedCount) 首"))
+                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(MusicTint.accent)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(MusicTint.accent.opacity(0.10), in: .capsule)
+                            }
+                        }
+                    }
+
+                    if let rawBio = activeArtist.resolvedIntro, !rawBio.isEmpty {
+                        let localizedBio = AppLocalization.shared.language == .zhHant
+                            ? QipaoL10n.toTraditionalChinese(rawBio)
+                            : rawBio
+                        Button {
+                            withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
+                                isBioExpanded.toggle()
+                            }
+                        } label: {
+                            Text(localizedBio)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary.opacity(0.90))
+                                .lineSpacing(2.5)
+                                .lineLimit(isBioExpanded ? 5 : 2)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: 540, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        .help(tr(isBioExpanded ? "点击收起简介" : "点击展开简介"))
+                    }
+                }
+                .padding(.top, 6)
+
+                Spacer(minLength: 16)
+
+                // Coda Signature 3-Button Liquid Glass Action Row
+                CatalogCodaGlassGroup(spacing: 12) {
+                    HStack(spacing: 12) {
+                        // 1. Circular Liquid Glass Follow Button (38×38pt)
+                        Button {
+                            Task { await catalog.toggleArtistCollected(activeArtist) }
+                        } label: {
+                            Image(systemName: followed ? "checkmark" : "plus")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(followed ? MusicTint.accent : .primary)
+                                .contentTransition(.symbolEffect(.replace))
+                                .symbolEffect(.bounce, value: followed)
+                        }
+                        .buttonStyle(CatalogCodaCircleGlassButtonStyle(diameter: 38, isHighlighted: followed))
+                        .help(tr(followed ? "已关注（点击取消关注）" : "关注歌手"))
+                        .accessibilityLabel(Text(tr(followed ? "已关注" : "关注")))
+
+                        // 2. Wide Capsule Primary Play Button (`▶ 播放`, ~142×40pt)
+                        Button {
+                            guard let first = tracks.first else { return }
+                            player.play(first, in: tracks)
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                Text(tr("播放"))
+                                    .font(.system(size: 14.5, weight: .semibold))
+                            }
+                        }
+                        .buttonStyle(CatalogCodaPrimaryPlayButtonStyle(minWidth: 142, height: 40))
+                        .disabled(tracks.isEmpty)
+                        .help(tr("播放热门单曲"))
+
+                        // 3. Circular Liquid Glass More (`...`, 38×38pt) Menu Button
+                        Menu {
+                            Button(tr("随机播放"), systemImage: "shuffle") {
+                                guard let randomTrack = tracks.randomElement() ?? tracks.first else { return }
+                                player.setShuffled(true)
+                                player.play(randomTrack, in: tracks)
+                            }
+                            .disabled(tracks.isEmpty)
+
+                            Button(tr("开启歌手电台"), systemImage: "dot.radiowaves.left.and.right") {
+                                Task {
+                                    await catalog.startArtistRadio(
+                                        artist: activeArtist,
+                                        seedTracks: tracks,
+                                        player: player,
+                                        library: library
+                                    )
+                                }
+                            }
+
+                            Button(tr("将热门单曲加入播放队列"), systemImage: "text.badge.plus") {
+                                let topBatch = Array(tracks.prefix(15))
+                                guard !topBatch.isEmpty else { return }
+                                for item in topBatch.reversed() {
+                                    player.playNext(item)
+                                }
+                                catalog.showToast("已将 \(topBatch.count) 首热门单曲加入下一首播放")
+                            }
+                            .disabled(tracks.isEmpty)
+
+                            Divider()
+
+                            Button(tr("查看歌手简介与档案…"), systemImage: "person.text.rectangle") {
+                                showsBioSheet = true
+                            }
+
+                            Button(tr("复制分享链接"), systemImage: "square.and.arrow.up") {
+                                let target = activeArtist
+                                Task {
+                                    await catalog.copyShareLink(
+                                        itemType: "artist",
+                                        itemID: target.id,
+                                        title: target.displayName.isEmpty ? target.name : target.displayName
+                                    )
+                                }
+                            }
+
+                            if !activeArtist.id.isEmpty {
+                                Divider()
+                                let currentlyBlocked = catalog.isEntityBlocked(activeArtist.id)
+                                Button(
+                                    tr(currentlyBlocked ? "移出黑名单" : "拉黑该歌手"),
+                                    systemImage: currentlyBlocked ? "hand.raised.slash" : "hand.raised",
+                                    role: currentlyBlocked ? nil : .destructive
+                                ) {
+                                    let aid = activeArtist.id
+                                    let aname = activeArtist.displayName.isEmpty ? activeArtist.name : activeArtist.displayName
+                                    Task {
+                                        await catalog.setAccountBlocked(
+                                            id: aid,
+                                            itemType: "artist",
+                                            name: aname,
+                                            blocked: !currentlyBlocked
+                                        )
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .modifier(
+                                    CatalogCodaCircleGlassModifier(
+                                        diameter: 38,
+                                        isHighlighted: false,
+                                        isHovered: isMoreMenuHovered
+                                    )
+                                )
+                                .scaleEffect(isMoreMenuHovered && !reduceMotion ? 1.04 : 1.0)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .onHover { isMoreMenuHovered = $0 }
+                        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isMoreMenuHovered)
+                        .help(tr("更多操作"))
+                        .accessibilityLabel(Text(tr("更多操作")))
+                    }
+                }
+            }
+            .frame(minHeight: Self.portraitDiameter, alignment: .topLeading)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - `热门单曲 >` 2-Column Compact Track Grid
+
+    private var topSongsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CatalogCodaChevronHeader(
+                title: "热门单曲",
+                isExpanded: isTopSongsExpanded,
+                action: {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
+                        isTopSongsExpanded.toggle()
+                        if !isTopSongsExpanded {
+                            filterQuery = ""
+                        }
+                    }
+                }
+            ) {
+                if isTopSongsExpanded {
+                    HStack(spacing: 10) {
+                        if isSortingTracks {
+                            ProgressView().controlSize(.mini)
+                        }
+
+                        // Liquid Glass Sort Mode Pills (`最热` / `最新`)
+                        HStack(spacing: 4) {
+                            ForEach(TrackSortMode.allCases) { mode in
+                                let selected = sortMode == mode
+                                Button {
+                                    guard sortMode != mode else { return }
+                                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                                        sortMode = mode
+                                    }
+                                } label: {
+                                    Text(mode.label)
+                                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                        .foregroundStyle(selected ? .white : .secondary)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 4.5)
+                                        .background {
+                                            if selected {
+                                                Capsule()
+                                                    .fill(MusicTint.accent)
+                                                    .matchedGeometryEffect(id: "artistSortPill", in: sortPillNamespace)
+                                            }
+                                        }
+                                        .contentShape(.capsule)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(3)
+                        .catalogLiquidGlassCapsule(interactive: false)
+                    }
+                }
+            }
+
+            if isTopSongsExpanded && tracks.count >= 6 {
+                CatalogCodaSearchPillBar(
+                    query: $filterQuery,
+                    placeholder: "搜索歌手单曲或所属专辑",
+                    matchCount: filteredTracks.count,
+                    totalCount: tracks.count
+                )
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+
+            let shown = displayedTopTracks
+            if shown.isEmpty && !filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ContentUnavailableView.search(text: filterQuery)
+                    .padding(.vertical, 28)
+            } else {
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 0) {
+                    ForEach(shown) { track in
+                        CatalogCodaCompactTrackCell(
+                            track: track,
+                            tracks: shown
+                        )
+                    }
+                }
+
+                if isTopSongsExpanded
+                    && tracksHasMore
+                    && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HStack {
+                        Spacer()
+                        Button {
+                            Task { await loadMoreArtistTracks() }
+                        } label: {
+                            Label(
+                                tr(isLoadingMoreTracks ? "正在加载单曲…" : "加载更多单曲"),
+                                systemImage: "arrow.down.circle"
+                            )
+                        }
+                        .catalogGlassActionButton()
+                        .disabled(isLoadingMoreTracks)
+                        Spacer()
+                    }
+                    .padding(.top, 14)
+                }
+            }
+        }
+    }
+
+    // MARK: - `专辑 >` & `单曲与 EP >` Apple Music Carousels / Expandable Grids
+
+    private func albumShelfSection(
+        title: String,
+        items: [QipaoAlbum],
+        isExpanded: Binding<Bool>,
+        showsLoadMore: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            CatalogCodaChevronHeader(
+                title: title,
+                isExpanded: isExpanded.wrappedValue,
+                action: items.count > 4 ? {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
+                        isExpanded.wrappedValue.toggle()
+                    }
+                } : nil
+            ) {
+                Text(tr("\(items.count) 张"))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+
+            if isExpanded.wrappedValue {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 150, maximum: 200), spacing: 22)],
+                    alignment: .leading,
+                    spacing: 20
+                ) {
+                    ForEach(items) { alb in
+                        albumCard(alb)
+                    }
+                }
+
+                if showsLoadMore {
+                    HStack {
+                        Spacer()
+                        Button {
+                            Task { await loadMoreArtistAlbums() }
+                        } label: {
+                            Label(
+                                tr(isLoadingMoreAlbums ? "正在加载专辑…" : "加载更多专辑"),
+                                systemImage: "arrow.down.circle"
+                            )
+                        }
+                        .catalogGlassActionButton()
+                        .disabled(isLoadingMoreAlbums)
+                        Spacer()
+                    }
+                    .padding(.top, 8)
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 20) {
+                        ForEach(items.prefix(12)) { alb in
+                            albumCard(alb)
+                                .frame(width: 164)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func albumCard(_ alb: QipaoAlbum) -> some View {
+        DesktopMediaCard(
+            title: alb.name,
+            subtitle: Self.albumSubtitle(for: alb),
+            artwork: .url(alb.coverURL),
+            cornerRadius: 12,
+            action: {
+                model.ui.navigate(to: .album(alb))
+            },
+            playAction: {
+                Task {
+                    if let resp = try? await catalog.catalogService.getAlbumDetail(albumID: alb.id) {
+                        let playable = resp.allPlayableTracks
+                        if let first = playable.first {
+                            library.upsertQipaoTracks(playable)
+                            player.play(first, in: playable)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    // MARK: - `热门视频 >` Shelf
+
+    private var mvShelfSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            CatalogCodaChevronHeader(
+                title: "热门视频",
+                isExpanded: isMVsExpanded,
+                action: hotMVs.count > 3 ? {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
+                        isMVsExpanded.toggle()
+                    }
+                } : nil
+            ) {
+                Text("\(hotMVs.count) MV")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+
+            if isMVsExpanded {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 20)],
+                    alignment: .leading,
+                    spacing: 18
+                ) {
+                    ForEach(hotMVs) { mv in
+                        DesktopVideoCard(track: mv) {
+                            playMV(mv)
+                        }
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 18) {
+                        ForEach(hotMVs.prefix(10)) { mv in
+                            DesktopVideoCard(track: mv) {
+                                playMV(mv)
+                            }
+                            .frame(width: 256)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func playMV(_ mv: QipaoTrack) {
+        player.prefersVideoDisplay = true
+        player.play(mv, in: hotMVs)
+        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+            model.ui.isNowPlayingPresented = true
+        }
+    }
+
+    // MARK: - `相似歌手 >` Shelf
+
+    private var relatedArtistsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            CatalogCodaChevronHeader(
+                title: "相似歌手",
+                isExpanded: isRelatedExpanded,
+                action: relatedArtists.count > 5 ? {
+                    withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
+                        isRelatedExpanded.toggle()
+                    }
+                } : nil
+            )
+
+            if isRelatedExpanded {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 124, maximum: 156), spacing: 22)],
+                    alignment: .leading,
+                    spacing: 20
+                ) {
+                    ForEach(relatedArtists) { peer in
+                        relatedArtistCard(peer)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 22) {
+                        ForEach(relatedArtists.prefix(10)) { peer in
+                            relatedArtistCard(peer)
+                                .frame(width: 132)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func relatedArtistCard(_ peer: QipaoArtist) -> some View {
+        DesktopMediaCard(
+            title: peer.displayName.isEmpty ? peer.name : peer.displayName,
+            subtitle: peer.countTracks.flatMap { $0 > 0 ? tr("\($0) 首歌曲") : nil } ?? tr("歌手"),
+            artwork: .url(peer.avatarURL),
+            isCircular: true
+        ) {
+            catalog.navigateToArtistOrCreator(peer, ui: model.ui)
+        }
+    }
+
+    // MARK: - Data Loading & Helpers
+
+    private func loadRelatedArtists(
+        for target: QipaoArtist,
+        tracks loadedTracks: [QipaoTrack],
+        albums loadedAlbums: [QipaoAlbum]
+    ) async {
+        var collected: [QipaoArtist] = []
+        var seen = Set<String>()
+        if !target.id.isEmpty { seen.insert(target.id) }
+        let targetName = target.displayName.isEmpty ? target.name : target.displayName
+
+        func appendCandidate(_ candidate: QipaoArtist) {
+            let cid = candidate.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cname = (candidate.displayName.isEmpty ? candidate.name : candidate.displayName)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cid.isEmpty, !cname.isEmpty, cname != targetName else { return }
+            guard seen.insert(cid).inserted else { return }
+            collected.append(candidate)
+        }
+
+        for track in loadedTracks {
+            for coArtist in track.artists ?? [] {
+                appendCandidate(coArtist)
+            }
+        }
+        for alb in loadedAlbums {
+            for coArtist in alb.artists ?? [] {
+                appendCandidate(coArtist)
+            }
+        }
+        for item in catalog.mixedCollections {
+            if let favArtist = item.artist {
+                appendCandidate(favArtist)
+            }
+        }
+
+        if collected.count < 8, !targetName.isEmpty {
+            if let searchResp = try? await catalog.searchService.search(query: targetName, type: .artist) {
+                for searched in searchResp.artists {
+                    appendCandidate(searched)
+                }
+            }
+        }
+
+        relatedArtists = Array(collected.prefix(12))
     }
 
     private func reloadTracks(sort: TrackSortMode) async {
@@ -1518,18 +2875,42 @@ struct DesktopArtistDetail: View {
         albumsHasMore = (alb.hasMore ?? false) && !albumsCursor.isEmpty
     }
 
-    private func artistMilestoneItem(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2.5) {
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.primary)
+    private static func isSingleOrEP(_ album: QipaoAlbum) -> Bool {
+        if let count = album.countTracks, count > 0, count <= 3 {
+            return true
         }
+        let lower = album.name.lowercased()
+        return lower.contains(" single") || lower.hasSuffix("ep") || lower.contains("单曲")
     }
 
-    private static func compactArtistCount(_ count: Int) -> String {
+    private static func albumSubtitle(for album: QipaoAlbum) -> String {
+        var parts: [String] = []
+        if let rawTs = album.releaseDate, rawTs > 0 {
+            let secs = rawTs > 10_000_000_000 ? Double(rawTs) / 1000.0 : Double(rawTs)
+            let year = Calendar.current.component(.year, from: Date(timeIntervalSince1970: secs))
+            if year >= 1950 && year <= 2100 {
+                parts.append("\(year)")
+            }
+        }
+        if let count = album.countTracks, count > 0 {
+            parts.append(tr("\(count) 首"))
+        } else if !album.artistDisplayName.isEmpty {
+            parts.append(album.artistDisplayName)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func upgradedHDURL(from url: URL?) -> URL? {
+        guard let url else { return nil }
+        let upgraded = url.absoluteString
+            .replacingOccurrences(of: "640x640", with: "1200x1200")
+            .replacingOccurrences(of: "600x600", with: "1200x1200")
+            .replacingOccurrences(of: "512x512", with: "1200x1200")
+            .replacingOccurrences(of: "320x320", with: "1200x1200")
+        return URL(string: upgraded) ?? url
+    }
+
+    fileprivate static func compactArtistCount(_ count: Int) -> String {
         switch QipaoL10n.currentLanguage() {
         case .en:
             if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000.0) }
@@ -1551,6 +2932,104 @@ struct DesktopArtistDetail: View {
             merged.append(item)
         }
         return merged
+    }
+}
+
+/// Clean Apple Music / Coda Artist Biography & Personal Listening Footprint Sheet (`查看歌手简介与档案`).
+private struct DesktopArtistBioSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let artist: QipaoArtist
+    let roleLine: String
+    let statsLine: String
+    let footprint: (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?)
+
+    var body: some View {
+        let _ = AppLocalization.shared.language
+        let rawBio = artist.resolvedIntro ?? tr("暂无详细歌手简介。")
+        let localizedBio = AppLocalization.shared.language == .zhHant
+            ? QipaoL10n.toTraditionalChinese(rawBio)
+            : rawBio
+
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 16) {
+                DesktopArtworkView(url: artist.avatarURL, side: 64, cornerRadius: 32)
+                    .frame(width: 64, height: 64)
+                    .clipShape(.circle)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(artist.displayName.isEmpty ? artist.name : artist.displayName)
+                        .font(.system(size: 20, weight: .bold))
+                    Text(roleLine)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    if !statsLine.isEmpty {
+                        Text(statsLine)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(CatalogCodaCircleGlassButtonStyle(diameter: 30))
+                .keyboardShortcut(.cancelAction)
+            }
+
+            if footprint.heardSongs > 0 || (artist.followerCount ?? 0) > 0 || (artist.consecutiveListenDays ?? 0) > 0 {
+                HStack(spacing: 22) {
+                    if let followers = artist.followerCount, followers > 0 {
+                        milestoneCell(label: tr("关注乐迷"), value: DesktopArtistDetail.compactArtistCount(followers))
+                    }
+                    if let rank = footprint.bestWallRank {
+                        milestoneCell(label: tr("我的常听榜"), value: "#\(rank)")
+                    }
+                    if footprint.likedCount > 0 {
+                        milestoneCell(label: tr("红心收藏"), value: tr("\(footprint.likedCount) 首"))
+                    }
+                    if let mins = footprint.listenMinutes, mins > 0 {
+                        milestoneCell(
+                            label: tr("累计聆听"),
+                            value: mins >= 60 ? tr("\(mins / 60) 小时 \(mins % 60) 分钟") : tr("\(mins) 分钟")
+                        )
+                    }
+                    if let days = artist.consecutiveListenDays, days > 0 {
+                        milestoneCell(label: tr("连续收听"), value: tr("\(days) 天"))
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .catalogLiquidGlassRect(cornerRadius: 12)
+            }
+
+            ScrollView {
+                Text(localizedBio)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.primary.opacity(0.90))
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: 280)
+        }
+        .padding(24)
+        .frame(width: 480)
+    }
+
+    private func milestoneCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
     }
 }
 
