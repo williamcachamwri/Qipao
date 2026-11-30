@@ -18,6 +18,12 @@ public enum QipaoBrandTokens {
     /// Elevated dark card surface for QR login and session import sheets.
     public static let loginCardRGB: UInt32 = 0x15171E
     public static let loginCard = Color(rgb: loginCardRGB)
+
+    /// Coda v0.1.4 signature coral-crimson highlight (`#EC4949`) and deep pressed shade (`#C92929`).
+    public static let codaCrimsonRGB: UInt32 = 0xEC4949
+    public static let codaCrimson = Color(rgb: codaCrimsonRGB)
+    public static let codaCrimsonDeepRGB: UInt32 = 0xC92929
+    public static let codaCrimsonDeep = Color(rgb: codaCrimsonDeepRGB)
 }
 
 /// Layout and motion tokens for the minimalist Apple HIG native QR Code Login container.

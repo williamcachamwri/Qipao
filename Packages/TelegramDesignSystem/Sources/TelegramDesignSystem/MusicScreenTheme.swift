@@ -11,6 +11,10 @@ public enum MusicTint {
     /// The raw `0xRRGGBB`, checkable without resolving a colour in an environment.
     public static let accentRGB: UInt32 = 0xff453a
     public static let accent = Color(rgb: accentRGB)
+
+    /// Coda v0.1.4 companion crimson (`#EC4949`) for warm editorial highlights.
+    public static let codaAccentRGB: UInt32 = 0xec4949
+    public static let codaAccent = Color(rgb: codaAccentRGB)
 }
 
 /// A cover as MeloX draws one: a 10 pt clip, a quarter-tint placeholder, and an image that fades
@@ -637,6 +641,11 @@ public enum MusicMotion {
 
     /// The interface strip reappearing hides after five seconds of no touch (`AppSettings.swift:2013`, default clamped by 3…15).
     public static let autoHide: TimeInterval = 5.0
+
+    /// Liquid Glass macOS 26 Tahoe interactive springs for buttons, chips, and elevated media cards.
+    public static let liquidGlassPress = QipaoGlassMotion.pressSpring
+    public static let liquidGlassHover = QipaoGlassMotion.hoverSpring
+    public static let cardHoverSpring = QipaoGlassMotion.cardLiftSpring
 }
 
 /// The motion a pushed music screen carries: the reference leaves the zoom transition to the system and

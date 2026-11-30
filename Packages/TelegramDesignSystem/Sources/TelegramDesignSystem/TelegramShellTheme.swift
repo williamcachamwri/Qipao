@@ -30,4 +30,8 @@ public enum TelegramShellMotion {
     public static let slideIn: CGFloat = 8
     /// An artwork image replacing a placeholder: the same 0.15 s alpha the bubble fades with.
     public static let crossfade = Animation.easeInOut(duration: 0.15)
+    /// Fluid Apple Music springs for macOS Liquid Glass chrome controls and route hand-offs.
+    public static let springPress = QipaoGlassMotion.pressSpring
+    public static let springHover = QipaoGlassMotion.hoverSpring
+    public static let routeTransition = QipaoGlassMotion.morphSpring
 }

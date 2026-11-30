@@ -163,9 +163,16 @@ public struct MissingArtwork: View {
 
     public var body: some View {
         ZStack {
-            Color.missingArtworkFill
+            LinearGradient(
+                colors: [
+                    Color.missingArtworkFill.opacity(1.15),
+                    Color.missingArtworkFill.opacity(0.75)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
             Image(systemName: glyph)
-                .font(.system(size: side * 0.42, weight: .regular))
+                .font(.system(size: side * 0.40, weight: .medium))
                 .foregroundStyle(Color.missingArtworkGlyph)
         }
     }
