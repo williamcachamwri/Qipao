@@ -8,7 +8,7 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-// MARK: - Poster Aspect Ratios (`9:16` Story Default + `4:5` + `1:1`)
+// MARK: - 歌词海报画幅比例（9:16 竖版 / 4:5 画报 / 1:1 方形）
 
 enum LyricPosterAspect: String, CaseIterable, Identifiable {
     case story = "9:16"
@@ -46,7 +46,7 @@ struct LyricPosterExcerptLine: Identifiable, Equatable {
     let translation: String?
 }
 
-// MARK: - CoreImage Velvety Artwork Color-Field Backdrop Generator
+// MARK: - 专辑封面柔焦色彩背景离屏渲染器
 
 private enum PosterBackdropRenderer {
     struct Assets {
@@ -54,6 +54,13 @@ private enum PosterBackdropRenderer {
         var cardTintRGB: (Double, Double, Double)
 
         static let fallback = Assets(backdropImage: nil, cardTintRGB: (0.20, 0.12, 0.19))
+    }
+
+    struct RawAssets: Sendable {
+        let backdropCGImage: CGImage?
+        let width: Int
+        let height: Int
+        let cardTintRGB: (Double, Double, Double)
     }
 
     private static let ciContext: CIContext = {
@@ -65,17 +72,11 @@ private enum PosterBackdropRenderer {
         ])
     }()
 
-    /// Synthesizes an Apple Music–style multi-lobe organic blurred artwork mesh (`CIGaussianBlur` + tonal balance)
-    /// so both live preview and `@3x` `ImageRenderer` export look silky, deep, and zero-banding.
-    static func render(from source: NSImage?) -> Assets {
-        guard let source,
-              let cg = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return .fallback
-        }
-
+    /// 基于 CGImage 在后台线程生成高清高斯模糊封面背景与卡片主色调。
+    static func renderRaw(from cg: CGImage) -> RawAssets {
         let avg = sampleAverageRGB(cg)
 
-        // Compose a rich 540x960 canvas with 3 offset/rotated cover crops so color blobs flow organically across 9:16
+        // 构建 540×960 离屏画布用于竖版与方形海报平滑复用
         let w = 540
         let h = 960
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -88,14 +89,14 @@ private enum PosterBackdropRenderer {
             space: cs,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
-            return Assets(backdropImage: nil, cardTintRGB: avg)
+            return RawAssets(backdropCGImage: nil, width: w, height: h, cardTintRGB: avg)
         }
 
         bmp.interpolationQuality = .high
         bmp.setFillColor(CGColor(red: avg.0 * 0.45, green: avg.1 * 0.45, blue: avg.2 * 0.48, alpha: 1.0))
         bmp.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
-        // Clean centered aspect-fill cover image (no scrambled rotated lobes, preserving natural cover composition)
+        // 居中按比例铺满封面以保留原始色彩分布
         let srcW = CGFloat(max(cg.width, 1))
         let srcH = CGFloat(max(cg.height, 1))
         let scale = max(CGFloat(w) / srcW, CGFloat(h) / srcH) * 1.06
@@ -110,7 +111,7 @@ private enum PosterBackdropRenderer {
         bmp.draw(cg, in: drawRect)
 
         guard let composedCG = bmp.makeImage() else {
-            return Assets(backdropImage: nil, cardTintRGB: avg)
+            return RawAssets(backdropCGImage: nil, width: w, height: h, cardTintRGB: avg)
         }
 
         let extent = CGRect(x: 0, y: 0, width: w, height: h)
@@ -122,13 +123,10 @@ private enum PosterBackdropRenderer {
 
         guard let blurred = blur.outputImage?.cropped(to: extent),
               let finalCG = ciContext.createCGImage(blurred, from: extent, format: .RGBA8, colorSpace: cs) else {
-            return Assets(backdropImage: nil, cardTintRGB: avg)
+            return RawAssets(backdropCGImage: nil, width: w, height: h, cardTintRGB: avg)
         }
 
-        return Assets(
-            backdropImage: NSImage(cgImage: finalCG, size: NSSize(width: w, height: h)),
-            cardTintRGB: avg
-        )
+        return RawAssets(backdropCGImage: finalCG, width: w, height: h, cardTintRGB: avg)
     }
 
     private static func sampleAverageRGB(_ cg: CGImage) -> (Double, Double, Double) {
@@ -155,7 +153,7 @@ private enum PosterBackdropRenderer {
             b += Double(px[i * 4 + 2]) / 255.0
         }
         r /= count; g /= count; b /= count
-        // Clamp luminance so ultra-white covers still yield rich smoked colored cards
+        // 限制高明度封面的卡片底色亮度，保证白色歌词高对比度可读
         let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
         let scale = lum > 0.58 ? (0.46 / max(lum, 0.01)) : 0.78
         return (
@@ -166,7 +164,7 @@ private enum PosterBackdropRenderer {
     }
 }
 
-// MARK: - Share Lyrics Studio Sheet (Left Pill Line Selector + Right 1:1 Apple Music Card)
+// MARK: - 歌词海报工坊主面板（左侧选句胶囊 + 右侧三倍超清预览）
 
 struct DesktopLyricPosterStudioSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -234,7 +232,7 @@ struct DesktopLyricPosterStudioSheet: View {
         }
     }
 
-    // MARK: - Left Column: Apple Music–Style Pill Lyric Line Selector (`5 lines selected`)
+    // MARK: - 左栏：最多 5 行歌词点选列表
 
     private var lyricSelectorColumn: some View {
         let accentTint = Color(
@@ -244,7 +242,7 @@ struct DesktopLyricPosterStudioSheet: View {
         )
 
         return VStack(alignment: .leading, spacing: 0) {
-            // Header with mini cover + `"N lines selected"` + close button
+            // 顶部封面缩略图、已选计数与关闭按钮
             HStack(alignment: .center, spacing: 11) {
                 Group {
                     if let coverImage {
@@ -295,7 +293,7 @@ struct DesktopLyricPosterStudioSheet: View {
 
             Divider().opacity(0.55)
 
-            // Aspect Ratio & Quick Actions Bar
+            // 画幅比例切换与快捷定位工具栏
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Picker("", selection: Binding(
@@ -375,7 +373,7 @@ struct DesktopLyricPosterStudioSheet: View {
 
             Divider().opacity(0.45)
 
-            // Scrollable Rounded Pill Lyric Lines (faithful to Apple Music's lyric line selector)
+            // 可滚动圆角歌词行点选区
             ScrollView {
                 if isLoadingLyrics {
                     ProgressView()
@@ -455,7 +453,7 @@ struct DesktopLyricPosterStudioSheet: View {
         }
     }
 
-    // MARK: - Right Preview Stage & @3x Retina Export
+    // MARK: - 右侧海报预览舞台与三倍超清导出
 
     private func previewStage(language: AppLanguage) -> some View {
         VStack(spacing: 0) {
@@ -550,10 +548,10 @@ struct DesktopLyricPosterStudioSheet: View {
         )
     }
 
-    // MARK: - Asset Preparation & High-Resolution @3x Rendering
+    // MARK: - 素材预加载与三倍超清渲染导出
 
     private func prepareAssetsAndLyrics() async {
-        // 1. Load high-res cover image & synthesize CoreImage blurred mesh backdrop
+        // 加载高清封面并在后台合成模糊色彩背景
         let loadedCover: NSImage? = await {
             if let hiURL = track.highResCoverURL,
                let img = await artwork.load(url: hiURL, side: 512) {
@@ -564,13 +562,21 @@ struct DesktopLyricPosterStudioSheet: View {
 
         if let loadedCover {
             coverImage = loadedCover
-            let rendered = await Task.detached(priority: .userInitiated) {
-                PosterBackdropRenderer.render(from: loadedCover)
-            }.value
-            backdropAssets = rendered
+            if let cgSource = loadedCover.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let raw = await Task.detached(priority: .userInitiated) {
+                    PosterBackdropRenderer.renderRaw(from: cgSource)
+                }.value
+                let bgNSImage = raw.backdropCGImage.map {
+                    NSImage(cgImage: $0, size: NSSize(width: raw.width, height: raw.height))
+                }
+                backdropAssets = PosterBackdropRenderer.Assets(
+                    backdropImage: bgNSImage,
+                    cardTintRGB: raw.cardTintRGB
+                )
+            }
         }
 
-        // 2. Populate lyrics
+        // 填充当前曲目逐行歌词
         if player.current?.uniqueId == track.uniqueId, !lyrics.lines.isEmpty {
             applyRawLines(lyrics.lines)
             return
@@ -675,7 +681,7 @@ struct DesktopLyricPosterStudioSheet: View {
     }
 }
 
-// MARK: - 1:1 Apple Music Story Lyric Card Canvas (`@3x` Renderable)
+// MARK: - 歌词海报卡片画布（支持 @3x 高清导出）
 
 private struct LyricPosterCanvasView: View {
     let aspect: LyricPosterAspect
@@ -691,9 +697,9 @@ private struct LyricPosterCanvasView: View {
 
     private var cardWidth: CGFloat {
         switch aspect {
-        case .story: return round(size.width * 0.80)      // 288pt on 360pt width
-        case .editorial: return round(size.width * 0.80)  // 320pt on 400pt width
-        case .square: return round(size.width * 0.81)     // 356pt on 440pt width
+        case .story: return round(size.width * 0.80)
+        case .editorial: return round(size.width * 0.80)
+        case .square: return round(size.width * 0.81)
         }
     }
 
@@ -723,7 +729,7 @@ private struct LyricPosterCanvasView: View {
         )
 
         ZStack {
-            // 1. Full-bleed silky CoreImage blurred artwork color field
+            // 满版柔焦封面色彩背景层
             if let backdrop = backdropAssets.backdropImage {
                 Image(nsImage: backdrop)
                     .resizable()
@@ -743,9 +749,9 @@ private struct LyricPosterCanvasView: View {
                 )
             }
 
-            // 2. Centered Translucent Smoked Lyric Card (1:1 faithful to Apple Music Story Sticker)
+            // 居中半透烟熏歌词卡片
             VStack(alignment: .leading, spacing: 0) {
-                // Top Section: Bold Left-Aligned Lyric Stack
+                // 上部：左对齐粗体歌词段落
                 VStack(alignment: .leading, spacing: includeTranslation ? 7 : 4.5) {
                     ForEach(lines) { line in
                         VStack(alignment: .leading, spacing: 2) {
@@ -772,12 +778,12 @@ private struct LyricPosterCanvasView: View {
                 .padding(.bottom, 18)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                // Subtle hairline divider + slightly deeper smoked footer band
+                // 极细分割线
                 Rectangle()
                     .fill(.white.opacity(0.065))
                     .frame(height: 0.6)
 
-                // Bottom Section: Cover Thumbnail + Track Title + Artist + Brand Lockup (`Logo + Qipao / 气泡音`)
+                // 下部：封面缩略图、曲名歌手与品牌徽标
                 HStack(alignment: .center, spacing: 12) {
                     coverThumbnail(side: 46)
 
@@ -794,7 +800,7 @@ private struct LyricPosterCanvasView: View {
                             .foregroundStyle(.white.opacity(0.68))
                             .lineLimit(1)
 
-                        // Localized Brand Lockup (`[Logo] Qipao` / `[Logo] 气泡音` / `[Logo] 氣泡音`)
+                        // 品牌图形与本地化名称组合
                         HStack(alignment: .center, spacing: 3.2) {
                             QipaoPosterBrandGlyph(side: 10.5)
 
@@ -854,7 +860,7 @@ private struct LyricPosterCanvasView: View {
     }
 }
 
-/// Pure SwiftUI vector brand glyph matching the app's vinyl-note mark (renders crisply at any `@3x` `ImageRenderer` scale).
+/// 海报底部纯矢量黑胶音符品牌徽标。
 private struct QipaoPosterBrandGlyph: View {
     let side: CGFloat
 

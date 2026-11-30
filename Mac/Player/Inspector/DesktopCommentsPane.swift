@@ -5,14 +5,7 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
-/// Official Qipao (`汽水音乐`) Song Comments & Replies Inspector (`CommentPanel` + `CommentBlock` + `CommentDouyinEmojiPanel`).
-///
-/// Supports:
-/// - Level-1 song comments (`GET /luna/pc/comments` with `image_strategy=2`) and infinite pagination
-/// - Level-2 full reply threads (`GET /luna/pc/comments/{id}/replies`) with parent header & pagination
-/// - Inline Qipao native emoji rendering (`[比心]`, `[流泪]`, `[666]`, all 226 stickers) + `@mention` highlighting
-/// - Official Qipao `CommentVipBadge` (`VIP` & `SVIP`), `ThumbUpSolid`/`ThumbUpOutline` digg (`type=1` / `type=3`), quote replies (`回复 @xxx：`), comment images, and `DeleteComment`
-/// - Interactive native Qipao Emoji Picker popover (`所有表情`)
+/// 歌曲与视频评论面板目标实体描述。
 struct DesktopCommentTarget: Equatable {
     let entityID: String
     let mediaType: String
@@ -43,7 +36,7 @@ struct DesktopCommentsPane: View {
         var label: String { tr(self == .hot ? "最热" : "最新") }
     }
 
-    // Level-1 state
+    // 一级评论列表状态
     @State private var sortMode: CommentSortMode = .hot
     @State private var comments: [QipaoComment] = []
     @State private var totalCount = 0
@@ -56,14 +49,14 @@ struct DesktopCommentsPane: View {
     @State private var reportingComment: QipaoComment?
     @State private var pendingImages: [QipaoPendingCommentImage] = []
 
-    // Level-2 reply detail view state
+    // 二级回复详情状态
     @State private var activeReplyParent: QipaoComment?
     @State private var level2Replies: [QipaoComment] = []
     @State private var level2Cursor = ""
     @State private var level2HasMore = false
     @State private var isLoadingLevel2 = false
 
-    // Composer & emoji picker state
+    // 评论输入框与表情面板状态
     @State private var composerText = ""
     @State private var isSending = false
     @State private var quoteParentComment: QipaoComment?
@@ -128,7 +121,7 @@ struct DesktopCommentsPane: View {
         presentation == .nowPlaying ? Color.white.opacity(0.10) : Color.primary.opacity(0.08)
     }
 
-    // MARK: - Header (`评论 （count）` / `< X 条回复`)
+    // MARK: - 评论区顶部导航栏（总数与热评/最新切换）
 
     private var header: some View {
         let isDarkStage = (presentation == .nowPlaying)
@@ -202,7 +195,7 @@ struct DesktopCommentsPane: View {
         .frame(height: 40)
     }
 
-    // MARK: - Level 1 List
+    // MARK: - 一级评论列表视图
 
     @ViewBuilder private var level1ListBody: some View {
         if isLoading && comments.isEmpty {
@@ -315,7 +308,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    // MARK: - Level 2 Full Reply Thread
+    // MARK: - 二级完整回复树视图
 
     @ViewBuilder private var level2ThreadBody: some View {
         if let parent = activeReplyParent {
@@ -391,7 +384,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    // MARK: - Official `CommentBlock`
+    // MARK: - 单条评论块视图
 
     private func commentBlock(
         _ item: QipaoComment,
@@ -446,6 +439,7 @@ struct DesktopCommentsPane: View {
                         fontSize: isIndented ? 12.5 : 13,
                         emojiHeight: isIndented ? 18 : 20
                     )
+                    .equatable()
                     .lineSpacing(2.5)
                     .lineLimit(shouldCollapse ? 6 : nil)
                     .fixedSize(horizontal: false, vertical: true)
@@ -498,6 +492,7 @@ struct DesktopCommentsPane: View {
                                     emojiHeight: 15,
                                     textColor: .secondary
                                 )
+                                .equatable()
                                 .lineLimit(2)
                             }
                         }
@@ -646,7 +641,7 @@ struct DesktopCommentsPane: View {
         .buttonStyle(PlayerSpringInteractiveButtonStyle())
     }
 
-    // MARK: - Composer Bar + Native Qipao Emoji Picker (`CommentInput` + `CommentDouyinEmojiPanel`)
+    // MARK: - 评论输入栏与原生表情选择器
 
     private var activeQuotedComment: QipaoComment? {
         quoteTargetReply ?? quoteParentComment
@@ -730,6 +725,7 @@ struct DesktopCommentsPane: View {
                         emojiHeight: 15,
                         textColor: .secondary
                     )
+                    .equatable()
                     .lineLimit(1)
 
                     Spacer(minLength: 4)
@@ -861,7 +857,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    // MARK: - Actions & Networking
+    // MARK: - 评论交互与网络请求
 
     private func canDelete(_ item: QipaoComment) -> Bool {
         if item.canDelete { return true }
@@ -954,7 +950,7 @@ struct DesktopCommentsPane: View {
         model.ui.navigate(to: .user(usr))
     }
 
-    private struct NavigableMention {
+    struct NavigableMention: Sendable {
         let key: String
         let label: String
         let userID: String?
@@ -962,6 +958,9 @@ struct DesktopCommentsPane: View {
     }
 
     private static func extractNavigableMentions(from item: QipaoComment) -> [NavigableMention] {
+        if let cached = DesktopParsedCommentCache.shared.cachedMentions(for: item.id) {
+            return cached
+        }
         var out: [NavigableMention] = []
         var seen = Set<String>()
 
@@ -973,7 +972,7 @@ struct DesktopCommentsPane: View {
             }
         }
 
-        let segments = QipaoEmojiCatalog.shared.tokenize(item.content, textExtra: item.textExtra)
+        let segments = DesktopParsedCommentCache.shared.segments(for: item.content, textExtra: item.textExtra)
         for seg in segments {
             if case let .mention(rawMention, uid, aid) = seg, (uid?.isEmpty == false || aid?.isEmpty == false) {
                 let cleanLabel = rawMention.hasPrefix("@") ? String(rawMention.dropFirst()) : rawMention
@@ -983,6 +982,7 @@ struct DesktopCommentsPane: View {
                 }
             }
         }
+        DesktopParsedCommentCache.shared.storeMentions(out, for: item.id)
         return out
     }
 
@@ -1052,7 +1052,7 @@ struct DesktopCommentsPane: View {
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let localURL = tempDir.appendingPathComponent("\(UUID().uuidString).jpg")
         try? jpeg.write(to: localURL, options: .atomic)
-        // Warm both CoverArtwork (`file://` thumbnail) and Lightbox full-res cache for 0ms instant preview!
+        // 预热缩略图与大图灯箱缓存以实现零延迟预览
         _ = CoverArtwork.shared.cachedImage(forURL: localURL, side: 64)
         if let diskNSImage = NSImage(data: jpeg) {
             DesktopCommentImagePreviewController.imageCache.setObject(diskNSImage, forKey: localURL as NSURL)
@@ -1134,7 +1134,7 @@ struct DesktopCommentsPane: View {
             }
             isLoading = false
 
-            // Stream-fetch up to 3 additional pages immediately in background so rich comment threads are ready without waiting
+            // 后台预拉取最多 3 页评论以减少滚动等待
             var autoPages = 0
             while hasMore, autoPages < 3, !Task.isCancelled, effectiveTarget?.entityID == entityID {
                 autoPages += 1
@@ -1393,7 +1393,7 @@ struct DesktopCommentsPane: View {
         }
     }
 
-    // MARK: - Official Qipao Formatting (`getRelativeTime` & `abbreviateNumberPinyin`)
+    // MARK: - 相对时间与数字缩写格式化
 
     private static func formatRelativeDate(_ epoch: Int64, ip: String?) -> String {
         let now = Date()
@@ -1460,29 +1460,82 @@ struct DesktopCommentsPane: View {
     }
 }
 
-// MARK: - Inline Rich Comment Renderer (`[比心]`, `[流泪]`, `@mention`)
+// MARK: - 评论内联表情与提及富文本缓存及渲染器
 
-struct QipaoRichCommentText: View {
-    let prefix: String
-    let content: String
-    let textExtra: [QipaoCommentTextExtra]?
-    var fontSize: CGFloat = 13
-    var emojiHeight: CGFloat = 20
-    var textColor: Color = .primary
-
-    var body: some View {
-        composedText
-            .font(.system(size: fontSize))
-            .foregroundStyle(textColor.opacity(textColor == .primary ? 0.90 : 1.0))
+/// 线程安全的评论分词、富文本拼接与提及解析缓存，确保滚动百条评论时零正则开销。
+private final class DesktopParsedCommentCache: @unchecked Sendable {
+    private struct SegmentKey: Hashable, Sendable {
+        let content: String
+        let textExtra: [QipaoCommentTextExtra]?
     }
 
-    private var composedText: Text {
+    private struct ComposedTextKey: Hashable, Sendable {
+        let prefix: String
+        let content: String
+        let textExtra: [QipaoCommentTextExtra]?
+        let emojiHalfPt: Int
+    }
+
+    static let shared = DesktopParsedCommentCache()
+
+    private let lock = NSLock()
+    private var segmentMap: [SegmentKey: [QipaoCommentSegment]] = [:]
+    private var segmentOrder: [SegmentKey] = []
+    private var textMap: [ComposedTextKey: Text] = [:]
+    private var textOrder: [ComposedTextKey] = []
+    private var mentionMap: [String: [DesktopCommentsPane.NavigableMention]] = [:]
+    private var mentionOrder: [String] = []
+    private let capacity = 1024
+
+    func segments(for content: String, textExtra: [QipaoCommentTextExtra]?) -> [QipaoCommentSegment] {
+        let key = SegmentKey(content: content, textExtra: textExtra)
+        lock.lock()
+        if let hit = segmentMap[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let parsed = QipaoEmojiCatalog.shared.tokenize(content, textExtra: textExtra)
+        lock.lock()
+        if segmentMap[key] == nil {
+            segmentOrder.append(key)
+            if segmentOrder.count > capacity, let oldest = segmentOrder.first {
+                segmentOrder.removeFirst()
+                segmentMap.removeValue(forKey: oldest)
+            }
+        }
+        segmentMap[key] = parsed
+        lock.unlock()
+        return parsed
+    }
+
+    @MainActor
+    func composedText(
+        prefix: String,
+        content: String,
+        textExtra: [QipaoCommentTextExtra]?,
+        emojiHeight: CGFloat
+    ) -> Text {
+        let key = ComposedTextKey(
+            prefix: prefix,
+            content: content,
+            textExtra: textExtra,
+            emojiHalfPt: Int((emojiHeight * 2).rounded())
+        )
+        lock.lock()
+        if let hit = textMap[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
         var acc = prefix.isEmpty
             ? Text(verbatim: "")
             : Text(verbatim: prefix).foregroundColor(.secondary)
 
-        let segments = QipaoEmojiCatalog.shared.tokenize(content, textExtra: textExtra)
-        for seg in segments {
+        let parsed = segments(for: content, textExtra: textExtra)
+        for seg in parsed {
             switch seg {
             case .text(let str):
                 acc = acc + Text(verbatim: str)
@@ -1496,11 +1549,73 @@ struct QipaoRichCommentText: View {
                 }
             }
         }
+
+        lock.lock()
+        if textMap[key] == nil {
+            textOrder.append(key)
+            if textOrder.count > capacity, let oldest = textOrder.first {
+                textOrder.removeFirst()
+                textMap.removeValue(forKey: oldest)
+            }
+        }
+        textMap[key] = acc
+        lock.unlock()
         return acc
+    }
+
+    func cachedMentions(for commentID: String) -> [DesktopCommentsPane.NavigableMention]? {
+        guard !commentID.isEmpty else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return mentionMap[commentID]
+    }
+
+    func storeMentions(_ mentions: [DesktopCommentsPane.NavigableMention], for commentID: String) {
+        guard !commentID.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if mentionMap[commentID] == nil {
+            mentionOrder.append(commentID)
+            if mentionOrder.count > capacity, let oldest = mentionOrder.first {
+                mentionOrder.removeFirst()
+                mentionMap.removeValue(forKey: oldest)
+            }
+        }
+        mentionMap[commentID] = mentions
     }
 }
 
-// MARK: - Official Qipao + Douyin Native Emoji Picker (`CommentDouyinEmojiPanel` — 100% Complete 277+ Emojis)
+/// 值等判重的内联表情与提及富文本评论视图。
+struct QipaoRichCommentText: View, Equatable {
+    nonisolated let prefix: String
+    nonisolated let content: String
+    nonisolated let textExtra: [QipaoCommentTextExtra]?
+    nonisolated var fontSize: CGFloat = 13
+    nonisolated var emojiHeight: CGFloat = 20
+    var textColor: Color = .primary
+
+    nonisolated static func == (lhs: QipaoRichCommentText, rhs: QipaoRichCommentText) -> Bool {
+        lhs.prefix == rhs.prefix
+            && lhs.content == rhs.content
+            && lhs.textExtra == rhs.textExtra
+            && lhs.fontSize == rhs.fontSize
+            && lhs.emojiHeight == rhs.emojiHeight
+            && lhs.textColor == rhs.textColor
+    }
+
+    var body: some View {
+        DesktopParsedCommentCache.shared.composedText(
+            prefix: prefix,
+            content: content,
+            textExtra: textExtra,
+            emojiHeight: emojiHeight
+        )
+        .font(.system(size: fontSize))
+        .foregroundStyle(textColor.opacity(textColor == .primary ? 0.90 : 1.0))
+    }
+}
+
+// MARK: - 原生全量表情选择气泡窗
 
 private struct QipaoEmojiPickerPopover: View {
     enum Scope: String, CaseIterable, Identifiable {
@@ -1517,11 +1632,15 @@ private struct QipaoEmojiPickerPopover: View {
     @State private var hoveredItem: QipaoEmojiItem?
     @State private var searchQuery = ""
     @State private var scope: Scope = .all
+    @State private var cachedEmojis: [QipaoEmojiItem] = []
+    @State private var cachedRows: [[QipaoEmojiItem]] = []
 
     private static let rowColumnCount = 7
 
-    private var displayedEmojis: [QipaoEmojiItem] {
-        QipaoEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
+    private func reloadEmojiRows() {
+        let list = QipaoEmojiCatalog.shared.search(searchQuery, includeHidden: scope == .all)
+        cachedEmojis = list
+        cachedRows = Self.chunkedRows(list)
     }
 
     private static func chunkedRows(_ items: [QipaoEmojiItem]) -> [[QipaoEmojiItem]] {
@@ -1539,14 +1658,12 @@ private struct QipaoEmojiPickerPopover: View {
 
     var body: some View {
         let lang = AppLocalization.shared.language
-        let list = displayedEmojis
-        let rows = Self.chunkedRows(list)
 
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(hoveredItem.map {
                     "[\(lang == .zhHant ? QipaoL10n.toTraditionalChinese($0.name) : $0.name)]"
-                } ?? tr("抖音与汽水全量表情（\(list.count)）"))
+                } ?? tr("抖音与汽水全量表情（\(cachedEmojis.count)）"))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(hoveredItem != nil ? Color.primary : Color.secondary)
                     .lineLimit(1)
@@ -1603,13 +1720,13 @@ private struct QipaoEmojiPickerPopover: View {
 
             Divider()
 
-            if list.isEmpty {
+            if cachedEmojis.isEmpty {
                 ContentUnavailableView.search(text: searchQuery)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(cachedRows.enumerated()), id: \.offset) { _, row in
                             HStack(spacing: 8) {
                                 ForEach(row) { item in
                                     Button {
@@ -1647,10 +1764,19 @@ private struct QipaoEmojiPickerPopover: View {
             }
         }
         .frame(width: 384, height: 344)
+        .onAppear {
+            reloadEmojiRows()
+        }
+        .onChange(of: searchQuery) { _, _ in
+            reloadEmojiRows()
+        }
+        .onChange(of: scope) { _, _ in
+            reloadEmojiRows()
+        }
     }
 }
 
-// MARK: - Native Comment Image Thumbnail & In-App Lightbox (`imagePreview`)
+// MARK: - 评论配图缩略图与大图预览灯箱
 
 private struct CommentImageThumbnailButton: View {
     let image: QipaoCommentImage
@@ -1908,7 +2034,7 @@ private struct DesktopCommentImageLightboxView: View {
         let _ = AppLocalization.shared.language
         GeometryReader { geo in
             ZStack {
-                // Dimmed frosted backdrop — click outside image to dismiss
+                // 半透明磨砂暗色遮罩，点击空白区域关闭预览
                 Rectangle()
                     .fill(.black.opacity(0.76))
                     .background(.ultraThinMaterial)
@@ -1918,10 +2044,10 @@ private struct DesktopCommentImageLightboxView: View {
                         onDismiss()
                     }
 
-                // Main interactive image stage
+                // 可缩放拖拽的主图预览舞台
                 imageStage(in: geo.size)
 
-                // Left / Right gallery arrows when comment has multiple photos
+                // 多图评论左右翻页箭头
                 if images.count > 1 {
                     HStack {
                         navArrow(systemName: "chevron.left", enabled: currentIndex > 0) {
@@ -1935,7 +2061,7 @@ private struct DesktopCommentImageLightboxView: View {
                     .padding(.horizontal, 22)
                 }
 
-                // Top header bar (author + index + close button)
+                // 顶部作者信息、序号徽标与关闭按钮栏
                 VStack {
                     HStack(spacing: 10) {
                         HStack(spacing: 8) {
@@ -2232,7 +2358,7 @@ private struct DesktopCommentImageLightboxView: View {
         loadedImage = nil
         loadedData = nil
 
-        // Show fast preview thumbnail first if cached or quick, then upgrade seamlessly to full-resolution originURL
+        // 优先展示已缓存缩略图，随后无缝升级为原图高清图源
         if let thumbURL = item.previewURL, thumbURL != item.fullSizeURL {
             if let cachedThumb = DesktopCommentImagePreviewController.imageCache.object(forKey: thumbURL as NSURL) {
                 loadedImage = cachedThumb
@@ -2277,7 +2403,7 @@ private struct DesktopCommentImageLightboxView: View {
     }
 }
 
-// MARK: - Official Qipao `ReportCommentDialog` Sheet
+// MARK: - 举报评论弹窗面板
 
 private struct DesktopReportCommentSheet: View {
     @Environment(\.dismiss) private var dismiss

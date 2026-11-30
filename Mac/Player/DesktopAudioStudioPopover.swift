@@ -4,7 +4,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - Unified 3-Tab Audio Studio (`预设音效` | `10段均衡` | `K歌伴奏`)
+// MARK: - 三栏音频工作台（预设音效 / 10段均衡 / K歌伴奏）
 
 enum DesktopAudioStudioTab: String, CaseIterable, Identifiable {
     case presets
@@ -188,7 +188,7 @@ struct DesktopAudioStudioView: View {
     }
 }
 
-// MARK: - 10-Band Parametric Graphic EQ (`31Hz – 16kHz`) + Per-Device Memory
+// MARK: - 10 段参量图示均衡器与输出设备独立记忆
 
 struct DesktopTenBandEqualizerSection: View {
     @EnvironmentObject private var player: Player
@@ -198,7 +198,7 @@ struct DesktopTenBandEqualizerSection: View {
         let profile = player.customEQProfile
 
         VStack(alignment: .leading, spacing: 11) {
-            // Top bar: Enable toggle + Output Device badge + Preset Menu
+            // 顶部开关与预设菜单栏
             HStack(spacing: 8) {
                 Toggle(tr("自定义 10 段参量均衡器"), isOn: Binding(
                     get: { player.customEQProfile.isEnabled },
@@ -243,7 +243,7 @@ struct DesktopTenBandEqualizerSection: View {
                 .modifier(DesktopNowPlayingGlassCapsule())
             }
 
-            // Output device memory strip (`🎧 MacBook Pro Speakers / AirPods`)
+            // 当前输出设备与独立记忆开关条
             HStack(spacing: 6) {
                 Image(systemName: "headphones")
                     .font(.system(size: 11, weight: .semibold))
@@ -266,12 +266,13 @@ struct DesktopTenBandEqualizerSection: View {
             .padding(.vertical, 6)
             .background(Color.primary.opacity(0.045), in: .rect(cornerRadius: 7, style: .continuous))
 
-            // Smooth Live Frequency Response Curve + 10 Studio Vertical Faders
+            // 频响曲线预览与 10 路纵向推子
             VStack(spacing: 8) {
                 TenBandResponseCurveView(
                     gains: profile.resolvedTenBandGains(fallbackEffect: player.audioEffect),
                     isEnabled: profile.isEnabled || player.audioEffect != .off
                 )
+                .equatable()
                 .frame(height: 54)
 
                 HStack(alignment: .top, spacing: 4) {
@@ -300,7 +301,7 @@ struct DesktopTenBandEqualizerSection: View {
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             }
 
-            // Preamp, Sub-Bass Contour & Stereo Spatial Width Sliders
+            // 前置增益、超低频增强与立体声声场滑块
             VStack(spacing: 7) {
                 compactLabeledSlider(
                     title: tr("前置增益"),
@@ -372,56 +373,88 @@ struct DesktopTenBandEqualizerSection: View {
     }
 }
 
-private struct TenBandResponseCurveView: View {
+/// 缓存 10 段均衡器贝塞尔曲线路径，仅在频段增益或画布尺寸变化时重算。
+@MainActor
+private enum TenBandCurvePathCache {
+    struct Entry {
+        let gains: [Float]
+        let size: CGSize
+        let zeroLine: Path
+        let curve: Path
+        let fillPath: Path
+    }
+
+    private static var lastEntry: Entry?
+
+    static func resolve(gains: [Float], size: CGSize) -> Entry {
+        if let hit = lastEntry, hit.gains == gains, hit.size == size {
+            return hit
+        }
+
+        let midY = size.height * 0.5
+        var zeroLine = Path()
+        zeroLine.move(to: CGPoint(x: 6, y: midY))
+        zeroLine.addLine(to: CGPoint(x: size.width - 6, y: midY))
+
+        guard gains.count == 10 else {
+            let empty = Entry(gains: gains, size: size, zeroLine: zeroLine, curve: Path(), fillPath: Path())
+            lastEntry = empty
+            return empty
+        }
+
+        let stepX = (size.width - 24) / 9.0
+        let pts: [CGPoint] = gains.enumerated().map { idx, db in
+            let clamped = CGFloat(min(max(db, -15), 15))
+            let x = 12 + CGFloat(idx) * stepX
+            let y = midY - (clamped / 15.0) * (size.height * 0.43)
+            return CGPoint(x: x, y: y)
+        }
+
+        var curve = Path()
+        curve.move(to: pts[0])
+        for i in 1..<pts.count {
+            let prev = pts[i - 1]
+            let cur = pts[i]
+            let midX = (prev.x + cur.x) * 0.5
+            curve.addCurve(
+                to: cur,
+                control1: CGPoint(x: midX, y: prev.y),
+                control2: CGPoint(x: midX, y: cur.y)
+            )
+        }
+
+        var fillPath = curve
+        fillPath.addLine(to: CGPoint(x: pts[pts.count - 1].x, y: size.height))
+        fillPath.addLine(to: CGPoint(x: pts[0].x, y: size.height))
+        fillPath.closeSubpath()
+
+        let built = Entry(gains: gains, size: size, zeroLine: zeroLine, curve: curve, fillPath: fillPath)
+        lastEntry = built
+        return built
+    }
+}
+
+/// 值等判重的 10 段均衡频响曲线视图。
+private struct TenBandResponseCurveView: View, Equatable {
     let gains: [Float]
     let isEnabled: Bool
 
     var body: some View {
         Canvas { ctx, size in
-            let midY = size.height * 0.5
-            // Zero-dB center rule
-            var zeroLine = Path()
-            zeroLine.move(to: CGPoint(x: 6, y: midY))
-            zeroLine.addLine(to: CGPoint(x: size.width - 6, y: midY))
-            ctx.stroke(zeroLine, with: .color(.primary.opacity(0.10)), style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
-
+            let cached = TenBandCurvePathCache.resolve(gains: gains, size: size)
+            ctx.stroke(cached.zeroLine, with: .color(.primary.opacity(0.10)), style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
             guard gains.count == 10 else { return }
-            let stepX = (size.width - 24) / 9.0
-            let pts: [CGPoint] = gains.enumerated().map { idx, db in
-                let clamped = CGFloat(min(max(db, -15), 15))
-                let x = 12 + CGFloat(idx) * stepX
-                let y = midY - (clamped / 15.0) * (size.height * 0.43)
-                return CGPoint(x: x, y: y)
-            }
-
-            var curve = Path()
-            curve.move(to: pts[0])
-            for i in 1..<pts.count {
-                let prev = pts[i - 1]
-                let cur = pts[i]
-                let midX = (prev.x + cur.x) * 0.5
-                curve.addCurve(
-                    to: cur,
-                    control1: CGPoint(x: midX, y: prev.y),
-                    control2: CGPoint(x: midX, y: cur.y)
-                )
-            }
-
-            var fillPath = curve
-            fillPath.addLine(to: CGPoint(x: pts.last!.x, y: size.height))
-            fillPath.addLine(to: CGPoint(x: pts.first!.x, y: size.height))
-            fillPath.closeSubpath()
 
             let strokeColor = isEnabled ? MusicTint.accent : Color.secondary.opacity(0.45)
             ctx.fill(
-                fillPath,
+                cached.fillPath,
                 with: .linearGradient(
                     Gradient(colors: [strokeColor.opacity(0.24), strokeColor.opacity(0.0)]),
                     startPoint: CGPoint(x: 0, y: 0),
                     endPoint: CGPoint(x: 0, y: size.height)
                 )
             )
-            ctx.stroke(curve, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            ctx.stroke(cached.curve, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
         }
     }
 }
@@ -441,23 +474,24 @@ private struct VerticalEQBandFader: View {
 
             GeometryReader { geo in
                 let h = geo.size.height
-                let normalized = CGFloat((min(max(gainDB, -12), 12) + 12.0) / 24.0) // 0 bottom .. 1 top
+                // 归一化增益值（0 对应底部，1 对应顶部）
+                let normalized = CGFloat((min(max(gainDB, -12), 12) + 12.0) / 24.0)
                 let knobY = h * (1.0 - normalized)
                 let midY = h * 0.5
 
                 ZStack {
-                    // Track groove
+                    // 推子底槽
                     Capsule()
                         .fill(Color.primary.opacity(0.11))
                         .frame(width: 4, height: h)
 
-                    // Center 0 dB tick
+                    // 中心 0dB 刻度线
                     Rectangle()
                         .fill(Color.primary.opacity(0.22))
                         .frame(width: 10, height: 1)
                         .position(x: geo.size.width * 0.5, y: midY)
 
-                    // Active fill from 0 dB center toward knob
+                    // 中心向推子延伸的增益高亮条
                     let activeHeight = abs(knobY - midY)
                     let activeCenterY = (knobY + midY) * 0.5
                     Capsule()
@@ -465,7 +499,7 @@ private struct VerticalEQBandFader: View {
                         .frame(width: 4, height: max(2, activeHeight))
                         .position(x: geo.size.width * 0.5, y: activeCenterY)
 
-                    // Precision circular thumb
+                    // 圆形推子旋钮
                     Circle()
                         .fill(.white)
                         .frame(width: 12, height: 12)
@@ -499,12 +533,12 @@ private struct VerticalEQBandFader: View {
     }
 }
 
-// MARK: - Real-Time Vocal Sing / Karaoke Mode (`K歌 · 伴奏消原唱`)
+// MARK: - 实时伴奏消原唱 K 歌模式
 
 struct DesktopVocalSingSection: View {
     @EnvironmentObject private var player: Player
 
-    /// Vocal retention percentage (`100%` = original vocal, `0%` = full instrumental accompaniment).
+    /// 人声保留百分比（100% 为原唱，0% 为纯伴奏）。
     private var vocalRetentionPercent: Int {
         Int(((1.0 - player.vocalAttenuation) * 100.0).rounded())
     }
@@ -537,7 +571,7 @@ struct DesktopVocalSingSection: View {
                 .labelsHidden()
             }
 
-            // Continuous Vocal Retention Slider (`0% 纯伴奏` ... `100% 原唱`)
+            // 连续人声保留比例滑块
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(tr("保留人声比例"), systemImage: isActive ? "music.mic" : "mic.slash")
@@ -562,7 +596,7 @@ struct DesktopVocalSingSection: View {
                 )
                 .tint(MusicTint.accent)
 
-                // 3 Instant Sing Presets (`纯伴奏 4%`, `导唱 35%`, `原唱 100%`)
+                // 三档快捷人声预设胶囊
                 PlayerLiquidGlassGroup(spacing: 8) {
                     HStack(spacing: 8) {
                         singPresetButton(
@@ -615,7 +649,7 @@ struct DesktopVocalSingSection: View {
     }
 }
 
-/// Compact Now Playing Popover dedicated to K歌 / Sing Vocal Level control.
+/// 播放页标题栏快捷 K 歌伴奏控制气泡窗。
 struct DesktopNowPlayingSingPopover: View {
     @ObservedObject var player: Player
 
