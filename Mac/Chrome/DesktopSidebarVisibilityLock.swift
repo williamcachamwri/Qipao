@@ -1,16 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Coordinates the native sidebar-backed `TabView` split column:
-/// - Permanently removes all auto-injected sidebar-toggle & overflow buttons across tabs and navigation pushes
-/// - Locks the sidebar open (`isCollapsed = false`, `canCollapse = false`, `minimumThickness = 200`)
-/// - Reports live sidebar frame so the account footer and titlebar controls align 1:1.
+/// 锁定原生侧边栏展开状态，并移除工具栏自动注入的折叠与溢出按钮。
 struct DesktopSidebarVisibilityLock: NSViewRepresentable {
     @Binding private var sidebarFrame: CGRect
     @Binding private var isSidebarCollapsed: Bool
     let navigationStamp: String
     let reservedBottomInset: CGFloat
     let isProfileActive: Bool
+    let tracksSidebarFrame: Bool
     let onSidebarListClicked: () -> Void
 
     init(
@@ -19,6 +17,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         navigationStamp: String = "",
         reservedBottomInset: CGFloat = 0,
         isProfileActive: Bool = false,
+        tracksSidebarFrame: Bool = true,
         onSidebarListClicked: @escaping () -> Void = {}
     ) {
         _sidebarFrame = sidebarFrame
@@ -26,6 +25,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         self.navigationStamp = navigationStamp
         self.reservedBottomInset = reservedBottomInset
         self.isProfileActive = isProfileActive
+        self.tracksSidebarFrame = tracksSidebarFrame
         self.onSidebarListClicked = onSidebarListClicked
     }
 
@@ -36,6 +36,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             navigationStamp: navigationStamp,
             reservedBottomInset: reservedBottomInset,
             isProfileActive: isProfileActive,
+            tracksSidebarFrame: tracksSidebarFrame,
             onSidebarListClicked: onSidebarListClicked
         )
     }
@@ -48,6 +49,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         context.coordinator.isSidebarCollapsed = $isSidebarCollapsed
         context.coordinator.reservedBottomInset = reservedBottomInset
         context.coordinator.isProfileActive = isProfileActive
+        context.coordinator.tracksSidebarFrame = tracksSidebarFrame
         context.coordinator.onSidebarListClicked = onSidebarListClicked
         if context.coordinator.hasInstalledWindow {
             context.coordinator.refreshIfAttached(navigationStamp: navigationStamp)
@@ -89,10 +91,12 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
         private var reportedSidebarFrame: CGRect?
         private var originalBottomContentInset: CGFloat?
         private var lastNavigationStamp: String
+        private var didCompleteInitialConfig = false
         var sidebarFrame: Binding<CGRect>
         var isSidebarCollapsed: Binding<Bool>
         var reservedBottomInset: CGFloat
         var isProfileActive: Bool
+        var tracksSidebarFrame: Bool
         var onSidebarListClicked: () -> Void
 
         init(
@@ -101,6 +105,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             navigationStamp: String,
             reservedBottomInset: CGFloat,
             isProfileActive: Bool,
+            tracksSidebarFrame: Bool,
             onSidebarListClicked: @escaping () -> Void
         ) {
             self.sidebarFrame = sidebarFrame
@@ -108,15 +113,17 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             self.lastNavigationStamp = navigationStamp
             self.reservedBottomInset = reservedBottomInset
             self.isProfileActive = isProfileActive
+            self.tracksSidebarFrame = tracksSidebarFrame
             self.onSidebarListClicked = onSidebarListClicked
         }
 
         func refreshIfAttached(navigationStamp: String) {
-            configureWindow()
-            if navigationStamp != lastNavigationStamp {
-                lastNavigationStamp = navigationStamp
-                scheduleDeferredSweep()
+            guard !didCompleteInitialConfig || navigationStamp != lastNavigationStamp else {
+                return
             }
+            lastNavigationStamp = navigationStamp
+            configureWindow()
+            scheduleDeferredSweep()
         }
 
         func attach(to window: NSWindow?) {
@@ -237,10 +244,12 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             installedWindow = nil
             reportedSidebarFrame = nil
             originalBottomContentInset = nil
+            didCompleteInitialConfig = false
         }
 
         private func configureWindow() {
             guard let window = installedWindow else { return }
+            didCompleteInitialConfig = true
             if window.titlebarSeparatorStyle != .none {
                 window.titlebarSeparatorStyle = .none
             }
@@ -332,7 +341,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 }
             }
 
-            // Do not recurse into the main contentView or splitView hierarchy, only titlebar & toolbar chrome!
+            // 仅扫描标题栏与工具栏层级，不递归主内容视图或分栏视图。
             if view === installedWindow?.contentView || view is NSSplitView {
                 return
             }
@@ -452,7 +461,7 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             if isSidebarCollapsed.wrappedValue != collapsed {
                 isSidebarCollapsed.wrappedValue = collapsed
             }
-            if !collapsed {
+            if !collapsed && tracksSidebarFrame {
                 reportFrame(of: item)
             }
         }

@@ -1,13 +1,47 @@
 import AppKit
+import Combine
 import Foundation
+import Observation
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Editorial, Real-Time Streaming External Playlist Importer (`外部歌单导入` — Spotify / NetEase / QQ Music / Apple Music / Tracklist).
-/// Built with zero AI-slop: typographic hierarchy, live source auto-detection, 1-click clipboard detection,
-/// real-time row-by-row catalog matching (no dead loading void), inline audio audition, and `< 280ms` springs.
+/// 隔离导入列表试听状态订阅，避免播放状态更新刷新整张导入表。
+@MainActor
+@Observable
+private final class ImporterAuditionMonitor {
+    var auditioningTrackID: String?
+
+    @ObservationIgnored private(set) weak var boundPlayer: Player?
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
+
+    func bind(to player: Player) {
+        guard boundPlayer !== player else { return }
+        boundPlayer = player
+        cancellables.removeAll()
+        auditioningTrackID = player.isPlaying ? player.current?.uniqueId : nil
+
+        player.$current
+            .combineLatest(player.$isPlaying)
+            .map { current, playing in playing ? current?.uniqueId : nil }
+            .removeDuplicates()
+            .sink { [weak self] activeID in
+                guard let self, self.auditioningTrackID != activeID else { return }
+                self.auditioningTrackID = activeID
+            }
+            .store(in: &cancellables)
+    }
+
+    func isAuditioning(_ trackID: String, fallbackPlayer: Player) -> Bool {
+        if boundPlayer != nil {
+            return auditioningTrackID == trackID
+        }
+        return fallbackPlayer.isPlaying && fallbackPlayer.current?.uniqueId == trackID
+    }
+}
+
+/// 外部歌单链接与文本列表实时流式匹配导入弹窗。
 struct DesktopExternalPlaylistImporterSheet: View {
     enum RowMatchState: Equatable {
         case pending
@@ -53,12 +87,12 @@ struct DesktopExternalPlaylistImporterSheet: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
 
     @Namespace private var filterNamespace
     @FocusState private var isInputFocused: Bool
     @FocusState private var isTitleFocused: Bool
 
+    @State private var auditionMonitor = ImporterAuditionMonitor()
     @State private var rawInput = ""
     @State private var detectedClipboardLink: String?
     @State private var playlistTitle = ""
@@ -140,6 +174,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         .frame(width: 668, height: 556)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            auditionMonitor.bind(to: model.player)
             inspectClipboardForPlaylistURL()
         }
         .onDisappear {
@@ -148,7 +183,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         }
     }
 
-    // MARK: - Minimalist Editorial Header
+    // MARK: - 弹窗顶部标题栏
 
     private var sheetHeader: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -229,7 +264,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         #endif
     }
 
-    // MARK: - Stage 1: Clean Input Canvas + 1-Click Clipboard Detection
+    // MARK: - 输入阶段与剪贴板自动识别
 
     private var inputStageView: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -411,13 +446,13 @@ struct DesktopExternalPlaylistImporterSheet: View {
         }
     }
 
-    // MARK: - Stage 2: Real-Time Streaming Match & Review Table
+    // MARK: - 实时曲库匹配与勾选复核列表
 
     private var reviewStageView: some View {
         let allMatchedSelected = matchedItemsCount > 0 && selectedTracks.count == matchedItemsCount
 
         return VStack(alignment: .leading, spacing: 0) {
-            // 1. Editable Playlist Name + Filter Pills + Select All
+            // 歌单命名、筛选胶囊与全选操作
             VStack(spacing: 11) {
                 HStack(spacing: 10) {
                     Text(tr("歌单名称"))
@@ -442,7 +477,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
                                 )
                         }
 
-                    // Live Match Ratio Summary
+                    // 实时匹配进度统计
                     HStack(spacing: 5) {
                         if isMatchingCatalog {
                             ProgressView()
@@ -528,7 +563,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
             .padding(.horizontal, 26)
             .padding(.vertical, 12)
 
-            // 2. Hairline Divider + Live Streaming Progress Hairline
+            // 极细分割线与实时匹配进度细条
             ZStack(alignment: .leading) {
                 Rectangle()
                     .fill(Color.primary.opacity(0.075))
@@ -546,15 +581,17 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 }
             }
 
-            // 3. Track List
+            // 匹配曲目列表
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(filteredIndices, id: \.self) { idx in
                         DesktopImportedTrackRow(
                             item: $items[idx],
-                            isAuditioning: items[idx].matchedTrack.map { player.current?.uniqueId == $0.uniqueId && player.isPlaying } == true,
+                            auditionMonitor: auditionMonitor,
+                            fallbackPlayer: model.player,
                             reduceMotion: reduceMotion,
                             onAudition: { track in
+                                let player = model.player
                                 if player.current?.uniqueId == track.uniqueId {
                                     player.toggle()
                                 } else {
@@ -574,7 +611,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
                 .fill(Color.primary.opacity(0.075))
                 .frame(height: 0.5)
 
-            // 4. Footer Bar
+            // 底部导入操作栏
             importerReviewFooter
                 .padding(.horizontal, 26)
                 .padding(.vertical, 15)
@@ -763,7 +800,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         .disabled(isDisabled)
     }
 
-    // MARK: - Clipboard & Source Auto-Detection
+    // MARK: - 剪贴板与来源平台自动检测
 
     private func inspectClipboardForPlaylistURL() {
         guard let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -812,7 +849,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
         return nil
     }
 
-    // MARK: - Concurrent Streaming Catalog Matching
+    // MARK: - 并发流式曲库检索匹配
 
     private func startImportMatching() {
         let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -842,7 +879,7 @@ struct DesktopExternalPlaylistImporterSheet: View {
             progressTotal = cappedSeeds.count
             progressCompleted = 0
 
-            // Immediately transition to the Review Table with `.pending` rows so user sees every song right away!
+            // 先展示待匹配行，便于实时呈现逐行匹配结果。
             items = cappedSeeds.enumerated().map { idx, seed in
                 MatchedImportItem(
                     indexNumber: idx + 1,
@@ -960,19 +997,31 @@ struct DesktopExternalPlaylistImporterSheet: View {
         return bestScore >= 25 ? bestTrack : candidates.first(where: { !$0.isVideoMedia })
     }
 
+    nonisolated private static let bracketStripRegex = try? NSRegularExpression(
+        pattern: #"[\(\[（【].*?[\)\]）】]"#
+    )
+
     nonisolated private static func normalize(_ s: String) -> String {
-        s.lowercased()
-            .replacingOccurrences(of: #"[\(\[（【].*?[\)\]）】]"#, with: "", options: .regularExpression)
+        let lower = s.lowercased()
+        let stripped: String
+        if let regex = bracketStripRegex {
+            let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+            stripped = regex.stringByReplacingMatches(in: lower, range: range, withTemplate: "")
+        } else {
+            stripped = lower
+        }
+        return stripped
             .components(separatedBy: .whitespacesAndNewlines)
             .joined()
     }
 }
 
-// MARK: - Editorial Streaming Track Row with Inline Cover Audition
+// MARK: - 支持封面内联试听的导入曲目行
 
 private struct DesktopImportedTrackRow: View {
     @Binding var item: DesktopExternalPlaylistImporterSheet.MatchedImportItem
-    let isAuditioning: Bool
+    let auditionMonitor: ImporterAuditionMonitor
+    let fallbackPlayer: Player
     let reduceMotion: Bool
     let onAudition: (QipaoTrack) -> Void
 
@@ -981,13 +1030,13 @@ private struct DesktopImportedTrackRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            // 1. Tabular Track Number
+            // 等宽曲目序号
             Text(String(format: "%02d", item.indexNumber))
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .frame(width: 22, alignment: .trailing)
 
-            // 2. Custom Circular Checkmark Toggle
+            // 圆形勾选开关
             Button {
                 guard item.matchedTrack != nil else { return }
                 item.isSelected.toggle()
@@ -1015,37 +1064,17 @@ private struct DesktopImportedTrackRow: View {
             .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
             .disabled(item.matchedTrack == nil)
 
-            // 3. Artwork (with 1-click inline Liquid Glass play/pause audition) + Track Metadata
+            // 封面试听按钮与匹配曲目信息
             switch item.state {
             case let .matched(track):
-                Button {
-                    onAudition(track)
-                } label: {
-                    ZStack {
-                        DesktopArtworkView(track: track, side: 36, cornerRadius: 6.5)
-                            .frame(width: 36, height: 36)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                            }
-
-                        if isHoveringArtwork || isAuditioning {
-                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                .fill(Color.black.opacity(0.32))
-                                .frame(width: 36, height: 36)
-
-                            Image(systemName: isAuditioning ? "pause.fill" : "play.fill")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(.ultraThinMaterial, in: .circle)
-                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
-                        }
-                    }
-                }
-                .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
-                .onHover { isHoveringArtwork = $0 }
-                .help(tr(isAuditioning ? "暂停" : "立即播放"))
+                DesktopImportedTrackAuditionCover(
+                    track: track,
+                    isHoveringArtwork: $isHoveringArtwork,
+                    auditionMonitor: auditionMonitor,
+                    fallbackPlayer: fallbackPlayer,
+                    reduceMotion: reduceMotion,
+                    onAudition: { onAudition(track) }
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.name)
@@ -1061,7 +1090,7 @@ private struct DesktopImportedTrackRow: View {
 
                 Spacer(minLength: 8)
 
-                // Show subtle original source hint if the matched title/artist normalized slightly differently
+                // 歌名存在差异时展示原输入提示
                 if item.sourceTitle.lowercased() != track.name.lowercased() {
                     Text(item.sourceArtist.isEmpty ? item.sourceTitle : "\(item.sourceTitle) · \(item.sourceArtist)")
                         .font(.system(size: 11))
@@ -1127,6 +1156,46 @@ private struct DesktopImportedTrackRow: View {
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
         .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0), value: item.state)
+    }
+}
+
+private struct DesktopImportedTrackAuditionCover: View {
+    let track: QipaoTrack
+    @Binding var isHoveringArtwork: Bool
+    let auditionMonitor: ImporterAuditionMonitor
+    let fallbackPlayer: Player
+    let reduceMotion: Bool
+    let onAudition: () -> Void
+
+    var body: some View {
+        let isAuditioning = auditionMonitor.isAuditioning(track.uniqueId, fallbackPlayer: fallbackPlayer)
+
+        Button(action: onAudition) {
+            ZStack {
+                DesktopArtworkView(track: track, side: 36, cornerRadius: 6.5)
+                    .frame(width: 36, height: 36)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    }
+
+                if isHoveringArtwork || isAuditioning {
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(Color.black.opacity(0.32))
+                        .frame(width: 36, height: 36)
+
+                    Image(systemName: isAuditioning ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(.ultraThinMaterial, in: .circle)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
+                }
+            }
+        }
+        .buttonStyle(ImporterPressScaleStyle(reduceMotion: reduceMotion))
+        .onHover { isHoveringArtwork = $0 }
+        .help(tr(isAuditioning ? "暂停" : "立即播放"))
     }
 }
 

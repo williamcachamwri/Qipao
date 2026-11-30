@@ -3,6 +3,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
+/// 曲目右键菜单中的新建与收藏至云端或本机歌单菜单项。
 struct DesktopPlaylistMenuItems: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var session: QipaoSession
@@ -47,6 +48,7 @@ struct DesktopPlaylistMenuItems: View {
     }
 }
 
+/// 新建云端歌单并立即收藏目标曲目的液态玻璃弹窗。
 struct DesktopNewPlaylistSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme

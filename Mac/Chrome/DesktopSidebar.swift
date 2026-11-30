@@ -1,15 +1,244 @@
 import AppKit
+import Combine
+import Observation
 import QipaoCore
 import Support
 import SwiftUI
 import TelegramDesignSystem
+
+/// 隔离播放状态订阅，避免播放进度刷新触发侧边栏重绘。
+@MainActor
+@Observable
+private final class SidebarPlaybackMonitor {
+    var currentTrackID: String?
+    var isAudioPlaying = false
+    var isFetchingFile = false
+    var activePlayingPlaylistKey: String?
+
+    @ObservationIgnored private(set) weak var boundPlayer: Player?
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
+
+    func bind(to player: Player) {
+        guard boundPlayer !== player else { return }
+        boundPlayer = player
+        cancellables.removeAll()
+        currentTrackID = player.current?.uniqueId
+        isAudioPlaying = player.isPlaying
+        isFetchingFile = player.isFetchingFile
+
+        player.$current
+            .map { $0?.uniqueId }
+            .removeDuplicates()
+            .sink { [weak self] id in
+                guard let self, self.currentTrackID != id else { return }
+                self.currentTrackID = id
+            }
+            .store(in: &cancellables)
+
+        player.$isPlaying
+            .removeDuplicates()
+            .sink { [weak self] playing in
+                guard let self, self.isAudioPlaying != playing else { return }
+                self.isAudioPlaying = playing
+            }
+            .store(in: &cancellables)
+
+        player.$isFetchingFile
+            .removeDuplicates()
+            .sink { [weak self] fetching in
+                guard let self, self.isFetchingFile != fetching else { return }
+                self.isFetchingFile = fetching
+            }
+            .store(in: &cancellables)
+    }
+
+    func isPlaylistPlaying(
+        playingKey: String,
+        localTrackIDs: Set<String>?,
+        fallbackPlayer: Player
+    ) -> Bool {
+        let activeTrackID = boundPlayer != nil ? currentTrackID : fallbackPlayer.current?.uniqueId
+        guard let activeTrackID else { return false }
+        if activePlayingPlaylistKey == playingKey {
+            return true
+        }
+        if let localTrackIDs {
+            return localTrackIDs.contains(activeTrackID)
+        }
+        return false
+    }
+
+    func effectiveIsAudioPlaying(fallbackPlayer: Player) -> Bool {
+        boundPlayer != nil ? isAudioPlaying : fallbackPlayer.isPlaying
+    }
+
+    func effectiveIsFetchingFile(fallbackPlayer: Player) -> Bool {
+        boundPlayer != nil ? isFetchingFile : fallbackPlayer.isFetchingFile
+    }
+}
+
+/// 预解析云端歌单行视图模型，避免滚动与悬停期间重复解析标题与封面地址。
+private struct SidebarCloudPlaylistRowModel: Identifiable {
+    let id: String
+    let itemID: DesktopSidebarItemID
+    let playingKey: String
+    let title: String
+    let coverURL: URL?
+    let playlist: QipaoPlaylist
+}
+
+/// 预解析本地歌单行视图模型，避免视图刷新时同步查询数据库。
+private struct SidebarLocalPlaylistRowModel: Identifiable {
+    let id: Int64
+    let itemID: DesktopSidebarItemID
+    let playingKey: String
+    let title: String
+    let coverSource: SidebarCoverSource
+    let trackIDs: Set<String>
+    let playlist: StoredPlaylist
+}
+
+/// 侧边栏创建与收藏歌单缓存快照。
+private struct SidebarPlaylistsSnapshot {
+    var createdCloud: [SidebarCloudPlaylistRowModel] = []
+    var collectedCloud: [SidebarCloudPlaylistRowModel] = []
+    var createdLocal: [SidebarLocalPlaylistRowModel] = []
+    var cloudIDSet: Set<String> = []
+    var localIDSet: Set<Int64> = []
+}
+
+/// 按输入数组缓冲标识缓存歌单行模型，消除重复过滤、拼接与地址解析。
+@MainActor
+private final class SidebarPlaylistMemoizer {
+    private var hasCached = false
+    private var cachedUserID: String?
+    private var cachedLanguage: AppLanguage?
+    private var cachedCloudPlaylists: [QipaoPlaylist] = []
+    private var cachedMixedCollections: [QipaoMixedCollectionItem] = []
+    private var cachedLocalPlaylists: [StoredPlaylist] = []
+    private var cachedSnapshot = SidebarPlaylistsSnapshot()
+
+    func resolve(
+        myUserID: String?,
+        language: AppLanguage,
+        catalog: QipaoCatalogController,
+        library: Library
+    ) -> SidebarPlaylistsSnapshot {
+        let cloudPlaylists = catalog.cloudPlaylists
+        let mixedCollections = catalog.mixedCollections
+        let localPlaylists = library.playlists
+
+        if hasCached,
+           cachedUserID == myUserID,
+           cachedLanguage == language,
+           cachedCloudPlaylists == cloudPlaylists,
+           cachedMixedCollections == mixedCollections,
+           cachedLocalPlaylists == localPlaylists {
+            return cachedSnapshot
+        }
+
+        var createdCloud: [SidebarCloudPlaylistRowModel] = []
+        createdCloud.reserveCapacity(cloudPlaylists.count)
+        var cloudIDSet = Set<String>()
+        cloudIDSet.reserveCapacity(cloudPlaylists.count + mixedCollections.count)
+
+        for pl in cloudPlaylists where !pl.isFavoritePlaylist {
+            if catalog.isOwnedPlaylist(pl, myUserID: myUserID) {
+                createdCloud.append(SidebarCloudPlaylistRowModel(
+                    id: pl.id,
+                    itemID: .cloudPlaylist(pl.id),
+                    playingKey: "cloud:\(pl.id)",
+                    title: pl.localizedTitle,
+                    coverURL: pl.coverURL,
+                    playlist: pl
+                ))
+                cloudIDSet.insert(pl.id)
+            }
+        }
+
+        var seenCollected = Set<String>()
+        var collectedCloud: [SidebarCloudPlaylistRowModel] = []
+        collectedCloud.reserveCapacity(mixedCollections.count + cloudPlaylists.count)
+
+        for item in mixedCollections {
+            guard let pl = item.playlist, !pl.id.isEmpty, !pl.isFavoritePlaylist else { continue }
+            if seenCollected.insert(pl.id).inserted {
+                collectedCloud.append(SidebarCloudPlaylistRowModel(
+                    id: pl.id,
+                    itemID: .cloudPlaylist(pl.id),
+                    playingKey: "cloud:\(pl.id)",
+                    title: pl.localizedTitle,
+                    coverURL: pl.coverURL,
+                    playlist: pl
+                ))
+                cloudIDSet.insert(pl.id)
+            }
+        }
+
+        for pl in cloudPlaylists where !pl.id.isEmpty && !pl.isFavoritePlaylist {
+            if !catalog.isOwnedPlaylist(pl, myUserID: myUserID), seenCollected.insert(pl.id).inserted {
+                collectedCloud.append(SidebarCloudPlaylistRowModel(
+                    id: pl.id,
+                    itemID: .cloudPlaylist(pl.id),
+                    playingKey: "cloud:\(pl.id)",
+                    title: pl.localizedTitle,
+                    coverURL: pl.coverURL,
+                    playlist: pl
+                ))
+                cloudIDSet.insert(pl.id)
+            }
+        }
+
+        var createdLocal: [SidebarLocalPlaylistRowModel] = []
+        createdLocal.reserveCapacity(localPlaylists.count)
+        var localIDSet = Set<Int64>()
+        localIDSet.reserveCapacity(localPlaylists.count)
+
+        for localList in localPlaylists {
+            localIDSet.insert(localList.id)
+            let tracks = localList.trackCount > 0 ? library.tracks(in: localList.id) : []
+            let coverSource: SidebarCoverSource
+            if let path = localList.coverPath, !path.isEmpty {
+                coverSource = .url(URL(fileURLWithPath: path))
+            } else if let firstTrack = tracks.first {
+                coverSource = .track(firstTrack)
+            } else {
+                coverSource = .url(nil)
+            }
+            createdLocal.append(SidebarLocalPlaylistRowModel(
+                id: localList.id,
+                itemID: .localPlaylist(localList.id),
+                playingKey: "local:\(localList.id)",
+                title: localList.name,
+                coverSource: coverSource,
+                trackIDs: Set(tracks.map(\.uniqueId)),
+                playlist: localList
+            ))
+        }
+
+        let snapshot = SidebarPlaylistsSnapshot(
+            createdCloud: createdCloud,
+            collectedCloud: collectedCloud,
+            createdLocal: createdLocal,
+            cloudIDSet: cloudIDSet,
+            localIDSet: localIDSet
+        )
+        hasCached = true
+        cachedUserID = myUserID
+        cachedLanguage = language
+        cachedCloudPlaylists = cloudPlaylists
+        cachedMixedCollections = mixedCollections
+        cachedLocalPlaylists = localPlaylists
+        cachedSnapshot = snapshot
+        return snapshot
+    }
+}
 
 struct DesktopSidebar: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var session: QipaoSession
     @EnvironmentObject private var catalog: QipaoCatalogController
-    @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("qipao.desktop.sidebarWidth") private var storedSidebarWidth: Double = Double(DesktopMainWindowMetrics.sidebarDefaultWidth)
@@ -17,8 +246,9 @@ struct DesktopSidebar: View {
     @AppStorage("qipao.sidebar.collectedExpanded") private var isCollectedPlaylistsExpanded = true
 
     @Namespace private var selectionNamespace
-    @State private var sidebarFrame = CGRect(x: 8, y: 8, width: 228, height: 0)
-    @State private var activePlayingPlaylistKey: String?
+    @State private var playbackMonitor = SidebarPlaybackMonitor()
+    @State private var playlistMemoizer = SidebarPlaylistMemoizer()
+    @State private var isSyncBannerVisible = false
     @State private var dragStartWidth: CGFloat?
     @State private var isHoveringResizeHandle = false
     @State private var renameTarget: SidebarPlaylistRenameTarget?
@@ -34,48 +264,17 @@ struct DesktopSidebar: View {
         )
     }
 
-    private var createdCloudPlaylists: [QipaoPlaylist] {
-        let myID = session.profile?.id
-        return catalog.cloudPlaylists.filter { pl in
-            guard !pl.isFavoritePlaylist else { return false }
-            return catalog.isOwnedPlaylist(pl, myUserID: myID)
-        }
-    }
-
-    private var collectedCloudPlaylists: [QipaoPlaylist] {
-        let myID = session.profile?.id
-        var seen = Set<String>()
-        var result: [QipaoPlaylist] = []
-        for pl in catalog.mixedCollections.compactMap(\.playlist) where !pl.id.isEmpty && !pl.isFavoritePlaylist {
-            if seen.insert(pl.id).inserted {
-                result.append(pl)
-            }
-        }
-        for pl in catalog.cloudPlaylists where !pl.id.isEmpty && !pl.isFavoritePlaylist {
-            if !catalog.isOwnedPlaylist(pl, myUserID: myID), seen.insert(pl.id).inserted {
-                result.append(pl)
-            }
-        }
-        return result
-    }
-
-    private var sidebarCloudIDSet: Set<String> {
-        var ids = Set(createdCloudPlaylists.map(\.id))
-        for pl in collectedCloudPlaylists {
-            ids.insert(pl.id)
-        }
-        return ids
-    }
-
-    private var sidebarLocalIDSet: Set<Int64> {
-        Set(library.playlists.map(\.id))
-    }
-
     var body: some View {
         @Bindable var ui = model.ui
+        let snapshot = playlistMemoizer.resolve(
+            myUserID: session.profile?.id,
+            language: AppLocalization.shared.language,
+            catalog: catalog,
+            library: library
+        )
         let activeItem = ui.activeSidebarItem(
-            sidebarCloudPlaylistIDs: sidebarCloudIDSet,
-            sidebarLocalPlaylistIDs: sidebarLocalIDSet
+            sidebarCloudPlaylistIDs: snapshot.cloudIDSet,
+            sidebarLocalPlaylistIDs: snapshot.localIDSet
         )
         let topInset = ui.isWindowFullScreen
             ? DesktopMainWindowMetrics.sidebarFullScreenTopInset
@@ -85,7 +284,7 @@ struct DesktopSidebar: View {
 
         HStack(spacing: 0) {
             ZStack(alignment: .trailing) {
-                sidebarCardContent(activeItem: activeItem)
+                sidebarCardContent(activeItem: activeItem, snapshot: snapshot)
                     .frame(width: clampedSidebarWidth)
                     .frame(maxHeight: .infinity)
                     .modifier(DesktopSidebarGlassSurface())
@@ -105,6 +304,7 @@ struct DesktopSidebar: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
+            playbackMonitor.bind(to: model.player)
             ui.setTabLeadingInset(totalLeadingWidth)
         }
         .onChange(of: clampedSidebarWidth) { _, _ in
@@ -113,10 +313,11 @@ struct DesktopSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .background {
             DesktopSidebarVisibilityLock(
-                sidebarFrame: $sidebarFrame,
+                sidebarFrame: .constant(.zero),
                 navigationStamp: "\(ui.selection.rawValue)|\(ui.path.count)|\(ui.profilePath.count)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)",
                 reservedBottomInset: 0,
                 isProfileActive: ui.isProfilePresented || ui.isSettingsPresented,
+                tracksSidebarFrame: false,
                 onSidebarListClicked: {}
             )
             .frame(width: 0, height: 0)
@@ -146,7 +347,7 @@ struct DesktopSidebar: View {
             .environment(model)
             .environmentObject(catalog)
             .environmentObject(library)
-            .environmentObject(player)
+            .environmentObject(model.player)
         }
         .sheet(item: $renameTarget) { target in
             DesktopSidebarRenamePlaylistSheet(target: target)
@@ -177,9 +378,12 @@ struct DesktopSidebar: View {
         }
     }
 
-    // MARK: - Floating Sidebar Interior
+    // MARK: - 悬浮侧边栏主体
 
-    private func sidebarCardContent(activeItem: DesktopSidebarItemID?) -> some View {
+    private func sidebarCardContent(
+        activeItem: DesktopSidebarItemID?,
+        snapshot: SidebarPlaylistsSnapshot
+    ) -> some View {
         VStack(spacing: 0) {
             DesktopSidebarAccountHeader()
                 .padding(.horizontal, 12)
@@ -193,7 +397,7 @@ struct DesktopSidebar: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
-                    // 1. 音乐
+                    // 音乐分区
                     VStack(alignment: .leading, spacing: 3) {
                         sidebarSectionTitle(tr("音乐"))
                         ForEach(musicSections) { section in
@@ -209,7 +413,7 @@ struct DesktopSidebar: View {
                         }
                     }
 
-                    // 2. 我的
+                    // 我的分区
                     VStack(alignment: .leading, spacing: 3) {
                         sidebarSectionTitle(tr("我的"))
                         ForEach(mySections) { section in
@@ -225,33 +429,35 @@ struct DesktopSidebar: View {
                         }
                     }
 
-                    // 3. 创建的歌单 (+ trailing Liquid Glass create button)
-                    createdPlaylistsSection(activeItem: activeItem)
+                    // 创建的歌单分区
+                    createdPlaylistsSection(activeItem: activeItem, snapshot: snapshot)
 
-                    // 4. 收藏的歌单
-                    if !collectedCloudPlaylists.isEmpty {
-                        collectedPlaylistsSection(activeItem: activeItem)
+                    // 收藏的歌单分区
+                    if !snapshot.collectedCloud.isEmpty {
+                        collectedPlaylistsSection(activeItem: activeItem, snapshot: snapshot)
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 12)
-                .padding(.bottom, loadingMessage == nil ? 16 : 52)
+                .padding(.bottom, isSyncBannerVisible ? 52 : 16)
             }
             .overlay(alignment: .bottom) {
-                if let loadingMessage {
-                    sidebarSyncStatusPill(text: loadingMessage)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 10)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
+                DesktopSidebarSyncStatusOverlay(
+                    monitor: playbackMonitor,
+                    fallbackPlayer: model.player,
+                    reduceMotion: reduceMotion,
+                    isBannerVisible: $isSyncBannerVisible
+                )
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: loadingMessage)
         }
     }
 
-    // MARK: - Section 3: 创建的歌单
+    // MARK: - 创建的歌单分区
 
-    private func createdPlaylistsSection(activeItem: DesktopSidebarItemID?) -> some View {
+    private func createdPlaylistsSection(
+        activeItem: DesktopSidebarItemID?,
+        snapshot: SidebarPlaylistsSnapshot
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Button {
@@ -293,7 +499,7 @@ struct DesktopSidebar: View {
             .padding(.bottom, 2)
 
             if isCreatedPlaylistsExpanded {
-                if createdCloudPlaylists.isEmpty && library.playlists.isEmpty {
+                if snapshot.createdCloud.isEmpty && snapshot.createdLocal.isEmpty {
                     Button {
                         model.ui.showsSidebarNewPlaylistSheet = true
                     } label: {
@@ -325,15 +531,16 @@ struct DesktopSidebar: View {
                     .buttonStyle(DesktopSidebarSubtlePressStyle(reduceMotion: reduceMotion))
                 } else {
                     VStack(alignment: .leading, spacing: 2.5) {
-                        ForEach(createdCloudPlaylists) { playlist in
-                            let itemID = DesktopSidebarItemID.cloudPlaylist(playlist.id)
-                            let isPlayingThis = isCloudPlaylistPlaying(playlist.id)
+                        ForEach(snapshot.createdCloud) { row in
+                            let playlist = row.playlist
                             DesktopSidebarPlaylistRow(
-                                title: playlist.localizedTitle,
-                                coverSource: .url(playlist.coverURL),
-                                isSelected: activeItem == itemID,
-                                isPlaying: isPlayingThis,
-                                isAudioActivelyAdvancing: player.isPlaying,
+                                title: row.title,
+                                coverSource: .url(row.coverURL),
+                                isSelected: activeItem == row.itemID,
+                                playingKey: row.playingKey,
+                                localTrackIDs: nil,
+                                playbackMonitor: playbackMonitor,
+                                fallbackPlayer: model.player,
                                 selectionNamespace: selectionNamespace,
                                 reduceMotion: reduceMotion,
                                 action: {
@@ -369,15 +576,16 @@ struct DesktopSidebar: View {
                             }
                         }
 
-                        ForEach(library.playlists) { localList in
-                            let itemID = DesktopSidebarItemID.localPlaylist(localList.id)
-                            let isPlayingThis = isLocalPlaylistPlaying(localList.id)
+                        ForEach(snapshot.createdLocal) { row in
+                            let localList = row.playlist
                             DesktopSidebarPlaylistRow(
-                                title: localList.name,
-                                coverSource: resolveLocalPlaylistCover(localList),
-                                isSelected: activeItem == itemID,
-                                isPlaying: isPlayingThis,
-                                isAudioActivelyAdvancing: player.isPlaying,
+                                title: row.title,
+                                coverSource: row.coverSource,
+                                isSelected: activeItem == row.itemID,
+                                playingKey: row.playingKey,
+                                localTrackIDs: row.trackIDs,
+                                playbackMonitor: playbackMonitor,
+                                fallbackPlayer: model.player,
                                 selectionNamespace: selectionNamespace,
                                 reduceMotion: reduceMotion,
                                 action: {
@@ -406,9 +614,12 @@ struct DesktopSidebar: View {
         }
     }
 
-    // MARK: - Section 4: 收藏的歌单
+    // MARK: - 收藏的歌单分区
 
-    private func collectedPlaylistsSection(activeItem: DesktopSidebarItemID?) -> some View {
+    private func collectedPlaylistsSection(
+        activeItem: DesktopSidebarItemID?,
+        snapshot: SidebarPlaylistsSnapshot
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Button {
@@ -439,15 +650,16 @@ struct DesktopSidebar: View {
 
             if isCollectedPlaylistsExpanded {
                 VStack(alignment: .leading, spacing: 2.5) {
-                    ForEach(collectedCloudPlaylists) { playlist in
-                        let itemID = DesktopSidebarItemID.cloudPlaylist(playlist.id)
-                        let isPlayingThis = isCloudPlaylistPlaying(playlist.id)
+                    ForEach(snapshot.collectedCloud) { row in
+                        let playlist = row.playlist
                         DesktopSidebarPlaylistRow(
-                            title: playlist.localizedTitle,
-                            coverSource: .url(playlist.coverURL),
-                            isSelected: activeItem == itemID,
-                            isPlaying: isPlayingThis,
-                            isAudioActivelyAdvancing: player.isPlaying,
+                            title: row.title,
+                            coverSource: .url(row.coverURL),
+                            isSelected: activeItem == row.itemID,
+                            playingKey: row.playingKey,
+                            localTrackIDs: nil,
+                            playbackMonitor: playbackMonitor,
+                            fallbackPlayer: model.player,
                             selectionNamespace: selectionNamespace,
                             reduceMotion: reduceMotion,
                             action: {
@@ -481,7 +693,7 @@ struct DesktopSidebar: View {
         }
     }
 
-    // MARK: - Resize Handle & Helpers
+    // MARK: - 侧边栏拖拽手柄与辅助方法
 
     private var sidebarResizeHandle: some View {
         Rectangle()
@@ -525,27 +737,6 @@ struct DesktopSidebar: View {
             .padding(.bottom, 3)
     }
 
-    private func sidebarSyncStatusPill(text: String) -> some View {
-        HStack(spacing: 6) {
-            ProgressView()
-                .controlSize(.mini)
-                .scaleEffect(0.72)
-
-            Text(text)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5.5)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, in: .capsule)
-        .overlay {
-            Capsule()
-                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-        }
-    }
-
     private func sectionBadgeCount(for section: DesktopSection) -> Int? {
         switch section {
         case .downloaded:
@@ -558,6 +749,7 @@ struct DesktopSidebar: View {
     private func handleSelectSection(_ section: DesktopSection) {
         if section == .stream {
             model.ui.inspector = nil
+            let player = model.player
             Task {
                 await catalog.ensureStreamReady(player: player, library: library, autoStartIfIdle: true)
             }
@@ -571,35 +763,13 @@ struct DesktopSidebar: View {
         }
     }
 
-    private func resolveLocalPlaylistCover(_ list: StoredPlaylist) -> SidebarCoverSource {
-        if let path = list.coverPath, !path.isEmpty {
-            return .url(URL(fileURLWithPath: path))
-        }
-        if let firstTrack = library.firstTrack(in: list.id) {
-            return .track(firstTrack)
-        }
-        return .url(nil)
-    }
-
-    private func isCloudPlaylistPlaying(_ playlistID: String) -> Bool {
-        guard player.current != nil else { return false }
-        return activePlayingPlaylistKey == "cloud:\(playlistID)"
-    }
-
-    private func isLocalPlaylistPlaying(_ playlistID: Int64) -> Bool {
-        guard let currentID = player.current?.uniqueId else { return false }
-        if activePlayingPlaylistKey == "local:\(playlistID)" {
-            return true
-        }
-        return library.tracks(in: playlistID).contains { $0.uniqueId == currentID }
-    }
-
     private func playCloudPlaylist(_ playlist: QipaoPlaylist) {
+        let player = model.player
         Task {
             if let detail = try? await catalog.playlistService.getPlaylistDetail(playlistID: playlist.id, count: 100),
                let first = detail.tracks.first {
                 library.upsertQipaoTracks(detail.tracks)
-                activePlayingPlaylistKey = "cloud:\(playlist.id)"
+                playbackMonitor.activePlayingPlaylistKey = "cloud:\(playlist.id)"
                 player.play(first, in: detail.tracks)
             } else {
                 catalog.showToast("该歌单暂无可播放曲目")
@@ -610,8 +780,8 @@ struct DesktopSidebar: View {
     private func playLocalPlaylist(_ playlist: StoredPlaylist) {
         let tracks = library.tracks(in: playlist.id)
         if let first = tracks.first {
-            activePlayingPlaylistKey = "local:\(playlist.id)"
-            player.play(first, in: tracks)
+            playbackMonitor.activePlayingPlaylistKey = "local:\(playlist.id)"
+            model.player.play(first, in: tracks)
         } else {
             catalog.showToast("该歌单暂无可播放曲目")
         }
@@ -637,17 +807,64 @@ struct DesktopSidebar: View {
             catalog.showToast("已删除本机歌单")
         }
     }
+}
+
+/// 独立叶子状态胶囊，避免音频流加载状态刷新整个侧边栏。
+private struct DesktopSidebarSyncStatusOverlay: View {
+    @EnvironmentObject private var session: QipaoSession
+    @EnvironmentObject private var catalog: QipaoCatalogController
+    let monitor: SidebarPlaybackMonitor
+    let fallbackPlayer: Player
+    let reduceMotion: Bool
+    @Binding var isBannerVisible: Bool
 
     private var loadingMessage: String? {
         if session.isAuthorized, let failure = catalog.failureLine { return tr(failure) }
         if catalog.isReading { return catalog.statusLine.map { tr($0) } }
         if session.isAuthorized && session.profile == nil { return tr("正在加载个人资料…") }
-        if player.isFetchingFile { return tr("正在解析音频流…") }
+        if monitor.effectiveIsFetchingFile(fallbackPlayer: fallbackPlayer) { return tr("正在解析音频流…") }
         return nil
+    }
+
+    var body: some View {
+        let message = loadingMessage
+        let hasMessage = (message != nil)
+
+        Group {
+            if let message {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.72)
+
+                    Text(message)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5.5)
+                .frame(maxWidth: .infinity)
+                .background(.ultraThinMaterial, in: .capsule)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: message)
+        .onChange(of: hasMessage, initial: true) { _, visible in
+            if isBannerVisible != visible {
+                isBannerVisible = visible
+            }
+        }
     }
 }
 
-// MARK: - Top Coda × Apple Music Account Header + Circular Liquid Glass Settings Button
+// MARK: - 顶部账号栏与圆形液态玻璃设置按钮
 
 struct DesktopSidebarAccountHeader: View {
     @Environment(DesktopAppModel.self) private var model
@@ -844,7 +1061,7 @@ struct DesktopSidebarAccountHeader: View {
 
 typealias DesktopSidebarAccountFooter = DesktopSidebarAccountHeader
 
-// MARK: - Section Navigation Row + Sliding Liquid Glass Pill
+// MARK: - 分区导航行与滑动液态玻璃选中胶囊
 
 private struct DesktopSidebarNavRow: View {
     let section: DesktopSection
@@ -902,7 +1119,7 @@ private struct DesktopSidebarNavRow: View {
     }
 }
 
-// MARK: - Playlist Row (`28×28pt` Rounded-Square Cover `cornerRadius: 6.5` + Playing Equalizer)
+// MARK: - 歌单列表行与叶子播放状态指示器
 
 private enum SidebarCoverSource {
     case url(URL?)
@@ -913,8 +1130,10 @@ private struct DesktopSidebarPlaylistRow: View {
     let title: String
     let coverSource: SidebarCoverSource
     let isSelected: Bool
-    let isPlaying: Bool
-    let isAudioActivelyAdvancing: Bool
+    let playingKey: String
+    let localTrackIDs: Set<String>?
+    let playbackMonitor: SidebarPlaybackMonitor
+    let fallbackPlayer: Player
     let selectionNamespace: Namespace.ID
     let reduceMotion: Bool
     let action: () -> Void
@@ -932,23 +1151,15 @@ private struct DesktopSidebarPlaylistRow: View {
                     }
                     .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
 
-                Text(title)
-                    .font(.system(size: 13, weight: (isSelected || isPlaying) ? .medium : .regular))
-                    .foregroundStyle(isPlaying ? MusicTint.accent : .primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
-                if isPlaying {
-                    Image(systemName: isAudioActivelyAdvancing ? "waveform" : "speaker.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(MusicTint.accent)
-                        .symbolEffect(
-                            .variableColor.iterative,
-                            options: .repeating,
-                            isActive: isAudioActivelyAdvancing && !reduceMotion
-                        )
-                }
+                DesktopSidebarPlaylistTitleStatusLeaf(
+                    title: title,
+                    isSelected: isSelected,
+                    playingKey: playingKey,
+                    localTrackIDs: localTrackIDs,
+                    monitor: playbackMonitor,
+                    fallbackPlayer: fallbackPlayer,
+                    reduceMotion: reduceMotion
+                )
             }
             .padding(.horizontal, 8)
             .frame(height: 36)
@@ -980,7 +1191,46 @@ private struct DesktopSidebarPlaylistRow: View {
     }
 }
 
-// MARK: - Circular Liquid Glass `+` Button for `创建的歌单`
+/// 歌单行标题与播放波形叶子视图，仅在当前播放曲目切换或启停时局部刷新。
+private struct DesktopSidebarPlaylistTitleStatusLeaf: View {
+    let title: String
+    let isSelected: Bool
+    let playingKey: String
+    let localTrackIDs: Set<String>?
+    let monitor: SidebarPlaybackMonitor
+    let fallbackPlayer: Player
+    let reduceMotion: Bool
+
+    @ViewBuilder
+    var body: some View {
+        let isPlaying = monitor.isPlaylistPlaying(
+            playingKey: playingKey,
+            localTrackIDs: localTrackIDs,
+            fallbackPlayer: fallbackPlayer
+        )
+
+        Text(title)
+            .font(.system(size: 13, weight: (isSelected || isPlaying) ? .medium : .regular))
+            .foregroundStyle(isPlaying ? MusicTint.accent : .primary)
+            .lineLimit(1)
+
+        Spacer(minLength: 4)
+
+        if isPlaying {
+            let isAdvancing = monitor.effectiveIsAudioPlaying(fallbackPlayer: fallbackPlayer)
+            Image(systemName: isAdvancing ? "waveform" : "speaker.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(MusicTint.accent)
+                .symbolEffect(
+                    .variableColor.iterative,
+                    options: .repeating,
+                    isActive: isAdvancing && !reduceMotion
+                )
+        }
+    }
+}
+
+// MARK: - 创建歌单圆形液态玻璃加号按钮
 
 private struct DesktopSidebarCreatePlusButton: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -1040,7 +1290,7 @@ private struct DesktopSidebarCreatePlusButton: View {
     }
 }
 
-// MARK: - Shared Liquid Glass Row Pill & Floating Sidebar Surface
+// MARK: - 共享液态玻璃行背景与悬浮侧边栏材质
 
 private struct DesktopSidebarRowHighlightBackground: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -1193,7 +1443,7 @@ private struct DesktopSidebarSubtlePressStyle: ButtonStyle {
     }
 }
 
-// MARK: - Sidebar Playlist Create / Rename / Delete Models & Liquid Glass Sheets
+// MARK: - 侧边栏歌单新建、重命名与删除弹窗
 
 private enum SidebarPlaylistRenameTarget: Identifiable {
     case cloud(QipaoPlaylist)
