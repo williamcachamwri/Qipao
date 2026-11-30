@@ -22,8 +22,7 @@ struct DesktopLyricsPane: View {
     var body: some View {
         let effectiveActive = isActive && !model.ui.isMainWindowOccluded
         let effectivePresented = isPresented && !model.ui.isMainWindowOccluded
-        // Pass plain references (NOT `@ObservedObject`) so `Player.elapsed` 5Hz ticks
-        // never invalidate `DesktopLyricsPaneIsolator.body` or interrupt lyric cascades!
+        // 传入普通对象引用以隔离 5Hz 播放时间滴答，避免打断歌词滚动弹性动画
         ZStack(alignment: .topTrailing) {
             DesktopLyricsPaneIsolator(
                 player: player,

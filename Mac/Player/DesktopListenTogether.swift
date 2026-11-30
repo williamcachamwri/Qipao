@@ -6,7 +6,7 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Coordinates Qipao `好友一起听` (`mate/room`) cloud rooms, live member polling, QR/link invites, and wall-clock-compensated joining.
+/// 好友一起听云端房间控制器，管理成员轮询、二维码口令邀请与进度补偿同步。
 @MainActor
 @Observable
 final class ListenTogetherController {
@@ -239,7 +239,7 @@ final class ListenTogetherController {
     }
 }
 
-/// Minimalist, editorial macOS popover for Qipao `好友一起听` (`ListenTogether`).
+/// 好友一起听桌面气泡弹窗视图。
 struct DesktopListenTogetherPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player

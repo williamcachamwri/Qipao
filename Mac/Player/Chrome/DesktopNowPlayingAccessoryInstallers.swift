@@ -11,12 +11,7 @@ final class TitlebarTrafficLightAlignment {
     var downwardOffset: CGFloat = 2.6
 }
 
-/// `NSHostingView` subclass for `NSTitlebarAccessoryViewController` that:
-/// 1. Prevents `NSWindow` titlebar dragging from stealing clicks when interactive (`mouseDownCanMoveWindow == false`).
-/// 2. Accepts clicks immediately even on inactive windows (`acceptsFirstMouse == true`).
-/// 3. Passes all mouse events cleanly through to the window drag region when hidden (`hitTest == nil`),
-///    allowing the accessory controller to remain permanently attached so `NSTitlebar` height never jumps!
-/// 4. Continuously aligns its vertical centerline with the live `NSWindow.standardWindowButton(.closeButton)`.
+/// 常驻标题栏的自定义宿主视图，隐藏时穿透点击并实时对齐系统红绿灯中心线。
 final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
     var isInteractive = false
     let alignment = TitlebarTrafficLightAlignment()
@@ -60,9 +55,7 @@ final class DesktopTitlebarHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-/// Hosts the `[×]` close button and `[个性推荐 ▾]` scene-mode capsule in the window's real left titlebar slot
-/// right next to the macOS traffic lights (`NSTitlebarAccessoryViewController`), kept permanently attached
-/// so opening/closing Now Playing never mutates `NSTitlebar` height while receiving 100% reliable clicks.
+/// 常驻挂载播放页标题栏左侧关闭按钮与漫游控制条的附件安装器。
 struct DesktopNowPlayingLeadingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
     let isFullScreen: Bool
@@ -536,7 +529,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     ))
                 }
 
-                // Vinyl Turntable Quick Toggle (`黑胶唱机`)
+                // 黑胶唱机模式快捷开关
                 if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
                     Button {
                         player.isVinylTurntableMode.toggle()
@@ -555,7 +548,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     .help(tr(isTurntableOn ? "切换为经典方形封面" : "开启黑胶唱机模式"))
                 }
 
-                // Atmosphere Comment Danmaku Quick Toggle (`气氛弹幕`)
+                // 气氛弹幕快捷开关
                 Button {
                     player.isDanmakuEnabled.toggle()
                     catalog.showToast(player.isDanmakuEnabled ? "已开启气氛弹幕" : "已关闭气氛弹幕")
@@ -573,7 +566,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                 )
                 .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
 
-                // Phonetic Ruby Romanization Quick Toggle (`歌词注音 · 拼音 / 罗马音`)
+                // 歌词拼音与罗马音注音快捷开关
                 let lyricSettings = Lyrics.settings
                 let isRomaOn = lyricSettings.lyricsRomanizationEnabled
                 Button {
@@ -625,7 +618,7 @@ private struct DesktopNowPlayingLeadingBarView: View {
                     }
                 }
 
-                // Karaoke Vocal Sing Mode (`K歌 · 伴奏消原唱`)
+                // 伴奏消原唱与均衡器快捷入口
                 if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
                     let isSingOn = player.isVocalSingActive
                     Button(action: toggleSingPopover) {
@@ -788,7 +781,7 @@ struct DesktopNowPlayingModePopoverView: View {
     }
 }
 
-/// The volume capsule in the titlebar's right slot, also kept permanently attached so `NSTitlebar` height never jumps.
+/// 常驻挂载播放页标题栏右侧音量控制胶囊的附件安装器。
 struct DesktopNowPlayingTrailingAccessoryInstaller: NSViewRepresentable {
     let isPresented: Bool
     let isFullScreen: Bool

@@ -1,6 +1,7 @@
 import SwiftUI
 import TelegramDesignSystem
 
+/// 主窗口右侧歌词、评论与待播队列抽屉面板。
 struct DesktopPlayerSidePanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renderingSelection: DesktopInspector?

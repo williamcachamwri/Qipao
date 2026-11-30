@@ -5,8 +5,7 @@ struct DesktopNowPlayingLayout {
 
     private static let expandedReferenceHeight: CGFloat = 768
     private static let expandedReferenceWidth: CGFloat = 1_200
-    /// AX 实测：1239 × 600 时歌词容器 `y=88`，chrome 高 48，因此歌词面板
-    /// 在 chrome 之下还有 40pt 顶部留白。
+    /// 标题栏下方歌词面板顶部固定留白高度。
     static let lyricsTopPadding: CGFloat = 40
 
     private var compactHeightCompression: CGFloat {
@@ -17,7 +16,7 @@ struct DesktopNowPlayingLayout {
         min(max((viewport.height - 600) / 168, 0), 1)
     }
 
-    /// Scales proportionally on large displays while preserving breathing room for the lyrics column.
+    /// 在大屏视口下按比例平滑放大控件尺寸并保留右侧歌词区呼吸留白。
     var elementScale: CGFloat {
         min(
             max(viewport.height / Self.expandedReferenceHeight, 1),
@@ -31,9 +30,7 @@ struct DesktopNowPlayingLayout {
         max(viewport.height - chromeHeight, 0)
     }
 
-    /// MusicPlayerController.LyricsViewController constrains its named
-    /// `activeBaseline` anchor to `primaryArtworkCenterY - hostedContentMinY`,
-    /// keeping the focused lyric line centered horizontally across from the cover artwork.
+    /// 将当前演唱歌词焦点基线与左侧封面垂直中心对齐的起始偏移。
     var hostedContentMinY: CGFloat {
         chromeHeight + Self.lyricsTopPadding
     }
@@ -77,7 +74,7 @@ struct DesktopNowPlayingLayout {
         (320 + heightProgress * 102) * elementScale
     }
 
-    /// Full `1.0×` Apple Music hero artwork stage size (scales smoothly to `0.87×` when paused).
+    /// 播放态完整封面舞台边长（暂停态平滑回缩至 0.87 倍）。
     var artworkSize: CGFloat {
         let base = 286 - compactHeightCompression * 0.52 + heightProgress * 124
         return base * elementScale

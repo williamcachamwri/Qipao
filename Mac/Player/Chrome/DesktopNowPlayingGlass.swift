@@ -1,10 +1,9 @@
 import SwiftUI
 import TelegramDesignSystem
 
-// MARK: - Native macOS 26+ Liquid Glass Container Wrapper
+// MARK: - 原生液态玻璃融合容器封装
 
-/// Groups neighboring Liquid Glass controls inside `GlassEffectContainer` on macOS 26+
-/// for single-pass Metal refraction and organic proximity morphing, passing through cleanly on macOS 15.
+/// 将相邻液态玻璃控件组合为单通道光学折射簇，旧版系统平滑透传。
 struct PlayerLiquidGlassGroup<Content: View>: View {
     var spacing: CGFloat = 10
     @ViewBuilder let content: () -> Content
@@ -24,7 +23,7 @@ struct PlayerLiquidGlassGroup<Content: View>: View {
     }
 }
 
-// MARK: - Now Playing Dark-Stage Liquid Glass Modifiers (100% Source-Compatible)
+// MARK: - 播放页深色舞台液态玻璃修饰器
 
 struct DesktopNowPlayingGlassCapsule: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -184,10 +183,9 @@ struct DesktopNowPlayingCircularGlass: ViewModifier {
     }
 }
 
-// MARK: - Tactile Liquid Glass Button Styles (Coda × Apple Music macOS 26 Tahoe)
+// MARK: - 播放器弹性液态玻璃按钮样式
 
-/// Circular Liquid Glass icon button style used across the Bottom Mini-Player, Inspector headers,
-/// Now Playing controls, Lightbox gallery, and Studio sheets.
+/// 圆形液态玻璃图标按钮样式，适用于迷你播放栏、侧栏头部与播放页快捷控制。
 struct PlayerGlassCircleButtonStyle: ButtonStyle {
     var size: CGFloat = 34
     var tint: Color? = nil
@@ -330,8 +328,7 @@ private struct PlayerGlassCircleButtonBody: View {
     }
 }
 
-/// Capsule Liquid Glass pill button style supporting standard subtle glass, active selection tint,
-/// and prominent primary action fills (e.g. Copy Invite, Save Poster, Submit Report).
+/// 胶囊形液态玻璃按钮样式，支持常规半透、选中高亮与主操作实心填充态。
 struct PlayerGlassCapsuleButtonStyle: ButtonStyle {
     var tint: Color? = nil
     var isProminent: Bool = false
@@ -494,8 +491,7 @@ private struct PlayerGlassCapsuleButtonBody: View {
     }
 }
 
-/// Rounded-rectangle Liquid Glass tile button style for Audio Studio presets, Scene Mode grids,
-/// Sing level chips, and Lyric Poster line pills.
+/// 圆角矩形液态玻璃磁贴按钮样式，用于音效预设、漫游模式网格与海报歌词行。
 struct PlayerGlassRoundedTileButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 10
     var tint: Color? = nil
@@ -621,8 +617,7 @@ private struct PlayerGlassRoundedTileBody: View {
     }
 }
 
-/// Spring-loaded tactile transport button style with luminous hover halo (used inside Liquid Glass bars
-/// and Now Playing transport decks so we never double-stack heavy glass on top of glass).
+/// 无外环弹性播放控制按钮样式，避免在液态玻璃表面上重复叠加厚重材质层。
 struct PlayerSpringTransportButtonStyle: ButtonStyle {
     var haloSize: CGFloat = 38
     var overDarkBackdrop: Bool = false
@@ -673,8 +668,7 @@ private struct PlayerSpringTransportButtonBody: View {
     }
 }
 
-/// Lightweight spring-responsive interactive style for inline rows, metadata slots, avatars,
-/// and micro-links where tactile press/hover spring feedback replaces flat `.plain` buttons.
+/// 轻量级弹性按压悬停交互按钮样式，用于列表行、头像与曲目信息区域。
 struct PlayerSpringInteractiveButtonStyle: ButtonStyle {
     var pressScale: CGFloat = 0.97
     var hoverScale: CGFloat = 1.015

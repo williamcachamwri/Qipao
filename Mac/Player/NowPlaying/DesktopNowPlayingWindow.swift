@@ -197,7 +197,7 @@ struct DesktopNowPlayingWindow: View {
         .help(LocalizedStringKey(destination.title))
     }
 
-    // MARK: - Stream Swipe & Infinite Prefetch
+    // MARK: - 漫游滚轮切歌与无限续播预加载
 
     private func stepStream(forward: Bool) {
         let items = catalog.streamTracks
@@ -286,10 +286,10 @@ struct DesktopNowPlayingWindow: View {
                     .subtracting([.numericPad, .function])
                 guard mods.isEmpty else { return event }
                 switch event.keyCode {
-                case 125: // downArrow
+                case 125: // 下方向键切下一首
                     stepStream(forward: true)
                     return nil
-                case 126: // upArrow
+                case 126: // 上方向键切上一首
                     stepStream(forward: false)
                     return nil
                 default:
