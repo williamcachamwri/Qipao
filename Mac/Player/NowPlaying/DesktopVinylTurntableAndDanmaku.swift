@@ -1093,12 +1093,33 @@ private struct DanmakuCachedPillView: View, Equatable {
         .padding(.trailing, 10)
         .frame(height: 26)
         .frame(maxWidth: entry.allocatedWidth, alignment: .leading)
-        .background(.black.opacity(0.48), in: .capsule)
+        .background {
+            ZStack {
+                Capsule().fill(.black.opacity(0.46))
+                Capsule().fill(
+                    LinearGradient(
+                        colors: [.white.opacity(0.14), .white.opacity(0.02)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+        }
         .overlay {
             Capsule()
-                .strokeBorder(.white.opacity(0.20), lineWidth: 0.55)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            (isLiked ? MusicTint.accent : .white).opacity(0.32),
+                            .white.opacity(0.10),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.65
+                )
         }
-        .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
+        .shadow(color: .black.opacity(0.26), radius: 6, y: 2)
         .contentShape(.capsule)
         .onTapGesture(perform: onToggleLike)
         .fixedSize(horizontal: true, vertical: false)

@@ -7,6 +7,7 @@ import TelegramDesignSystem
 
 struct DesktopLyricsPane: View {
     @Environment(DesktopAppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var lyrics: Lyrics
     @EnvironmentObject private var player: Player
     @State private var isPaneHovered = false
@@ -31,59 +32,80 @@ struct DesktopLyricsPane: View {
                 isPresented: effectivePresented,
                 keepsPlaybackFocusSynchronized: keepsPlaybackFocusSynchronized,
                 compact: compact,
-                allowsLyricBlur: allowsLyricBlur,
+                allowsLyricBlur: allowsLyricBlur && !reduceMotion,
                 focusLift: focusLift
             )
             .environment(\.lyricsRenderingIsActive, effectiveActive)
 
             if compact, let track = player.current {
                 let isRomaOn = Lyrics.settings.lyricsRomanizationEnabled
-                HStack(spacing: 6) {
-                    Button {
-                        Lyrics.settings.lyricsRomanizationEnabled.toggle()
-                    } label: {
-                        Text(tr("音"))
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .foregroundStyle(isRomaOn ? MusicTint.accent : .secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4.5)
-                            .background(.regularMaterial, in: .capsule)
-                            .overlay {
-                                Capsule().strokeBorder(
-                                    isRomaOn ? MusicTint.accent.opacity(0.35) : Color.primary.opacity(0.08),
-                                    lineWidth: 0.5
-                                )
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+                PlayerLiquidGlassGroup(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button {
+                            Lyrics.settings.lyricsRomanizationEnabled.toggle()
+                        } label: {
+                            Text(tr("音"))
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundStyle(isRomaOn ? MusicTint.accent : .primary)
+                        }
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                tint: isRomaOn ? MusicTint.accent : nil,
+                                isSelected: isRomaOn,
+                                horizontalPadding: 9,
+                                verticalPadding: 4.5
+                            )
+                        )
+                        .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
 
-                    Button {
-                        model.ui.openLyricPoster(for: track)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "photo.artframe")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(tr("歌词海报"))
-                                .font(.system(size: 11, weight: .medium))
+                        Button {
+                            model.ui.openLyricPoster(for: track)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo.artframe")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text(tr("歌词海报"))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(.regularMaterial, in: .capsule)
-                        .overlay {
-                            Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                        }
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                horizontalPadding: 10,
+                                verticalPadding: 4.5
+                            )
+                        )
+                        .help(tr("打开歌词海报工坊"))
                     }
-                    .buttonStyle(.plain)
-                    .help(tr("打开歌词海报工坊"))
                 }
                 .padding(.top, 10)
                 .padding(.trailing, 12)
                 .opacity(isPaneHovered ? 1.0 : 0.0)
+                .scaleEffect(isPaneHovered || reduceMotion ? 1.0 : 0.96, anchor: .topTrailing)
+                .allowsHitTesting(isPaneHovered)
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.80),
+                    value: isPaneHovered
+                )
             }
         }
         .onHover { isPaneHovered = $0 }
+        .onAppear {
+            configureAppleMusicLyricsExperience()
+        }
+    }
+
+    @MainActor
+    private func configureAppleMusicLyricsExperience() {
+        let settings = Lyrics.settings
+        if !settings.lyricsTapToSeek {
+            settings.lyricsTapToSeek = true
+        }
+        if !settings.lyricsGlowEnabled {
+            settings.lyricsGlowEnabled = true
+        }
+        if settings.lyricsCurrentLineScale < 1.03 {
+            settings.lyricsCurrentLineScale = 1.04
+        }
     }
 }
 
@@ -163,9 +185,6 @@ private struct DesktopLyricsPaneIsolator: View {
             let target = seconds + LyricsPreferences.shared.offset
             let estimated = store.estimatedProgress()
             let drift = abs(target - estimated)
-            // During normal 1.0x playback, `store.estimatedProgress()` extrapolates smoothly at 120Hz.
-            // Re-anchor `store.progress` when drift exceeds 45ms (seek, stall, or audio startup)
-            // so lyrics lock immediately to actual audio output without resetting `sampledAt` 5x/sec.
             if !store.isPlaying || drift > 0.045 {
                 store.progress = target
                 if drift > 0.28 {

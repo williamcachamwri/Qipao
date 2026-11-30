@@ -56,7 +56,8 @@ struct DesktopInlineVideoSurface: NSViewRepresentable {
 }
 
 struct DesktopNowPlayingArtwork: View {
-    private static let pausedArtworkScale: CGFloat = 0.74
+    private static let pausedArtworkScale: CGFloat = 0.87
+    private static let artworkPhysicsSpring = Animation.spring(response: 0.52, dampingFraction: 0.76)
 
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
@@ -65,7 +66,7 @@ struct DesktopNowPlayingArtwork: View {
     let pausedSize: CGFloat
     let isPlaying: Bool
 
-    @State private var bounceScale: CGFloat = 1
+    @State private var ambientPalette: ArtworkDetailPalette = .nowPlayingDefault
 
     private var showsVideo: Bool {
         model.ui.isNowPlayingPresented
@@ -77,25 +78,35 @@ struct DesktopNowPlayingArtwork: View {
         player.activeVideoAspectRatio ?? (16.0 / 9.0)
     }
 
+    private var paletteCacheKey: String? {
+        guard let track else { return nil }
+        return "\(track.uniqueId)|\(track.coverUniqueId ?? "")"
+    }
+
     var body: some View {
+        let resolvedPalette = paletteCacheKey.flatMap { ArtworkFluidPaletteStore.shared.cached(for: $0) }
+            ?? ambientPalette
+        let glowColor = resolvedPalette.ambientGlowColor
+
         Group {
             if showsVideo, let avPlayer = player.activeVideoPlayer {
-                let targetWidth = pausedSize / Self.pausedArtworkScale
+                let targetWidth = pausedSize
                 let fittedHeight = min(targetWidth, targetWidth / max(videoAspect, 0.56))
                 let fittedWidth = fittedHeight * videoAspect
                 DesktopInlineVideoSurface(avPlayer: avPlayer, videoGravity: .resizeAspect)
                     .frame(width: min(fittedWidth, targetWidth), height: fittedHeight)
-                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                    .clipShape(.rect(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.6)
                     }
-                    .shadow(color: .black.opacity(0.36), radius: 22, y: 12)
+                    .shadow(color: glowColor.opacity(isPlaying ? 0.44 : 0.16), radius: isPlaying ? 30 : 14, y: 14)
+                    .shadow(color: .black.opacity(0.38), radius: 22, y: 12)
                     .onTapGesture {
                         player.toggle()
                     }
             } else if player.isVinylTurntableMode {
-                let stageSide = pausedSize * 1.28
+                let stageSide = pausedSize * 1.02
                 DesktopVinylTurntableView(
                     track: track,
                     stageSide: stageSide,
@@ -103,26 +114,61 @@ struct DesktopNowPlayingArtwork: View {
                 )
                 .frame(width: pausedSize, height: pausedSize)
             } else {
-                Group {
-                    if let track {
-                        DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 11)
-                    } else {
-                        Color.secondary.opacity(MusicArtworkMetrics.placeholderFill)
+                ZStack {
+                    // Deep Apple Music colorful ambient shadow bloom
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(glowColor)
+                        .frame(width: pausedSize * 0.90, height: pausedSize * 0.90)
+                        .scaleEffect(isPlaying ? 1.02 : 0.80)
+                        .opacity(isPlaying ? 0.64 : 0.16)
+                        .blur(radius: isPlaying ? 36 : 16)
+                        .offset(y: isPlaying ? 18 : 8)
+                        .allowsHitTesting(false)
+
+                    Group {
+                        if let track {
+                            DesktopArtworkView(track: track, side: pausedSize, cornerRadius: 14)
+                        } else {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.secondary.opacity(MusicArtworkMetrics.placeholderFill))
+                        }
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(width: pausedSize, height: pausedSize)
+                    .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        .white.opacity(isPlaying ? 0.24 : 0.14),
+                                        .white.opacity(0.05),
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.75
+                            )
+                            .allowsHitTesting(false)
+                    }
+                    .scaleEffect(artworkScale)
+                    .shadow(
+                        color: .black.opacity(isPlaying ? 0.42 : 0.22),
+                        radius: isPlaying ? 28 : 12,
+                        y: isPlaying ? 16 : 7
+                    )
+                    .contentShape(.rect(cornerRadius: 14, style: .continuous))
+                    .onTapGesture {
+                        player.toggle()
                     }
                 }
-                .aspectRatio(1, contentMode: .fit)
                 .frame(width: pausedSize, height: pausedSize)
-                .scaleEffect(expansionScale * bounceScale)
-                .shadow(
-                    color: .black.opacity(isPlaying ? 0.34 : 0.18),
-                    radius: isPlaying ? 26 : 14,
-                    y: isPlaying ? 15 : 8
-                )
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.48), value: isPlaying)
-        .task(id: isPlaying) {
-            await animateBounce(whenPlaying: isPlaying)
+        .animation(reduceMotion ? nil : Self.artworkPhysicsSpring, value: isPlaying)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.85), value: paletteCacheKey)
+        .task(id: paletteCacheKey) {
+            await refreshAmbientPalette()
         }
         .contextMenu {
             if let coverURL = track?.highResCoverURL {
@@ -147,39 +193,48 @@ struct DesktopNowPlayingArtwork: View {
         }
     }
 
-    private var expansionScale: CGFloat {
-        isPlaying ? 1 / Self.pausedArtworkScale : 1
+    private var artworkScale: CGFloat {
+        isPlaying ? 1.0 : Self.pausedArtworkScale
     }
 
-    private func animateBounce(whenPlaying: Bool) async {
-        bounceScale = 1
-        guard whenPlaying, !reduceMotion else { return }
-        await Task.yield()
-        withAnimation(.easeOut(duration: 0.17)) {
-            bounceScale = 1.055
-        }
-        do {
-            try await Task.sleep(for: .milliseconds(170))
-        } catch {
+    @MainActor
+    private func refreshAmbientPalette() async {
+        guard let track, let key = paletteCacheKey else { return }
+        if let hit = ArtworkFluidPaletteStore.shared.cached(for: key) {
+            ambientPalette = hit
             return
         }
-        withAnimation(.spring(duration: 0.42, bounce: 0.24)) {
-            bounceScale = 1
+        let image: QipaoImage?
+        if let cached = CoverArtwork.shared.cachedImage(for: track, side: 300) {
+            image = cached
+        } else {
+            image = await CoverArtwork.shared.load(track: track, side: 300)
+        }
+        guard let image, !Task.isCancelled else { return }
+        var rect = CGRect(origin: .zero, size: image.size)
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
+        let computed = await Task.detached(priority: .utility) {
+            ArtworkFluidPaletteStore.shared.extractAndCache(from: cg, key: key)
+        }.value
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.85)) {
+            ambientPalette = computed
         }
     }
 }
 
 struct DesktopNowPlayingProgress: View {
-    private static let idleTrackHeight: CGFloat = 8
-    private static let expandedTrackHeight: CGFloat = 18
-    private static let expansionAnimation = Animation.timingCurve(0.25, 0.10, 0.25, 1, duration: 0.32)
-    private static let collapseAnimation = Animation.timingCurve(0.20, 0.80, 0.20, 1, duration: 0.40)
+    private static let idleTrackHeight: CGFloat = 5.5
+    private static let expandedTrackHeight: CGFloat = 13
+    private static let scrubSpring = Animation.spring(response: 0.30, dampingFraction: 0.78)
 
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isTrackExpanded = false
+    @State private var isHovered = false
+    @State private var isDragging = false
+    @State private var hoverFraction: CGFloat?
     @State private var scrubbedProgress: TimeInterval?
     @State private var inactiveProgress: TimeInterval = 0
     @State private var showsQualityPopover = false
@@ -189,6 +244,10 @@ struct DesktopNowPlayingProgress: View {
     var scale: CGFloat = 1
 
     private var contentScale: CGFloat { max(scale, 1) }
+
+    private var isTrackExpanded: Bool {
+        isHovered || isDragging || scrubbedProgress != nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -201,57 +260,91 @@ struct DesktopNowPlayingProgress: View {
                     scrubbedProgress: scrubbedProgress,
                     inactiveProgress: inactiveProgress,
                     isActive: isActive,
+                    isHighlighted: isTrackExpanded,
                     contentScale: contentScale,
                     tint: tint
                 )
 
-                if let activeQ = player.activeQuality {
-                    let baseLabel = player.current?.isVideoMedia == true ? tr("高清视频") : activeQ.badgeLabel
-                    Button {
-                        showsQualityPopover.toggle()
-                    } label: {
-                        Text(player.playbackRate != 1.0 ? "\(baseLabel)·\(player.playbackSpeedLabel)" : baseLabel)
-                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.84))
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 1.5)
-                            .background(.white.opacity(0.15), in: .capsule)
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .help(tr("查看音质详情、倍速与输出设备"))
-                    .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-                        QipaoSoundQualityPopover()
-                            .environment(model)
-                            .environmentObject(player)
-                            .environmentObject(lyricsPrefs)
-                    }
-                } else if player.current != nil {
-                    Button {
-                        showsQualityPopover.toggle()
-                    } label: {
-                        Text(player.playbackRate != 1.0 ? tr("本地·\(player.playbackSpeedLabel)") : tr("本地原盘"))
-                            .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.84))
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 1.5)
-                            .background(.white.opacity(0.15), in: .capsule)
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
-                        QipaoSoundQualityPopover()
-                            .environment(model)
-                            .environmentObject(player)
-                            .environmentObject(lyricsPrefs)
-                    }
-                }
+                qualityMicroBadge
             }
-            .padding(.top, 3 * contentScale)
+            .padding(.top, 4 * contentScale)
         }
         .onChange(of: isActive, initial: true) { _, active in
             guard !active else { return }
             inactiveProgress = player.elapsed
+        }
+    }
+
+    @ViewBuilder
+    private var qualityMicroBadge: some View {
+        if let activeQ = player.activeQuality {
+            let isVideo = (player.current?.isVideoMedia == true)
+            let baseLabel = isVideo ? tr("高清视频") : activeQ.badgeLabel
+            let fullLabel = player.playbackRate != 1.0
+                ? "\(baseLabel)·\(player.playbackSpeedLabel)"
+                : baseLabel
+            let isLossless = !isVideo && (activeQ == .lossless || activeQ == .hiRes)
+            let isSpatial = !isVideo && (activeQ == .spatial)
+            let badgeTint: Color? = isSpatial
+                ? QipaoBrandTokens.vipGold
+                : (isLossless ? QipaoBrandTokens.sodaMint : nil)
+
+            Button {
+                showsQualityPopover.toggle()
+            } label: {
+                HStack(spacing: 3.5) {
+                    if isLossless || isSpatial {
+                        Image(systemName: isSpatial ? "sparkles" : "waveform")
+                            .font(.system(size: 8.5 * contentScale, weight: .bold))
+                            .foregroundStyle(badgeTint ?? .white.opacity(0.90))
+                    }
+                    Text(fullLabel)
+                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                        .foregroundStyle(badgeTint ?? .white.opacity(0.88))
+                }
+            }
+            .buttonStyle(
+                PlayerGlassCapsuleButtonStyle(
+                    tint: badgeTint,
+                    overDarkBackdrop: true,
+                    horizontalPadding: 8,
+                    verticalPadding: 2.5
+                )
+            )
+            .help(tr("查看音质详情、倍速与输出设备"))
+            .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
+                QipaoSoundQualityPopover()
+                    .environment(model)
+                    .environmentObject(player)
+                    .environmentObject(lyricsPrefs)
+            }
+        } else if player.current != nil {
+            Button {
+                showsQualityPopover.toggle()
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 8.5 * contentScale, weight: .bold))
+                        .foregroundStyle(QipaoBrandTokens.sodaMint)
+                    Text(player.playbackRate != 1.0 ? tr("本地·\(player.playbackSpeedLabel)") : tr("本地原盘"))
+                        .font(.system(size: 9.5 * contentScale, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+            }
+            .buttonStyle(
+                PlayerGlassCapsuleButtonStyle(
+                    tint: QipaoBrandTokens.sodaMint,
+                    overDarkBackdrop: true,
+                    horizontalPadding: 8,
+                    verticalPadding: 2.5
+                )
+            )
+            .popover(isPresented: $showsQualityPopover, arrowEdge: .top) {
+                QipaoSoundQualityPopover()
+                    .environment(model)
+                    .environmentObject(player)
+                    .environmentObject(lyricsPrefs)
+            }
         }
     }
 
@@ -262,6 +355,8 @@ struct DesktopNowPlayingProgress: View {
                 clock: player.clock,
                 width: width,
                 trackHeight: trackHeight,
+                isExpanded: isTrackExpanded,
+                hoverFraction: hoverFraction,
                 maximumProgress: maximumProgress,
                 scrubbedProgress: scrubbedProgress,
                 inactiveProgress: inactiveProgress,
@@ -271,11 +366,31 @@ struct DesktopNowPlayingProgress: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .contentShape(.rect)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let pt):
+                    hoverFraction = min(max(pt.x / width, 0), 1)
+                    if !isHovered {
+                        withAnimation(reduceMotion ? nil : Self.scrubSpring) {
+                            isHovered = true
+                        }
+                    }
+                case .ended:
+                    hoverFraction = nil
+                    if isHovered {
+                        withAnimation(reduceMotion ? nil : Self.scrubSpring) {
+                            isHovered = false
+                        }
+                    }
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        if scrubbedProgress == nil {
-                            setTrackExpanded(true)
+                        if !isDragging {
+                            withAnimation(reduceMotion ? nil : Self.scrubSpring) {
+                                isDragging = true
+                            }
                         }
                         let fraction = min(max(value.location.x / width, 0), 1)
                         let target = Double(fraction) * maximumProgress
@@ -287,11 +402,13 @@ struct DesktopNowPlayingProgress: View {
                         let target = Double(fraction) * maximumProgress
                         player.seek(to: target)
                         scrubbedProgress = nil
-                        setTrackExpanded(false)
+                        withAnimation(reduceMotion ? nil : Self.scrubSpring) {
+                            isDragging = false
+                        }
                     }
             )
         }
-        .frame(height: Self.expandedTrackHeight * contentScale)
+        .frame(height: 18 * contentScale)
         .contentShape(.rect)
     }
 
@@ -300,17 +417,6 @@ struct DesktopNowPlayingProgress: View {
     private var trackHeight: CGFloat {
         (isTrackExpanded ? Self.expandedTrackHeight : Self.idleTrackHeight) * contentScale
     }
-
-    private func setTrackExpanded(_ expanded: Bool) {
-        guard isTrackExpanded != expanded else { return }
-        guard !reduceMotion else {
-            isTrackExpanded = expanded
-            return
-        }
-        withAnimation(expanded ? Self.expansionAnimation : Self.collapseAnimation) {
-            isTrackExpanded = expanded
-        }
-    }
 }
 
 /// Isolated 5Hz seek-bar fill leaf so `player.clock.elapsed` never invalidates `DesktopNowPlayingProgress` or `.popover` anchors.
@@ -318,6 +424,8 @@ private struct NowPlayingSeekTrackLeaf: View {
     let clock: PlayerProgressClock
     let width: CGFloat
     let trackHeight: CGFloat
+    let isExpanded: Bool
+    let hoverFraction: CGFloat?
     let maximumProgress: TimeInterval
     let scrubbedProgress: TimeInterval?
     let inactiveProgress: TimeInterval
@@ -333,33 +441,50 @@ private struct NowPlayingSeekTrackLeaf: View {
         let fraction = maximumProgress > 0 ? CGFloat(min(max(displayed / maximumProgress, 0), 1)) : 0
 
         ZStack(alignment: .leading) {
-            Capsule().fill(tint.opacity(0.22))
+            Capsule()
+                .fill(tint.opacity(isExpanded ? 0.28 : 0.20))
+
+            if let hoverFraction, isExpanded {
+                Rectangle()
+                    .fill(tint.opacity(0.14))
+                    .frame(width: width * hoverFraction)
+            }
 
             if let chorus = effectiveChorus, maximumProgress > 0 {
                 let startFrac = CGFloat(min(max(chorus.start / maximumProgress, 0), 1))
                 let lenFrac = CGFloat(min(max(chorus.duration / maximumProgress, 0.015), 1 - Double(startFrac)))
                 Capsule()
-                    .fill(MusicTint.accent.opacity(0.58))
+                    .fill(MusicTint.accent.opacity(isExpanded ? 0.68 : 0.52))
                     .frame(width: max(5, width * lenFrac), height: trackHeight)
                     .offset(x: width * startFrac)
             }
 
             Rectangle()
-                .fill(tint)
+                .fill(tint.opacity(isExpanded ? 0.98 : 0.84))
                 .frame(width: width * fraction)
         }
         .clipShape(.capsule)
+        .overlay {
+            Capsule()
+                .strokeBorder(.white.opacity(isExpanded ? 0.24 : 0.08), lineWidth: 0.5)
+        }
+        .shadow(
+            color: .white.opacity(isExpanded ? 0.16 : 0.0),
+            radius: isExpanded ? 8 : 0
+        )
         .frame(width: width, height: trackHeight)
     }
 }
 
-/// Isolated 1Hz timestamp leaf using static monospaced digits (zero 60fps `InterpolatedDisplayList` morphing per second).
+/// Isolated 1Hz timestamp leaf with crisp tabular `.contentTransition(.numericText())`.
 private struct NowPlayingTimestampsRowLeaf: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let clock: PlayerProgressClock
     let duration: TimeInterval
     let scrubbedProgress: TimeInterval?
     let inactiveProgress: TimeInterval
     let isActive: Bool
+    let isHighlighted: Bool
     let contentScale: CGFloat
     let tint: Color
 
@@ -375,11 +500,14 @@ private struct NowPlayingTimestampsRowLeaf: View {
 
         HStack {
             Text(Self.formatClock(curSec))
+                .contentTransition(reduceMotion ? .identity : .numericText())
             Spacer()
             Text("−" + Self.formatClock(remSec))
+                .contentTransition(reduceMotion ? .identity : .numericText())
         }
-        .font(.system(size: 10 * contentScale).monospacedDigit())
-        .foregroundStyle(tint.opacity(0.82))
+        .font(.system(size: 10.5 * contentScale, weight: .medium).monospacedDigit())
+        .foregroundStyle(tint.opacity(isHighlighted ? 0.96 : 0.72))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: curSec)
     }
 
     private static func formatClock(_ seconds: Int) -> String {
@@ -401,6 +529,7 @@ struct DesktopNowPlayingColumn: View {
 
     @State private var showsListenTogether = false
     @State private var presentedMixInfo: QipaoDouyinMixInfo?
+    @State private var favoriteBounceTrigger = 0
 
     private var activeCommentCount: Int {
         guard let id = player.current?.uniqueId else { return 0 }
@@ -424,22 +553,26 @@ struct DesktopNowPlayingColumn: View {
 
                 Spacer(minLength: 6 * elementScale)
 
-                favouriteButton(elementScale: elementScale)
-                commentButton(elementScale: elementScale)
-                posterButton(elementScale: elementScale)
-                rowMenu(elementScale: elementScale)
+                PlayerLiquidGlassGroup(spacing: 6 * elementScale) {
+                    HStack(spacing: 6 * elementScale) {
+                        favouriteButton(elementScale: elementScale)
+                        commentButton(elementScale: elementScale)
+                        posterButton(elementScale: elementScale)
+                        rowMenu(elementScale: elementScale)
+                    }
+                }
             }
             .padding(.top, layout.metadataTopInset)
 
             DesktopNowPlayingProgress(tint: tint, isActive: isActive, scale: elementScale)
-                .padding(.top, 23 * elementScale)
+                .padding(.top, 20 * elementScale)
 
             DesktopNowPlayingControls(
                 prominentWidth: layout.playerWidth,
                 prominentScale: elementScale
             )
             .frame(maxWidth: .infinity)
-            .padding(.top, 22 * elementScale)
+            .padding(.top, 18 * elementScale)
 
             Spacer()
         }
@@ -462,6 +595,7 @@ struct DesktopNowPlayingColumn: View {
             HStack(spacing: 6 * elementScale) {
                 Text(player.current?.displayTitle ?? tr("暂未播放"))
                     .font(.system(size: 18 * elementScale, weight: .bold))
+                    .kerning(-0.2)
                     .lineLimit(1)
 
                 if player.current?.isVIPTrack == true {
@@ -480,15 +614,15 @@ struct DesktopNowPlayingColumn: View {
                 } label: {
                     Text(player.current?.displayPerformer ?? "")
                         .font(.system(size: 14 * elementScale, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.64))
+                        .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerSpringInteractiveButtonStyle())
                 .help(tr(firstArtist.isPureUserCreator ? "查看创作者主页" : "查看歌手详情"))
             } else {
                 Text(player.current?.displayPerformer ?? "")
                     .font(.system(size: 14 * elementScale, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.60))
+                    .foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1)
             }
 
@@ -509,29 +643,37 @@ struct DesktopNowPlayingColumn: View {
                                 .font(.system(size: 9 * elementScale, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.62))
                         }
-                        .padding(.horizontal, 8.5)
-                        .padding(.vertical, 3.5)
-                        .background(.white.opacity(0.12), in: .capsule)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            overDarkBackdrop: true,
+                            horizontalPadding: 9,
+                            verticalPadding: 3.5
+                        )
+                    )
                     .padding(.top, 2)
                 }
 
                 let tags = Array(qTrack.extractedHashtags.prefix(3))
                 if !tags.isEmpty {
-                    HStack(spacing: 5) {
-                        ForEach(tags, id: \.self) { tag in
-                            Button {
-                                catalog.openHashtagTopic(tag, ui: model.ui)
-                            } label: {
-                                Text("#\(tag)")
-                                    .font(.system(size: 11 * elementScale, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.72))
-                                    .padding(.horizontal, 6.5)
-                                    .padding(.vertical, 2)
-                                    .background(.white.opacity(0.10), in: .capsule)
+                    PlayerLiquidGlassGroup(spacing: 5) {
+                        HStack(spacing: 5) {
+                            ForEach(tags, id: \.self) { tag in
+                                Button {
+                                    catalog.openHashtagTopic(tag, ui: model.ui)
+                                } label: {
+                                    Text("#\(tag)")
+                                        .font(.system(size: 11 * elementScale, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.78))
+                                }
+                                .buttonStyle(
+                                    PlayerGlassCapsuleButtonStyle(
+                                        overDarkBackdrop: true,
+                                        horizontalPadding: 7,
+                                        verticalPadding: 2.5
+                                    )
+                                )
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.top, 2)
@@ -540,16 +682,17 @@ struct DesktopNowPlayingColumn: View {
         }
     }
 
+    @ViewBuilder
     private func commentButton(elementScale: CGFloat) -> some View {
         let isShowingComments = activePage == .comments
         let count = activeCommentCount
 
-        return Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                activePage = isShowingComments ? .lyrics : .comments
-            }
-        } label: {
-            if count > 0 {
+        if count > 0 {
+            Button {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.80)) {
+                    activePage = isShowingComments ? .lyrics : .comments
+                }
+            } label: {
                 HStack(spacing: 4.5 * elementScale) {
                     Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
                         .font(.system(size: 12.5 * elementScale, weight: .semibold))
@@ -559,21 +702,36 @@ struct DesktopNowPlayingColumn: View {
                         .font(.system(size: 11.5 * elementScale, weight: .semibold).monospacedDigit())
                         .foregroundStyle(isShowingComments ? MusicTint.accent : .white.opacity(0.92))
                 }
-                .padding(.horizontal, 9.5 * elementScale)
-                .frame(height: 28 * elementScale)
-                .contentShape(.capsule)
-                .modifier(DesktopNowPlayingGlassCapsule())
-            } else {
+            }
+            .buttonStyle(
+                PlayerGlassCapsuleButtonStyle(
+                    tint: isShowingComments ? MusicTint.accent : nil,
+                    isSelected: isShowingComments,
+                    overDarkBackdrop: true,
+                    horizontalPadding: 9.5 * elementScale,
+                    verticalPadding: 5.5 * elementScale
+                )
+            )
+            .help(tr("查看评论"))
+        } else {
+            Button {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.80)) {
+                    activePage = isShowingComments ? .lyrics : .comments
+                }
+            } label: {
                 Image(systemName: isShowingComments ? "bubble.left.fill" : "bubble.left")
                     .font(.system(size: 13 * elementScale, weight: .semibold))
                     .foregroundStyle(isShowingComments ? MusicTint.accent : .white)
-                    .frame(width: 28 * elementScale, height: 28 * elementScale)
-                    .contentShape(.circle)
-                    .modifier(DesktopNowPlayingCircularGlass())
             }
+            .buttonStyle(
+                PlayerGlassCircleButtonStyle(
+                    size: 28 * elementScale,
+                    isSelected: isShowingComments,
+                    overDarkBackdrop: true
+                )
+            )
+            .help(tr("查看评论"))
         }
-        .buttonStyle(.plain)
-        .help(tr("查看评论"))
     }
 
     private static func abbreviateCount(_ count: Int) -> String {
@@ -610,16 +768,25 @@ struct DesktopNowPlayingColumn: View {
 
         return Button {
             guard let track = player.current else { return }
+            if !reduceMotion {
+                favoriteBounceTrigger += 1
+            }
             library.toggleFavorite(track)
         } label: {
             Image(systemName: kept ? "heart.fill" : "heart")
                 .font(.system(size: 13 * elementScale, weight: .semibold))
                 .foregroundStyle(kept ? MusicTint.accent : .white)
-                .frame(width: 28 * elementScale, height: 28 * elementScale)
-                .contentShape(.circle)
+                .symbolEffect(.bounce, options: .speed(1.3), value: favoriteBounceTrigger)
         }
-        .buttonStyle(.plain)
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(
+            PlayerGlassCircleButtonStyle(
+                size: 28 * elementScale,
+                tint: kept ? MusicTint.accent : nil,
+                isSelected: kept,
+                overDarkBackdrop: true
+            )
+        )
+        .help(tr(kept ? "取消喜欢" : "喜欢"))
     }
 
     fileprivate func videoDisplayToggleButton(elementScale: CGFloat) -> some View {
@@ -632,11 +799,8 @@ struct DesktopNowPlayingColumn: View {
             Image(systemName: showingVideo ? "photo" : "play.rectangle.fill")
                 .font(.system(size: 12.5 * elementScale, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 28 * elementScale, height: 28 * elementScale)
-                .contentShape(.circle)
         }
-        .buttonStyle(.plain)
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * elementScale, overDarkBackdrop: true))
         .help(tr(showingVideo ? "切换为封面模式" : "切换为视频画面"))
     }
 
@@ -649,11 +813,8 @@ struct DesktopNowPlayingColumn: View {
             Image(systemName: "photo.artframe")
                 .font(.system(size: 12.5 * elementScale, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 28 * elementScale, height: 28 * elementScale)
-                .contentShape(.circle)
         }
-        .buttonStyle(.plain)
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 28 * elementScale, overDarkBackdrop: true))
         .help(tr("歌词海报工坊"))
     }
 
@@ -665,11 +826,14 @@ struct DesktopNowPlayingColumn: View {
             Image(systemName: active ? "person.2.wave.2.fill" : "person.2.wave.2")
                 .font(.system(size: 12 * elementScale, weight: .semibold))
                 .foregroundStyle(active ? MusicTint.accent : .white)
-                .frame(width: 28 * elementScale, height: 28 * elementScale)
-                .contentShape(.circle)
         }
-        .buttonStyle(.plain)
-        .modifier(DesktopNowPlayingCircularGlass())
+        .buttonStyle(
+            PlayerGlassCircleButtonStyle(
+                size: 28 * elementScale,
+                isSelected: active,
+                overDarkBackdrop: true
+            )
+        )
         .help(tr("一起听"))
         .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
             DesktopListenTogetherPopover()
@@ -890,9 +1054,10 @@ struct DesktopNowPlayingControls: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 14 * scale, weight: .semibold))
-                    .foregroundStyle(player.isShuffled ? MusicTint.accent : .white.opacity(0.62))
-                    .frame(width: 28 * scale, height: 28 * scale)
+                    .foregroundStyle(player.isShuffled ? MusicTint.accent : .white.opacity(0.68))
             }
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 34 * scale, overDarkBackdrop: true))
+            .help(tr(player.isShuffled ? "关闭随机播放" : "开启随机播放"))
 
             Spacer()
 
@@ -901,9 +1066,10 @@ struct DesktopNowPlayingControls: View {
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 22 * scale, weight: .semibold))
-                    .frame(width: 36 * scale, height: 36 * scale)
             }
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 42 * scale, overDarkBackdrop: true))
             .disabled(!player.hasPrevious)
+            .help(tr("上一首"))
 
             Spacer()
 
@@ -911,12 +1077,19 @@ struct DesktopNowPlayingControls: View {
                 player.toggle()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 34 * scale, weight: .bold))
+                    .font(.system(size: 32 * scale, weight: .bold))
                     .contentTransition(
                         .symbolEffect(.replace, options: .speed(DesktopPlayerMotion.playbackSymbolSpeed))
                     )
-                    .frame(width: 48 * scale, height: 48 * scale)
             }
+            .buttonStyle(
+                PlayerSpringTransportButtonStyle(
+                    haloSize: 54 * scale,
+                    overDarkBackdrop: true,
+                    isPrimaryPlay: true
+                )
+            )
+            .help(tr(player.isPlaying ? "暂停（空格键）" : "播放（空格键）"))
 
             Spacer()
 
@@ -925,9 +1098,10 @@ struct DesktopNowPlayingControls: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 22 * scale, weight: .semibold))
-                    .frame(width: 36 * scale, height: 36 * scale)
             }
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 42 * scale, overDarkBackdrop: true))
             .disabled(!player.hasNext)
+            .help(tr("下一首"))
 
             Spacer()
 
@@ -936,12 +1110,13 @@ struct DesktopNowPlayingControls: View {
             } label: {
                 Image(systemName: player.repeatSystemImage)
                     .font(.system(size: 14 * scale, weight: .semibold))
-                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.62) : MusicTint.accent)
-                    .frame(width: 28 * scale, height: 28 * scale)
+                    .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.68) : MusicTint.accent)
+                    .contentTransition(.symbolEffect(.replace))
             }
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 34 * scale, overDarkBackdrop: true))
+            .help(tr("循环模式"))
         }
         .frame(width: prominentWidth)
-        .buttonStyle(.plain)
         .foregroundStyle(.white)
     }
 }
@@ -1075,7 +1250,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                                         .foregroundStyle(.white.opacity(0.66))
                                         .lineLimit(1)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlayerSpringInteractiveButtonStyle())
                                 .help(tr(firstArtist.isPureUserCreator ? "查看创作者主页" : "查看歌手详情"))
                             } else {
                                 Text(player.current?.displayPerformer ?? "")
@@ -1085,18 +1260,25 @@ struct DesktopNowPlayingVideoCinemaView: View {
                             }
 
                             if let qTrack = player.current as? QipaoTrack {
-                                ForEach(Array(qTrack.extractedHashtags.prefix(2)), id: \.self) { tag in
-                                    Button {
-                                        catalog.openHashtagTopic(tag, ui: model.ui)
-                                    } label: {
-                                        Text("#\(tag)")
-                                            .font(.system(size: 11 * scale, weight: .medium))
-                                            .foregroundStyle(.white.opacity(0.75))
-                                            .padding(.horizontal, 6.5)
-                                            .padding(.vertical, 1.5)
-                                            .background(.white.opacity(0.11), in: .capsule)
+                                PlayerLiquidGlassGroup(spacing: 6) {
+                                    HStack(spacing: 6) {
+                                        ForEach(Array(qTrack.extractedHashtags.prefix(2)), id: \.self) { tag in
+                                            Button {
+                                                catalog.openHashtagTopic(tag, ui: model.ui)
+                                            } label: {
+                                                Text("#\(tag)")
+                                                    .font(.system(size: 11 * scale, weight: .medium))
+                                                    .foregroundStyle(.white.opacity(0.80))
+                                            }
+                                            .buttonStyle(
+                                                PlayerGlassCapsuleButtonStyle(
+                                                    overDarkBackdrop: true,
+                                                    horizontalPadding: 7,
+                                                    verticalPadding: 2
+                                                )
+                                            )
+                                        }
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -1104,13 +1286,17 @@ struct DesktopNowPlayingVideoCinemaView: View {
 
                     Spacer(minLength: 12 * scale)
 
-                    if let mix = activeMixInfo {
-                        cinemaEpisodesButton(mix: mix, scale: scale)
+                    PlayerLiquidGlassGroup(spacing: 6 * scale) {
+                        HStack(spacing: 6 * scale) {
+                            if let mix = activeMixInfo {
+                                cinemaEpisodesButton(mix: mix, scale: scale)
+                            }
+                            cinemaFavouriteButton(scale: scale)
+                            cinemaCommentButton(scale: scale)
+                            cinemaListenTogetherButton(scale: scale)
+                            DesktopNowPlayingOverflowMenu(elementScale: scale)
+                        }
                     }
-                    cinemaFavouriteButton(scale: scale)
-                    cinemaCommentButton(scale: scale)
-                    cinemaListenTogetherButton(scale: scale)
-                    DesktopNowPlayingOverflowMenu(elementScale: scale)
                 }
 
                 if let mix = activeMixInfo {
@@ -1137,15 +1323,14 @@ struct DesktopNowPlayingVideoCinemaView: View {
                                 .font(.system(size: 10 * scale, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.65))
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6.5)
-                        .background(.white.opacity(0.12), in: .capsule)
-                        .overlay {
-                            Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.6)
-                        }
-                        .contentShape(.capsule)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            overDarkBackdrop: true,
+                            horizontalPadding: 12,
+                            verticalPadding: 6.5
+                        )
+                    )
                     .padding(.top, 10 * scale)
                 }
 
@@ -1211,7 +1396,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
             .contentShape(.capsule)
             .modifier(DesktopNowPlayingGlassCapsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
         .help("\(mix.localizedMixName) · \(tr("选集"))")
     }
 
@@ -1227,7 +1412,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                 .frame(width: 28 * scale, height: 28 * scale)
                 .contentShape(.circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
         .modifier(DesktopNowPlayingCircularGlass())
     }
 
@@ -1260,7 +1445,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                     .modifier(DesktopNowPlayingCircularGlass())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
         .help(tr("查看评论"))
     }
 
@@ -1275,7 +1460,7 @@ struct DesktopNowPlayingVideoCinemaView: View {
                 .frame(width: 28 * scale, height: 28 * scale)
                 .contentShape(.circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
         .modifier(DesktopNowPlayingCircularGlass())
         .help(tr("一起听"))
         .popover(isPresented: $showsListenTogether, arrowEdge: .top) {
@@ -1337,7 +1522,7 @@ private struct DesktopNowPlayingVideoChapterStrip: View {
                             }
                             .contentShape(.capsule)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerSpringInteractiveButtonStyle())
                         .id(chapter.id)
                     }
                 }
@@ -1443,7 +1628,7 @@ struct DesktopVideoEpisodesSheet: View {
                                 .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerSpringInteractiveButtonStyle())
                     }
                 }
                 .padding(.horizontal, 9)
@@ -1453,11 +1638,11 @@ struct DesktopVideoEpisodesSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerGlassCircleButtonStyle(size: 28))
                 .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 18)
@@ -1497,34 +1682,40 @@ struct DesktopVideoEpisodesSheet: View {
                             Text(tr(isReversedOrder ? "倒序排列" : "顺序播放"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5.5)
-                        .background(Color.primary.opacity(0.07), in: .capsule)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            isSelected: isReversedOrder,
+                            horizontalPadding: 11,
+                            verticalPadding: 5.5
+                        )
+                    )
                 }
 
                 if episodeRanges.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(episodeRanges, id: \.index) { rng in
-                                let selected = (rng.index == selectedRangeIndex)
-                                Button {
-                                    guard selectedRangeIndex != rng.index else { return }
-                                    selectedRangeIndex = rng.index
-                                    Task { await loadRange(rng.index) }
-                                } label: {
-                                    Text(tr("第 \(rng.label) 集"))
-                                        .font(.system(size: 11.5, weight: selected ? .semibold : .medium).monospacedDigit())
-                                        .foregroundStyle(selected ? .white : .primary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4.5)
-                                        .background(
-                                            selected ? MusicTint.accent : Color.primary.opacity(0.06),
-                                            in: .capsule
+                        PlayerLiquidGlassGroup(spacing: 6) {
+                            HStack(spacing: 6) {
+                                ForEach(episodeRanges, id: \.index) { rng in
+                                    let selected = (rng.index == selectedRangeIndex)
+                                    Button {
+                                        guard selectedRangeIndex != rng.index else { return }
+                                        selectedRangeIndex = rng.index
+                                        Task { await loadRange(rng.index) }
+                                    } label: {
+                                        Text(tr("第 \(rng.label) 集"))
+                                            .font(.system(size: 11.5, weight: selected ? .semibold : .medium).monospacedDigit())
+                                    }
+                                    .buttonStyle(
+                                        PlayerGlassCapsuleButtonStyle(
+                                            tint: selected ? MusicTint.accent : nil,
+                                            isProminent: selected,
+                                            isSelected: selected,
+                                            horizontalPadding: 10,
+                                            verticalPadding: 4.5
                                         )
+                                    )
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -1628,7 +1819,7 @@ struct DesktopVideoEpisodesSheet: View {
                     highlighted: isAudioOnly
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
             // 3. 少推荐
             Button {
@@ -1644,7 +1835,7 @@ struct DesktopVideoEpisodesSheet: View {
                     highlighted: false
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
             // 4. 查看作者
             Button {
@@ -1663,7 +1854,7 @@ struct DesktopVideoEpisodesSheet: View {
                     highlighted: false
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
             // 5. 定时关闭
             Menu {
@@ -1701,8 +1892,7 @@ struct DesktopVideoEpisodesSheet: View {
     ) -> some View {
         VStack(spacing: 6) {
             ZStack {
-                Circle()
-                    .fill(highlighted ? MusicTint.accent.opacity(0.16) : Color.primary.opacity(0.065))
+                quickActionGlassCircle(highlighted: highlighted)
                     .frame(width: 44, height: 44)
 
                 if let topText, !topText.isEmpty {
@@ -1726,6 +1916,44 @@ struct DesktopVideoEpisodesSheet: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private func quickActionGlassCircle(highlighted: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass: Glass = highlighted
+                ? .regular.tint(MusicTint.accent.opacity(0.28)).interactive()
+                : .regular.interactive()
+            Circle()
+                .fill(highlighted ? MusicTint.accent.opacity(0.12) : .clear)
+                .glassEffect(glass, in: .circle)
+        } else {
+            Circle()
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Circle().fill(highlighted ? MusicTint.accent.opacity(0.16) : Color.primary.opacity(0.05))
+                }
+                .overlay {
+                    Circle().strokeBorder(
+                        highlighted ? MusicTint.accent.opacity(0.42) : Color.white.opacity(0.26),
+                        lineWidth: 0.75
+                    )
+                }
+        }
+        #else
+        Circle()
+            .fill(.ultraThinMaterial)
+            .overlay {
+                Circle().fill(highlighted ? MusicTint.accent.opacity(0.16) : Color.primary.opacity(0.05))
+            }
+            .overlay {
+                Circle().strokeBorder(
+                    highlighted ? MusicTint.accent.opacity(0.42) : Color.white.opacity(0.26),
+                    lineWidth: 0.75
+                )
+            }
+        #endif
     }
 
     private func episodeRow(_ ep: QipaoDouyinMixEpisode) -> some View {
@@ -1791,7 +2019,7 @@ struct DesktopVideoEpisodesSheet: View {
             )
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
     }
 
     private func loadRange(_ rangeIndex: Int) async {

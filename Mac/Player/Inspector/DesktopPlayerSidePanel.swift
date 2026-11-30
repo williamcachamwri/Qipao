@@ -96,7 +96,7 @@ struct DesktopPlayerInspector: View {
         Group {
             switch kind {
             case .lyrics:
-                DesktopLyricsPane(isActive: isActive, allowsLyricBlur: false)
+                DesktopLyricsPane(isActive: isActive, allowsLyricBlur: true)
             case .comments:
                 DesktopCommentsPane(presentation: .inspector)
             case .queue:

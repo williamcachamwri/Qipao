@@ -19,6 +19,7 @@ struct DesktopNowPlayingWindow: View {
     @State private var keyMonitor: Any?
     @State private var lastWheelStepAt: Date = .distantPast
     @State private var wheelAccumulator: CGFloat = 0
+    @Namespace private var switcherNamespace
 
     var body: some View {
         GeometryReader { proxy in
@@ -43,7 +44,7 @@ struct DesktopNowPlayingWindow: View {
         .onChange(of: player.current?.uniqueId) { _, _ in
             guard let current = player.current else { return }
             if current.isVideoMedia, page != .lyrics {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.34, extraBounce: 0.0)) {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82)) {
                     page = .lyrics
                 }
             }
@@ -100,7 +101,10 @@ struct DesktopNowPlayingWindow: View {
                     panel(width: panelWidth, layout: layout)
                         .frame(width: panelWidth, height: layout.contentHeight, alignment: .top)
                         .offset(x: layout.panelLeading, y: layout.chromeHeight)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: page)
+                        .animation(
+                            reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84),
+                            value: page
+                        )
                 }
                 .id("trackNowPlayingStage")
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -115,10 +119,12 @@ struct DesktopNowPlayingWindow: View {
             }
 
             pageSwitcher
+                .padding(.trailing, 20)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.36, extraBounce: 0.0), value: isCenteredVideoCinema)
+        .animation(reduceMotion ? nil : .spring(response: 0.40, dampingFraction: 0.84), value: isCenteredVideoCinema)
     }
 
     private func panel(width: CGFloat, layout: DesktopNowPlayingLayout) -> some View {
@@ -130,6 +136,7 @@ struct DesktopNowPlayingWindow: View {
                     isPresented: isActive,
                     keepsPlaybackFocusSynchronized: true,
                     compact: false,
+                    allowsLyricBlur: true,
                     focusLift: layout.lyricsFocusLift
                 )
             case .comments:
@@ -144,54 +151,40 @@ struct DesktopNowPlayingWindow: View {
     }
 
     private var pageSwitcher: some View {
-        ZStack {
-            switcherSurface
-                .frame(width: 108, height: 36)
-
-            HStack(spacing: -18) {
-                switchButton(.lyrics, systemImage: isVideoMediaActive ? "play.rectangle" : "text.quote")
+        PlayerLiquidGlassGroup(spacing: 4) {
+            HStack(spacing: 4) {
+                switchButton(.lyrics, systemImage: isVideoMediaActive ? "play.rectangle" : "quote.bubble")
                 switchButton(.comments, systemImage: "bubble.left.and.bubble.right")
                 switchButton(.queue, systemImage: "list.bullet")
             }
+            .padding(4)
+            .modifier(DesktopNowPlayingGlassCapsule())
         }
-        .frame(width: 128, height: 56)
         .onHover { isSwitcherHovered = $0 }
     }
 
-    @ViewBuilder private var switcherSurface: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            Capsule()
-                .fill(.white.opacity(isSwitcherHovered ? 0.09 : 0.0))
-                .glassEffect(.clear, in: .capsule)
-        } else {
-            fallbackSwitcherSurface
-        }
-        #else
-        fallbackSwitcherSurface
-        #endif
-    }
-
-    private var fallbackSwitcherSurface: some View {
-        Capsule()
-            .fill(.ultraThinMaterial)
-            .overlay {
-                Capsule().stroke(.white.opacity(0.32), lineWidth: 0.75)
-                    .allowsHitTesting(false)
-            }
-    }
-
     private func switchButton(_ destination: DesktopInspector, systemImage: String) -> some View {
-        Button {
-            page = destination
+        let isSelected = (page == destination)
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.80)) {
+                page = destination
+            }
         } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 14.5, weight: .semibold))
-                .frame(width: 52, height: 56)
-                .contentShape(.rect)
+            ZStack {
+                if isSelected {
+                    Capsule()
+                        .fill(MusicTint.accent.opacity(0.86))
+                        .matchedGeometryEffect(id: "nowPlayingSwitcherPill", in: switcherNamespace)
+                }
+
+                Image(systemName: systemImage)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.78))
+            }
+            .frame(width: 36, height: 30)
+            .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(page == destination ? MusicTint.accent : Color.white)
+        .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 34, overDarkBackdrop: true))
         .help(LocalizedStringKey(destination.title))
     }
 
