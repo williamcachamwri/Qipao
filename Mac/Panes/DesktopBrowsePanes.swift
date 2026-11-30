@@ -1818,6 +1818,45 @@ private struct DesktopHashtagTopicGlassCard: View {
 
 // MARK: - Playlists Pane (Cloud + Collected + Local)
 
+/// 歌单页收藏与本机首曲封面缓存盒，避免输入歌单名时重复查询数据库。
+@MainActor
+private final class PlaylistsPaneMemo {
+    private var cachedMixed: [QipaoMixedCollectionItem] = []
+    private var cachedCollected: [QipaoPlaylist] = []
+    private var hasResolvedMixed = false
+
+    private var cachedLocalPlaylists: [StoredPlaylist] = []
+    private var cachedTrackCount = -1
+    private var cachedFirstTracks: [Int64: StoreTrack] = [:]
+
+    func collectedPlaylists(from mixed: [QipaoMixedCollectionItem]) -> [QipaoPlaylist] {
+        if !hasResolvedMixed || cachedMixed != mixed {
+            hasResolvedMixed = true
+            cachedMixed = mixed
+            cachedCollected = mixed.compactMap(\.playlist)
+        }
+        return cachedCollected
+    }
+
+    func firstTracks(in library: Library) -> [Int64: StoreTrack] {
+        let locals = library.playlists
+        let totalCount = library.trackCount
+        if cachedTrackCount != totalCount || cachedLocalPlaylists != locals {
+            cachedTrackCount = totalCount
+            cachedLocalPlaylists = locals
+            var map: [Int64: StoreTrack] = [:]
+            map.reserveCapacity(locals.count)
+            for list in locals {
+                if let first = library.firstTrack(in: list.id) {
+                    map[list.id] = first
+                }
+            }
+            cachedFirstTracks = map
+        }
+        return cachedFirstTracks
+    }
+}
+
 struct DesktopPlaylistsPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -1825,13 +1864,12 @@ struct DesktopPlaylistsPane: View {
     @State private var showsCreation = false
     @State private var showsExternalImport = false
     @State private var name = ""
-
-    private var collectedPlaylists: [QipaoPlaylist] {
-        catalog.mixedCollections.compactMap(\.playlist)
-    }
+    @State private var paneMemo = PlaylistsPaneMemo()
 
     var body: some View {
         let _ = AppLocalization.shared.language
+        let collectedPlaylists = paneMemo.collectedPlaylists(from: catalog.mixedCollections)
+        let firstTracksByID = paneMemo.firstTracks(in: library)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -1916,7 +1954,7 @@ struct DesktopPlaylistsPane: View {
                     if !library.playlists.isEmpty {
                         DesktopShelf(title: "本机歌单") {
                             ForEach(library.playlists) { list in
-                                let firstTrack = library.firstTrack(in: list.id)
+                                let firstTrack = firstTracksByID[list.id]
                                 DesktopMediaCard(
                                     title: list.name,
                                     subtitle: tr("\(list.trackCount) 首"),
@@ -1975,6 +2013,7 @@ struct DesktopCloudPlaylistDetail: View {
     let playlist: QipaoPlaylist
 
     @State private var tracks: [QipaoTrack] = []
+    @State private var cachedReleaseTimestamp: Int64?
     @State private var fullPlaylist: QipaoPlaylist?
     @State private var isLoading = true
     @State private var showsEditSheet = false
@@ -1985,6 +2024,23 @@ struct DesktopCloudPlaylistDetail: View {
     @State private var editIsPrivate = false
     @State private var localShareDelta = 0
     @State private var liveCommentCountOverride: Int?
+
+    private static func computeLatestTimestamp(in list: [QipaoTrack]) -> Int64? {
+        var latest: Int64?
+        for item in list where item.date > 0 {
+            if let current = latest {
+                if item.date > current { latest = item.date }
+            } else {
+                latest = item.date
+            }
+        }
+        return latest
+    }
+
+    private func updateTracks(_ updated: [QipaoTrack]) {
+        tracks = updated
+        cachedReleaseTimestamp = Self.computeLatestTimestamp(in: updated)
+    }
 
     private var info: QipaoPlaylist {
         fullPlaylist ?? playlist
@@ -2035,7 +2091,7 @@ struct DesktopCloudPlaylistDetail: View {
             descriptionLine: info.desc,
             artworkURL: info.coverURL,
             searchPlaceholder: "搜索歌单内歌曲",
-            releaseTimestamp: tracks.compactMap { $0.date > 0 ? $0.date : nil }.max(),
+            releaseTimestamp: cachedReleaseTimestamp,
             tracks: tracks,
             isLoading: isLoading,
             isCollected: isOwned ? nil : collected,
@@ -2083,13 +2139,15 @@ struct DesktopCloudPlaylistDetail: View {
                 confirmsDelete = true
             } : nil,
             onRemove: isOwned ? { removed in
-                tracks.removeAll { $0.id == removed.uniqueId }
+                var remaining = tracks
+                remaining.removeAll { $0.id == removed.uniqueId }
+                updateTracks(remaining)
                 Task { await catalog.removeTrack(removed, fromCloudPlaylist: info.id) }
             } : nil,
             onReorderOwned: isEditableOwned ? { orderedPlayables in
                 let reordered = orderedPlayables.compactMap { $0 as? QipaoTrack }
                 guard reordered.count == tracks.count, reordered.count >= 2 else { return }
-                tracks = reordered
+                updateTracks(reordered)
                 Task {
                     await catalog.reorderCloudPlaylistTracks(
                         playlistID: info.id,
@@ -2102,16 +2160,17 @@ struct DesktopCloudPlaylistDetail: View {
             isLoading = true
             localShareDelta = 0
             liveCommentCountOverride = nil
+            cachedReleaseTimestamp = nil
             defer { isLoading = false }
             if playlist.isFavoritePlaylist, !catalog.likedTracks.isEmpty {
-                tracks = catalog.likedTracks
+                updateTracks(catalog.likedTracks)
                 isLoading = false
             }
             if let resp = try? await catalog.playlistService.getPlaylistDetail(playlistID: playlist.id, cursor: "0", count: 100) {
                 fullPlaylist = resp.playlist ?? playlist
                 var accumulated = resp.tracks
                 var seen = Set(accumulated.map(\.id))
-                tracks = accumulated
+                updateTracks(accumulated)
                 isLoading = false
                 library.upsertQipaoTracks(resp.tracks)
 
@@ -2128,7 +2187,7 @@ struct DesktopCloudPlaylistDetail: View {
                     let fresh = nextPage.tracks.filter { seen.insert($0.id).inserted }
                     if !fresh.isEmpty {
                         accumulated.append(contentsOf: fresh)
-                        tracks = accumulated
+                        updateTracks(accumulated)
                         library.upsertQipaoTracks(fresh)
                     }
                     let nextCur = nextPage.nextCursor ?? ""
@@ -2256,6 +2315,280 @@ struct DesktopAlbumDetail: View {
     }
 }
 
+/// 歌手详情页派生列表与足迹缓存盒，避免指针悬停与展开切换时重复遍历。
+@MainActor
+private final class ArtistDetailMemo {
+    static let gregorianCalendar = Calendar(identifier: .gregorian)
+
+    private var cachedTracks: [QipaoTrack] = []
+    private var cachedQuery: String = ""
+    private var hasResolvedTracks = false
+    private var cachedFilteredTracks: [QipaoTrack] = []
+    private var cachedCompactTopTracks: [QipaoTrack] = []
+
+    private var cachedAlbums: [QipaoAlbum] = []
+    private var cachedAlbumsLang: AppLanguage?
+    private var cachedStudioAlbums: [QipaoAlbum] = []
+    private var cachedSingleAndEPAlbums: [QipaoAlbum] = []
+    private var cachedAlbumSubtitles: [String: String] = [:]
+
+    private var cachedFootprintArtistID: String = ""
+    private var cachedFootprintArtistName: String = ""
+    private var cachedFootprintServerMs: Int?
+    private var cachedLikedTracks: [QipaoTrack] = []
+    private var cachedWallTracks: [QipaoTrack] = []
+    private var cachedRecentTracks: [QipaoTrack] = []
+    private var hasResolvedFootprint = false
+    private var cachedFootprint: (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?) = (0, nil, 0, nil)
+
+    private var cachedMetaArtist: QipaoArtist?
+    private var cachedMetaTrackCount = -1
+    private var cachedMetaAlbumCount = -1
+    private var cachedMetaLang: AppLanguage?
+    private var cachedRoleSubtitle: String = ""
+    private var cachedStatsSummary: String = ""
+
+    func resolveTracks(
+        tracks: [QipaoTrack],
+        query: String,
+        isExpanded: Bool,
+        compactLimit: Int
+    ) -> (filtered: [QipaoTrack], displayed: [QipaoTrack]) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !hasResolvedTracks || cachedTracks != tracks || cachedQuery != trimmed {
+            hasResolvedTracks = true
+            cachedTracks = tracks
+            cachedQuery = trimmed
+            cachedCompactTopTracks = Array(tracks.prefix(compactLimit))
+            if trimmed.isEmpty {
+                cachedFilteredTracks = tracks
+            } else {
+                cachedFilteredTracks = tracks.filter {
+                    $0.name.localizedCaseInsensitiveContains(trimmed)
+                        || $0.artistDisplayName.localizedCaseInsensitiveContains(trimmed)
+                        || ($0.albumSubtitle?.localizedCaseInsensitiveContains(trimmed) == true)
+                }
+            }
+        }
+        return (cachedFilteredTracks, isExpanded ? cachedFilteredTracks : cachedCompactTopTracks)
+    }
+
+    func resolveAlbums(
+        albums: [QipaoAlbum],
+        language: AppLanguage,
+        isSingleOrEP: (QipaoAlbum) -> Bool,
+        subtitleBuilder: (QipaoAlbum) -> String
+    ) -> (studio: [QipaoAlbum], singles: [QipaoAlbum], subtitles: [String: String]) {
+        if cachedAlbumsLang != language || cachedAlbums != albums {
+            cachedAlbumsLang = language
+            cachedAlbums = albums
+            var studios: [QipaoAlbum] = []
+            var singles: [QipaoAlbum] = []
+            var subtitles: [String: String] = [:]
+            subtitles.reserveCapacity(albums.count)
+            for item in albums {
+                subtitles[item.id] = subtitleBuilder(item)
+                if isSingleOrEP(item) {
+                    singles.append(item)
+                } else {
+                    studios.append(item)
+                }
+            }
+            if studios.isEmpty {
+                cachedStudioAlbums = albums
+                cachedSingleAndEPAlbums = []
+            } else {
+                cachedStudioAlbums = studios
+                cachedSingleAndEPAlbums = singles
+            }
+            cachedAlbumSubtitles = subtitles
+        }
+        return (cachedStudioAlbums, cachedSingleAndEPAlbums, cachedAlbumSubtitles)
+    }
+
+    func resolveFootprint(
+        for target: QipaoArtist,
+        catalog: QipaoCatalogController
+    ) -> (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?) {
+        let liked = catalog.likedTracks
+        let wall = catalog.musicWallTracks
+        let recent = catalog.cloudRecentTracks
+        if !hasResolvedFootprint
+            || cachedFootprintArtistID != target.id
+            || cachedFootprintArtistName != target.name
+            || cachedFootprintServerMs != target.totalListenDurationMs
+            || cachedLikedTracks != liked
+            || cachedWallTracks != wall
+            || cachedRecentTracks != recent {
+            hasResolvedFootprint = true
+            cachedFootprintArtistID = target.id
+            cachedFootprintArtistName = target.name
+            cachedFootprintServerMs = target.totalListenDurationMs
+            cachedLikedTracks = liked
+            cachedWallTracks = wall
+            cachedRecentTracks = recent
+
+            let matchTrack: (QipaoTrack) -> Bool = { t in
+                (t.artists ?? []).contains { $0.id == target.id || (!target.name.isEmpty && $0.name == target.name) }
+            }
+            var likedCount = 0
+            var uniqueIDs = Set<String>()
+            for t in liked where matchTrack(t) {
+                likedCount += 1
+                uniqueIDs.insert(t.id)
+            }
+            var wallRank: Int?
+            for (idx, t) in wall.enumerated() where matchTrack(t) {
+                if wallRank == nil { wallRank = idx + 1 }
+                uniqueIDs.insert(t.id)
+            }
+            for t in recent where matchTrack(t) {
+                uniqueIDs.insert(t.id)
+            }
+            let serverMins = target.totalListenDurationMs.map { max(1, $0 / 60_000) }
+            let estimatedMins = uniqueIDs.isEmpty ? nil : max(uniqueIDs.count * 4, (wallRank != nil ? 28 : 0))
+            cachedFootprint = (likedCount, wallRank, uniqueIDs.count, serverMins ?? estimatedMins)
+        }
+        return cachedFootprint
+    }
+
+    func resolveMetadata(
+        for target: QipaoArtist,
+        trackCount: Int,
+        albumCount: Int,
+        language: AppLanguage,
+        roleBuilder: (QipaoArtist) -> String,
+        statsBuilder: (QipaoArtist) -> String
+    ) -> (roleLine: String, statsLine: String) {
+        if cachedMetaLang != language
+            || cachedMetaTrackCount != trackCount
+            || cachedMetaAlbumCount != albumCount
+            || cachedMetaArtist != target {
+            cachedMetaLang = language
+            cachedMetaTrackCount = trackCount
+            cachedMetaAlbumCount = albumCount
+            cachedMetaArtist = target
+            cachedRoleSubtitle = roleBuilder(target)
+            cachedStatsSummary = statsBuilder(target)
+        }
+        return (cachedRoleSubtitle, cachedStatsSummary)
+    }
+}
+
+/// 歌手圆形肖像叶节点，将悬停缩放阴影隔离在头像内部。
+private struct ArtistHeroPortraitLeaf: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    let avatarURL: URL?
+    let hdPreviewURL: URL?
+    let displayName: String
+    let diameter: CGFloat
+    let heroAppeared: Bool
+
+    @State private var isHovered = false
+
+    var body: some View {
+        DesktopArtworkView(
+            url: avatarURL,
+            side: diameter,
+            cornerRadius: diameter * 0.5
+        )
+        .frame(width: diameter, height: diameter)
+        .clipShape(.circle)
+        .overlay {
+            Circle()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(colorScheme == .dark ? 0.28 : 0.65),
+                            Color.primary.opacity(0.08)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.0
+                )
+        }
+        .shadow(
+            color: MusicTint.accent.opacity(isHovered ? 0.14 : 0.06),
+            radius: isHovered ? 26 : 18,
+            y: 8
+        )
+        .shadow(
+            color: .black.opacity(isHovered ? 0.24 : 0.16),
+            radius: isHovered ? 22 : 16,
+            y: isHovered ? 11 : 8
+        )
+        .scaleEffect(
+            (heroAppeared ? 1.0 : 0.93) * (isHovered && !reduceMotion ? 1.018 : 1.0)
+        )
+        .opacity(heroAppeared ? 1.0 : 0.0)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+        .onTapGesture(count: 2) {
+            if let url = hdPreviewURL {
+                DesktopCommentImagePreviewController.shared.presentCover(url: url, title: displayName)
+            }
+        }
+        .contextMenu {
+            if let url = hdPreviewURL {
+                Button(tr("查看高清头像"), systemImage: "magnifyingglass") {
+                    DesktopCommentImagePreviewController.shared.presentCover(url: url, title: displayName)
+                }
+                Button(tr("复制头像图片"), systemImage: "doc.on.doc") {
+                    Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
+                }
+                Button(tr("保存头像图片…"), systemImage: "arrow.down.to.line") {
+                    Task {
+                        await DesktopCommentImagePreviewController.saveRemoteImage(
+                            from: url,
+                            suggestedName: displayName
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 圆形玻璃更多菜单按钮容器，将悬停重绘隔离在按钮自身。
+private struct CircularGlassMoreMenuButton<MenuItems: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var diameter: CGFloat = 38
+    var isHighlighted: Bool = false
+    @ViewBuilder var menuItems: () -> MenuItems
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Menu {
+            menuItems()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: diameter, height: diameter)
+                .contentShape(.circle)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: diameter, height: diameter)
+        .foregroundStyle(.primary)
+        .modifier(
+            CatalogCodaCircleGlassModifier(
+                diameter: diameter,
+                isHighlighted: isHighlighted,
+                isHovered: isHovered
+            )
+        )
+        .scaleEffect(isHovered && !reduceMotion ? 1.04 : 1.0)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+        .help(tr("更多操作"))
+        .accessibilityLabel(Text(tr("更多操作")))
+    }
+}
+
 struct DesktopArtistDetail: View {
     private enum TrackSortMode: Int, CaseIterable, Identifiable {
         case hot = 0
@@ -2269,7 +2602,6 @@ struct DesktopArtistDetail: View {
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var sortPillNamespace
 
     let artist: QipaoArtist
@@ -2297,43 +2629,14 @@ struct DesktopArtistDetail: View {
     @State private var isMVsExpanded = false
     @State private var isRelatedExpanded = false
     @State private var heroAppeared = false
-    @State private var isPortraitHovered = false
-    @State private var isMoreMenuHovered = false
     @State private var contentWidth: CGFloat = 780
+    @State private var detailMemo = ArtistDetailMemo()
 
     private static let portraitDiameter: CGFloat = 192
     private static let compactTopSongsLimit = 14
 
     private var info: QipaoArtist {
         fullArtist ?? artist
-    }
-
-    private var filteredTracks: [QipaoTrack] {
-        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return tracks }
-        return tracks.filter {
-            $0.name.localizedCaseInsensitiveContains(q)
-                || $0.artistDisplayName.localizedCaseInsensitiveContains(q)
-                || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
-        }
-    }
-
-    private var displayedTopTracks: [QipaoTrack] {
-        if isTopSongsExpanded {
-            return filteredTracks
-        }
-        return Array(tracks.prefix(Self.compactTopSongsLimit))
-    }
-
-    private var studioAlbums: [QipaoAlbum] {
-        let partitioned = albums.filter { !Self.isSingleOrEP($0) }
-        return partitioned.isEmpty ? albums : partitioned
-    }
-
-    private var singleAndEPAlbums: [QipaoAlbum] {
-        let hasDistinctStudio = albums.contains { !Self.isSingleOrEP($0) }
-        guard hasDistinctStudio else { return [] }
-        return albums.filter { Self.isSingleOrEP($0) }
     }
 
     private var gridColumns: [GridItem] {
@@ -2344,27 +2647,6 @@ struct DesktopArtistDetail: View {
             ]
         }
         return [GridItem(.flexible(minimum: 240), spacing: 0, alignment: .top)]
-    }
-
-    private func artistFootprint(for target: QipaoArtist) -> (
-        likedCount: Int,
-        bestWallRank: Int?,
-        heardSongs: Int,
-        listenMinutes: Int?
-    ) {
-        let matchTrack: (QipaoTrack) -> Bool = { t in
-            (t.artists ?? []).contains { $0.id == target.id || (!target.name.isEmpty && $0.name == target.name) }
-        }
-        let likedCount = catalog.likedTracks.filter(matchTrack).count
-        let wallRank = catalog.musicWallTracks.firstIndex(where: matchTrack).map { $0 + 1 }
-        var uniqueIDs = Set<String>()
-        for t in catalog.musicWallTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
-        for t in catalog.likedTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
-        for t in catalog.cloudRecentTracks where matchTrack(t) { uniqueIDs.insert(t.id) }
-
-        let serverMins = target.totalListenDurationMs.map { max(1, $0 / 60_000) }
-        let estimatedMins = uniqueIDs.isEmpty ? nil : max(uniqueIDs.count * 4, (wallRank != nil ? 28 : 0))
-        return (likedCount, wallRank, uniqueIDs.count, serverMins ?? estimatedMins)
     }
 
     private func artistRoleSubtitle(for target: QipaoArtist) -> String {
@@ -2404,14 +2686,40 @@ struct DesktopArtistDetail: View {
     }
 
     var body: some View {
-        let _ = AppLocalization.shared.language
+        let lang = AppLocalization.shared.language
         let activeArtist = info
         let followed = catalog.isArtistCollected(activeArtist.id)
-        let footprint = artistFootprint(for: activeArtist)
+        let footprint = detailMemo.resolveFootprint(for: activeArtist, catalog: catalog)
+        let meta = detailMemo.resolveMetadata(
+            for: activeArtist,
+            trackCount: tracks.count,
+            albumCount: albums.count,
+            language: lang,
+            roleBuilder: { artistRoleSubtitle(for: $0) },
+            statsBuilder: { artistStatsSummary(for: $0) }
+        )
+        let resolvedTracks = detailMemo.resolveTracks(
+            tracks: tracks,
+            query: filterQuery,
+            isExpanded: isTopSongsExpanded,
+            compactLimit: Self.compactTopSongsLimit
+        )
+        let resolvedAlbums = detailMemo.resolveAlbums(
+            albums: albums,
+            language: lang,
+            isSingleOrEP: Self.isSingleOrEP,
+            subtitleBuilder: Self.albumSubtitle
+        )
 
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                heroHeader(activeArtist: activeArtist, followed: followed, footprint: footprint)
+                heroHeader(
+                    activeArtist: activeArtist,
+                    followed: followed,
+                    roleLine: meta.roleLine,
+                    statsLine: meta.statsLine,
+                    footprint: footprint
+                )
 
                 if isLoading && tracks.isEmpty {
                     ProgressView()
@@ -2419,22 +2727,27 @@ struct DesktopArtistDetail: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)
                 } else if !tracks.isEmpty {
-                    topSongsSection
-                }
-
-                if !studioAlbums.isEmpty {
-                    albumShelfSection(
-                        title: "专辑",
-                        items: studioAlbums,
-                        isExpanded: $isAlbumsExpanded,
-                        showsLoadMore: albumsHasMore && singleAndEPAlbums.isEmpty
+                    topSongsSection(
+                        filteredCount: resolvedTracks.filtered.count,
+                        shownTracks: resolvedTracks.displayed
                     )
                 }
 
-                if !singleAndEPAlbums.isEmpty {
+                if !resolvedAlbums.studio.isEmpty {
+                    albumShelfSection(
+                        title: "专辑",
+                        items: resolvedAlbums.studio,
+                        subtitles: resolvedAlbums.subtitles,
+                        isExpanded: $isAlbumsExpanded,
+                        showsLoadMore: albumsHasMore && resolvedAlbums.singles.isEmpty
+                    )
+                }
+
+                if !resolvedAlbums.singles.isEmpty {
                     albumShelfSection(
                         title: "单曲与 EP",
-                        items: singleAndEPAlbums,
+                        items: resolvedAlbums.singles,
+                        subtitles: resolvedAlbums.subtitles,
                         isExpanded: $isSinglesExpanded,
                         showsLoadMore: albumsHasMore
                     )
@@ -2472,8 +2785,8 @@ struct DesktopArtistDetail: View {
         .sheet(isPresented: $showsBioSheet) {
             DesktopArtistBioSheet(
                 artist: activeArtist,
-                roleLine: artistRoleSubtitle(for: activeArtist),
-                statsLine: artistStatsSummary(for: activeArtist),
+                roleLine: meta.roleLine,
+                statsLine: meta.statsLine,
                 footprint: footprint
             )
         }
@@ -2521,70 +2834,19 @@ struct DesktopArtistDetail: View {
     private func heroHeader(
         activeArtist: QipaoArtist,
         followed: Bool,
+        roleLine: String,
+        statsLine: String,
         footprint: (likedCount: Int, bestWallRank: Int?, heardSongs: Int, listenMinutes: Int?)
     ) -> some View {
         HStack(alignment: .top, spacing: 32) {
             // Left: 192×192pt Circular Portrait
-            DesktopArtworkView(
-                url: activeArtist.avatarURL,
-                side: Self.portraitDiameter,
-                cornerRadius: Self.portraitDiameter * 0.5
+            ArtistHeroPortraitLeaf(
+                avatarURL: activeArtist.avatarURL,
+                hdPreviewURL: Self.upgradedHDURL(from: activeArtist.avatarURL),
+                displayName: activeArtist.displayName,
+                diameter: Self.portraitDiameter,
+                heroAppeared: heroAppeared
             )
-            .frame(width: Self.portraitDiameter, height: Self.portraitDiameter)
-            .clipShape(.circle)
-            .overlay {
-                Circle()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(colorScheme == .dark ? 0.28 : 0.65),
-                                Color.primary.opacity(0.08)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.0
-                    )
-            }
-            .shadow(
-                color: MusicTint.accent.opacity(isPortraitHovered ? 0.14 : 0.06),
-                radius: isPortraitHovered ? 26 : 18,
-                y: 8
-            )
-            .shadow(
-                color: .black.opacity(isPortraitHovered ? 0.24 : 0.16),
-                radius: isPortraitHovered ? 22 : 16,
-                y: isPortraitHovered ? 11 : 8
-            )
-            .scaleEffect(
-                (heroAppeared ? 1.0 : 0.93) * (isPortraitHovered && !reduceMotion ? 1.018 : 1.0)
-            )
-            .opacity(heroAppeared ? 1.0 : 0.0)
-            .onHover { isPortraitHovered = $0 }
-            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isPortraitHovered)
-            .onTapGesture(count: 2) {
-                if let url = Self.upgradedHDURL(from: activeArtist.avatarURL) {
-                    DesktopCommentImagePreviewController.shared.presentCover(url: url, title: activeArtist.displayName)
-                }
-            }
-            .contextMenu {
-                if let url = Self.upgradedHDURL(from: activeArtist.avatarURL) {
-                    Button(tr("查看高清头像"), systemImage: "magnifyingglass") {
-                        DesktopCommentImagePreviewController.shared.presentCover(url: url, title: activeArtist.displayName)
-                    }
-                    Button(tr("复制头像图片"), systemImage: "doc.on.doc") {
-                        Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
-                    }
-                    Button(tr("保存头像图片…"), systemImage: "arrow.down.to.line") {
-                        Task {
-                            await DesktopCommentImagePreviewController.saveRemoteImage(
-                                from: url,
-                                suggestedName: activeArtist.displayName
-                            )
-                        }
-                    }
-                }
-            }
 
             // Right: Bold Name (28pt), Role, Stats, Collapsible Bio, and Bottom-Aligned Coda Action Row
             VStack(alignment: .leading, spacing: 0) {
@@ -2594,15 +2856,14 @@ struct DesktopArtistDetail: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
 
-                    Text(artistRoleSubtitle(for: activeArtist))
+                    Text(roleLine)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
 
-                    let statsText = artistStatsSummary(for: activeArtist)
-                    if !statsText.isEmpty {
+                    if !statsLine.isEmpty {
                         HStack(spacing: 8) {
-                            Text(statsText)
+                            Text(statsLine)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
                                 .contentTransition(.numericText())
@@ -2678,7 +2939,7 @@ struct DesktopArtistDetail: View {
                         .help(tr("播放热门单曲"))
 
                         // 3. Circular Liquid Glass More (`...`, 38×38pt) Menu Button
-                        Menu {
+                        CircularGlassMoreMenuButton(diameter: 38) {
                             Button(tr("随机播放"), systemImage: "shuffle") {
                                 guard let randomTrack = tracks.randomElement() ?? tracks.first else { return }
                                 model.player.setShuffled(true)
@@ -2745,28 +3006,7 @@ struct DesktopArtistDetail: View {
                                     }
                                 }
                             }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(width: 38, height: 38)
-                                .contentShape(.circle)
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .frame(width: 38, height: 38)
-                        .foregroundStyle(.primary)
-                        .modifier(
-                            CatalogCodaCircleGlassModifier(
-                                diameter: 38,
-                                isHighlighted: false,
-                                isHovered: isMoreMenuHovered
-                            )
-                        )
-                        .scaleEffect(isMoreMenuHovered && !reduceMotion ? 1.04 : 1.0)
-                        .onHover { isMoreMenuHovered = $0 }
-                        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isMoreMenuHovered)
-                        .help(tr("更多操作"))
-                        .accessibilityLabel(Text(tr("更多操作")))
                     }
                 }
             }
@@ -2778,8 +3018,9 @@ struct DesktopArtistDetail: View {
 
     // MARK: - `热门单曲 >` 2-Column Compact Track Grid
 
-    private var topSongsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private func topSongsSection(filteredCount: Int, shownTracks: [QipaoTrack]) -> some View {
+        let trimmedQuery = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 16) {
             CatalogCodaChevronHeader(
                 title: "热门单曲",
                 isExpanded: isTopSongsExpanded,
@@ -2837,29 +3078,28 @@ struct DesktopArtistDetail: View {
                 CatalogCodaSearchPillBar(
                     query: $filterQuery,
                     placeholder: "搜索歌手单曲或所属专辑",
-                    matchCount: filteredTracks.count,
+                    matchCount: filteredCount,
                     totalCount: tracks.count
                 )
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
 
-            let shown = displayedTopTracks
-            if shown.isEmpty && !filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if shownTracks.isEmpty && !trimmedQuery.isEmpty {
                 ContentUnavailableView.search(text: filterQuery)
                     .padding(.vertical, 28)
             } else {
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 0) {
-                    ForEach(shown) { track in
+                    ForEach(shownTracks) { track in
                         CatalogCodaCompactTrackCell(
                             track: track,
-                            tracks: shown
+                            tracks: shownTracks
                         )
                     }
                 }
 
                 if isTopSongsExpanded
                     && tracksHasMore
-                    && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    && trimmedQuery.isEmpty {
                     HStack {
                         Spacer()
                         Button {
@@ -2885,6 +3125,7 @@ struct DesktopArtistDetail: View {
     private func albumShelfSection(
         title: String,
         items: [QipaoAlbum],
+        subtitles: [String: String],
         isExpanded: Binding<Bool>,
         showsLoadMore: Bool
     ) -> some View {
@@ -2910,7 +3151,7 @@ struct DesktopArtistDetail: View {
                     spacing: 20
                 ) {
                     ForEach(items) { alb in
-                        albumCard(alb)
+                        albumCard(alb, subtitle: subtitles[alb.id])
                     }
                 }
 
@@ -2935,7 +3176,7 @@ struct DesktopArtistDetail: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 20) {
                         ForEach(items.prefix(12)) { alb in
-                            albumCard(alb)
+                            albumCard(alb, subtitle: subtitles[alb.id])
                                 .frame(width: 164)
                         }
                     }
@@ -2945,10 +3186,10 @@ struct DesktopArtistDetail: View {
         }
     }
 
-    private func albumCard(_ alb: QipaoAlbum) -> some View {
+    private func albumCard(_ alb: QipaoAlbum, subtitle: String?) -> some View {
         DesktopMediaCard(
             title: alb.name,
-            subtitle: Self.albumSubtitle(for: alb),
+            subtitle: subtitle ?? Self.albumSubtitle(for: alb),
             artwork: .url(alb.coverURL),
             cornerRadius: 12,
             action: {
@@ -3187,7 +3428,7 @@ struct DesktopArtistDetail: View {
         var parts: [String] = []
         if let rawTs = album.releaseDate, rawTs > 0 {
             let secs = rawTs > 10_000_000_000 ? Double(rawTs) / 1000.0 : Double(rawTs)
-            let year = Calendar.current.component(.year, from: Date(timeIntervalSince1970: secs))
+            let year = ArtistDetailMemo.gregorianCalendar.component(.year, from: Date(timeIntervalSince1970: secs))
             if year >= 1950 && year <= 2100 {
                 parts.append("\(year)")
             }
@@ -3333,6 +3574,45 @@ private struct DesktopArtistBioSheet: View {
     }
 }
 
+/// 本机歌单详情页数据库读取缓存盒，避免重命名输入时重复同步查询曲目表。
+@MainActor
+private final class LocalPlaylistDetailMemo {
+    private var cachedID: Int64?
+    private var cachedPlaylists: [StoredPlaylist] = []
+    private var cachedTrackCount = -1
+    private var cachedDownloadedCount = -1
+    private var cachedPlaylist: StoredPlaylist?
+    private var cachedTracks: [StoreTrack] = []
+    private var cachedCoverURL: URL?
+
+    func resolve(id: Int64, library: Library) -> (playlist: StoredPlaylist?, tracks: [StoreTrack], coverURL: URL?) {
+        let lists = library.playlists
+        let tCount = library.trackCount
+        let dCount = library.downloadedCount
+        if cachedID != id
+            || cachedTrackCount != tCount
+            || cachedDownloadedCount != dCount
+            || cachedPlaylists != lists {
+            cachedID = id
+            cachedPlaylists = lists
+            cachedTrackCount = tCount
+            cachedDownloadedCount = dCount
+            let pl = lists.first { $0.id == id }
+            let trks = library.tracks(in: id)
+            cachedPlaylist = pl
+            cachedTracks = trks
+            if let customPath = pl?.coverPath, !customPath.isEmpty {
+                cachedCoverURL = URL(fileURLWithPath: customPath)
+            } else if let firstCover = trks.first?.coverUniqueId, !firstCover.isEmpty {
+                cachedCoverURL = URL(string: firstCover)
+            } else {
+                cachedCoverURL = nil
+            }
+        }
+        return (cachedPlaylist, cachedTracks, cachedCoverURL)
+    }
+}
+
 struct DesktopPlaylistDetail: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: Library
@@ -3342,21 +3622,13 @@ struct DesktopPlaylistDetail: View {
     @State private var showsRenameSheet = false
     @State private var confirmsDelete = false
     @State private var renameDraft = ""
-
-    private func resolvedLocalCoverURL(playlist: StoredPlaylist?, tracks: [StoreTrack]) -> URL? {
-        if let customPath = playlist?.coverPath, !customPath.isEmpty {
-            return URL(fileURLWithPath: customPath)
-        }
-        if let firstCover = tracks.first?.coverUniqueId, !firstCover.isEmpty {
-            return URL(string: firstCover)
-        }
-        return nil
-    }
+    @State private var detailMemo = LocalPlaylistDetailMemo()
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let playlist = library.playlists.first { $0.id == id }
-        let tracks = library.tracks(in: id)
+        let resolved = detailMemo.resolve(id: id, library: library)
+        let playlist = resolved.playlist
+        let tracks = resolved.tracks
         DesktopCollectionHeroPage(
             eyebrow: tr("本机歌单"),
             title: playlist?.name ?? tr("歌单"),
@@ -3364,7 +3636,7 @@ struct DesktopPlaylistDetail: View {
             creatorAvatarURL: session.profile?.bestAvatarURL,
             creatorVIPTier: session.vipTier,
             descriptionLine: nil,
-            artworkURL: resolvedLocalCoverURL(playlist: playlist, tracks: tracks),
+            artworkURL: resolved.coverURL,
             searchPlaceholder: "搜索歌单内歌曲",
             releaseTimestamp: playlist?.createdAt,
             tracks: tracks,
@@ -3404,19 +3676,109 @@ struct DesktopPlaylistDetail: View {
 
 // MARK: - Shared Coda × Apple Music Playlist & Album Detail Hero Page
 
+/// 歌单与专辑曲目排序维度。
+private enum CollectionTrackSortOrder: Hashable {
+    case titleAscending
+    case performerAscending
+    case durationDescending
+    case reversed
+}
+
+/// 歌单与专辑详情曲目过滤、总时长汇总及排序缓存盒。
+@MainActor
+private final class CollectionHeroTracksMemo {
+    private var cachedSignature: PlayableListSignature?
+    private var cachedQuery: String = ""
+    private var cachedFiltered: [any Playable] = []
+    private var cachedIndexed: [IndexedPlayableItem] = []
+
+    private var cachedDurationSignature: PlayableListSignature?
+    private var cachedTotalDurationSeconds: Int = 0
+
+    private var cachedSortSignature: PlayableListSignature?
+    private var sortedCache: [CollectionTrackSortOrder: [any Playable]] = [:]
+
+    func resolve(
+        tracks: [any Playable],
+        signature: PlayableListSignature,
+        query: String
+    ) -> (
+        trimmedQuery: String,
+        filtered: [any Playable],
+        indexed: [IndexedPlayableItem],
+        totalDurationSeconds: Int
+    ) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cachedSignature != signature || cachedQuery != trimmed {
+            cachedSignature = signature
+            cachedQuery = trimmed
+            if trimmed.isEmpty {
+                cachedFiltered = tracks
+            } else {
+                cachedFiltered = tracks.filter {
+                    $0.displayTitle.localizedCaseInsensitiveContains(trimmed)
+                        || $0.displayPerformer.localizedCaseInsensitiveContains(trimmed)
+                        || ($0.albumSubtitle?.localizedCaseInsensitiveContains(trimmed) == true)
+                }
+            }
+            cachedIndexed = cachedFiltered.enumerated().map { IndexedPlayableItem(offset: $0.offset, track: $0.element) }
+        }
+        if cachedDurationSignature != signature {
+            cachedDurationSignature = signature
+            var sum = 0
+            for item in tracks {
+                sum += max(item.duration ?? 0, 0)
+            }
+            cachedTotalDurationSeconds = sum
+        }
+        return (trimmed, cachedFiltered, cachedIndexed, cachedTotalDurationSeconds)
+    }
+
+    func sorted(
+        _ tracks: [any Playable],
+        signature: PlayableListSignature,
+        by order: CollectionTrackSortOrder
+    ) -> [any Playable] {
+        if cachedSortSignature != signature {
+            cachedSortSignature = signature
+            sortedCache.removeAll(keepingCapacity: true)
+        }
+        if let hit = sortedCache[order] {
+            return hit
+        }
+        let result: [any Playable]
+        switch order {
+        case .titleAscending:
+            result = tracks.sorted {
+                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+            }
+        case .performerAscending:
+            result = tracks.sorted {
+                $0.displayPerformer.localizedStandardCompare($1.displayPerformer) == .orderedAscending
+            }
+        case .durationDescending:
+            result = tracks.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }
+        case .reversed:
+            result = Array(tracks.reversed())
+        }
+        sortedCache[order] = result
+        return result
+    }
+}
+
 private struct DesktopCollectionHeroPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let eyebrow: String
     let title: String
     let authorLine: String
-    var creatorAvatarURL: URL? = nil
-    var creatorVIPTier: QipaoVIPTier = .none
+    var creatorAvatarURL: URL?
+    var creatorVIPTier: QipaoVIPTier
     var onTapAuthor: (() -> Void)?
     let descriptionLine: String?
     let artworkURL: URL?
-    var searchPlaceholder: String = "搜索歌单内歌曲"
-    var releaseTimestamp: Int64? = nil
+    var searchPlaceholder: String
+    var releaseTimestamp: Int64?
     let tracks: [any Playable]
     let isLoading: Bool
     var isCollected: Bool?
@@ -3434,22 +3796,79 @@ private struct DesktopCollectionHeroPage: View {
     var onRemove: ((any Playable) -> Void)?
     var onReorderOwned: (([any Playable]) -> Void)?
 
+    private let tracksSignature: PlayableListSignature
+
     @State private var filterQuery = ""
     @State private var isPicking = false
     @State private var selectedIDs = Set<String>()
     @State private var draggingTrackID: String?
+    @State private var tracksMemo = CollectionHeroTracksMemo()
 
-    private var filteredTracks: [any Playable] {
-        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return tracks }
-        return tracks.filter {
-            $0.displayTitle.localizedCaseInsensitiveContains(q)
-                || $0.displayPerformer.localizedCaseInsensitiveContains(q)
-                || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
-        }
+    init(
+        eyebrow: String,
+        title: String,
+        authorLine: String,
+        creatorAvatarURL: URL? = nil,
+        creatorVIPTier: QipaoVIPTier = .none,
+        onTapAuthor: (() -> Void)? = nil,
+        descriptionLine: String?,
+        artworkURL: URL?,
+        searchPlaceholder: String = "搜索歌单内歌曲",
+        releaseTimestamp: Int64? = nil,
+        tracks: [any Playable],
+        isLoading: Bool,
+        isCollected: Bool? = nil,
+        collectCount: Int? = nil,
+        onToggleCollect: (() -> Void)? = nil,
+        onStartRadio: (() -> Void)? = nil,
+        commentCount: Int? = nil,
+        onOpenComments: (() -> Void)? = nil,
+        shareCount: Int? = nil,
+        onShare: (() -> Void)? = nil,
+        isPrivateOwned: Bool? = nil,
+        onTogglePrivacyOwned: (() -> Void)? = nil,
+        onEditOwned: (() -> Void)? = nil,
+        onDeleteOwned: (() -> Void)? = nil,
+        onRemove: ((any Playable) -> Void)? = nil,
+        onReorderOwned: (([any Playable]) -> Void)? = nil
+    ) {
+        self.eyebrow = eyebrow
+        self.title = title
+        self.authorLine = authorLine
+        self.creatorAvatarURL = creatorAvatarURL
+        self.creatorVIPTier = creatorVIPTier
+        self.onTapAuthor = onTapAuthor
+        self.descriptionLine = descriptionLine
+        self.artworkURL = artworkURL
+        self.searchPlaceholder = searchPlaceholder
+        self.releaseTimestamp = releaseTimestamp
+        self.tracks = tracks
+        self.isLoading = isLoading
+        self.isCollected = isCollected
+        self.collectCount = collectCount
+        self.onToggleCollect = onToggleCollect
+        self.onStartRadio = onStartRadio
+        self.commentCount = commentCount
+        self.onOpenComments = onOpenComments
+        self.shareCount = shareCount
+        self.onShare = onShare
+        self.isPrivateOwned = isPrivateOwned
+        self.onTogglePrivacyOwned = onTogglePrivacyOwned
+        self.onEditOwned = onEditOwned
+        self.onDeleteOwned = onDeleteOwned
+        self.onRemove = onRemove
+        self.onReorderOwned = onReorderOwned
+        self.tracksSignature = PlayableListSignature(tracks)
     }
 
     var body: some View {
+        let resolved = tracksMemo.resolve(tracks: tracks, signature: tracksSignature, query: filterQuery)
+        let filteredTracks = resolved.filtered
+        let indexedTracks = resolved.indexed
+        let sortAction: ((CollectionTrackSortOrder) -> Void)? = (onReorderOwned != nil && tracks.count >= 2) ? { order in
+            onReorderOwned?(tracksMemo.sorted(tracks, signature: tracksSignature, by: order))
+        } : nil
+
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 // 1. Top In-Playlist Search Pill Bar (matching Coda Image 3 Left!)
@@ -3472,7 +3891,7 @@ private struct DesktopCollectionHeroPage: View {
                     artworkURL: artworkURL,
                     releaseTimestamp: releaseTimestamp,
                     allTrackCount: tracks.count,
-                    totalDurationSeconds: tracks.reduce(0) { $0 + max($1.duration ?? 0, 0) },
+                    totalDurationSeconds: resolved.totalDurationSeconds,
                     tracksToPlay: filteredTracks.isEmpty ? tracks : filteredTracks,
                     isCollected: isCollected,
                     collectCount: collectCount,
@@ -3486,8 +3905,7 @@ private struct DesktopCollectionHeroPage: View {
                     onTogglePrivacyOwned: onTogglePrivacyOwned,
                     onEditOwned: onEditOwned,
                     onDeleteOwned: onDeleteOwned,
-                    onReorderOwned: tracks.count >= 2 ? onReorderOwned : nil,
-                    allTracksForSort: tracks,
+                    onSortByOrder: sortAction,
                     isPicking: isPicking,
                     onTogglePicking: tracks.isEmpty ? nil : {
                         withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
@@ -3498,27 +3916,20 @@ private struct DesktopCollectionHeroPage: View {
                 )
                 .padding(.top, 2)
 
-                if let onReorderOwned, tracks.count >= 2, filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let sortAction, resolved.trimmedQuery.isEmpty {
                     HStack(spacing: 10) {
                         Menu {
                             Button(tr("按歌名 A–Z 排序"), systemImage: "textformat.abc") {
-                                let sorted = tracks.sorted {
-                                    $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
-                                }
-                                onReorderOwned(sorted)
+                                sortAction(.titleAscending)
                             }
                             Button(tr("按歌手 A–Z 排序"), systemImage: "person.2") {
-                                let sorted = tracks.sorted {
-                                    $0.displayPerformer.localizedStandardCompare($1.displayPerformer) == .orderedAscending
-                                }
-                                onReorderOwned(sorted)
+                                sortAction(.performerAscending)
                             }
                             Button(tr("按时长从长到短"), systemImage: "clock") {
-                                let sorted = tracks.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }
-                                onReorderOwned(sorted)
+                                sortAction(.durationDescending)
                             }
                             Button(tr("倒序排列"), systemImage: "arrow.up.arrow.down") {
-                                onReorderOwned(Array(tracks.reversed()))
+                                sortAction(.reversed)
                             }
                         } label: {
                             HStack(spacing: 5) {
@@ -3581,10 +3992,12 @@ private struct DesktopCollectionHeroPage: View {
                 } else {
                     let canDragReorder = (onReorderOwned != nil)
                         && !isPicking
-                        && filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && resolved.trimmedQuery.isEmpty
                         && tracks.count >= 2
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(filteredTracks.enumerated()), id: \.element.uniqueId) { offset, track in
+                        ForEach(indexedTracks, id: \.id) { entry in
+                            let offset = entry.offset
+                            let track = entry.track
                             let baseRow = CatalogCodaCompactTrackCell(
                                 track: track,
                                 tracks: filteredTracks,
@@ -3642,11 +4055,80 @@ private struct DesktopCollectionHeroPage: View {
     }
 }
 
+/// 歌单与专辑圆角封面叶节点，将悬停动效与阴影重绘限制在封面内。
+private struct CollectionHeroCoverLeaf: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    let artworkURL: URL?
+    let hdPreviewURL: URL?
+    let title: String
+    let side: CGFloat
+    let cornerRadius: CGFloat
+
+    @State private var isHovered = false
+    @State private var heroAppeared = false
+
+    var body: some View {
+        DesktopArtworkView(url: artworkURL, side: side, cornerRadius: cornerRadius)
+            .frame(width: side, height: side)
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(colorScheme == .dark ? 0.28 : 0.62),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+            }
+            .scaleEffect((heroAppeared ? 1.0 : 0.94) * (isHovered && !reduceMotion ? 1.016 : 1.0))
+            .opacity(heroAppeared ? 1.0 : 0.0)
+            .shadow(
+                color: .black.opacity(isHovered ? 0.24 : 0.16),
+                radius: isHovered ? 24 : 18,
+                y: isHovered ? 11 : 8
+            )
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+            .onAppear {
+                if reduceMotion {
+                    heroAppeared = true
+                } else {
+                    withAnimation(CatalogCodaMotion.heroAppear) {
+                        heroAppeared = true
+                    }
+                }
+            }
+            .onTapGesture(count: 2) {
+                if let url = hdPreviewURL {
+                    DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
+                }
+            }
+            .contextMenu {
+                if let url = hdPreviewURL {
+                    Button(tr("查看高清封面"), systemImage: "magnifyingglass") {
+                        DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
+                    }
+                    Button(tr("复制封面图片"), systemImage: "doc.on.doc") {
+                        Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
+                    }
+                    Button(tr("保存封面图片…"), systemImage: "arrow.down.to.line") {
+                        Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: url, suggestedName: title) }
+                    }
+                }
+            }
+    }
+}
+
 private struct DesktopCollectionHeaderView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var catalog: QipaoCatalogController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
 
     let eyebrow: String
     let title: String
@@ -3672,18 +4154,15 @@ private struct DesktopCollectionHeaderView: View {
     var onTogglePrivacyOwned: (() -> Void)?
     var onEditOwned: (() -> Void)?
     var onDeleteOwned: (() -> Void)?
-    var onReorderOwned: (([any Playable]) -> Void)? = nil
-    var allTracksForSort: [any Playable] = []
+    var onSortByOrder: ((CollectionTrackSortOrder) -> Void)? = nil
     var isPicking = false
     var onTogglePicking: (() -> Void)?
 
-    @State private var isCoverHovered = false
-    @State private var isMoreHovered = false
     @State private var isDescExpanded = false
-    @State private var heroAppeared = false
 
     private static let coverSide: CGFloat = 196
     private static let coverRadius: CGFloat = 16
+    private static let gregorianCalendar = Calendar(identifier: .gregorian)
 
     private var metadataSummaryLine: String {
         var parts: [String] = [tr("\(allTrackCount) 首歌曲")]
@@ -3704,58 +4183,13 @@ private struct DesktopCollectionHeaderView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 30) {
             // Left: 196×196pt Rounded-Square Cover Artwork (`cornerRadius: 16`, rich ambient shadow + hairline specular rim)
-            DesktopArtworkView(url: artworkURL, side: Self.coverSide, cornerRadius: Self.coverRadius)
-                .frame(width: Self.coverSide, height: Self.coverSide)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Self.coverRadius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    .white.opacity(colorScheme == .dark ? 0.28 : 0.62),
-                                    Color.primary.opacity(0.08)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.9
-                        )
-                }
-                .scaleEffect((heroAppeared ? 1.0 : 0.94) * (isCoverHovered && !reduceMotion ? 1.016 : 1.0))
-                .opacity(heroAppeared ? 1.0 : 0.0)
-                .shadow(
-                    color: .black.opacity(isCoverHovered ? 0.24 : 0.16),
-                    radius: isCoverHovered ? 24 : 18,
-                    y: isCoverHovered ? 11 : 8
-                )
-                .onHover { isCoverHovered = $0 }
-                .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isCoverHovered)
-                .onAppear {
-                    if reduceMotion {
-                        heroAppeared = true
-                    } else {
-                        withAnimation(CatalogCodaMotion.heroAppear) {
-                            heroAppeared = true
-                        }
-                    }
-                }
-                .onTapGesture(count: 2) {
-                    if let url = Self.upgradedHDURL(from: artworkURL) {
-                        DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
-                    }
-                }
-                .contextMenu {
-                    if let url = Self.upgradedHDURL(from: artworkURL) {
-                        Button(tr("查看高清封面"), systemImage: "magnifyingglass") {
-                            DesktopCommentImagePreviewController.shared.presentCover(url: url, title: title)
-                        }
-                        Button(tr("复制封面图片"), systemImage: "doc.on.doc") {
-                            Task { await DesktopCommentImagePreviewController.copyRemoteImage(from: url) }
-                        }
-                        Button(tr("保存封面图片…"), systemImage: "arrow.down.to.line") {
-                            Task { await DesktopCommentImagePreviewController.saveRemoteImage(from: url, suggestedName: title) }
-                        }
-                    }
-                }
+            CollectionHeroCoverLeaf(
+                artworkURL: artworkURL,
+                hdPreviewURL: Self.upgradedHDURL(from: artworkURL),
+                title: title,
+                side: Self.coverSide,
+                cornerRadius: Self.coverRadius
+            )
 
             // Right: Bold Title (`26pt`), Creator Row (`22pt` circle avatar + nickname), Metadata, Collapsible Desc, and Coda Action Row
             VStack(alignment: .leading, spacing: 0) {
@@ -3832,30 +4266,9 @@ private struct DesktopCollectionHeaderView: View {
                         .help(tr("播放全部"))
 
                         // Circular Liquid Glass More (`ellipsis` `...`, 38×38pt) Menu Button
-                        Menu {
+                        CircularGlassMoreMenuButton(diameter: 38, isHighlighted: isPicking) {
                             moreMenuItems
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(width: 38, height: 38)
-                                .contentShape(.circle)
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .frame(width: 38, height: 38)
-                        .foregroundStyle(.primary)
-                        .modifier(
-                            CatalogCodaCircleGlassModifier(
-                                diameter: 38,
-                                isHighlighted: isPicking,
-                                isHovered: isMoreHovered
-                            )
-                        )
-                        .scaleEffect(isMoreHovered && !reduceMotion ? 1.04 : 1.0)
-                        .onHover { isMoreHovered = $0 }
-                        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isMoreHovered)
-                        .help(tr("更多操作"))
-                        .accessibilityLabel(Text(tr("更多操作")))
                     }
                 }
             }
@@ -3982,23 +4395,19 @@ private struct DesktopCollectionHeaderView: View {
             )
         }
 
-        if let onReorderOwned, allTracksForSort.count >= 2 {
+        if let onSortByOrder {
             Menu(tr("排序歌曲")) {
                 Button(tr("按歌名 A–Z 排序"), systemImage: "textformat.abc") {
-                    onReorderOwned(allTracksForSort.sorted {
-                        $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
-                    })
+                    onSortByOrder(.titleAscending)
                 }
                 Button(tr("按歌手 A–Z 排序"), systemImage: "person.2") {
-                    onReorderOwned(allTracksForSort.sorted {
-                        $0.displayPerformer.localizedStandardCompare($1.displayPerformer) == .orderedAscending
-                    })
+                    onSortByOrder(.performerAscending)
                 }
                 Button(tr("按时长从长到短"), systemImage: "clock") {
-                    onReorderOwned(allTracksForSort.sorted { ($0.duration ?? 0) > ($1.duration ?? 0) })
+                    onSortByOrder(.durationDescending)
                 }
                 Button(tr("倒序排列"), systemImage: "arrow.up.arrow.down") {
-                    onReorderOwned(Array(allTracksForSort.reversed()))
+                    onSortByOrder(.reversed)
                 }
             }
         }
@@ -4049,8 +4458,7 @@ private struct DesktopCollectionHeaderView: View {
         guard let rawTimestamp, rawTimestamp > 0 else { return nil }
         let seconds = rawTimestamp > 10_000_000_000 ? Double(rawTimestamp) / 1000.0 : Double(rawTimestamp)
         let date = Date(timeIntervalSince1970: seconds)
-        let cal = Calendar(identifier: .gregorian)
-        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        let comps = gregorianCalendar.dateComponents([.year, .month, .day], from: date)
         guard let y = comps.year, let m = comps.month, let d = comps.day, y >= 1971, y <= 2100 else {
             return nil
         }

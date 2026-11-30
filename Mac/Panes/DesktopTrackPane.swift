@@ -4,6 +4,75 @@ import SwiftUI
 import TelegramDesignSystem
 import UniformTypeIdentifiers
 
+/// 曲目列表轻量指纹，用于在视图构造阶段识别增删、重排与下载状态变化。
+struct PlayableListSignature: Equatable {
+    let count: Int
+    let firstID: String
+    let lastID: String
+    let contentHash: Int
+
+    init(_ tracks: [any Playable]) {
+        self.count = tracks.count
+        self.firstID = tracks.first?.uniqueId ?? ""
+        self.lastID = tracks.last?.uniqueId ?? ""
+        var hasher = Hasher()
+        hasher.combine(tracks.count)
+        for item in tracks {
+            hasher.combine(item.uniqueId)
+            hasher.combine(item.isDownloaded)
+            hasher.combine(item.duration ?? -1)
+            hasher.combine(item.displayTitle)
+        }
+        self.contentHash = hasher.finalize()
+    }
+}
+
+/// 带稳定索引的曲目项，避免列表渲染时重复构造枚举数组。
+struct IndexedPlayableItem {
+    let offset: Int
+    let track: any Playable
+    var id: String { track.uniqueId }
+}
+
+/// 曲目筛选与预热缓存盒，仅在曲目指纹或搜索词变更时重算。
+@MainActor
+final class PlayableTrackFilterMemo {
+    private var cachedSignature: PlayableListSignature?
+    private var cachedQuery: String = ""
+    private var cachedFiltered: [any Playable] = []
+    private var cachedIndexed: [IndexedPlayableItem] = []
+    private var cachedWarmSignature: PlayableListSignature?
+    private var cachedWarmIDs: [String] = []
+
+    func resolve(
+        tracks: [any Playable],
+        signature: PlayableListSignature,
+        query: String,
+        warmLimit: Int = 0
+    ) -> (shown: [any Playable], indexed: [IndexedPlayableItem], warmIDs: [String]) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cachedSignature != signature || cachedQuery != trimmed {
+            cachedSignature = signature
+            cachedQuery = trimmed
+            if trimmed.isEmpty {
+                cachedFiltered = tracks
+            } else {
+                cachedFiltered = tracks.filter {
+                    $0.displayTitle.localizedCaseInsensitiveContains(trimmed)
+                        || $0.displayPerformer.localizedCaseInsensitiveContains(trimmed)
+                        || ($0.albumSubtitle?.localizedCaseInsensitiveContains(trimmed) == true)
+                }
+            }
+            cachedIndexed = cachedFiltered.enumerated().map { IndexedPlayableItem(offset: $0.offset, track: $0.element) }
+        }
+        if warmLimit > 0, cachedWarmSignature != signature {
+            cachedWarmSignature = signature
+            cachedWarmIDs = tracks.prefix(warmLimit).map(\.uniqueId)
+        }
+        return (cachedFiltered, cachedIndexed, cachedWarmIDs)
+    }
+}
+
 struct DesktopTrackPane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -15,16 +84,19 @@ struct DesktopTrackPane: View {
     var emptyPrompt: String?
     var openDoor: (() -> Void)?
     var onRemove: ((any Playable) -> Void)?
-    var removeMenuLabel: String = "从歌单移除"
+    var removeMenuLabel: String
     var extraToolbarTitle: String?
     var extraToolbarIcon: String?
     var extraToolbarAction: (() -> Void)?
     var destructiveToolbarTitle: String?
     var destructiveConfirmPrompt: String?
     var destructiveToolbarAction: (() -> Void)?
-    var acceptsAudioFileDrop = false
+    var acceptsAudioFileDrop: Bool
+
+    private let tracksSignature: PlayableListSignature
 
     @State private var filterQuery = ""
+    @State private var filterMemo = PlayableTrackFilterMemo()
     @State private var confirmsDestructive = false
     @State private var isDropTargeted = false
     @State private var isPicking = false
@@ -34,19 +106,48 @@ struct DesktopTrackPane: View {
     private static let coverWarm = 40
     private static let rowArtworkSide: CGFloat = 42
 
-    private var filteredTracks: [any Playable] {
-        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return tracks }
-        return tracks.filter {
-            $0.displayTitle.localizedCaseInsensitiveContains(q)
-                || $0.displayPerformer.localizedCaseInsensitiveContains(q)
-                || ($0.albumSubtitle?.localizedCaseInsensitiveContains(q) == true)
-        }
+    init(
+        title: String,
+        subtitle: String? = nil,
+        tracks: [any Playable],
+        emptyPrompt: String? = nil,
+        openDoor: (() -> Void)? = nil,
+        onRemove: ((any Playable) -> Void)? = nil,
+        removeMenuLabel: String = "从歌单移除",
+        extraToolbarTitle: String? = nil,
+        extraToolbarIcon: String? = nil,
+        extraToolbarAction: (() -> Void)? = nil,
+        destructiveToolbarTitle: String? = nil,
+        destructiveConfirmPrompt: String? = nil,
+        destructiveToolbarAction: (() -> Void)? = nil,
+        acceptsAudioFileDrop: Bool = false
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.tracks = tracks
+        self.emptyPrompt = emptyPrompt
+        self.openDoor = openDoor
+        self.onRemove = onRemove
+        self.removeMenuLabel = removeMenuLabel
+        self.extraToolbarTitle = extraToolbarTitle
+        self.extraToolbarIcon = extraToolbarIcon
+        self.extraToolbarAction = extraToolbarAction
+        self.destructiveToolbarTitle = destructiveToolbarTitle
+        self.destructiveConfirmPrompt = destructiveConfirmPrompt
+        self.destructiveToolbarAction = destructiveToolbarAction
+        self.acceptsAudioFileDrop = acceptsAudioFileDrop
+        self.tracksSignature = PlayableListSignature(tracks)
     }
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let shown = filteredTracks
+        let resolved = filterMemo.resolve(
+            tracks: tracks,
+            signature: tracksSignature,
+            query: filterQuery,
+            warmLimit: Self.coverWarm
+        )
+        let shown = resolved.shown
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 if tracks.count >= 6 {
@@ -111,7 +212,7 @@ struct DesktopTrackPane: View {
                     ContentUnavailableView.search(text: filterQuery)
                         .padding(.top, 44)
                 } else {
-                    rows(shown: shown)
+                    rows(shown: shown, indexed: resolved.indexed)
                         .opacity(paneAppeared ? 1.0 : 0.0)
                         .offset(y: paneAppeared || reduceMotion ? 0 : 8)
                 }
@@ -160,17 +261,18 @@ struct DesktopTrackPane: View {
             }
             Button(tr("取消"), role: .cancel) {}
         }
-        .task(id: Array(tracks.prefix(Self.coverWarm).map(\.uniqueId))) {
+        .task(id: resolved.warmIDs) {
             CoverArtwork.shared.prefetch(Array(tracks.prefix(Self.coverWarm)), side: Self.rowArtworkSide)
         }
     }
 
-    private func rows(shown: [any Playable]) -> some View {
+    private func rows(shown: [any Playable], indexed: [IndexedPlayableItem]) -> some View {
         LazyVStack(spacing: 2) {
-            ForEach(Array(shown.enumerated()), id: \.element.uniqueId) { offset, track in
+            ForEach(indexed, id: \.id) { entry in
+                let track = entry.track
                 DesktopTrackRow(
                     track: track,
-                    index: offset,
+                    index: entry.offset,
                     tracks: shown,
                     showsArtwork: true,
                     isPicking: isPicking,
@@ -334,53 +436,107 @@ struct DesktopInlineTrackFilterField: View {
 
 @MainActor
 enum DesktopPanes {
+    private static var allCache: (
+        feed: [QipaoTrack],
+        liked: [QipaoTrack],
+        stored: [StoreTrack],
+        result: [any Playable]
+    )?
+
+    private static var favoritesCache: (
+        liked: [QipaoTrack],
+        localFavs: [StoredFavorite],
+        result: [any Playable]
+    )?
+
+    private static var recentCache: (
+        localRecent: [StoreTrack],
+        cloudRecent: [QipaoTrack],
+        result: [any Playable]
+    )?
+
+    private static var downloadedCache: (
+        stored: [StoreTrack],
+        downloadedCount: Int,
+        result: [any Playable]
+    )?
+
     static func all(_ model: DesktopAppModel) -> [any Playable] {
-        var seen = Set<String>()
+        let feed = model.catalog.feedTracks
+        let liked = model.catalog.likedTracks
+        let stored = model.library.storedTracks
+        if let hit = allCache, hit.feed == feed, hit.liked == liked, hit.stored == stored {
+            return hit.result
+        }
+        var seen = Set<String>(minimumCapacity: feed.count + liked.count + stored.count)
         var out: [any Playable] = []
-        for item in model.catalog.feedTracks where seen.insert(item.id).inserted {
+        out.reserveCapacity(feed.count + liked.count + stored.count)
+        for item in feed where seen.insert(item.id).inserted {
             out.append(item)
         }
-        for item in model.catalog.likedTracks where seen.insert(item.id).inserted {
+        for item in liked where seen.insert(item.id).inserted {
             out.append(item)
         }
-        for row in model.library.storedTracks where seen.insert(row.uniqueId).inserted {
+        for row in stored where seen.insert(row.uniqueId).inserted {
             out.append(row)
         }
+        allCache = (feed, liked, stored, out)
         return out
     }
 
     static func favorites(_ model: DesktopAppModel) -> [any Playable] {
-        var seen = Set<String>()
+        let cloudLiked = model.catalog.likedTracks
+        let localFavs = model.library.favorites
+        if let hit = favoritesCache, hit.liked == cloudLiked, hit.localFavs == localFavs {
+            return hit.result
+        }
+        var seen = Set<String>(minimumCapacity: cloudLiked.count + localFavs.count)
         var out: [any Playable] = []
-        if !model.catalog.likedTracks.isEmpty {
-            for cloud in model.catalog.likedTracks where seen.insert(cloud.id).inserted {
+        out.reserveCapacity(cloudLiked.count + localFavs.count)
+        if !cloudLiked.isEmpty {
+            for cloud in cloudLiked where seen.insert(cloud.id).inserted {
                 out.append(cloud)
             }
-            for fav in model.library.favorites where fav.track.uniqueId.hasPrefix("local:") && seen.insert(fav.track.uniqueId).inserted {
+            for fav in localFavs where fav.track.uniqueId.hasPrefix("local:") && seen.insert(fav.track.uniqueId).inserted {
                 out.append(fav.track)
             }
         } else {
-            for fav in model.library.favorites where seen.insert(fav.track.uniqueId).inserted {
+            for fav in localFavs where seen.insert(fav.track.uniqueId).inserted {
                 out.append(fav.track)
             }
         }
+        favoritesCache = (cloudLiked, localFavs, out)
         return out
     }
 
     static func recent(_ model: DesktopAppModel) -> [any Playable] {
-        var seen = Set<String>()
+        let localRecent = model.library.recentlyPlayed
+        let cloudRecent = model.catalog.cloudRecentTracks
+        if let hit = recentCache, hit.localRecent == localRecent, hit.cloudRecent == cloudRecent {
+            return hit.result
+        }
+        var seen = Set<String>(minimumCapacity: localRecent.count + cloudRecent.count)
         var out: [any Playable] = []
-        for local in model.library.recentlyPlayed where seen.insert(local.uniqueId).inserted {
+        out.reserveCapacity(localRecent.count + cloudRecent.count)
+        for local in localRecent where seen.insert(local.uniqueId).inserted {
             out.append(local)
         }
-        for cloud in model.catalog.cloudRecentTracks where seen.insert(cloud.id).inserted {
+        for cloud in cloudRecent where seen.insert(cloud.id).inserted {
             out.append(cloud)
         }
+        recentCache = (localRecent, cloudRecent, out)
         return out
     }
 
     static func downloaded(_ model: DesktopAppModel) -> [any Playable] {
-        model.library.storedTracks.filter(\.isDownloaded)
+        let stored = model.library.storedTracks
+        let count = model.library.downloadedCount
+        if let hit = downloadedCache, hit.downloadedCount == count, hit.stored == stored {
+            return hit.result
+        }
+        let out: [any Playable] = stored.filter(\.isDownloaded)
+        downloadedCache = (stored, count, out)
+        return out
     }
 
     static func localPlaylist(_ model: DesktopAppModel, id: Int64) -> [any Playable] {
@@ -389,6 +545,44 @@ enum DesktopPanes {
 }
 
 // MARK: - Shared Liquid Glass Multi-Select Action Bar (`MusicPickbar` — `批量操作`)
+
+/// 批量选择状态缓存盒，避免悬停菜单时重复遍历过滤全量歌曲。
+@MainActor
+private final class BatchSelectionMemo {
+    private var cachedSignature: PlayableListSignature?
+    private var cachedSelectedIDs: Set<String> = []
+    private var cachedPicked: [any Playable] = []
+    private var cachedIsAllSelected = false
+
+    func resolve(
+        allTracks: [any Playable],
+        signature: PlayableListSignature,
+        selectedIDs: Set<String>
+    ) -> (picked: [any Playable], isAllSelected: Bool) {
+        if cachedSignature != signature || cachedSelectedIDs != selectedIDs {
+            cachedSignature = signature
+            cachedSelectedIDs = selectedIDs
+            if selectedIDs.isEmpty || allTracks.isEmpty {
+                cachedPicked = []
+                cachedIsAllSelected = false
+            } else {
+                var picked: [any Playable] = []
+                picked.reserveCapacity(min(selectedIDs.count, allTracks.count))
+                var allMatched = true
+                for item in allTracks {
+                    if selectedIDs.contains(item.uniqueId) {
+                        picked.append(item)
+                    } else {
+                        allMatched = false
+                    }
+                }
+                cachedPicked = picked
+                cachedIsAllSelected = allMatched
+            }
+        }
+        return (cachedPicked, cachedIsAllSelected)
+    }
+}
 
 struct DesktopBatchPickbar: View {
     @Environment(DesktopAppModel.self) private var model
@@ -399,23 +593,39 @@ struct DesktopBatchPickbar: View {
 
     let allTracks: [any Playable]
     @Binding var selectedIDs: Set<String>
-    var removeTitle: String? = nil
-    var onBatchRemove: (([any Playable]) -> Void)? = nil
+    var removeTitle: String?
+    var onBatchRemove: (([any Playable]) -> Void)?
     let onExit: () -> Void
 
+    private let allTracksSignature: PlayableListSignature
+
     @State private var isAddMenuHovered = false
+    @State private var selectionMemo = BatchSelectionMemo()
 
-    private var selectedTracks: [any Playable] {
-        allTracks.filter { selectedIDs.contains($0.uniqueId) }
-    }
-
-    private var isAllSelected: Bool {
-        !allTracks.isEmpty && allTracks.allSatisfy { selectedIDs.contains($0.uniqueId) }
+    init(
+        allTracks: [any Playable],
+        selectedIDs: Binding<Set<String>>,
+        removeTitle: String? = nil,
+        onBatchRemove: (([any Playable]) -> Void)? = nil,
+        onExit: @escaping () -> Void
+    ) {
+        self.allTracks = allTracks
+        self._selectedIDs = selectedIDs
+        self.removeTitle = removeTitle
+        self.onBatchRemove = onBatchRemove
+        self.onExit = onExit
+        self.allTracksSignature = PlayableListSignature(allTracks)
     }
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        let picked = selectedTracks
+        let resolvedSelection = selectionMemo.resolve(
+            allTracks: allTracks,
+            signature: allTracksSignature,
+            selectedIDs: selectedIDs
+        )
+        let picked = resolvedSelection.picked
+        let isAllSelected = resolvedSelection.isAllSelected
         let editableCloud = catalog.editableCloudPlaylists(myUserID: session.profile?.id)
         let canAddToPlaylist = !picked.isEmpty && (!editableCloud.isEmpty || !library.playlists.isEmpty)
 
