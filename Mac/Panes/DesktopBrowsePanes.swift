@@ -285,6 +285,83 @@ struct CatalogCodaFallbackGlassButtonStyle: ButtonStyle {
     }
 }
 
+/// Tactile spring button style for custom cards, compact cells, inline icon triggers, and expandable elements.
+struct CatalogCodaTactileButtonStyle: ButtonStyle {
+    var pressedScale: CGFloat = 0.97
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? pressedScale : 1.0)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+    }
+}
+
+/// Liquid Glass filter/category chip button style (`1.03` hover, `0.95` tactile press, native Liquid Glass capsule).
+struct CatalogCodaGlassChipButtonStyle: ButtonStyle {
+    var isSelected: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let chip = configuration.label
+            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.88))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 6)
+            .background {
+                if isSelected {
+                    Capsule().fill(MusicTint.accent.gradient)
+                } else {
+                    Capsule().fill(Color.primary.opacity(isHovered ? 0.065 : 0.03))
+                }
+            }
+            .contentShape(.capsule)
+
+        return glassChipSurface(chip)
+            .scaleEffect(
+                configuration.isPressed
+                    ? 0.95
+                    : (isHovered && !reduceMotion ? 1.03 : 1.0)
+            )
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : CatalogCodaMotion.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
+    }
+
+    @ViewBuilder
+    private func glassChipSurface<V: View>(_ content: V) -> some View {
+        if isSelected {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                content
+                    .shadow(color: MusicTint.accent.opacity(0.28), radius: 8, y: 3)
+                    .glassEffect(.clear.interactive(), in: .capsule)
+            } else {
+                content
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.32), lineWidth: 0.65)
+                    }
+                    .shadow(color: MusicTint.accent.opacity(0.26), radius: 8, y: 3)
+            }
+            #else
+            content
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.white.opacity(0.32), lineWidth: 0.65)
+                }
+                .shadow(color: MusicTint.accent.opacity(0.26), radius: 8, y: 3)
+            #endif
+        } else {
+            content.catalogLiquidGlassCapsule(interactive: true)
+        }
+    }
+}
+
 extension View {
     /// Upgrades any standard action button to native Liquid Glass (`.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)`) on macOS 26+ with specular fallback on macOS 15.
     @ViewBuilder
@@ -435,7 +512,7 @@ struct CatalogCodaChevronHeader<Trailing: View>: View {
                     }
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle())
                 .onHover { isHovered = $0 }
                 .animation(reduceMotion ? nil : .spring(duration: 0.20, bounce: 0.12), value: isHovered)
                 .help(tr(isExpanded ? "收起\(title)" : "展开全部\(title)"))
@@ -491,7 +568,7 @@ struct CatalogCodaSearchPillBar: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(tr("清除搜索"))
                 .transition(.scale.combined(with: .opacity))
             }
@@ -571,7 +648,7 @@ struct CatalogCodaCompactTrackCell: View {
                             .foregroundStyle(isSelected ? MusicTint.accent : Color.secondary)
                             .frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CatalogCodaTactileButtonStyle())
                 }
 
                 // 42×42 rounded-square artwork (cornerRadius: 8) with hover play scrim
@@ -600,7 +677,7 @@ struct CatalogCodaCompactTrackCell: View {
                     }
                     .scaleEffect(isHovered && !reduceMotion ? 1.03 : 1.0)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(localized("播放《%@》", track.displayTitle))
 
                 // Title & `Artist - Album` subtitle
@@ -725,7 +802,7 @@ struct CatalogCodaCompactTrackCell: View {
                         in: .capsule
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(tr(isAuditioning ? "停止副歌试听" : "试听 30 秒副歌高潮"))
             }
 
@@ -740,7 +817,7 @@ struct CatalogCodaCompactTrackCell: View {
                         .frame(width: 24, height: 24)
                         .contentShape(.circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CatalogCodaTactileButtonStyle())
                 .help(tr(isKept ? "取消喜欢" : "喜欢"))
             }
 
@@ -877,21 +954,51 @@ struct DesktopShelf<Content: View>: View {
     var seeAll: () -> Void = {}
     @ViewBuilder var content: () -> Content
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHeaderHovered = false
+
     private static var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 145, maximum: 205), spacing: 24)]
+        [GridItem(.adaptive(minimum: 148, maximum: 206), spacing: 24)]
     }
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(tr(title))
-                    .font(.system(size: 17, weight: .bold))
-                Spacer()
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(alignment: .center, spacing: 10) {
                 if showsSeeAll {
-                    Button(tr("查看全部"), action: seeAll)
-                        .buttonStyle(.link)
-                        .controlSize(.small)
+                    Button(action: seeAll) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(tr(title))
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.primary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(MusicTint.accent)
+                                .offset(x: isHeaderHovered && !reduceMotion ? 2.0 : 0)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
+                    .onHover { isHeaderHovered = $0 }
+                    .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHeaderHovered)
+                } else {
+                    Text(tr(title))
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.primary)
+                }
+
+                Spacer()
+
+                if showsSeeAll {
+                    Button(action: seeAll) {
+                        HStack(spacing: 4) {
+                            Text(tr("查看全部"))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                    }
+                    .catalogGlassActionButton()
+                    .controlSize(.small)
                 }
             }
             LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 20) {
@@ -901,7 +1008,7 @@ struct DesktopShelf<Content: View>: View {
     }
 }
 
-/// Widescreen `16:9` MV / Music Video card with clean monospaced duration badge and zero decorative clutter.
+/// Widescreen `16:9` MV / Music Video card with Liquid Glass play overlay, spring hover lift, and monospaced duration badge.
 struct DesktopVideoCard: View {
     let track: QipaoTrack
     let onPlay: () -> Void
@@ -933,13 +1040,13 @@ struct DesktopVideoCard: View {
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay {
                         ZStack(alignment: .bottomTrailing) {
-                            DesktopArtworkView(url: track.coverURL(sidePixels: 480), side: 220, cornerRadius: 0)
+                            DesktopArtworkView(url: track.coverURL(sidePixels: 480), side: 240, cornerRadius: 0)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .clipped()
-                                .scaleEffect(isHovered ? 1.03 : 1.0)
+                                .scaleEffect(isHovered && !reduceMotion ? 1.035 : 1.0)
 
                             LinearGradient(
-                                colors: [.clear, .black.opacity(0.52)],
+                                colors: [.clear, .black.opacity(0.56)],
                                 startPoint: .center,
                                 endPoint: .bottom
                             )
@@ -947,61 +1054,78 @@ struct DesktopVideoCard: View {
                             HStack {
                                 Text(badgeTitle)
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .padding(.horizontal, 5.5)
-                                    .padding(.vertical, 2)
-                                    .background(.black.opacity(0.46), in: .rect(cornerRadius: 4, style: .continuous))
+                                    .foregroundStyle(.white.opacity(0.95))
+                                    .padding(.horizontal, 6.5)
+                                    .padding(.vertical, 2.5)
+                                    .background(.ultraThinMaterial, in: .capsule)
+                                    .environment(\.colorScheme, .dark)
 
                                 Spacer()
 
                                 if let dur = durationLabel {
                                     Text(dur)
                                         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(.white.opacity(0.92))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(.black.opacity(0.46), in: .capsule)
+                                        .foregroundStyle(.white.opacity(0.95))
+                                        .padding(.horizontal, 6.5)
+                                        .padding(.vertical, 2.5)
+                                        .background(.black.opacity(0.52), in: .capsule)
                                 }
                             }
-                            .padding(8)
+                            .padding(9)
 
                             if isHovered {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 36, height: 36)
-                                    .background(.black.opacity(0.52), in: .circle)
-                                    .overlay {
-                                        Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
-                                    }
+                                    .modifier(
+                                        CatalogCodaCircleGlassModifier(
+                                            diameter: 40,
+                                            isHighlighted: false,
+                                            isHovered: true
+                                        )
+                                    )
+                                    .environment(\.colorScheme, .dark)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .transition(.opacity)
+                                    .transition(.scale(scale: 0.88).combined(with: .opacity))
                             }
                         }
                     }
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(isHovered ? 0.28 : 0.14), Color.primary.opacity(0.08)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.65
+                            )
                     }
+                    .shadow(
+                        color: .black.opacity(isHovered ? 0.20 : 0.08),
+                        radius: isHovered ? 14 : 6,
+                        y: isHovered ? 6 : 2.5
+                    )
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     Text(track.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     Text(track.artistDisplayName)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
+            .scaleEffect(isHovered && !reduceMotion ? 1.015 : 1.0)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
         .contextMenu {
             let isLiked = library.isFavorite(track.uniqueId)
             Button(tr("立即播放视频"), systemImage: "play.fill", action: onPlay)
@@ -1050,87 +1174,111 @@ struct DesktopVideoCard: View {
     }
 }
 
-// MARK: - Home Pane (`推荐` + `听歌模式` + `个性电台`)
+// MARK: - Home Pane (`推荐` + `为你精选` + `听歌模式` + `个性电台`)
 
 struct DesktopHomePane: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRefreshingRadio = false
+    @State private var homeAppeared = false
 
     var body: some View {
         let _ = AppLocalization.shared.language
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 30) {
+                HStack(alignment: .center, spacing: 12) {
                     Text(tr("推荐"))
                         .font(.system(size: 28, weight: .bold))
 
                     if let modeID = catalog.activeSceneModeID,
                        let active = catalog.sceneModes.first(where: { $0.id == modeID }) {
-                        Text(tr("正在播放：\(active.localizedTitle)"))
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(MusicTint.accent)
-                            .padding(.leading, 4)
+                        HStack(spacing: 6) {
+                            QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
+                            Text(tr("正在播放：\(active.localizedTitle)"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(MusicTint.accent)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .catalogLiquidGlassCapsule(interactive: false)
                     }
 
                     Spacer()
 
-                    Button {
-                        model.ui.showsAICreationStudioSheet = true
-                    } label: {
-                        Label(tr("AI 创作"), systemImage: "sparkles")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-
-                    Button {
-                        model.ui.showsAIAssistantSheet = true
-                    } label: {
-                        Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-
-                    Button {
-                        isRefreshingRadio = true
-                        Task {
-                            await catalog.refreshDailyRadio(into: library, player: player)
-                            isRefreshingRadio = false
-                        }
-                    } label: {
-                        Label(
-                            tr(isRefreshingRadio ? "刷新中…" : "换一批推荐"),
-                            systemImage: "arrow.clockwise"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .disabled(isRefreshingRadio)
-
-                    if !catalog.feedTracks.isEmpty {
-                        Button {
-                            let first = catalog.feedTracks[0]
-                            if first.isVideoMedia {
-                                player.prefersVideoDisplay = true
+                    CatalogCodaGlassGroup(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button {
+                                model.ui.showsAICreationStudioSheet = true
+                            } label: {
+                                Label(tr("AI 创作"), systemImage: "sparkles")
                             }
-                            player.play(first, in: catalog.feedTracks)
-                            if first.isVideoMedia {
-                                withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
-                                    model.ui.isNowPlayingPresented = true
+                            .catalogGlassActionButton()
+
+                            Button {
+                                model.ui.showsAIAssistantSheet = true
+                            } label: {
+                                Label(tr("AI 找歌"), systemImage: "waveform.and.magnifyingglass")
+                            }
+                            .catalogGlassActionButton()
+
+                            Button {
+                                isRefreshingRadio = true
+                                Task {
+                                    await catalog.refreshDailyRadio(into: library, player: player)
+                                    isRefreshingRadio = false
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .rotationEffect(.degrees(isRefreshingRadio && !reduceMotion ? 360 : 0))
+                                        .animation(
+                                            isRefreshingRadio && !reduceMotion
+                                                ? .linear(duration: 0.85).repeatForever(autoreverses: false)
+                                                : .default,
+                                            value: isRefreshingRadio
+                                        )
+                                    Text(tr(isRefreshingRadio ? "刷新中…" : "换一批推荐"))
                                 }
                             }
-                        } label: {
-                            Label(tr("播放个性电台"), systemImage: "play.fill")
+                            .catalogGlassActionButton()
+                            .disabled(isRefreshingRadio)
+
+                            if !catalog.feedTracks.isEmpty {
+                                Button {
+                                    let first = catalog.feedTracks[0]
+                                    if first.isVideoMedia {
+                                        player.prefersVideoDisplay = true
+                                    }
+                                    player.play(first, in: catalog.feedTracks)
+                                    if first.isVideoMedia {
+                                        withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
+                                            model.ui.isNowPlayingPresented = true
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                        Text(tr("播放个性电台"))
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                    }
+                                }
+                                .buttonStyle(CatalogCodaPrimaryPlayButtonStyle(minWidth: 136, height: 36))
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(MusicTint.accent)
-                        .controlSize(.regular)
                     }
                 }
 
+                DesktopHomeHeroes()
+                    .opacity(homeAppeared ? 1 : 0)
+                    .offset(y: homeAppeared || reduceMotion ? 0 : 10)
+
                 DesktopSceneModeSection()
+                    .opacity(homeAppeared ? 1 : 0)
+                    .offset(y: homeAppeared || reduceMotion ? 0 : 14)
 
                 if !catalog.feedTracks.isEmpty {
                     DesktopShelf(title: "今日为你推荐") {
@@ -1141,7 +1289,7 @@ struct DesktopHomePane: View {
                                 }
                                 player.play(track, in: catalog.feedTracks)
                                 if track.isVideoMedia {
-                                    withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
+                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                         model.ui.isNowPlayingPresented = true
                                     }
                                 }
@@ -1150,6 +1298,7 @@ struct DesktopHomePane: View {
                                 title: track.name,
                                 subtitle: track.artistDisplayName,
                                 artwork: .track(track),
+                                cornerRadius: 12,
                                 action: startTrack,
                                 playAction: startTrack
                             )
@@ -1167,7 +1316,8 @@ struct DesktopHomePane: View {
                             DesktopMediaCard(
                                 title: pl.localizedTitle,
                                 subtitle: pl.countTracks.map { tr("\($0) 首") } ?? pl.desc,
-                                artwork: .url(pl.coverURL)
+                                artwork: .url(pl.coverURL),
+                                cornerRadius: 12
                             ) {
                                 model.ui.navigate(to: .cloudPlaylist(pl))
                             } playAction: {
@@ -1178,15 +1328,21 @@ struct DesktopHomePane: View {
                 }
 
                 if !catalog.videoFeedTracks.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(tr("音乐视频与 MV"))
-                                .font(.system(size: 17, weight: .bold))
-                            Spacer()
-                            Button(tr("查看全部")) {
+                    VStack(alignment: .leading, spacing: 15) {
+                        CatalogCodaChevronHeader(
+                            title: "音乐视频与 MV",
+                            action: { model.ui.selection = .discover }
+                        ) {
+                            Button {
                                 model.ui.selection = .discover
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(tr("查看全部"))
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 10, weight: .bold))
+                                }
                             }
-                            .buttonStyle(.link)
+                            .catalogGlassActionButton()
                             .controlSize(.small)
                         }
 
@@ -1199,7 +1355,7 @@ struct DesktopHomePane: View {
                                 DesktopVideoCard(track: videoTrack) {
                                     player.prefersVideoDisplay = true
                                     player.play(videoTrack, in: catalog.videoFeedTracks)
-                                    withAnimation(.spring(duration: 0.40, bounce: 0.0)) {
+                                    withAnimation(reduceMotion ? nil : DesktopPlayerMotion.nowPlayingPresentation) {
                                         model.ui.isNowPlayingPresented = true
                                     }
                                 }
@@ -1218,7 +1374,8 @@ struct DesktopHomePane: View {
                             DesktopMediaCard(
                                 title: track.displayTitle,
                                 subtitle: track.displayPerformer,
-                                artwork: .track(track)
+                                artwork: .track(track),
+                                cornerRadius: 12
                             ) {
                                 player.play(track, in: recent)
                             } playAction: {
@@ -1228,10 +1385,19 @@ struct DesktopHomePane: View {
                     }
                 }
             }
-            .padding(.horizontal, 34)
+            .padding(.horizontal, 36)
             .padding(.vertical, 26)
         }
         .navigationTitle(Text(tr("推荐")))
+        .onAppear {
+            if reduceMotion {
+                homeAppeared = true
+            } else {
+                withAnimation(CatalogCodaMotion.heroAppear) {
+                    homeAppeared = true
+                }
+            }
+        }
     }
 
     private var recent: [any Playable] { DesktopPanes.recent(model) }
@@ -1252,6 +1418,7 @@ struct DesktopDiscoverPane: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var squareCategoryNamespace
 
     private var displayedSquarePlaylists: [QipaoPlaylist] {
         if !catalog.squarePlaylists.isEmpty {
@@ -1263,7 +1430,7 @@ struct DesktopDiscoverPane: View {
     var body: some View {
         let _ = AppLocalization.shared.language
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
+            LazyVStack(alignment: .leading, spacing: 30) {
                 Text(tr("发现"))
                     .font(.system(size: 28, weight: .bold))
 
@@ -1273,7 +1440,8 @@ struct DesktopDiscoverPane: View {
                             DesktopMediaCard(
                                 title: chart.localizedTitle,
                                 subtitle: chart.localizedSubtitle ?? tr("\(chart.tracks.count) 首"),
-                                artwork: .url(chart.tracks.first?.coverURL(sidePixels: 512))
+                                artwork: .url(chart.tracks.first?.coverURL(sidePixels: 512)),
+                                cornerRadius: 12
                             ) {
                                 model.ui.navigate(
                                     to: .chart(
@@ -1296,10 +1464,10 @@ struct DesktopDiscoverPane: View {
                 // Official Qipao `听视频` / `MV` Widescreen Feed (`GET /luna/v2/feed/listen-video/module` + `POST /luna/feed/listen-video-tab`)
                 if !catalog.videoFeedTracks.isEmpty || catalog.isLoadingVideoFeed || !catalog.listenVideoCategories.isEmpty {
                     let activeVideos = catalog.displayedListenVideoTracks()
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 15) {
                         HStack(alignment: .center, spacing: 8) {
                             Text(tr("音乐视频与听视频"))
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 19, weight: .bold))
                             if catalog.isLoadingVideoFeed {
                                 ProgressView().controlSize(.mini)
                             }
@@ -1309,7 +1477,7 @@ struct DesktopDiscoverPane: View {
                             } label: {
                                 Label(tr("换一批视频"), systemImage: "arrow.clockwise")
                             }
-                            .buttonStyle(.bordered)
+                            .catalogGlassActionButton()
                             .controlSize(.small)
                             .disabled(catalog.isLoadingVideoFeed)
                         }
@@ -1348,58 +1516,19 @@ struct DesktopDiscoverPane: View {
 
                 // Official Qishui `#音乐话题广场` (`GET /luna/hashtag/recommend`)
                 if !catalog.recommendedHashtags.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 15) {
                         Text(tr("音乐话题广场"))
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
 
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 205, maximum: 280), spacing: 14)],
+                            columns: [GridItem(.adaptive(minimum: 210, maximum: 285), spacing: 14)],
                             alignment: .leading,
-                            spacing: 12
+                            spacing: 13
                         ) {
                             ForEach(catalog.recommendedHashtags.prefix(8)) { topic in
-                                Button {
+                                DesktopHashtagTopicGlassCard(topic: topic) {
                                     model.ui.navigate(to: .hashtag(id: topic.id, title: topic.text))
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack(spacing: 4) {
-                                            Text("#\(topic.text)")
-                                                .font(.system(size: 13.5, weight: .semibold))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            Spacer(minLength: 4)
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(.tertiary)
-                                        }
-
-                                        if let desc = topic.description ?? topic.prompt, !desc.isEmpty {
-                                            Text(desc)
-                                                .font(.system(size: 11.5))
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        } else if let views = topic.viewCount, views > 0 {
-                                            Text(
-                                                views >= 10_000
-                                                    ? String(format: "%.1fw ", Double(views) / 10_000.0) + tr("人正在参与讨论")
-                                                    : "\(views) " + tr("人正在参与讨论")
-                                            )
-                                            .font(.system(size: 11.5).monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                        }
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 11)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color.primary.opacity(0.035), in: .rect(cornerRadius: 10, style: .continuous))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                                    }
-                                    .contentShape(.rect)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -1409,7 +1538,7 @@ struct DesktopDiscoverPane: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 8) {
                         Text(tr("歌单广场"))
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
                         if catalog.isLoadingSquare {
                             ProgressView()
                                 .controlSize(.mini)
@@ -1422,7 +1551,7 @@ struct DesktopDiscoverPane: View {
 
                     if !displayedSquarePlaylists.isEmpty {
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 145, maximum: 205), spacing: 24)],
+                            columns: [GridItem(.adaptive(minimum: 148, maximum: 206), spacing: 24)],
                             alignment: .leading,
                             spacing: 20
                         ) {
@@ -1430,7 +1559,8 @@ struct DesktopDiscoverPane: View {
                                 DesktopMediaCard(
                                     title: pl.localizedTitle,
                                     subtitle: pl.desc ?? pl.countTracks.map { tr("\($0) 首") },
-                                    artwork: .url(pl.coverURL)
+                                    artwork: .url(pl.coverURL),
+                                    cornerRadius: 12
                                 ) {
                                     model.ui.navigate(to: .cloudPlaylist(pl))
                                 } playAction: {
@@ -1454,7 +1584,7 @@ struct DesktopDiscoverPane: View {
                     }
                 }
             }
-            .padding(.horizontal, 34)
+            .padding(.horizontal, 36)
             .padding(.vertical, 26)
         }
         .navigationTitle(Text(tr("发现")))
@@ -1467,13 +1597,16 @@ struct DesktopDiscoverPane: View {
 
     private var listenVideoFilterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                listenVideoPill(title: tr("全部"), filterID: nil)
-                listenVideoPill(title: tr("长视频歌单 (10p+)"), filterID: -1)
-                listenVideoPill(title: tr("MV 单曲"), filterID: -2)
-                ForEach(catalog.listenVideoCategories) { cat in
-                    listenVideoPill(title: cat.localizedName, filterID: cat.id)
+            CatalogCodaGlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    listenVideoPill(title: tr("全部"), filterID: nil)
+                    listenVideoPill(title: tr("长视频歌单 (10p+)"), filterID: -1)
+                    listenVideoPill(title: tr("MV 单曲"), filterID: -2)
+                    ForEach(catalog.listenVideoCategories) { cat in
+                        listenVideoPill(title: cat.localizedName, filterID: cat.id)
+                    }
                 }
+                .padding(.vertical, 2)
             }
         }
     }
@@ -1485,50 +1618,106 @@ struct DesktopDiscoverPane: View {
             Task { await catalog.selectListenVideoFilter(filterID, library: library) }
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.82))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(
-                    selected ? MusicTint.accent : Color.primary.opacity(0.05),
-                    in: .capsule
-                )
-                .overlay {
-                    Capsule()
-                        .strokeBorder(selected ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.5)
-                }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CatalogCodaGlassChipButtonStyle(isSelected: selected))
+        .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: catalog.selectedListenVideoFilter)
     }
 
     private var squareCategoryStrip: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 22) {
+        ScrollView(.horizontal, showsIndicators: false) {
+            CatalogCodaGlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
                     ForEach(catalog.squareCategories) { cat in
                         let isSelected = catalog.selectedSquareCategoryID == cat.id
                         Button {
                             guard catalog.selectedSquareCategoryID != cat.id else { return }
                             Task { await catalog.selectSquareCategory(cat.id) }
                         } label: {
-                            VStack(spacing: 8) {
-                                Text(cat.localizedName)
-                                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-
-                                Capsule()
-                                    .fill(isSelected ? MusicTint.accent : Color.clear)
-                                    .frame(width: 18, height: 2.5)
-                            }
-                            .padding(.top, 2)
-                            .contentShape(.rect)
+                            Text(cat.localizedName)
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? .white : .primary.opacity(0.86))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 6)
+                                .background {
+                                    if isSelected {
+                                        Capsule()
+                                            .fill(MusicTint.accent.gradient)
+                                            .matchedGeometryEffect(id: "squareCatGlass", in: squareCategoryNamespace)
+                                    }
+                                }
+                                .contentShape(.capsule)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.95))
+                        .background {
+                            if !isSelected {
+                                Color.clear.catalogLiquidGlassCapsule(interactive: true)
+                            }
+                        }
+                        .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: catalog.selectedSquareCategoryID)
                     }
                 }
+                .padding(.vertical, 2)
             }
-            Divider().opacity(0.6)
         }
+    }
+}
+
+private struct DesktopHashtagTopicGlassCard: View {
+    let topic: QipaoHashtagInfo
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Text("#")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(MusicTint.accent)
+                    Text(topic.text)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(isHovered ? MusicTint.accent : Color.secondary)
+                        .offset(x: isHovered && !reduceMotion ? 2.0 : 0)
+                }
+
+                if let desc = topic.description ?? topic.prompt, !desc.isEmpty {
+                    Text(desc)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else if let views = topic.viewCount, views > 0 {
+                    Text(
+                        views >= 10_000
+                            ? String(format: "%.1fw ", Double(views) / 10_000.0) + tr("人正在参与讨论")
+                            : "\(views) " + tr("人正在参与讨论")
+                    )
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .catalogLiquidGlassRect(cornerRadius: 12, interactive: true)
+            .scaleEffect(isHovered && !reduceMotion ? 1.02 : 1.0)
+            .shadow(
+                color: .black.opacity(isHovered ? 0.14 : 0.05),
+                radius: isHovered ? 10 : 4,
+                y: isHovered ? 4 : 1.5
+            )
+            .contentShape(.rect(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.97))
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
     }
 }
 
@@ -2352,7 +2541,7 @@ struct DesktopArtistDetail: View {
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: 540, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CatalogCodaTactileButtonStyle())
                         .padding(.top, 2)
                         .help(tr(isBioExpanded ? "点击收起简介" : "点击展开简介"))
                     }
@@ -2536,7 +2725,7 @@ struct DesktopArtistDetail: View {
                                         }
                                         .contentShape(.capsule)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(CatalogCodaTactileButtonStyle())
                             }
                         }
                         .padding(3)
@@ -3510,7 +3699,7 @@ private struct DesktopCollectionHeaderView: View {
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: 540, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CatalogCodaTactileButtonStyle())
                             .help(tr(isDescExpanded ? "点击收起简介" : "点击展开简介"))
                         }
                     }
@@ -3608,7 +3797,7 @@ private struct DesktopCollectionHeaderView: View {
                 rowContent
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CatalogCodaTactileButtonStyle())
             .help(tr("查看创作者主页"))
         } else {
             rowContent

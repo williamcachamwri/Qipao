@@ -5,7 +5,7 @@ import SwiftUI
 import TelegramDesignSystem
 
 /// Authentic Qipao `SceneMode` (`听歌模式`) + `DiscoverMix` (`探索更多新模式`) shelves,
-/// using official Qipao transparent Retina PNG icons (`FamiliarModePng`, `FreshModePng`, and `url_info` `-resize` PNGs).
+/// upgraded with Coda × Apple Music Liquid Glass pills, interactive glass cards, and spring choreography.
 struct DesktopSceneModeSection: View {
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var library: Library
@@ -13,6 +13,7 @@ struct DesktopSceneModeSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isExpandedAllModes = false
+    @State private var isLoadingMoreRadios = false
 
     private var displayedModes: [QipaoSceneModeItem] {
         if isExpandedAllModes {
@@ -23,12 +24,12 @@ struct DesktopSceneModeSection: View {
 
     var body: some View {
         let _ = AppLocalization.shared.language
-        VStack(alignment: .leading, spacing: 26) {
+        VStack(alignment: .leading, spacing: 28) {
             // 1. Official Qipao Scene & Mood Modes (`常用模式` / `场景音乐`)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 15) {
+                HStack(alignment: .center, spacing: 10) {
                     Text(tr("听歌模式"))
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
 
                     Text(tr("场景与心情电台"))
                         .font(.system(size: 12.5))
@@ -38,37 +39,39 @@ struct DesktopSceneModeSection: View {
 
                     if catalog.sceneModes.count > 10 {
                         Button {
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24, extraBounce: 0.02)) {
+                            withAnimation(reduceMotion ? nil : CatalogCodaMotion.shelfToggle) {
                                 isExpandedAllModes.toggle()
                             }
                         } label: {
-                            HStack(spacing: 3) {
+                            HStack(spacing: 4) {
                                 Text(isExpandedAllModes ? tr("收起") : tr("全部 \(catalog.sceneModes.count) 种模式"))
                                 Image(systemName: isExpandedAllModes ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 10, weight: .bold))
+                                    .contentTransition(.symbolEffect(.replace))
                             }
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .catalogGlassActionButton()
+                        .controlSize(.small)
                     }
                 }
 
-                DesktopAdaptiveGridLayout(
-                    minItemWidth: 148,
-                    maxItemWidth: 215,
-                    horizontalSpacing: 12,
-                    verticalSpacing: 12
-                ) {
-                    ForEach(displayedModes) { mode in
-                        let isActive = catalog.activeSceneModeID == mode.id
-                        QipaoFeedModePill(
-                            mode: mode,
-                            isActive: isActive,
-                            isPlaying: isActive && player.isPlaying
-                        ) {
-                            Task {
-                                await catalog.playSceneMode(mode, player: player, library: library)
+                CatalogCodaGlassGroup(spacing: 12) {
+                    DesktopAdaptiveGridLayout(
+                        minItemWidth: 148,
+                        maxItemWidth: 215,
+                        horizontalSpacing: 12,
+                        verticalSpacing: 12
+                    ) {
+                        ForEach(displayedModes) { mode in
+                            let isActive = catalog.activeSceneModeID == mode.id
+                            QipaoFeedModePill(
+                                mode: mode,
+                                isActive: isActive,
+                                isPlaying: isActive && player.isPlaying
+                            ) {
+                                Task {
+                                    await catalog.playSceneMode(mode, player: player, library: library)
+                                }
                             }
                         }
                     }
@@ -78,21 +81,32 @@ struct DesktopSceneModeSection: View {
 
             // 2. Official Qipao Discover Mix Radios (`探索更多新模式`)
             if !catalog.discoverRadios.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack(alignment: .center, spacing: 10) {
                         Text(tr("探索更多新模式"))
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 19, weight: .bold))
                         Spacer()
-                        Button(tr("加载更多电台")) {
-                            Task { await catalog.loadMoreDiscoverRadios() }
+                        Button {
+                            isLoadingMoreRadios = true
+                            Task {
+                                await catalog.loadMoreDiscoverRadios()
+                                isLoadingMoreRadios = false
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(tr(isLoadingMoreRadios ? "加载中…" : "加载更多电台"))
+                            }
                         }
-                        .buttonStyle(.link)
+                        .catalogGlassActionButton()
                         .controlSize(.small)
+                        .disabled(isLoadingMoreRadios)
                     }
 
                     DesktopAdaptiveGridLayout(
-                        minItemWidth: 175,
-                        maxItemWidth: 250,
+                        minItemWidth: 176,
+                        maxItemWidth: 252,
                         horizontalSpacing: 16,
                         verticalSpacing: 16
                     ) {
@@ -177,8 +191,8 @@ private struct DesktopAdaptiveGridLayout: Layout {
     }
 }
 
-/// Faithful native translation of Qipao's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24x24` official PNG icon,
-/// inverted contrast state on active/hover, and live animated 3-bar equalizer).
+/// Faithful Liquid Glass translation of Qipao's `FeedModeItem` (`height: 48pt`, `borderRadius: 12pt`, `24×24` official PNG icon,
+/// Coda high-contrast active/hover state, tactile spring press, and live animated 3-bar equalizer).
 struct QipaoFeedModePill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -197,32 +211,32 @@ struct QipaoFeedModePill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            let row = HStack(spacing: 10) {
                 leadingIconView
                     .frame(width: 24, height: 24)
 
                 Text(mode.localizedTitle)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14, weight: isActive ? .semibold : .medium))
                     .foregroundStyle(foregroundColor)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 13)
             .frame(height: 48)
-            .background(backgroundColor, in: .rect(cornerRadius: 12, style: .continuous))
-            .overlay {
-                if !isInverted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-                }
-            }
-            .contentShape(.rect(cornerRadius: 12, style: .continuous))
+
+            pillSurface(row)
+                .contentShape(.rect(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isHovered && !reduceMotion ? 1.014 : 1)
+        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.96))
+        .scaleEffect(isHovered && !reduceMotion ? 1.02 : 1.0)
+        .shadow(
+            color: .black.opacity(isInverted ? 0.16 : 0.04),
+            radius: isInverted ? 10 : 4,
+            y: isInverted ? 4 : 1.5
+        )
         .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+            withAnimation(reduceMotion ? nil : CatalogCodaMotion.cardHover) {
                 isHovered = hovering
             }
         }
@@ -233,18 +247,30 @@ struct QipaoFeedModePill: View {
         }
     }
 
-    private var backgroundColor: Color {
+    @ViewBuilder
+    private func pillSurface<V: View>(_ content: V) -> some View {
         if isInverted {
-            return colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.88)
+            let invertedFill = colorScheme == .dark
+                ? Color(red: 0.95, green: 0.96, blue: 0.98)
+                : Color(red: 0.07, green: 0.075, blue: 0.09)
+            content
+                .background(invertedFill, in: .rect(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(.white.opacity(colorScheme == .dark ? 0.45 : 0.18), lineWidth: 0.7)
+                }
+        } else {
+            content
+                .background(Color.primary.opacity(0.03), in: .rect(cornerRadius: 12, style: .continuous))
+                .catalogLiquidGlassRect(cornerRadius: 12, interactive: true)
         }
-        return Color.primary.opacity(0.065)
     }
 
     private var foregroundColor: Color {
         if isInverted {
-            return colorScheme == .dark ? .black : .white
+            return colorScheme == .dark ? Color(red: 0.06, green: 0.065, blue: 0.08) : .white
         }
-        return Color.primary.opacity(0.88)
+        return Color.primary.opacity(0.90)
     }
 
     @ViewBuilder private var leadingIconView: some View {
@@ -252,6 +278,7 @@ struct QipaoFeedModePill: View {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(foregroundColor)
+                .contentTransition(.symbolEffect(.replace))
         } else if isActive {
             QipaoSoundWaveBars(isPlaying: isPlaying, color: foregroundColor)
         } else if let iconImage = resolvedNativeIcon {
@@ -309,7 +336,7 @@ private enum QipaoEmbeddedModeIconCache {
     }
 }
 
-/// Faithful native translation of Qipao's `DiscoverMixItem` (`3:2` card with server `dominantHexRGB` backdrop & masked cover).
+/// Faithful Apple Music × Liquid Glass translation of Qipao's `DiscoverMixItem` (`3:2` card with server `dominantHexRGB` backdrop & masked cover).
 struct QipaoDiscoverRadioCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -321,7 +348,8 @@ struct QipaoDiscoverRadioCard: View {
     @State private var isHovered = false
 
     private var baseTint: Color {
-        if let hex = radio.dominantHexRGB, let parsed = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) {
+        if let hex = radio.dominantHexRGB,
+           let parsed = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) {
             return Color(rgb: parsed)
         }
         return Color(rgb: 0x2C3440)
@@ -337,6 +365,7 @@ struct QipaoDiscoverRadioCard: View {
                         Spacer(minLength: geo.size.width * 0.24)
                         DesktopArtworkView(url: radio.coverURL, side: max(geo.size.height, 130), cornerRadius: 0)
                             .frame(width: geo.size.width * 0.76, height: geo.size.height)
+                            .scaleEffect(isHovered && !reduceMotion ? 1.04 : 1.0)
                             .mask(
                                 LinearGradient(
                                     stops: [
@@ -351,7 +380,7 @@ struct QipaoDiscoverRadioCard: View {
                     }
 
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.55)],
+                        colors: [.clear, .black.opacity(0.58)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -371,34 +400,57 @@ struct QipaoDiscoverRadioCard: View {
                         if let sub = radio.localizedSubtitle, !sub.isEmpty {
                             Text(sub)
                                 .font(.system(size: 12.5))
-                                .foregroundStyle(.white.opacity(0.76))
+                                .foregroundStyle(.white.opacity(0.78))
                                 .lineLimit(1)
                         }
                     }
-                    .padding(13)
+                    .padding(14)
 
                     if isHovered {
-                        Color.black.opacity(0.32)
+                        Color.black.opacity(0.24)
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
+                            .modifier(
+                                CatalogCodaCircleGlassModifier(
+                                    diameter: 42,
+                                    isHighlighted: false,
+                                    isHovered: true
+                                )
+                            )
+                            .environment(\.colorScheme, .dark)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.opacity)
+                            .transition(.scale(scale: 0.88).combined(with: .opacity))
                     }
                 }
             }
             .aspectRatio(3 / 2, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 12, style: .continuous))
+            .clipShape(.rect(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.white.opacity(isActive ? 0.45 : 0.08), lineWidth: isActive ? 1.2 : 0.5)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isActive ? 0.55 : (isHovered ? 0.32 : 0.16)),
+                                .white.opacity(0.05)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: isActive ? 1.2 : 0.7
+                    )
             }
-            .contentShape(.rect(cornerRadius: 12, style: .continuous))
+            .contentShape(.rect(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isHovered && !reduceMotion ? 1.015 : 1)
+        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
+        .scaleEffect(isHovered && !reduceMotion ? 1.02 : 1.0)
+        .shadow(
+            color: .black.opacity(isHovered ? 0.22 : 0.09),
+            radius: isHovered ? 16 : 6,
+            y: isHovered ? 7 : 3
+        )
         .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+            withAnimation(reduceMotion ? nil : CatalogCodaMotion.cardHover) {
                 isHovered = hovering
             }
         }
@@ -446,11 +498,13 @@ struct QipaoAudioEffectPopover: View {
     }
 }
 
-/// Official Qipao `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & control popover.
+/// Official Qipao `SoundQualityPanel` + `倍速播放` + `音频输出设备` live telemetry & Liquid Glass control popover.
 struct QipaoSoundQualityPopover: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var speedPillNamespace
     @State private var outputDevices: [AudioOutputDeviceItem] = []
 
     private var streamSpecSummary: String {
@@ -506,7 +560,7 @@ struct QipaoSoundQualityPopover: View {
                             ? tr("高清视频原声")
                             : (player.activeQuality?.displayTitle ?? tr("本地原盘音频"))
                     )
-                        .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
 
                     Spacer()
 
@@ -514,7 +568,7 @@ struct QipaoSoundQualityPopover: View {
                         Text(player.audioEffect.displayTitle)
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(MusicTint.accent)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(MusicTint.accent.opacity(0.12), in: .capsule)
                     }
@@ -534,10 +588,10 @@ struct QipaoSoundQualityPopover: View {
                         )
                 }
             }
-            .padding(10)
-            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
+            .padding(11)
+            .catalogLiquidGlassRect(cornerRadius: 11)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(tr("音质选择"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -545,7 +599,9 @@ struct QipaoSoundQualityPopover: View {
                 ForEach(QipaoAudioQuality.allCases) { tier in
                     let isSelected = player.preferredQuality == tier
                     Button {
-                        player.preferredQuality = tier
+                        withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                            player.preferredQuality = tier
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             Text(tier.displayTitle)
@@ -565,15 +621,15 @@ struct QipaoSoundQualityPopover: View {
                                     .foregroundStyle(MusicTint.accent)
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5.5)
                         .background(
-                            isSelected ? MusicTint.accent.opacity(0.10) : Color.clear,
-                            in: .rect(cornerRadius: 6, style: .continuous)
+                            isSelected ? MusicTint.accent.opacity(0.11) : Color.primary.opacity(0.02),
+                            in: .rect(cornerRadius: 8, style: .continuous)
                         )
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
                 }
             }
 
@@ -587,34 +643,42 @@ struct QipaoSoundQualityPopover: View {
                     Spacer()
                     if player.playbackRate != 1.0 {
                         Button(tr("重置 1.0x")) {
-                            player.playbackRate = 1.0
+                            withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                                player.playbackRate = 1.0
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(MusicTint.accent)
+                        .catalogGlassActionButton()
+                        .controlSize(.mini)
                     }
                 }
 
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     ForEach(QipaoPlaybackSpeed.allCases) { speed in
                         let selected = abs(player.playbackRate - speed.rawValue) < 0.02
                         Button {
-                            player.playbackRate = speed.rawValue
+                            withAnimation(reduceMotion ? nil : CatalogCodaMotion.filterMorph) {
+                                player.playbackRate = speed.rawValue
+                            }
                         } label: {
                             Text(speed.label)
                                 .font(.system(size: 11.5, weight: selected ? .bold : .medium).monospacedDigit())
                                 .foregroundStyle(selected ? .white : .primary)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                                .background(
-                                    selected ? AnyShapeStyle(MusicTint.accent) : AnyShapeStyle(Color.primary.opacity(0.06)),
-                                    in: .rect(cornerRadius: 6, style: .continuous)
-                                )
-                                .contentShape(.rect)
+                                .padding(.vertical, 5.5)
+                                .background {
+                                    if selected {
+                                        Capsule()
+                                            .fill(MusicTint.accent.gradient)
+                                            .matchedGeometryEffect(id: "qualitySpeedPill", in: speedPillNamespace)
+                                    }
+                                }
+                                .contentShape(.capsule)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.95))
                     }
                 }
+                .padding(3)
+                .catalogLiquidGlassCapsule(interactive: false)
             }
 
             if !outputDevices.isEmpty {
@@ -664,15 +728,15 @@ struct QipaoSoundQualityPopover: View {
                                         .foregroundStyle(MusicTint.accent)
                                 }
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4.5)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
                             .background(
-                                dev.isCurrentDefault ? MusicTint.accent.opacity(0.09) : Color.clear,
-                                in: .rect(cornerRadius: 6, style: .continuous)
+                                dev.isCurrentDefault ? MusicTint.accent.opacity(0.10) : Color.clear,
+                                in: .rect(cornerRadius: 8, style: .continuous)
                             )
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
                     }
                 }
             }
@@ -693,14 +757,15 @@ struct QipaoSoundQualityPopover: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .contentShape(.rect)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .catalogLiquidGlassRect(cornerRadius: 9, interactive: true)
+                .contentShape(.rect(cornerRadius: 9, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
         }
         .padding(14)
-        .frame(width: 308)
+        .frame(width: 312)
         .onAppear {
             player.refreshAudioOutputDeviceState()
             outputDevices = OutputDeviceMonitor.availableOutputDevices()

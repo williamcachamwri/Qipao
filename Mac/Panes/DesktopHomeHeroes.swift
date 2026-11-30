@@ -1,3 +1,4 @@
+import Support
 import SwiftUI
 import TelegramDesignSystem
 
@@ -82,28 +83,43 @@ struct DesktopHomeHeroes: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var catalog: QipaoCatalogController
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var appeared = false
 
     private static let minimumCardWidth: CGFloat = 200
     private static let spacing: CGFloat = 20
 
     var body: some View {
+        let _ = AppLocalization.shared.language
         let actions = visible
         if !actions.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 15) {
                 Text(tr("为你精选"))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 19, weight: .bold))
 
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Self.minimumCardWidth, maximum: 260), spacing: Self.spacing)],
+                    columns: [GridItem(.adaptive(minimum: Self.minimumCardWidth, maximum: 264), spacing: Self.spacing)],
                     alignment: .leading,
                     spacing: Self.spacing
                 ) {
-                    ForEach(actions) { action in
+                    ForEach(Array(actions.enumerated()), id: \.element.id) { idx, action in
                         DesktopHeroCard(action: action, width: nil) {
                             perform(action)
                         }
+                        .opacity(appeared ? 1.0 : 0.0)
+                        .offset(y: appeared || reduceMotion ? 0 : 12)
+                        .animation(
+                            reduceMotion
+                                ? nil
+                                : .spring(duration: 0.42, bounce: 0.12).delay(Double(idx) * 0.035),
+                            value: appeared
+                        )
                     }
                 }
+            }
+            .onAppear {
+                appeared = true
             }
         }
     }
@@ -169,40 +185,78 @@ struct DesktopHeroCard: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
+                        Text(action.eyebrow)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial, in: .capsule)
+                            .environment(\.colorScheme, .dark)
+
                         Spacer()
+
                         Label(tr("汽水音乐"), systemImage: "music.note")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.86))
                     }
 
                     Spacer()
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(action.eyebrow)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.68))
+                    HStack(alignment: .bottom, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(action.title)
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
 
-                        Text(action.title)
-                            .font(.system(size: 25, weight: .bold))
+                            Text(action.subtitle)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .lineLimit(2)
+                        }
+
+                        Spacer(minLength: 4)
+
+                        Image(systemName: action.startsPlayback ? "play.fill" : "arrow.up.right")
+                            .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(.white)
-
-                        Text(action.subtitle)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(2)
+                            .modifier(
+                                CatalogCodaCircleGlassModifier(
+                                    diameter: 36,
+                                    isHighlighted: false,
+                                    isHovered: isHovered
+                                )
+                            )
+                            .environment(\.colorScheme, .dark)
+                            .scaleEffect(isHovered && !reduceMotion ? 1.06 : 0.96)
+                            .opacity(isHovered ? 1.0 : 0.84)
                     }
                 }
-                .padding(24)
+                .padding(20)
             }
-            .contentShape(.rect(cornerRadius: 15, style: .continuous))
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(isHovered ? 0.36 : 0.20), .white.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
+            }
+            .contentShape(.rect(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .scaleEffect(isHovered ? 1.012 : 1)
-        .shadow(color: .black.opacity(isHovered ? 0.22 : 0.10),
-                radius: isHovered ? 18 : 6, y: isHovered ? 9 : 3)
-        .clipShape(.rect(cornerRadius: 15, style: .continuous))
+        .buttonStyle(CatalogCodaTactileButtonStyle(pressedScale: 0.98))
+        .scaleEffect(isHovered && !reduceMotion ? 1.02 : 1.0)
+        .shadow(
+            color: .black.opacity(isHovered ? 0.24 : 0.11),
+            radius: isHovered ? 20 : 8,
+            y: isHovered ? 10 : 4
+        )
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
+        .animation(reduceMotion ? nil : CatalogCodaMotion.cardHover, value: isHovered)
     }
 
     private func background(height: CGFloat) -> some View {
@@ -214,13 +268,14 @@ struct DesktopHeroCard: View {
             )
 
             Image(systemName: action.systemImage)
-                .font(.system(size: min(height * 0.34, 150)))
+                .font(.system(size: min(height * 0.34, 146)))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.white.opacity(0.22))
-                .offset(y: -height * 0.08)
+                .foregroundStyle(.white.opacity(isHovered ? 0.28 : 0.21))
+                .scaleEffect(isHovered && !reduceMotion ? 1.05 : 1.0)
+                .offset(y: -height * 0.06)
 
             LinearGradient(
-                colors: [action.tint.opacity(0.06), .clear, .black.opacity(0.78)],
+                colors: [action.tint.opacity(0.08), .clear, .black.opacity(0.80)],
                 startPoint: .top,
                 endPoint: .bottom
             )
