@@ -342,24 +342,37 @@ struct DesktopListenTogetherPopover: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    lt.copyInviteCommand(player: player, catalog: catalog)
-                } label: {
-                    Label(tr("复制邀请口令"), systemImage: "link")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .controlSize(.regular)
+            PlayerLiquidGlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        lt.copyInviteCommand(player: player, catalog: catalog)
+                    } label: {
+                        Label(tr("复制邀请口令"), systemImage: "link")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            tint: MusicTint.accent,
+                            isProminent: true,
+                            horizontalPadding: 14,
+                            verticalPadding: 7
+                        )
+                    )
 
-                Button {
-                    lt.endRoom(catalog: catalog)
-                } label: {
-                    Text(tr("结束"))
+                    Button {
+                        lt.endRoom(catalog: catalog)
+                    } label: {
+                        Text(tr("结束"))
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            horizontalPadding: 14,
+                            verticalPadding: 7
+                        )
+                    )
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
             }
         }
     }
@@ -387,11 +400,17 @@ struct DesktopListenTogetherPopover: View {
                     tr(lt.isCreatingOrJoining ? "正在创建云端房间…" : "发起好友一起听房间"),
                     systemImage: "person.2.wave.2"
                 )
+                .font(.system(size: 13, weight: .semibold))
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(MusicTint.accent)
-            .controlSize(.regular)
+            .buttonStyle(
+                PlayerGlassCapsuleButtonStyle(
+                    tint: MusicTint.accent,
+                    isProminent: true,
+                    horizontalPadding: 14,
+                    verticalPadding: 8
+                )
+            )
             .disabled(lt.isCreatingOrJoining)
 
             Divider().opacity(0.6)
@@ -428,8 +447,14 @@ struct DesktopListenTogetherPopover: View {
                             }
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            tint: MusicTint.accent,
+                            horizontalPadding: 11,
+                            verticalPadding: 4.5
+                        )
+                    )
                     .disabled(joinInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lt.isCreatingOrJoining)
                 }
             }

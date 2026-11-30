@@ -1,15 +1,11 @@
 import SwiftUI
 import TelegramDesignSystem
 
-/// Where the up-next list is being shown, which decides its insets, its separators and how much room it
-/// leaves for whatever floats over it (`DesktopQueueMetrics.swift:3-7`).
 enum DesktopQueuePresentation: Hashable {
     case inspector
     case nowPlaying
 }
 
-/// The reference's two measurement sets (`DesktopQueueMetrics.swift:30-92`), kept whole for the
-/// presentations that exist. The mini player's is not here because the mini player is not here.
 struct DesktopQueueMetrics {
     let modeHorizontalPadding: CGFloat
     let modeSpacing: CGFloat
@@ -48,7 +44,7 @@ struct DesktopQueueMetrics {
             rowTitleFont = .system(size: 14, weight: .medium)
             rowSubtitleFont = .system(size: 12, weight: .regular)
             menuSize = 28
-            clearFont = .system(size: 14, weight: .medium)
+            clearFont = .system(size: 12.5, weight: .semibold)
             bottomFadeHeight = 72
             bottomInset = 64
         case .inspector:
@@ -67,20 +63,16 @@ struct DesktopQueueMetrics {
             rowTitleFont = .system(size: 14, weight: .medium)
             rowSubtitleFont = .system(size: 12, weight: .regular)
             menuSize = 28
-            clearFont = .system(size: 14, weight: .medium)
+            clearFont = .system(size: 12.5, weight: .semibold)
             bottomFadeHeight = 72
             bottomInset = 0
         }
     }
 }
 
-/// The up-next list (`DesktopQueueView.swift`).
-///
-/// The reference's mode row is autoplay and automix — a service that keeps offering songs and a
-/// crossfader between them. Qipao has neither, and the two modes it does have are shuffle and repeat, so
-/// those are what wear the capsules. Same slot, same measurements, honest contents.
 struct DesktopQueuePane: View {
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var presentation: DesktopQueuePresentation = .inspector
 
     private var metrics: DesktopQueueMetrics {
@@ -89,6 +81,10 @@ struct DesktopQueuePane: View {
 
     private var upcoming: [(offset: Int, track: any Playable)] {
         player.upcomingIndices.map { ($0, player.queue[$0]) }
+    }
+
+    private var isOverDarkNowPlaying: Bool {
+        presentation == .nowPlaying
     }
 
     var body: some View {
@@ -103,15 +99,17 @@ struct DesktopQueuePane: View {
     }
 
     private var modeRow: some View {
-        HStack(spacing: metrics.modeSpacing) {
-            modeButton("随机播放", systemImage: "shuffle",
-                       isSelected: player.isShuffled) {
-                player.setShuffled(!player.isShuffled)
-            }
-            modeButton(player.repeatMode == .one ? "单曲循环" : "列表循环",
-                       systemImage: player.repeatSystemImage,
-                       isSelected: player.repeatMode != .off) {
-                player.cycleRepeatMode()
+        PlayerLiquidGlassGroup(spacing: metrics.modeSpacing) {
+            HStack(spacing: metrics.modeSpacing) {
+                modeButton("随机播放", systemImage: "shuffle",
+                           isSelected: player.isShuffled) {
+                    player.setShuffled(!player.isShuffled)
+                }
+                modeButton(player.repeatMode == .one ? "单曲循环" : "列表循环",
+                           systemImage: player.repeatSystemImage,
+                           isSelected: player.repeatMode != .off) {
+                    player.cycleRepeatMode()
+                }
             }
         }
     }
@@ -120,20 +118,24 @@ struct DesktopQueuePane: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.88))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(maxWidth: .infinity)
-                .frame(height: metrics.modeHeight)
-                .contentShape(.capsule)
+                .frame(height: metrics.modeHeight - 10)
         }
-        .buttonStyle(.plain)
-        .background(isSelected ? MusicTint.accent : Color.primary.opacity(0.10), in: .capsule)
-        .overlay {
-            Capsule().stroke(.primary.opacity(0.07), lineWidth: 0.5)
-        }
+        .buttonStyle(
+            PlayerGlassCapsuleButtonStyle(
+                tint: isSelected ? MusicTint.accent : nil,
+                isProminent: isSelected,
+                isSelected: isSelected,
+                overDarkBackdrop: isOverDarkNowPlaying,
+                horizontalPadding: 12,
+                verticalPadding: 5
+            )
+        )
         .accessibilityLabel(Text(tr(title)))
         .accessibilityValue(Text(tr(isSelected ? "已开启" : "已关闭")))
-        .animation(.easeInOut(duration: 0.18), value: isSelected)
     }
 
     private var list: some View {
@@ -179,12 +181,21 @@ struct DesktopQueuePane: View {
 
             Spacer()
 
-            Button(tr("清空")) {
+            Button {
                 player.remove(at: IndexSet(upcoming.map(\.offset)))
+            } label: {
+                Text(tr("清空"))
+                    .font(metrics.clearFont)
+                    .foregroundStyle(MusicTint.accent)
             }
-            .buttonStyle(.plain)
-            .font(metrics.clearFont)
-            .foregroundStyle(MusicTint.accent)
+            .buttonStyle(
+                PlayerGlassCapsuleButtonStyle(
+                    tint: MusicTint.accent,
+                    overDarkBackdrop: isOverDarkNowPlaying,
+                    horizontalPadding: 10,
+                    verticalPadding: 4
+                )
+            )
             .disabled(upcoming.isEmpty)
         }
         .padding(.horizontal, metrics.headerHorizontalPadding)
@@ -194,10 +205,13 @@ struct DesktopQueuePane: View {
 
     private var rows: some View {
         ForEach(upcoming, id: \.track.uniqueId) { entry in
-            DesktopQueueRow(track: entry.track, offset: entry.offset, metrics: metrics)
-                .padding(.vertical, metrics.rowVerticalInset)
-                .padding(.leading, metrics.rowLeadingInset)
-                .padding(.trailing, metrics.rowTrailingInset)
+            DesktopQueueRow(
+                track: entry.track,
+                offset: entry.offset,
+                metrics: metrics,
+                overDarkBackdrop: isOverDarkNowPlaying
+            )
+            .padding(.horizontal, 6)
 
             if entry.offset != upcoming.last?.offset {
                 Divider()
@@ -214,13 +228,15 @@ struct DesktopQueuePane: View {
     }
 }
 
-/// One row. The whole row is the play button, as in the reference, and the ellipsis carries the only
-/// two verbs a queued song answers to.
 struct DesktopQueueRow: View {
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: any Playable
     let offset: Int
     let metrics: DesktopQueueMetrics
+    var overDarkBackdrop: Bool = false
+
+    @State private var isRowHovered = false
 
     var body: some View {
         HStack(spacing: metrics.rowOuterSpacing) {
@@ -228,7 +244,7 @@ struct DesktopQueueRow: View {
                 player.play(at: offset)
             } label: {
                 HStack(spacing: metrics.rowContentSpacing) {
-                    DesktopArtworkView(track: track, side: metrics.artworkSize, cornerRadius: 5)
+                    DesktopArtworkView(track: track, side: metrics.artworkSize, cornerRadius: 6)
                         .frame(width: metrics.artworkSize, height: metrics.artworkSize)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -259,7 +275,7 @@ struct DesktopQueueRow: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle(pressScale: 0.985, hoverScale: 1.0))
 
             Menu {
                 Button(tr("立即播放"), systemImage: "play.fill") { player.play(at: offset) }
@@ -268,15 +284,25 @@ struct DesktopQueueRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(isRowHovered ? 0.95 : 0.62))
                     .frame(width: metrics.menuSize, height: metrics.menuSize)
-                    .contentShape(.rect)
+                    .contentShape(.circle)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .tint(.primary)
+            .modifier(DesktopNowPlayingCircularGlass(isInteractive: true))
         }
+        .padding(.vertical, metrics.rowVerticalInset)
+        .padding(.leading, max(metrics.rowLeadingInset - 6, 8))
+        .padding(.trailing, max(metrics.rowTrailingInset - 6, 4))
+        .background(
+            (overDarkBackdrop ? Color.white : Color.primary).opacity(isRowHovered ? 0.065 : 0.0),
+            in: .rect(cornerRadius: 9, style: .continuous)
+        )
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82), value: isRowHovered)
+        .onHover { isRowHovered = $0 }
     }
 }

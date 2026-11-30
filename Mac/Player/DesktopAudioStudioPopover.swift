@@ -69,53 +69,43 @@ struct DesktopAudioStudioView: View {
 
     private var presetsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                spacing: 8
-            ) {
-                ForEach(QipaoAudioEffect.allCases) { preset in
-                    let isSelected = !player.customEQProfile.isEnabled && player.audioEffect == preset
-                    Button {
-                        if player.customEQProfile.isEnabled {
-                            var prof = player.customEQProfile
-                            prof.isEnabled = false
-                            player.customEQProfile = prof
-                        }
-                        player.audioEffect = preset
-                    } label: {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(preset.displayTitle)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-
-                                Text(preset.subtitle)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+            PlayerLiquidGlassGroup(spacing: 8) {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
+                    ForEach(QipaoAudioEffect.allCases) { preset in
+                        let isSelected = !player.customEQProfile.isEnabled && player.audioEffect == preset
+                        Button {
+                            if player.customEQProfile.isEnabled {
+                                var prof = player.customEQProfile
+                                prof.isEnabled = false
+                                player.customEQProfile = prof
                             }
-                            Spacer(minLength: 4)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 14))
-                                .foregroundStyle(isSelected ? MusicTint.accent : Color.secondary.opacity(0.4))
+                            player.audioEffect = preset
+                        } label: {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(preset.displayTitle)
+                                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+
+                                    Text(preset.subtitle)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(isSelected ? MusicTint.accent : Color.secondary.opacity(0.4))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 9)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 9)
-                        .background(
-                            isSelected ? MusicTint.accent.opacity(0.11) : Color.primary.opacity(0.045),
-                            in: .rect(cornerRadius: 8, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(
-                                    isSelected ? MusicTint.accent.opacity(0.45) : Color.primary.opacity(0.06),
-                                    lineWidth: 0.75
-                                )
-                        }
-                        .contentShape(.rect(cornerRadius: 8, style: .continuous))
+                        .buttonStyle(PlayerGlassRoundedTileButtonStyle(cornerRadius: 9, isSelected: isSelected))
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -150,7 +140,13 @@ struct DesktopAudioStudioView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(MusicTint.accent)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                tint: MusicTint.accent,
+                                horizontalPadding: 9,
+                                verticalPadding: 3.5
+                            )
+                        )
                     }
                 }
 
@@ -237,10 +233,12 @@ struct DesktopTenBandEqualizerSection: View {
                         Text(tr("预设曲线"))
                             .font(.system(size: 11.5, weight: .medium))
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
                 }
-                .menuStyle(.borderedButton)
-                .controlSize(.small)
+                .menuStyle(.borderlessButton)
                 .fixedSize()
+                .modifier(DesktopNowPlayingGlassCapsule())
             }
 
             // Output device memory strip (`🎧 MacBook Pro Speakers / AirPods`)
@@ -563,22 +561,24 @@ struct DesktopVocalSingSection: View {
                 .tint(MusicTint.accent)
 
                 // 3 Instant Sing Presets (`纯伴奏 4%`, `导唱 35%`, `原唱 100%`)
-                HStack(spacing: 8) {
-                    singPresetButton(
-                        title: tr("纯伴奏"),
-                        targetAttenuation: 0.96,
-                        isSelected: player.vocalAttenuation >= 0.82
-                    )
-                    singPresetButton(
-                        title: tr("导唱"),
-                        targetAttenuation: 0.65,
-                        isSelected: player.vocalAttenuation > 0.25 && player.vocalAttenuation < 0.82
-                    )
-                    singPresetButton(
-                        title: tr("原唱"),
-                        targetAttenuation: 0.0,
-                        isSelected: player.vocalAttenuation <= 0.05
-                    )
+                PlayerLiquidGlassGroup(spacing: 8) {
+                    HStack(spacing: 8) {
+                        singPresetButton(
+                            title: tr("纯伴奏"),
+                            targetAttenuation: 0.96,
+                            isSelected: player.vocalAttenuation >= 0.82
+                        )
+                        singPresetButton(
+                            title: tr("导唱"),
+                            targetAttenuation: 0.65,
+                            isSelected: player.vocalAttenuation > 0.25 && player.vocalAttenuation < 0.82
+                        )
+                        singPresetButton(
+                            title: tr("原唱"),
+                            targetAttenuation: 0.0,
+                            isSelected: player.vocalAttenuation <= 0.05
+                        )
+                    }
                 }
             }
             .padding(12)
@@ -599,16 +599,17 @@ struct DesktopVocalSingSection: View {
         } label: {
             Text(title)
                 .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? .white : .primary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(
-                    isSelected ? MusicTint.accent : Color.primary.opacity(0.06),
-                    in: .rect(cornerRadius: 7, style: .continuous)
-                )
-                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            PlayerGlassCapsuleButtonStyle(
+                tint: isSelected ? MusicTint.accent : nil,
+                isProminent: isSelected,
+                isSelected: isSelected,
+                horizontalPadding: 10,
+                verticalPadding: 6
+            )
+        )
     }
 }
 

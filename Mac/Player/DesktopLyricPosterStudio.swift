@@ -285,10 +285,8 @@ struct DesktopLyricPosterStudioSheet: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.07), in: .circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerGlassCircleButtonStyle(size: 28))
                 .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 18)
@@ -317,10 +315,17 @@ struct DesktopLyricPosterStudioSheet: View {
 
                     if !availableLines.isEmpty {
                         Button(tr("定位副歌")) {
-                            selectDefaultLines()
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.80)) {
+                                selectDefaultLines()
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                horizontalPadding: 10,
+                                verticalPadding: 4.5
+                            )
+                        )
                     }
                 }
 
@@ -334,22 +339,34 @@ struct DesktopLyricPosterStudioSheet: View {
 
                         if !selectedLineIDs.isEmpty {
                             Button(tr("清空")) {
-                                selectedLineIDs.removeAll()
+                                withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82)) {
+                                    selectedLineIDs.removeAll()
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .buttonStyle(
+                                PlayerGlassCapsuleButtonStyle(
+                                    horizontalPadding: 9,
+                                    verticalPadding: 3
+                                )
+                            )
                         }
                     }
                 } else if !selectedLineIDs.isEmpty {
                     HStack {
                         Spacer()
                         Button(tr("清空")) {
-                            selectedLineIDs.removeAll()
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82)) {
+                                selectedLineIDs.removeAll()
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                horizontalPadding: 9,
+                                verticalPadding: 3
+                            )
+                        )
                     }
                 }
             }
@@ -382,19 +399,21 @@ struct DesktopLyricPosterStudioSheet: View {
                         ForEach(availableLines) { item in
                             let picked = selectedLineIDs.contains(item.id)
                             Button {
-                                toggleLine(item.id)
+                                withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.80)) {
+                                    toggleLine(item.id)
+                                }
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.primary)
                                         .font(.system(size: 14, weight: .bold))
                                         .kerning(-0.2)
-                                        .foregroundStyle(picked ? .white : .primary.opacity(0.82))
+                                        .foregroundStyle(picked ? .white : .primary.opacity(0.84))
                                         .multilineTextAlignment(.leading)
 
                                     if includeTranslation, let trans = item.translation, !trans.isEmpty {
                                         Text(trans)
                                             .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(picked ? .white.opacity(0.76) : .secondary)
+                                            .foregroundStyle(picked ? .white.opacity(0.78) : .secondary)
                                             .multilineTextAlignment(.leading)
                                     }
                                 }
@@ -416,23 +435,18 @@ struct DesktopLyricPosterStudioSheet: View {
                                             )
                                             .overlay {
                                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .fill(.black.opacity(0.16))
+                                                    .fill(.black.opacity(0.14))
                                             }
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(Color.primary.opacity(0.045))
                                     }
                                 }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(
-                                            picked ? .white.opacity(0.22) : Color.primary.opacity(0.06),
-                                            lineWidth: 0.6
-                                        )
-                                }
-                                .contentShape(.rect(cornerRadius: 12))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(
+                                PlayerGlassRoundedTileButtonStyle(
+                                    cornerRadius: 12,
+                                    tint: picked ? accentTint : nil,
+                                    isSelected: picked
+                                )
+                            )
                         }
                     }
                     .padding(16)
@@ -483,22 +497,39 @@ struct DesktopLyricPosterStudioSheet: View {
 
                 Spacer()
 
-                Button {
-                    copyPosterToClipboard()
-                } label: {
-                    Label(tr("复制高清海报"), systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-                .keyboardShortcut("c", modifiers: [.command])
+                PlayerLiquidGlassGroup(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            copyPosterToClipboard()
+                        } label: {
+                            Label(tr("复制高清海报"), systemImage: "doc.on.doc")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                horizontalPadding: 14,
+                                verticalPadding: 7
+                            )
+                        )
+                        .keyboardShortcut("c", modifiers: [.command])
 
-                Button {
-                    savePosterToDisk()
-                } label: {
-                    Label(tr("保存 PNG 海报…"), systemImage: "arrow.down.to.line")
+                        Button {
+                            savePosterToDisk()
+                        } label: {
+                            Label(tr("保存 PNG 海报…"), systemImage: "arrow.down.to.line")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                tint: MusicTint.accent,
+                                isProminent: true,
+                                horizontalPadding: 15,
+                                verticalPadding: 7
+                            )
+                        )
+                        .keyboardShortcut("s", modifiers: [.command])
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .keyboardShortcut("s", modifiers: [.command])
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 13)

@@ -131,20 +131,28 @@ struct DesktopCommentsPane: View {
     // MARK: - Header (`评论 （count）` / `< X 条回复`)
 
     private var header: some View {
-        HStack(spacing: 8) {
+        let isDarkStage = (presentation == .nowPlaying)
+        return HStack(spacing: 8) {
             if let parent = activeReplyParent {
                 Button {
-                    closeReplyThread()
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+                        closeReplyThread()
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                         Text(tr("\(Self.formatAbbreviatedCount(max(parent.countReply, level2Replies.count))) 条回复"))
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                     }
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        overDarkBackdrop: isDarkStage,
+                        horizontalPadding: 10,
+                        verticalPadding: 4
+                    )
+                )
             } else {
                 HStack(spacing: 2) {
                     Text(tr("评论"))
@@ -162,31 +170,36 @@ struct DesktopCommentsPane: View {
             Spacer()
 
             if activeReplyParent == nil {
-                HStack(spacing: 4) {
-                    ForEach(CommentSortMode.allCases) { mode in
-                        let selected = sortMode == mode
-                        Button {
-                            guard sortMode != mode else { return }
-                            sortMode = mode
-                        } label: {
-                            Text(mode.label)
-                                .font(.system(size: 11.5, weight: selected ? .bold : .medium))
-                                .foregroundStyle(selected ? MusicTint.accent : .secondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(
-                                    selected ? MusicTint.accent.opacity(0.14) : Color.clear,
-                                    in: .capsule
+                PlayerLiquidGlassGroup(spacing: 5) {
+                    HStack(spacing: 5) {
+                        ForEach(CommentSortMode.allCases) { mode in
+                            let selected = sortMode == mode
+                            Button {
+                                guard sortMode != mode else { return }
+                                withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.80)) {
+                                    sortMode = mode
+                                }
+                            } label: {
+                                Text(mode.label)
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .medium))
+                                    .foregroundStyle(selected ? (isDarkStage ? .white : MusicTint.accent) : .secondary)
+                            }
+                            .buttonStyle(
+                                PlayerGlassCapsuleButtonStyle(
+                                    tint: selected ? MusicTint.accent : nil,
+                                    isSelected: selected,
+                                    overDarkBackdrop: isDarkStage,
+                                    horizontalPadding: 8.5,
+                                    verticalPadding: 3.5
                                 )
-                                .contentShape(.capsule)
+                            )
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 38)
+        .frame(height: 40)
     }
 
     // MARK: - Level 1 List
@@ -213,8 +226,15 @@ struct DesktopCommentsPane: View {
                 Button(tr("重试")) {
                     Task { await reloadForCurrentTrack() }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .font(.system(size: 12, weight: .semibold))
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        tint: MusicTint.accent,
+                        overDarkBackdrop: presentation == .nowPlaying,
+                        horizontalPadding: 14,
+                        verticalPadding: 5.5
+                    )
+                )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if comments.isEmpty {
@@ -397,7 +417,7 @@ struct DesktopCommentsPane: View {
                 .frame(width: avatarSide, height: avatarSide)
                 .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .center, spacing: 5) {
@@ -409,7 +429,7 @@ struct DesktopCommentsPane: View {
                             .foregroundStyle(.primary.opacity(0.86))
                             .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
                     if item.authorVIPTier != .none {
                         QipaoCommentVIPBadge(tier: item.authorVIPTier)
@@ -450,7 +470,7 @@ struct DesktopCommentsPane: View {
                                     .padding(.vertical, 2)
                                     .background(MusicTint.accent.opacity(0.11), in: .capsule)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlayerSpringInteractiveButtonStyle())
                                 .help(tr("查看被提及用户主页"))
                             }
                         }
@@ -500,7 +520,7 @@ struct DesktopCommentsPane: View {
                         Button(tr("展开")) {
                             expandedCommentIDs.insert(item.id)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerSpringInteractiveButtonStyle())
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                     }
@@ -512,7 +532,7 @@ struct DesktopCommentsPane: View {
                             setQuote(parent: parentComment, reply: replyTarget)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerSpringInteractiveButtonStyle())
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(isQuoted ? MusicTint.accent : .secondary)
 
@@ -520,7 +540,7 @@ struct DesktopCommentsPane: View {
                         Button(tr("删除")) {
                             Task { await deleteComment(item, parentComment: parentComment, replyTarget: replyTarget) }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerSpringInteractiveButtonStyle())
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary.opacity(0.8))
                     }
@@ -551,7 +571,7 @@ struct DesktopCommentsPane: View {
                 .frame(minWidth: 24)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerSpringInteractiveButtonStyle())
             .help(tr(item.isDigged ? "取消点赞" : "点赞"))
         }
         .padding(.vertical, 2)
@@ -623,7 +643,7 @@ struct DesktopCommentsPane: View {
             .foregroundStyle(.secondary)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
     }
 
     // MARK: - Composer Bar + Native Qipao Emoji Picker (`CommentInput` + `CommentDouyinEmojiPanel`)
@@ -680,7 +700,7 @@ struct DesktopCommentsPane: View {
                                                 .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.7)
                                         }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlayerSpringInteractiveButtonStyle())
 
                                 Button {
                                     pendingImages.removeAll { $0.id == pending.id }
@@ -689,7 +709,7 @@ struct DesktopCommentsPane: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(.white, .black.opacity(0.72))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PlayerSpringInteractiveButtonStyle())
                                 .offset(x: 5, y: -5)
                             }
                         }
@@ -721,7 +741,7 @@ struct DesktopCommentsPane: View {
                             .font(.system(size: 13))
                             .foregroundStyle(.tertiary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerSpringInteractiveButtonStyle())
                     .help(tr("取消回复"))
                 }
                 .padding(.horizontal, 14)
@@ -745,72 +765,86 @@ struct DesktopCommentsPane: View {
                             .foregroundStyle(remaining < 0 ? Color.red : Color.secondary)
                     }
 
-                    Button {
-                        pickCommentImageFromDisk()
-                    } label: {
-                        Image(systemName: pendingImages.isEmpty ? "photo.badge.plus" : "photo.fill")
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(pendingImages.isEmpty ? Color.secondary : MusicTint.accent)
-                            .frame(width: 22, height: 22)
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(pendingImages.count >= 3)
-                    .help(tr("添加评论图片（右键可从剪贴板粘贴图片）"))
-                    .contextMenu {
-                        Button(tr("从文件选择图片…"), systemImage: "photo") {
+                        Button {
                             pickCommentImageFromDisk()
+                        } label: {
+                            Image(systemName: pendingImages.isEmpty ? "photo.badge.plus" : "photo.fill")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(pendingImages.isEmpty ? Color.secondary : MusicTint.accent)
                         }
-                        Button(tr("粘贴剪贴板图片"), systemImage: "doc.on.clipboard") {
-                            pasteCommentImageFromClipboard()
+                        .buttonStyle(
+                            PlayerGlassCircleButtonStyle(
+                                size: 24,
+                                tint: pendingImages.isEmpty ? nil : MusicTint.accent,
+                                isSelected: !pendingImages.isEmpty,
+                                overDarkBackdrop: presentation == .nowPlaying
+                            )
+                        )
+                        .disabled(pendingImages.count >= 3)
+                        .help(tr("添加评论图片（右键可从剪贴板粘贴图片）"))
+                        .contextMenu {
+                            Button(tr("从文件选择图片…"), systemImage: "photo") {
+                                pickCommentImageFromDisk()
+                            }
+                            Button(tr("粘贴剪贴板图片"), systemImage: "doc.on.clipboard") {
+                                pasteCommentImageFromClipboard()
+                            }
                         }
+
+                        Button {
+                            isEmojiPopoverPresented.toggle()
+                        } label: {
+                            Image(systemName: isEmojiPopoverPresented ? "face.smiling.inverse" : "face.smiling")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(isEmojiPopoverPresented ? MusicTint.accent : .secondary)
+                        }
+                        .buttonStyle(
+                            PlayerGlassCircleButtonStyle(
+                                size: 24,
+                                tint: isEmojiPopoverPresented ? MusicTint.accent : nil,
+                                isSelected: isEmojiPopoverPresented,
+                                overDarkBackdrop: presentation == .nowPlaying
+                            )
+                        )
+                        .help(tr("选择表情"))
+                        .popover(isPresented: $isEmojiPopoverPresented, arrowEdge: .top) {
+                            QipaoEmojiPickerPopover { emoji in
+                                composerText.append(emoji.token)
+                                isComposerFocused = true
+                            } onClose: {
+                                isEmojiPopoverPresented = false
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(Color.primary.opacity(0.065), in: .capsule)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
                     }
 
                     Button {
-                        isEmojiPopoverPresented.toggle()
+                        Task { await submitComment(trackID: trackID) }
                     } label: {
-                        Image(systemName: isEmojiPopoverPresented ? "face.smiling.inverse" : "face.smiling")
-                            .font(.system(size: 15))
-                            .foregroundStyle(isEmojiPopoverPresented ? MusicTint.accent : .secondary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(.circle)
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(
+                                (trimmedEmpty || remaining < 0)
+                                    ? Color.secondary.opacity(0.42)
+                                    : Color.white
+                            )
                     }
-                    .buttonStyle(.plain)
-                    .help(tr("选择表情"))
-                    .popover(isPresented: $isEmojiPopoverPresented, arrowEdge: .top) {
-                        QipaoEmojiPickerPopover { emoji in
-                            composerText.append(emoji.token)
-                            isComposerFocused = true
-                        } onClose: {
-                            isEmojiPopoverPresented = false
-                        }
-                    }
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Color.primary.opacity(0.07), in: .capsule)
-
-                Button {
-                    Task { await submitComment(trackID: trackID) }
-                } label: {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(
-                            (trimmedEmpty || remaining < 0)
-                                ? Color.secondary.opacity(0.38)
-                                : Color.white
+                    .buttonStyle(
+                        PlayerGlassCircleButtonStyle(
+                            size: 30,
+                            tint: (trimmedEmpty || remaining < 0) ? nil : MusicTint.accent,
+                            isSelected: !(trimmedEmpty || remaining < 0),
+                            overDarkBackdrop: presentation == .nowPlaying
                         )
-                        .frame(width: 28, height: 28)
-                        .background(
-                            (trimmedEmpty || remaining < 0)
-                                ? Color.primary.opacity(0.06)
-                                : MusicTint.accent,
-                            in: .circle
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(trimmedEmpty || remaining < 0 || isSending)
-                .help(tr("发送评论"))
+                    )
+                    .disabled(trimmedEmpty || remaining < 0 || isSending)
+                    .help(tr("发送评论"))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -1531,11 +1565,11 @@ private struct QipaoEmojiPickerPopover: View {
                 .fixedSize(horizontal: true, vertical: false)
 
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.tertiary)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerGlassCircleButtonStyle(size: 22))
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)
@@ -1558,7 +1592,7 @@ private struct QipaoEmojiPickerPopover: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.tertiary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerSpringInteractiveButtonStyle())
                 }
             }
             .padding(.horizontal, 9)
@@ -1596,7 +1630,7 @@ private struct QipaoEmojiPickerPopover: View {
                                         .frame(width: 40, height: 40)
                                         .contentShape(.rect)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PlayerSpringInteractiveButtonStyle())
                                     .onHover { hovering in
                                         hoveredItem = hovering ? item : (hoveredItem?.id == item.id ? nil : hoveredItem)
                                     }
@@ -1660,7 +1694,7 @@ private struct CommentImageThumbnailButton: View {
             .animation(.easeOut(duration: 0.15), value: isHovered)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerSpringInteractiveButtonStyle())
         .onHover { isHovered = $0 }
         .help(tr("点击查看大图"))
         .contextMenu {
@@ -1933,16 +1967,10 @@ private struct DesktopCommentImageLightboxView: View {
 
                         Button(action: onDismiss) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .background(.white.opacity(0.16), in: .circle)
-                                .overlay {
-                                    Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.6)
-                                }
-                                .contentShape(.circle)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerGlassCircleButtonStyle(size: 34, overDarkBackdrop: true))
                         .help(tr("关闭预览（Esc）"))
                     }
                     .padding(.horizontal, 22)
@@ -2071,103 +2099,120 @@ private struct DesktopCommentImageLightboxView: View {
     private func navArrow(systemName: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white.opacity(enabled ? 0.95 : 0.28))
-                .frame(width: 42, height: 42)
-                .background(.black.opacity(enabled ? 0.52 : 0.22), in: .circle)
-                .overlay {
-                    Circle().strokeBorder(.white.opacity(enabled ? 0.22 : 0.08), lineWidth: 0.6)
-                }
-                .contentShape(.circle)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white.opacity(enabled ? 0.95 : 0.32))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 42, overDarkBackdrop: true))
         .disabled(!enabled)
     }
 
     private var bottomToolbar: some View {
-        HStack(spacing: 14) {
-            Button {
-                withAnimation(.spring(duration: 0.22)) {
-                    scale = max(1.0, scale - 0.35)
-                    if scale <= 1.02 {
+        PlayerLiquidGlassGroup(spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.spring(duration: 0.22)) {
+                        scale = max(1.0, scale - 0.35)
+                        if scale <= 1.02 {
+                            offset = .zero
+                            dragStartOffset = .zero
+                        }
+                    }
+                } label: {
+                    Image(systemName: "minus.magnifyingglass")
+                }
+                .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 30, overDarkBackdrop: true))
+                .disabled(scale <= 1.01)
+                .help(tr("缩小"))
+
+                Button {
+                    withAnimation(.spring(duration: 0.24)) {
+                        scale = 1.0
                         offset = .zero
                         dragStartOffset = .zero
+                        rotationDegrees = 0
+                    }
+                } label: {
+                    Text("\(Int((effectiveScale * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .frame(minWidth: 44)
+                }
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        overDarkBackdrop: true,
+                        horizontalPadding: 8,
+                        verticalPadding: 4
+                    )
+                )
+                .help(tr("重置缩放与旋转"))
+
+                Button {
+                    withAnimation(.spring(duration: 0.22)) {
+                        scale = min(4.5, scale + 0.45)
+                    }
+                } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 30, overDarkBackdrop: true))
+                .disabled(scale >= 4.4)
+                .help(tr("放大"))
+
+                Divider().frame(height: 14).overlay(.white.opacity(0.22))
+
+                Button {
+                    withAnimation(.spring(duration: 0.26, bounce: 0.08)) {
+                        rotationDegrees += 90
+                    }
+                } label: {
+                    Image(systemName: "rotate.right")
+                }
+                .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 30, overDarkBackdrop: true))
+                .help(tr("顺时针旋转 90°"))
+
+                Button {
+                    copyCurrentImage()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: copiedBadge ? "checkmark" : "doc.on.doc")
+                        Text(tr(copiedBadge ? "已复制" : "复制"))
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(copiedBadge ? QipaoBrandTokens.sodaMint : .white)
+                }
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        tint: copiedBadge ? QipaoBrandTokens.sodaMint : nil,
+                        overDarkBackdrop: true,
+                        horizontalPadding: 10,
+                        verticalPadding: 4.5
+                    )
+                )
+                .disabled(loadedImage == nil)
+                .help(tr("复制图片到剪贴板"))
+
+                Button {
+                    Task { await saveCurrentImage() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.to.line")
+                        Text(tr("保存"))
+                            .font(.system(size: 12, weight: .semibold))
                     }
                 }
-            } label: {
-                Image(systemName: "minus.magnifyingglass")
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        overDarkBackdrop: true,
+                        horizontalPadding: 10,
+                        verticalPadding: 4.5
+                    )
+                )
+                .disabled(loadedImage == nil)
+                .help(tr("保存原图到本地"))
             }
-            .disabled(scale <= 1.01)
-            .help(tr("缩小"))
-
-            Button {
-                withAnimation(.spring(duration: 0.24)) {
-                    scale = 1.0
-                    offset = .zero
-                    dragStartOffset = .zero
-                    rotationDegrees = 0
-                }
-            } label: {
-                Text("\(Int((effectiveScale * 100).rounded()))%")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .frame(minWidth: 44)
-            }
-            .help(tr("重置缩放与旋转"))
-
-            Button {
-                withAnimation(.spring(duration: 0.22)) {
-                    scale = min(4.5, scale + 0.45)
-                }
-            } label: {
-                Image(systemName: "plus.magnifyingglass")
-            }
-            .disabled(scale >= 4.4)
-            .help(tr("放大"))
-
-            Divider().frame(height: 14).overlay(.white.opacity(0.22))
-
-            Button {
-                withAnimation(.spring(duration: 0.26, bounce: 0.08)) {
-                    rotationDegrees += 90
-                }
-            } label: {
-                Image(systemName: "rotate.right")
-            }
-            .help(tr("顺时针旋转 90°"))
-
-            Button {
-                copyCurrentImage()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: copiedBadge ? "checkmark" : "doc.on.doc")
-                    Text(tr(copiedBadge ? "已复制" : "复制"))
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .foregroundStyle(copiedBadge ? QipaoBrandTokens.sodaMint : .white)
-            }
-            .disabled(loadedImage == nil)
-            .help(tr("复制图片到剪贴板"))
-
-            Button {
-                Task { await saveCurrentImage() }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.down.to.line")
-                    Text(tr("保存"))
-                        .font(.system(size: 12, weight: .semibold))
-                }
-            }
-            .disabled(loadedImage == nil)
-            .help(tr("保存原图到本地"))
-        }
-        .buttonStyle(.plain)
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.92))
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(.black.opacity(0.58), in: .capsule)
-        .overlay {
-            Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.7)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.94))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .modifier(DesktopNowPlayingGlassCapsule())
         }
         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
     }
@@ -2260,23 +2305,26 @@ private struct DesktopReportCommentSheet: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
 
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Self.reasons, id: \.code) { reason in
-                    Button {
-                        selectedCode = reason.code
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: selectedCode == reason.code ? "largecircle.fill.circle" : "circle")
-                                .foregroundStyle(selectedCode == reason.code ? MusicTint.accent : .secondary)
-                            Text(tr(reason.title))
-                                .font(.system(size: 13))
-                                .foregroundStyle(.primary)
-                            Spacer()
+            PlayerLiquidGlassGroup(spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Self.reasons, id: \.code) { reason in
+                        let isSelected = (selectedCode == reason.code)
+                        Button {
+                            selectedCode = reason.code
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(isSelected ? MusicTint.accent : .secondary)
+                                Text(tr(reason.title))
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
                         }
-                        .padding(.vertical, 3)
-                        .contentShape(.rect)
+                        .buttonStyle(PlayerGlassRoundedTileButtonStyle(cornerRadius: 8, isSelected: isSelected))
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -2284,15 +2332,31 @@ private struct DesktopReportCommentSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12.5))
 
-            HStack {
-                Spacer()
-                Button(tr("取消")) { dismiss() }
-                Button(tr("提交举报")) {
-                    onSubmit(selectedCode, extraNote.trimmingCharacters(in: .whitespacesAndNewlines))
+            PlayerLiquidGlassGroup(spacing: 10) {
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(tr("取消")) { dismiss() }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .buttonStyle(
+                            PlayerGlassCapsuleButtonStyle(
+                                horizontalPadding: 14,
+                                verticalPadding: 6
+                            )
+                        )
+                    Button(tr("提交举报")) {
+                        onSubmit(selectedCode, extraNote.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .buttonStyle(
+                        PlayerGlassCapsuleButtonStyle(
+                            tint: MusicTint.accent,
+                            isProminent: true,
+                            horizontalPadding: 15,
+                            verticalPadding: 6
+                        )
+                    )
+                    .keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MusicTint.accent)
-                .keyboardShortcut(.defaultAction)
             }
             .padding(.top, 4)
         }
