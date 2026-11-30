@@ -378,210 +378,231 @@ private struct DesktopNowPlayingLeadingBarView: View {
         let isChorusOn = player.isChorusPreviewMode
         let isTurntableOn = player.isVinylTurntableMode
         let isDanmakuOn = player.isDanmakuEnabled
-        HStack(spacing: 7) {
-            DesktopNowPlayingWindowControls(
-                close: close,
-                openMiniPlayer: nil
-            )
+        PlayerLiquidGlassGroup(spacing: 7) {
+            HStack(spacing: 7) {
+                DesktopNowPlayingWindowControls(
+                    close: close,
+                    openMiniPlayer: nil
+                )
 
-            Button(action: toggleModePopover) {
-                HStack(spacing: 5.5) {
-                    if let iconURL = activeMode?.iconURL {
-                        AsyncImage(url: iconURL) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFit()
-                            } else {
-                                Image(systemName: "waveform")
-                                    .font(.system(size: 11, weight: .semibold))
+                Button(action: toggleModePopover) {
+                    HStack(spacing: 5.5) {
+                        if let iconURL = activeMode?.iconURL {
+                            AsyncImage(url: iconURL) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFit()
+                                } else {
+                                    Image(systemName: "waveform")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                            }
+                            .frame(width: 13, height: 13)
+                        } else {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+
+                        Text(activeMode?.localizedTitle ?? tr("个性推荐"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .opacity(0.68)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(height: 18)
+                }
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        overDarkBackdrop: true,
+                        horizontalPadding: 11,
+                        verticalPadding: 6
+                    )
+                )
+                .help(tr("切换漫游听歌模式"))
+
+                Button(action: refreshStream) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
+                        .animation(
+                            catalog.isLoadingStream
+                                ? .linear(duration: 0.8).repeatForever(autoreverses: false)
+                                : .default,
+                            value: catalog.isLoadingStream
+                        )
+                }
+                .buttonStyle(PlayerGlassCircleButtonStyle(size: 30, overDarkBackdrop: true))
+                .disabled(catalog.isLoadingStream)
+                .help(tr("刷新漫游推荐歌曲"))
+
+                Button {
+                    player.isChorusPreviewMode.toggle()
+                    catalog.showToast(
+                        player.isChorusPreviewMode
+                            ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
+                            : "已关闭副歌巡航，恢复完整歌曲播放"
+                    )
+                } label: {
+                    HStack(spacing: 4.5) {
+                        Circle()
+                            .fill(isChorusOn ? MusicTint.accent : .white.opacity(0.45))
+                            .frame(width: 5, height: 5)
+
+                        Text(tr("副歌"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isChorusOn ? .white : .white.opacity(0.86))
+                    .frame(height: 18)
+                }
+                .buttonStyle(
+                    PlayerGlassCapsuleButtonStyle(
+                        tint: isChorusOn ? MusicTint.accent : nil,
+                        isSelected: isChorusOn,
+                        overDarkBackdrop: true,
+                        horizontalPadding: 10,
+                        verticalPadding: 6
+                    )
+                )
+                .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
+                .contextMenu {
+                    Button(tr("跳至当前歌曲副歌")) {
+                        player.seekToChorus()
+                    }
+                    Toggle(tr("副歌巡航模式"), isOn: Binding(
+                        get: { player.isChorusPreviewMode },
+                        set: { player.isChorusPreviewMode = $0 }
+                    ))
+                }
+
+                // Vinyl Turntable Quick Toggle (`黑胶唱机`)
+                if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                    Button {
+                        player.isVinylTurntableMode.toggle()
+                    } label: {
+                        Image(systemName: isTurntableOn ? "opticaldisc.fill" : "opticaldisc")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isTurntableOn ? MusicTint.accent : .white.opacity(0.86))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(
+                        PlayerGlassCircleButtonStyle(
+                            size: 30,
+                            isSelected: isTurntableOn,
+                            overDarkBackdrop: true
+                        )
+                    )
+                    .help(tr(isTurntableOn ? "切换为经典方形封面" : "开启黑胶唱机模式"))
+                }
+
+                // Atmosphere Comment Danmaku Quick Toggle (`气氛弹幕`)
+                Button {
+                    player.isDanmakuEnabled.toggle()
+                    catalog.showToast(player.isDanmakuEnabled ? "已开启气氛弹幕" : "已关闭气氛弹幕")
+                } label: {
+                    Image(systemName: isDanmakuOn ? "captions.bubble.fill" : "captions.bubble")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isDanmakuOn ? MusicTint.accent : .white.opacity(0.84))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(
+                    PlayerGlassCircleButtonStyle(
+                        size: 30,
+                        isSelected: isDanmakuOn,
+                        overDarkBackdrop: true
+                    )
+                )
+                .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
+
+                // Phonetic Ruby Romanization Quick Toggle (`歌词注音 · 拼音 / 罗马音`)
+                let lyricSettings = Lyrics.settings
+                let isRomaOn = lyricSettings.lyricsRomanizationEnabled
+                Button {
+                    lyricSettings.lyricsRomanizationEnabled.toggle()
+                    catalog.showToast(
+                        lyricSettings.lyricsRomanizationEnabled
+                            ? "已开启歌词注音（拼音 / 罗马音）"
+                            : "已关闭歌词注音"
+                    )
+                } label: {
+                    Text(tr("音"))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.86))
+                }
+                .buttonStyle(
+                    PlayerGlassCircleButtonStyle(
+                        size: 30,
+                        isSelected: isRomaOn,
+                        overDarkBackdrop: true
+                    )
+                )
+                .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
+                .contextMenu {
+                    Toggle(tr("显示歌词注音（拼音 / 罗马音）"), isOn: Binding(
+                        get: { lyricSettings.lyricsRomanizationEnabled },
+                        set: { lyricSettings.lyricsRomanizationEnabled = $0 }
+                    ))
+                    Divider()
+                    Button {
+                        lyricSettings.lyricsRomanizationEnabled = true
+                        lyricSettings.lyricsRomanizationDisplayMode = .allLines
+                    } label: {
+                        HStack {
+                            Text(tr("全部歌词行显示注音"))
+                            if lyricSettings.lyricsRomanizationDisplayMode == .allLines {
+                                Image(systemName: "checkmark")
                             }
                         }
-                        .frame(width: 13, height: 13)
-                    } else {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 11, weight: .semibold))
                     }
-
-                    Text(activeMode?.localizedTitle ?? tr("个性推荐"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .opacity(0.68)
+                    Button {
+                        lyricSettings.lyricsRomanizationEnabled = true
+                        lyricSettings.lyricsRomanizationDisplayMode = .focusedLine
+                    } label: {
+                        HStack {
+                            Text(tr("仅当前演唱行显示注音"))
+                            if lyricSettings.lyricsRomanizationDisplayMode == .focusedLine {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .frame(height: 30)
-                .contentShape(.capsule)
-                .modifier(DesktopNowPlayingGlassCapsule())
-            }
-            .buttonStyle(.plain)
-            .help(tr("切换漫游听歌模式"))
 
-            Button(action: refreshStream) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .rotationEffect(.degrees(catalog.isLoadingStream ? 360 : 0))
-                    .animation(
-                        catalog.isLoadingStream
-                            ? .linear(duration: 0.8).repeatForever(autoreverses: false)
-                            : .default,
-                        value: catalog.isLoadingStream
+                // Karaoke Vocal Sing Mode (`K歌 · 伴奏消原唱`)
+                if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
+                    let isSingOn = player.isVocalSingActive
+                    Button(action: toggleSingPopover) {
+                        Image(systemName: isSingOn ? "music.mic" : "mic")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(isSingOn ? MusicTint.accent : .white.opacity(0.86))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(
+                        PlayerGlassCircleButtonStyle(
+                            size: 30,
+                            isSelected: isSingOn,
+                            overDarkBackdrop: true
+                        )
                     )
-                    .frame(width: 30, height: 30)
-                    .contentShape(.circle)
-                    .modifier(DesktopNowPlayingGlassCapsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(catalog.isLoadingStream)
-            .help(tr("刷新漫游推荐歌曲"))
+                    .help(tr("K歌 · 伴奏消原唱"))
 
-            Button {
-                player.isChorusPreviewMode.toggle()
-                catalog.showToast(
-                    player.isChorusPreviewMode
-                        ? "已开启副歌巡航模式 — 自动连播每首歌高潮段落"
-                        : "已关闭副歌巡航，恢复完整歌曲播放"
-                )
-            } label: {
-                HStack(spacing: 4.5) {
-                    Circle()
-                        .fill(isChorusOn ? MusicTint.accent : .white.opacity(0.45))
-                        .frame(width: 5, height: 5)
-
-                    Text(tr("副歌"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(isChorusOn ? .white : .white.opacity(0.84))
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(
-                    isChorusOn ? MusicTint.accent.opacity(0.32) : .clear,
-                    in: .capsule
-                )
-                .contentShape(.capsule)
-                .modifier(DesktopNowPlayingGlassCapsule())
-            }
-            .buttonStyle(.plain)
-            .help(tr("开启或关闭副歌巡航模式（右键仅跳至当前副歌）"))
-            .contextMenu {
-                Button(tr("跳至当前歌曲副歌")) {
-                    player.seekToChorus()
-                }
-                Toggle(tr("副歌巡航模式"), isOn: Binding(
-                    get: { player.isChorusPreviewMode },
-                    set: { player.isChorusPreviewMode = $0 }
-                ))
-            }
-
-            // Vinyl Turntable Quick Toggle (`黑胶唱机`)
-            if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
-                Button {
-                    player.isVinylTurntableMode.toggle()
-                } label: {
-                    Image(systemName: isTurntableOn ? "opticaldisc.fill" : "opticaldisc")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isTurntableOn ? MusicTint.accent : .white.opacity(0.84))
-                        .frame(width: 30, height: 30)
-                        .contentShape(.circle)
-                        .modifier(DesktopNowPlayingGlassCapsule())
-                }
-                .buttonStyle(.plain)
-                .help(tr(isTurntableOn ? "切换为经典方形封面" : "开启黑胶唱机模式"))
-            }
-
-            // Atmosphere Comment Danmaku Quick Toggle (`气氛弹幕`)
-            Button {
-                player.isDanmakuEnabled.toggle()
-                catalog.showToast(player.isDanmakuEnabled ? "已开启气氛弹幕" : "已关闭气氛弹幕")
-            } label: {
-                Image(systemName: isDanmakuOn ? "captions.bubble.fill" : "captions.bubble")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isDanmakuOn ? MusicTint.accent : .white.opacity(0.82))
-                    .frame(width: 30, height: 30)
-                    .contentShape(.circle)
-                    .modifier(DesktopNowPlayingGlassCapsule())
-            }
-            .buttonStyle(.plain)
-            .help(tr(isDanmakuOn ? "关闭气氛弹幕" : "开启气氛弹幕"))
-
-            // Phonetic Ruby Romanization Quick Toggle (`歌词注音 · 拼音 / 罗马音`)
-            let lyricSettings = Lyrics.settings
-            let isRomaOn = lyricSettings.lyricsRomanizationEnabled
-            Button {
-                lyricSettings.lyricsRomanizationEnabled.toggle()
-                catalog.showToast(
-                    lyricSettings.lyricsRomanizationEnabled
-                        ? "已开启歌词注音（拼音 / 罗马音）"
-                        : "已关闭歌词注音"
-                )
-            } label: {
-                Text(tr("音"))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(isRomaOn ? MusicTint.accent : .white.opacity(0.84))
-                    .frame(width: 30, height: 30)
-                    .contentShape(.circle)
-                    .modifier(DesktopNowPlayingGlassCapsule())
-            }
-            .buttonStyle(.plain)
-            .help(tr(isRomaOn ? "关闭歌词注音（右键选择显示范围）" : "开启歌词注音（拼音 / 罗马音）"))
-            .contextMenu {
-                Toggle(tr("显示歌词注音（拼音 / 罗马音）"), isOn: Binding(
-                    get: { lyricSettings.lyricsRomanizationEnabled },
-                    set: { lyricSettings.lyricsRomanizationEnabled = $0 }
-                ))
-                Divider()
-                Button {
-                    lyricSettings.lyricsRomanizationEnabled = true
-                    lyricSettings.lyricsRomanizationDisplayMode = .allLines
-                } label: {
-                    HStack {
-                        Text(tr("全部歌词行显示注音"))
-                        if lyricSettings.lyricsRomanizationDisplayMode == .allLines {
-                            Image(systemName: "checkmark")
-                        }
+                    let isEQOn = player.customEQProfile.isEnabled || player.audioEffect != .off
+                    Button(action: toggleEQPopover) {
+                        Image(systemName: "slider.vertical.3")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isEQOn ? MusicTint.accent : .white.opacity(0.86))
                     }
+                    .buttonStyle(
+                        PlayerGlassCircleButtonStyle(
+                            size: 30,
+                            isSelected: isEQOn,
+                            overDarkBackdrop: true
+                        )
+                    )
+                    .help(tr("自定义 10 段参量均衡器"))
                 }
-                Button {
-                    lyricSettings.lyricsRomanizationEnabled = true
-                    lyricSettings.lyricsRomanizationDisplayMode = .focusedLine
-                } label: {
-                    HStack {
-                        Text(tr("仅当前演唱行显示注音"))
-                        if lyricSettings.lyricsRomanizationDisplayMode == .focusedLine {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-
-            // Karaoke Vocal Sing Mode (`K歌 · 伴奏消原唱`)
-            if player.activeVideoPlayer == nil && player.current?.isVideoMedia != true {
-                let isSingOn = player.isVocalSingActive
-                Button(action: toggleSingPopover) {
-                    Image(systemName: isSingOn ? "music.mic" : "mic")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(isSingOn ? MusicTint.accent : .white.opacity(0.84))
-                        .frame(width: 30, height: 30)
-                        .contentShape(.circle)
-                        .modifier(DesktopNowPlayingGlassCapsule())
-                }
-                .buttonStyle(.plain)
-                .help(tr("K歌 · 伴奏消原唱"))
-
-                let isEQOn = player.customEQProfile.isEnabled || player.audioEffect != .off
-                Button(action: toggleEQPopover) {
-                    Image(systemName: "slider.vertical.3")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isEQOn ? MusicTint.accent : .white.opacity(0.84))
-                        .frame(width: 30, height: 30)
-                        .contentShape(.circle)
-                        .modifier(DesktopNowPlayingGlassCapsule())
-                }
-                .buttonStyle(.plain)
-                .help(tr("自定义 10 段参量均衡器"))
             }
         }
         .padding(.leading, 2)
@@ -637,27 +658,29 @@ struct DesktopNowPlayingModePopoverView: View {
             Divider()
 
             ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                    spacing: 8
-                ) {
-                    modeCell(
-                        title: tr("个性推荐"),
-                        iconURL: nil,
-                        isSelected: catalog.activeSceneModeID == nil
+                PlayerLiquidGlassGroup(spacing: 8) {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                        spacing: 8
                     ) {
-                        dismissPopover()
-                        Task { await catalog.clearActiveSceneMode(player: player, library: library) }
-                    }
-
-                    ForEach(catalog.sceneModes) { mode in
                         modeCell(
-                            title: mode.localizedTitle,
-                            iconURL: mode.iconURL,
-                            isSelected: catalog.activeSceneModeID == mode.id
+                            title: tr("个性推荐"),
+                            iconURL: nil,
+                            isSelected: catalog.activeSceneModeID == nil
                         ) {
                             dismissPopover()
-                            Task { await catalog.playSceneMode(mode, player: player, library: library) }
+                            Task { await catalog.clearActiveSceneMode(player: player, library: library) }
+                        }
+
+                        ForEach(catalog.sceneModes) { mode in
+                            modeCell(
+                                title: mode.localizedTitle,
+                                iconURL: mode.iconURL,
+                                isSelected: catalog.activeSceneModeID == mode.id
+                            ) {
+                                dismissPopover()
+                                Task { await catalog.playSceneMode(mode, player: player, library: library) }
+                            }
                         }
                     }
                 }
@@ -689,7 +712,7 @@ struct DesktopNowPlayingModePopoverView: View {
                 } else {
                     Image(systemName: "sparkles")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : MusicTint.accent)
+                        .foregroundStyle(isSelected ? MusicTint.accent : .secondary)
                         .frame(width: 18, height: 18)
                 }
 
@@ -698,17 +721,18 @@ struct DesktopNowPlayingModePopoverView: View {
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(MusicTint.accent)
+                }
             }
-            .foregroundStyle(isSelected ? .white : .primary)
+            .foregroundStyle(isSelected ? MusicTint.accent : .primary)
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .background(
-                isSelected ? MusicTint.accent : Color.primary.opacity(0.06),
-                in: .rect(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerGlassRoundedTileButtonStyle(cornerRadius: 9, isSelected: isSelected))
     }
 }
 
