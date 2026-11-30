@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Docs/qipao.png" width="108" height="108" alt="气泡音 (Qipao) App Icon" />
+<img src="Docs/qipao-rounded.png" width="108" height="108" style="border-radius: 24px;" alt="气泡音 (Qipao) App Icon" />
 
 # 气泡音 · Qipao
 
