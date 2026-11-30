@@ -1,6 +1,6 @@
 import Foundation
 
-/// Live state machine for Qipao / Douyin QR Scan Login (`get_qrcode` -> `check_qrconnect`).
+/// 汽水与抖音扫码登录流程状态枚举
 public enum QipaoQRLoginStep: Equatable, Sendable {
     case idle
     case generating

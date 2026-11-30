@@ -3,11 +3,9 @@ import Foundation
 import Testing
 @testable import Support
 
-// The fixtures are built rather than kept as sample files: what is under test is the reading of a
-// handful of numbers out of a container, and a header three bytes too short has to be expressible.
-// Every one of them is the layout the standard describes, at the offsets a real encoder writes.
+// 直接在内存中构造紧凑容器头部固件以覆盖各类边界长度场景
 
-/// Four ASCII bytes, the way a container spells a type rather than numbers it.
+/// 将四字符标签字符串转换为对应的四字节数组
 private func four(_ text: String) -> [UInt8] {
     let bytes = [UInt8](text.utf8)
     precondition(bytes.count == 4, "\(text) is not four bytes")
@@ -22,34 +20,29 @@ private func be64(_ value: Int) -> [UInt8] {
     (0..<8).reversed().map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
 }
 
-/// RIFF counts are little-endian, whatever the tags beside them are spelled as.
+/// 按小端字节序编码三十二位整数
 private func le32(_ value: Int) -> [UInt8] {
     (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
 }
 
-/// An ISO base media file box: a size that counts itself, a type, and what is inside.
+/// 构造带自身总长与四字符类型的基础媒体容器原子盒字节流
 private func box(_ type: String, _ payload: [UInt8]) -> [UInt8] {
     be32(payload.count + 8) + four(type) + payload
 }
 
-/// The `mvhd` header: two dates, a timescale and a duration, the last two widened to 64 bits in
-/// version 1 — which is also what moves them along.
+/// 构造零版或一版六十四位时间字段的影片头盒有效载荷
 private func mvhd(timescale: Int, duration: Int, version: Int = 0) -> [UInt8] {
     let dates = version == 0 ? be32(0) + be32(0) : be64(0) + be64(0)
     let length = version == 0 ? be32(duration) : be64(duration)
     return box("mvhd", [UInt8(version), 0, 0, 0] + dates + be32(timescale) + length)
 }
 
-/// The four bytes of an MPEG layer III frame header: eleven sync bits, the version, the layer, no
-/// CRC, stereo, then the two indexes that pick a bitrate and a sample rate out of the same tables
-/// the reader uses.
+/// 构造带十一比特同步字的四字节第三层音频帧头
 private func frameHeader(version: Int = 3, bitrateIndex: Int = 9, sampleIndex: Int = 0) -> [UInt8] {
     [0xFF, 0xE0 | UInt8(version << 3) | 0x02, UInt8(bitrateIndex << 2) | UInt8(sampleIndex), 0x00]
 }
 
-/// A first frame with the encoder's own `Xing` in it, padded so the tag is inside the window the
-/// reader looks at and the buffer is long enough for it to be read at all. The tag is its four
-/// letters, its flags, and then the fields those flags announce — a frame count is the first.
+/// 构造在指定偏移处内嵌可变码率总帧数标签的首帧音频数据
 private func mp3WithXing(frames: Int, tagAt: Int = 36, version: Int = 3, bitrateIndex: Int = 9,
                          sampleIndex: Int = 0) -> [UInt8] {
     var bytes = frameHeader(version: version, bitrateIndex: bitrateIndex, sampleIndex: sampleIndex)
@@ -58,7 +51,7 @@ private func mp3WithXing(frames: Int, tagAt: Int = 36, version: Int = 3, bitrate
     return bytes + [UInt8](repeating: 0, count: 64 - bytes.count % 64)
 }
 
-/// An ID3v2 header, whose size is synchsafe: seven bits in each of four bytes.
+/// 构造带七位同步安全整数长度的十字节标签头
 private func id3(size: Int) -> [UInt8] {
     [0x49, 0x44, 0x33, 0x03, 0x00, 0x00,
      UInt8(truncatingIfNeeded: (size >> 21) & 0x7F), UInt8(truncatingIfNeeded: (size >> 14) & 0x7F),
@@ -93,10 +86,10 @@ func moovAtTheBack() {
 
 @Test("a Xing count is the encoder's own frame count, at either MPEG version")
 func xingCountsFrames() {
-    // 7656 frames of 1152 samples at 44.1 kHz.
+    // 验证四十四点一千赫兹下七千六百五十六帧的可变码率精确秒数
     #expect(AudioDuration.read(head: data(mp3WithXing(frames: 7656)), totalSize: 6_000_000)
             == .seconds(200))
-    // 4167 frames of 576 samples at 24 kHz, and its tag sits where a mono frame puts it.
+    // 验证二十四千赫兹单声道偏移位置处的可变码率标签解析
     #expect(AudioDuration.read(head: data(mp3WithXing(frames: 4167, tagAt: 21, version: 2,
                                                                       bitrateIndex: 8,
                                                                       sampleIndex: 1)),
@@ -106,7 +99,7 @@ func xingCountsFrames() {
 @Test("no tag means constant bitrate, which the file's own size divides exactly")
 func constantBitrateDividesTheSize() {
     let head = frameHeader() + [UInt8](repeating: 0, count: 200)
-    // 128 kbps over three million two hundred thousand bytes.
+    // 验证一百二十八千比特恒定码率在三百二十万字节下的精确秒数
     #expect(AudioDuration.read(head: data(head), totalSize: 3_200_000) == .seconds(200))
 }
 
@@ -131,11 +124,11 @@ func vbrIsRefusedNotGuessed() {
 
 @Test("a number that could not be a song's length is not one")
 func implausibleLengthsAreRefused() {
-    // One frame is 26 milliseconds; five and a half hours is not a song.
+    // 验证单帧极短音频与超长异常秒数均被边界检查安全拒绝
     #expect(AudioDuration.read(head: data(mp3WithXing(frames: 1)), totalSize: 6_000_000) == .nothing)
     #expect(AudioDuration.read(head: data(mp3WithXing(frames: 800_000)), totalSize: 6_000_000)
             == .nothing)
-    // A `mvhd` with no timescale, and one with no duration, are both unreadable.
+    // 验证零时间刻度或零时长的损坏影片头盒均返回不可读
     let noScale = box("ftyp", four("M4A ")) + box("moov", mvhd(timescale: 0, duration: 44100 * 200))
         + box("free", [UInt8](repeating: 0, count: 64))
     #expect(AudioDuration.read(head: data(noScale), totalSize: 8_000_000) == .tailNeeded)
@@ -150,7 +143,7 @@ func anythingElseAnswersNothing() {
     #expect(AudioDuration.read(head: data([UInt8](repeating: 0x11, count: 512)), totalSize: 512)
             == .nothing)
     #expect(AudioDuration.read(tail: data([UInt8](repeating: 0x11, count: 512))) == .nothing)
-    // A whole file shorter than a song can be, however it is spelled.
+    // 验证不足一秒的极短音频帧数据被安全过滤
     #expect(AudioDuration.read(head: data(frameHeader() + [UInt8](repeating: 0, count: 40)),
                                totalSize: 45) == .nothing)
 }
@@ -164,15 +157,14 @@ func readsAFileWhole() async throws {
     let url = directory.appendingPathComponent("two-seconds.wav")
     try wav(seconds: 2, sampleRate: 44100).write(to: url)
     #expect(await AudioDuration.seconds(ofPath: url.path) == 2)
-    // Not audio at all, and a file that is not there: nothing to report, rather than a zero a row
-    // would draw as `0:00`.
+    // 验证非音频乱码文件与不存在路径均返回空值而非零秒
     let junk = directory.appendingPathComponent("nothing.mp3")
     try Data([0x00, 0x01, 0x02]).write(to: junk)
     #expect(await AudioDuration.seconds(ofPath: junk.path) == nil)
     #expect(await AudioDuration.seconds(ofPath: url.path + ".nope") == nil)
 }
 
-/// A PCM WAV of `seconds` silence: 16-bit mono at `sampleRate`, so 88 200 bytes to the second.
+/// 生成指定秒数与采样率的十六位单声道静音波形文件字节流
 private func wav(seconds: Int, sampleRate: Int) -> Data {
     let bytes = sampleRate * 2 * seconds
     var out: [UInt8] = []

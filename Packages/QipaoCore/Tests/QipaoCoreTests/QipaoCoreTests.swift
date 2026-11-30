@@ -39,7 +39,7 @@ struct QipaoCoreTests {
         let iv8 = Data([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08])
         let plaintext = Data("QipaoNativeLosslessAudioFramePayload!".utf8)
 
-        // Encrypt plaintext with AES-128-CTR (symmetric with decrypt)
+        // 使用对称计数器模式加密测试明文
         var ciphertext = plaintext
         try ciphertext.withUnsafeMutableBytes { buf in
             try AesCtrCryptor.decryptInPlace(
@@ -51,7 +51,7 @@ struct QipaoCoreTests {
         }
         #expect(ciphertext != plaintext)
 
-        // Decrypt back
+        // 执行原地解密还原明文
         var recovered = ciphertext
         try recovered.withUnsafeMutableBytes { buf in
             try AesCtrCryptor.decryptInPlace(
@@ -291,7 +291,7 @@ struct QipaoCoreTests {
 
     @Test("External Playlist Parser extracts URLs, plain text, and live Spotify, NetEase, Apple Music, and QQ Music playlists")
     func externalPlaylistParserVerification() async {
-        // 1. URL ID extractors (including hash fragments & regional paths)
+        // 验证各平台歌单链接与路由片段的编号提取规则
         let spKindID = QipaoExternalPlaylistParser.extractSpotifyKindAndID(
             from: "https://open.spotify.com/intl-vi/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc123"
         )
@@ -308,7 +308,7 @@ struct QipaoCoreTests {
         )
         #expect(qqID == "7382629476")
 
-        // 2. Plain text tracklist parser
+        // 验证纯文本曲目单逐行解析逻辑
         let plain = QipaoExternalPlaylistParser.parsePlainTextTracklist("""
         1. 晴天 - 周杰伦 04:29
         02 - Midnight City — M83
@@ -321,7 +321,7 @@ struct QipaoCoreTests {
 
         if ProcessInfo.processInfo.environment["CI"] == "true" { return }
 
-        // 3. Live Spotify Playlist extraction (`open.spotify.com/playlist/...`)
+        // 验证海外流媒体公开歌单在线提取
         let spotifyLive = await QipaoExternalPlaylistParser.extract(
             from: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=test"
         )
@@ -330,7 +330,7 @@ struct QipaoCoreTests {
         #expect(spotifyLive.seeds.first?.title.isEmpty == false)
         #expect(spotifyLive.seeds.first?.artist.isEmpty == false)
 
-        // 4. Live NetEase Cloud Music Playlist extraction (`music.163.com/#/playlist?id=...`)
+        // 验证网易云音乐公开歌单在线提取
         let neteaseLive = await QipaoExternalPlaylistParser.extract(
             from: "https://music.163.com/#/playlist?id=3778678"
         )
@@ -339,7 +339,7 @@ struct QipaoCoreTests {
         #expect(neteaseLive.seeds.first?.title.isEmpty == false)
         #expect(neteaseLive.seeds.first?.artist.isEmpty == false)
 
-        // 5. Live Apple Music Playlist extraction (`music.apple.com/.../playlist/...`)
+        // 验证苹果音乐公开歌单在线提取
         let appleLive = await QipaoExternalPlaylistParser.extract(
             from: "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
         )
@@ -347,7 +347,7 @@ struct QipaoCoreTests {
         #expect(appleLive.seeds.first?.title.isEmpty == false)
         #expect(appleLive.seeds.first?.artist.isEmpty == false)
 
-        // 6. Live QQ Music Playlist extraction (`y.qq.com/n/ryqq/playlist/...`)
+        // 验证腾讯音乐公开歌单在线提取
         let qqLive = await QipaoExternalPlaylistParser.extract(
             from: "https://y.qq.com/n/ryqq/playlist/7382629476"
         )
@@ -358,7 +358,7 @@ struct QipaoCoreTests {
 
     @Test("QipaoVocalKaraokeDSP attenuates center vocal band (>18 dB) while preserving sub-bass and stereo accompaniment")
     func vocalKaraokeAndTenBandEQVerification() throws {
-        // 1. Verify 10-band Custom EQ presets, bass boost contour, and JSON round-trip
+        // 验证十段自定义均衡器预设、低音增强曲线与序列化往返
         var eq = QipaoCustomEQProfile()
         #expect(QipaoCustomEQProfile.frequencies.count == 10)
         eq.applyPreset(.harmanTarget)
@@ -372,16 +372,13 @@ struct QipaoCoreTests {
         let decoded = try JSONDecoder().decode([String: QipaoCustomEQProfile].self, from: encoded)
         #expect(decoded["AirPodsPro"] == eq)
 
-        // 2. Verify Band-Limited Mid/Side Vocal Cancellation DSP on synthetic stereo signal
+        // 验证合成双声道信号下的带限中侧人声消除效果
         let sampleRate = 44_100.0
         let frameCount = 8_192
         var left = [Float](repeating: 0, count: frameCount)
         var right = [Float](repeating: 0, count: frameCount)
 
-        // Mix:
-        // - 75 Hz center bass (identical in L & R -> Mid low band)
-        // - 880 Hz center lead vocal (identical in L & R -> Mid vocal band)
-        // - 1,760 Hz stereo accompaniment (opposite phase in L & R -> Side channel)
+        // 合成七十五赫兹中置低音、八百八十赫兹中置人声与立体声伴奏测试信号
         for i in 0..<frameCount {
             let t = Double(i) / sampleRate
             let bass = Float(0.30 * sin(2.0 * .pi * 75.0 * t))
@@ -404,7 +401,7 @@ struct QipaoCoreTests {
             }
         }
 
-        // Measure steady-state amplitude over second half (frames 4096..<8192) via single-bin DFT
+        // 使用单频离散傅里叶变换测量后半段稳态各频点幅值
         func measureCorrelation(freq: Double, useSide: Bool) -> Double {
             var sinSum = 0.0
             var cosSum = 0.0
@@ -425,8 +422,7 @@ struct QipaoCoreTests {
         let outVocalAmp = measureCorrelation(freq: 880.0, useSide: false)
         let outSideAmp = measureCorrelation(freq: 1_760.0, useSide: true)
 
-        // Vocal (`880 Hz` center) must drop drastically (from 0.35 down below 0.045),
-        // while `75 Hz` bass stays strong (> 0.22) and `1,760 Hz` stereo side expands (> 0.24) without clipping!
+        // 断言中置人声大幅衰减且低频底鼓与立体声伴奏完整保留
         #expect(outVocalAmp < 0.045)
         #expect(outBassAmp > 0.22)
         #expect(outSideAmp > 0.24)

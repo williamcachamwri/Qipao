@@ -1,6 +1,6 @@
 import Foundation
 
-/// Cloud playlist management (`/luna/pc/me/playlist`, `/luna/pc/playlist/detail`, CRUD & track membership).
+/// 云端歌单列表查询、详情分页、增删改查与曲目排序管理服务
 public final class QipaoPlaylistService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -8,7 +8,7 @@ public final class QipaoPlaylistService: Sendable {
         self.client = client
     }
 
-    /// `GET /luna/pc/me/playlist` — lists the user's created and collected playlists (including Liked Songs).
+    /// 获取当前用户创建及收藏的全部云端歌单列表
     public func getMyPlaylists(cursor: String = "0", count: Int = 60) async throws -> [QipaoPlaylist] {
         let resp: QipaoMyPlaylistsResponse = try await client.get(
             "/luna/pc/me/playlist",
@@ -17,7 +17,7 @@ public final class QipaoPlaylistService: Sendable {
         return resp.playlists ?? []
     }
 
-    /// `GET /luna/pc/playlist/detail` — fetches playlist metadata and paginated songs.
+    /// 分页获取指定云端歌单的详情元数据与曲目列表
     public func getPlaylistDetail(
         playlistID: String,
         cursor: String = "0",
@@ -33,7 +33,7 @@ public final class QipaoPlaylistService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/me/playlist` — creates a new cloud playlist on Qipao.
+    /// 在汽水云端新建用户歌单
     public func createPlaylist(
         name: String,
         isPrivate: Bool = false,
@@ -54,7 +54,7 @@ public final class QipaoPlaylistService: Sendable {
         return resp.playlist
     }
 
-    /// `POST /luna/pc/me/playlist/update` — renames or updates description/privacy/cover of a cloud playlist.
+    /// 更新云端歌单的标题、简介、隐私状态或封面资源
     public func updatePlaylist(
         playlistID: String,
         name: String,
@@ -72,7 +72,7 @@ public final class QipaoPlaylistService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/playlist/update", body: body) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/playlist/media/append` — appends tracks or videos into a cloud playlist.
+    /// 将一首或多首单曲及视频追加至指定云端歌单
     public func appendTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
         let normalizedType = QipaoCatalogService.wireMediaType(mediaType)
@@ -83,7 +83,7 @@ public final class QipaoPlaylistService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/playlist/media/append", body: body) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/playlist/media/delete` — removes tracks or videos from a cloud playlist.
+    /// 从指定云端歌单移除一首或多首单曲及视频
     public func removeTracks(playlistID: String, trackIDs: [String], mediaType: String = "track") async throws {
         guard !trackIDs.isEmpty else { return }
         let normalizedType = QipaoCatalogService.wireMediaType(mediaType)
@@ -94,7 +94,7 @@ public final class QipaoPlaylistService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/playlist/media/delete", body: body) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/playlist/delete` — deletes one or more user-created playlists.
+    /// 批量删除用户自建的云端歌单
     public func deletePlaylists(playlistIDs: [String]) async throws {
         guard !playlistIDs.isEmpty else { return }
         _ = try await client.postDictionary(
@@ -103,14 +103,13 @@ public final class QipaoPlaylistService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/collection/playlist` or `/delete` — collects or uncollects a public playlist.
+    /// 收藏或取消收藏公开云端歌单
     public func setPlaylistCollected(playlistID: String, collected: Bool) async throws {
         let path = collected ? "/luna/pc/me/collection/playlist" : "/luna/pc/me/collection/playlist/delete"
         _ = try await client.postDictionary(path, body: ["playlist_ids": [playlistID]]) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/me/playlist/media/sort` (`STNetProto.PlayListSortTracksRequest`) — persists custom drag-and-drop
-    /// or sorted track order of an owned playlist directly to Qishui Cloud.
+    /// 将自建歌单的拖拽或智能排序结果持久化同步至汽水云端
     @discardableResult
     public func sortTracks(
         playlistID: String,

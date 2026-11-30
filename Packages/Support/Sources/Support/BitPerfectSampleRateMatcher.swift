@@ -1,10 +1,8 @@
 import Foundation
 
-/// Pure, deterministic sample-rate matcher for Bit-Perfect CoreAudio output switching.
-/// Selects the optimal hardware nominal sample rate (`>= 44.1 kHz`) from a DAC's supported `AudioValueRange` list.
+/// 为有线声卡挑选最佳原生或整数倍频目标采样率的确定性匹配器
 public enum BitPerfectSampleRateMatcher {
-    /// Minimum music-grade output sample rate (`44.1 kHz`).
-    /// Rates below this (`8 kHz`, `16 kHz`, `24 kHz`) belong to telephony / hands-free profiles and are strictly excluded.
+    /// 音乐级输出采样率下限（排除通话窄带采样率）
     public static let minimumHiFiSampleRateHz: Double = 44_100.0
 
     public struct SampleRateRange: Equatable, Sendable {
@@ -25,10 +23,7 @@ public enum BitPerfectSampleRateMatcher {
         }
     }
 
-    /// Picks the best supported nominal sample rate on the output DAC for a given source track sample rate:
-    /// 1. Exact native rate match (`44.1`, `48`, `88.2`, `96`, `176.4`, `192`, `352.8`, `384` kHz) within supported range.
-    /// 2. Integer-harmonic rate (`×2`, `×4`, `÷2`, `÷4` `>= 44.1 kHz`) so any resampling stays synchronous & zero-fractional-phase.
-    /// 3. Nearest supported rate `>= sourceHz` (lossless upsampling ceiling), or highest supported Hi-Fi rate on the DAC.
+    /// 按原生直通、整数倍频、最小上采样及硬件上限四级优先级选择声卡采样率
     public static func selectTargetSampleRate(
         sourceHz: Double,
         supportedRanges: [SampleRateRange]
@@ -44,12 +39,12 @@ public enum BitPerfectSampleRateMatcher {
 
         let desiredHz = max(sourceHz, minimumHiFiSampleRateHz)
 
-        // 1. Exact native match (discrete or continuous hardware range)
+        // 第一优先级精确匹配音源原生采样率
         if let hit = hiFiRanges.first(where: { $0.contains(desiredHz) }) {
             return roundedStandardRate(hit.clamped(desiredHz))
         }
 
-        // 2. Synchronous integer harmonic match (e.g. 176.4k -> 88.2k or 44.1k; 44.1k -> 88.2k)
+        // 第二优先级匹配零相位误差的整数倍频或分频采样率
         let harmonicCandidates: [Double] = [
             desiredHz * 2.0,
             desiredHz / 2.0,
@@ -63,7 +58,7 @@ public enum BitPerfectSampleRateMatcher {
             }
         }
 
-        // 3. Closest supported rate >= desiredHz (preserves full Nyquist bandwidth)
+        // 第三优先级挑选高于音源且最接近的采样率以完整保留奈奎斯特带宽
         let upwardCandidates = hiFiRanges
             .filter { $0.max >= desiredHz - 1.0 }
             .map { $0.clamped(desiredHz) }
@@ -72,7 +67,7 @@ public enum BitPerfectSampleRateMatcher {
             return roundedStandardRate(lowestAbove)
         }
 
-        // 4. Highest rate supported by the DAC (e.g. 192k track on a 96k max MacBook speaker/jack)
+        // 第四优先级回退至声卡支持的最高音乐级采样率
         if let maxSupported = hiFiRanges.map(\.max).max() {
             return roundedStandardRate(maxSupported)
         }
@@ -80,7 +75,7 @@ public enum BitPerfectSampleRateMatcher {
         return nil
     }
 
-    /// Formats a sample rate in Hz into clean audiophile kHz notation (`"44.1 kHz"`, `"48 kHz"`, `"96 kHz"`, `"192 kHz"`).
+    /// 将赫兹采样率格式化为简洁的千赫兹展示文本
     public static func formatKHz(_ hz: Double) -> String {
         guard hz >= 1_000, hz.isFinite else { return "—" }
         let khz = hz / 1_000.0

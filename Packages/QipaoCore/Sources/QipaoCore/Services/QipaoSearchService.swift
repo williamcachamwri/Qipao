@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Live search autocomplete (`Sug`), multi-entity catalog search (`Search`), and `#话题` Hashtag search.
+/// 搜索联想词、多实体分类搜索与社区话题聚合搜索服务
 public final class QipaoSearchService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -13,7 +13,7 @@ public final class QipaoSearchService: Sendable {
         raw.trimmingCharacters(in: CharacterSet(charactersIn: "#＃").union(.whitespacesAndNewlines))
     }
 
-    /// `GET /luna/pc/sug` — returns live autocomplete suggestions as the user types.
+    /// 根据输入前缀实时拉取搜索框联想建议词
     public func suggest(query: String) async throws -> [QipaoSugItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let lookup = Self.cleanHashtagToken(trimmed)
@@ -36,7 +36,7 @@ public final class QipaoSearchService: Sendable {
         return sugs
     }
 
-    /// `GET /luna/pc/search/{search_type}` — searches all, tracks, playlists, albums, artists, or `#hashtag` topics.
+    /// 按指定搜索分类分页查询综合、单曲、歌单、专辑或歌手结果
     public func search(
         query: String,
         type: QipaoSearchType = .track,
@@ -48,7 +48,7 @@ public final class QipaoSearchService: Sendable {
         guard !trimmed.isEmpty else {
             return QipaoSearchResponse(statusInfo: nil, resultGroups: [])
         }
-        // `/luna/pc/search/hashtag` returns 1000004 on Qishui's backend; route `.hashtag` via `/luna/pc/search/all` with `#` prefix.
+        // 话题搜索统一路由至综合搜索端点并自动附带井号前缀
         let endpointScope = (type == .hashtag) ? QipaoSearchType.all.rawValue : type.rawValue
         let effectiveQuery: String = {
             if type == .hashtag {
@@ -71,8 +71,7 @@ public final class QipaoSearchService: Sendable {
         )
     }
 
-    /// Searches both official Qishui `#话题` community topics (`/luna/hashtag/recommend`) and Douyin/Qishui `#hashtag`
-    /// music & video content (`/luna/pc/search/all?q=#<tag>` + live video `#tag` extraction).
+    /// 并发检索官方社区话题与抖音音乐视频标签并聚合为话题卡片
     public func searchHashtags(
         query: String,
         recommended: [QipaoHashtagInfo] = [],
@@ -116,7 +115,7 @@ public final class QipaoSearchService: Sendable {
         let searchedPlaylists = searchResp?.playlists ?? []
         let videoCandidates = extraVideoPool + (videoTabResp?.tracks ?? [])
 
-        // Merge any video tracks whose title, artist, or `#hashtags` match `clean`
+        // 合并标题、作者或标签命中搜索词的视频曲目
         var trackSeen = Set(searchedTracks.map(\.id))
         var combinedTracks = searchedTracks
         for v in videoCandidates where !v.id.isEmpty {
@@ -131,7 +130,7 @@ public final class QipaoSearchService: Sendable {
         var results: [QipaoHashtagSearchResult] = []
         var seenTags = Set<String>()
 
-        // 1. Official community `#话题` matching `clean`
+        // 第一优先级匹配官方社区推荐话题
         for info in allRecommended where !info.text.isEmpty {
             let cleanInfo = Self.cleanHashtagToken(info.text)
             let matches = cleanInfo.localizedCaseInsensitiveContains(clean)
@@ -155,7 +154,7 @@ public final class QipaoSearchService: Sendable {
             )
         }
 
-        // 2. Extracted `#hashtag` tags from matching tracks & Douyin videos
+        // 第二优先级从命中单曲与抖音视频中聚合提取井号标签
         var tagCounts: [String: (display: String, count: Int, cover: URL?, sampleTitle: String?)] = [:]
         for item in combinedTracks + videoCandidates {
             let itemMatchesQuery = item.name.localizedCaseInsensitiveContains(clean)
@@ -206,7 +205,7 @@ public final class QipaoSearchService: Sendable {
             )
         }
 
-        // 3. Ensure exact `#<clean>` topic card is always first if not already matched identically
+        // 确保精确匹配的主题词始终置顶展示
         let exactLower = clean.lowercased()
         if let existingIdx = results.firstIndex(where: { $0.cleanTitle.lowercased() == exactLower }) {
             if existingIdx > 0 {

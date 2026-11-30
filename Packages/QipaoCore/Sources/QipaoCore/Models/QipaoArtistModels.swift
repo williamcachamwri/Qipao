@@ -1,6 +1,6 @@
 import Foundation
 
-/// Embedded user uploader metadata on `ugc_video` / `ugc_clip` artist entries (`artist.user_info`).
+/// 视频与片段创作者条目内嵌的用户上传者信息模型
 public struct QipaoArtistUserInfo: Codable, Equatable, Hashable, Sendable {
     public var id: String
     public var artistID: String?
@@ -40,7 +40,7 @@ public struct QipaoArtistUserInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Rich artist biographical metadata returned by `GET /luna/artists/{artist_id}` (`artist_info.artist_profile`).
+/// 歌手详情接口返回的歌手档案简介模型
 public struct QipaoArtistProfile: Codable, Equatable, Hashable, Sendable {
     public struct Career: Codable, Equatable, Hashable, Sendable {
         public var occupations: [String]?
@@ -107,7 +107,7 @@ public struct QipaoArtistStats: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Qipao artist entity (`artists[]` / `/luna/artists/{artist_id}`).
+/// 汽水音乐歌手实体模型
 public struct QipaoArtist: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -208,7 +208,7 @@ public struct QipaoArtist: Codable, Equatable, Hashable, Identifiable, Sendable 
         return userInfo?.nickname.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    /// True when this creator comes from a Douyin/Qishui UGC video user account without a dedicated music-artist catalog ID.
+    /// 判断该创作者是否为无独立音乐人编号的纯视频上传用户
     public var isPureUserCreator: Bool {
         guard let u = userInfo, !u.id.isEmpty else { return false }
         let hasArtistID = !(u.artistID ?? "").isEmpty || (id != u.id && !id.isEmpty)

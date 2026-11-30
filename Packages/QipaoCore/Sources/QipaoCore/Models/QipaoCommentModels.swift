@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Inline `@mention` or native `[比心]` emoji span inside a Qipao comment (`text_extra[]`).
+/// 评论正文中内嵌的用户提及或原生表情区间标注模型
 public struct QipaoCommentTextExtra: Codable, Equatable, Hashable, Sendable {
     public var start: Int?
     public var end: Int?
@@ -46,7 +46,7 @@ public struct QipaoCommentTextExtra: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Attached image inside a Qipao comment (`image_list[]` when `image_strategy == 2`).
+/// 评论条目附带的图片资源模型
 public struct QipaoCommentImage: Codable, Equatable, Hashable, Sendable {
     public var thumbURL: QipaoURLInfo?
     public var mediumURL: QipaoURLInfo?
@@ -85,7 +85,7 @@ public struct QipaoCommentImage: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Author artist identity attached to verified musician comments (`user_artist_info`).
+/// 认证音乐人评论附带的歌手身份信息模型
 public struct QipaoCommentUserArtistInfo: Codable, Equatable, Hashable, Sendable {
     public var userArtistType: Int?
     public var artistBrief: QipaoArtist?
@@ -107,7 +107,7 @@ public struct QipaoCommentUserArtistInfo: Codable, Equatable, Hashable, Sendable
     }
 }
 
-/// Indirect value wrapper allowing `QipaoComment.replyTo` to reference a parent `QipaoComment`.
+/// 支持评论树引用父级被回复评论的间接包装类
 public final class QipaoCommentBox: Codable, Equatable, Sendable {
     public let value: QipaoComment
 
@@ -128,7 +128,7 @@ public final class QipaoCommentBox: Codable, Equatable, Sendable {
     }
 }
 
-/// Track/playlist comment or level-2 reply returned by `GET /luna/pc/comments` and `GET /luna/pc/comments/{comment_id}/replies`.
+/// 单曲或歌单评论及二级回复实体模型
 public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var content: String
@@ -151,7 +151,7 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         set { replyToBox = newValue.map(QipaoCommentBox.init) }
     }
 
-    /// Resolves author display name matching Qipao's `CommentBlock` (`artist_brief?.name ?? user?.nickname`).
+    /// 优先按认证歌手名回退用户昵称解析评论作者名称
     public var authorName: String {
         if let artistName = userArtistInfo?.artistBrief?.name, !artistName.isEmpty {
             return artistName
@@ -162,13 +162,13 @@ public struct QipaoComment: Codable, Equatable, Identifiable, Sendable {
         return QipaoL10n.s("汽水听众")
     }
 
-    /// Resolves author avatar URL matching Qipao's `CommentBlock` (`artist_brief?.url_avatar ?? user?.thumb_avatar_url`).
+    /// 优先按认证歌手头像回退用户缩略头像解析作者头像地址
     public var authorAvatarURL: URL? {
         userArtistInfo?.artistBrief?.avatarURL
             ?? user?.bestAvatarURL
     }
 
-    /// Resolves author VIP / SVIP badge tier (`vip_stage == "svip"` vs `"vip"` / `"free_vip"`).
+    /// 解析评论作者的会员或超级会员徽标等级
     public var authorVIPTier: QipaoVIPTier {
         user?.vipTier ?? .none
     }
@@ -379,8 +379,7 @@ public struct QipaoCreateCommentResponse: Codable, Sendable {
     }
 }
 
-/// Tolerant scalar decoder for ByteDance GoAPI proto3 JSON where `int64` / `uint64` / `cursor`
-/// fields may arrive as either JSON strings or numbers.
+/// 兼容字符串与数值双形态整数字段的容错解码辅助工具
 enum QipaoFlexibleDecode {
     static func string<K: CodingKey>(from container: KeyedDecodingContainer<K>, forKey key: K) -> String? {
         if let str = try? container.decodeIfPresent(String.self, forKey: key) {

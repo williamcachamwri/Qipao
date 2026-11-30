@@ -3,7 +3,7 @@ import SQLite3
 import Testing
 @testable import Support
 
-/// A database in a temporary directory, thrown away when the test ends.
+/// 在临时目录创建测试用本地资料库实例并在结束时销毁
 private func makeStore() throws -> (LibraryStore, URL) {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())
         .appendingPathComponent("qipao-store-\(UUID().uuidString)", isDirectory: true)
@@ -11,8 +11,7 @@ private func makeStore() throws -> (LibraryStore, URL) {
     return (LibraryStore(path: directory.appendingPathComponent("library.db").path), directory)
 }
 
-/// Runs a statement against a hand-built database, for the tests that need the schema an older
-/// build made rather than the one this build asks for.
+/// 直接在底层数据库句柄上执行原始建表语句以模拟旧版表结构迁移
 private func sql(_ handle: OpaquePointer?, _ statement: String) {
     sqlite3_exec(handle, statement, nil, nil, nil)
 }
@@ -87,8 +86,7 @@ struct LibraryStoreTests {
         let path = directory.appendingPathComponent("library.db").path
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        // Schema 2, written by hand: a channel table whose single flag could only ever be true for
-        // one row. Opening it has to carry that row's value into the flag the allow-list reads.
+        // 手工构造旧版单选字段频道表以验证打开时无损迁移为多选索引列
         var old: OpaquePointer?
         #expect(sqlite3_open(path, &old) == SQLITE_OK)
         sql(old, "CREATE TABLE channel (chat_id INTEGER PRIMARY KEY, username TEXT NOT NULL,"
@@ -119,8 +117,7 @@ struct LibraryStoreTests {
         store.save(channel: StoreChannel(chatId: -1, username: "a", title: "A",
                                          avatarFileId: 42, avatarUniqueId: "AAA=",
                                          avatarPath: "/tmp/a.jpg"))
-        // The add screen knows a title and a handle and nothing about the file on the phone, so the
-        // upsert must not let that ignorance take the picture away.
+        // 验证仅含标题的频道更新操作不会清空此前已保存的本地头像路径
         store.save(channel: StoreChannel(chatId: -1, username: "a", title: "Renamed"))
         let row = try #require(store.channels().first)
         #expect(row.title == "Renamed")
@@ -136,13 +133,13 @@ struct LibraryStoreTests {
         store.save(channel: StoreChannel(chatId: -1, username: "a", title: "A"))
         #expect(store.channels().first?.avatarFileId == nil)
 
-        // `getChat` has answered and the bytes have not been copied yet.
+        // 模拟仅获知远端头像文件编号但尚未下载落盘的半程状态
         store.setChannelAvatar(chatId: -1, fileId: 7, uniqueId: nil, path: nil)
         #expect(store.channels().first?.avatarFileId == 7)
         #expect(store.channels().first?.avatarPath == nil)
 
         store.setChannelAvatar(chatId: -1, fileId: 7, uniqueId: "AAA=", path: "/tmp/aaa.jpg")
-        // A new picture is a new file, so the path moves with it.
+        // 验证频道更换新头像后文件编号、唯一标识与本地路径同步更新
         store.setChannelAvatar(chatId: -1, fileId: 8, uniqueId: "BBB=", path: "/tmp/bbb.jpg")
         let row = try #require(store.channels().first)
         #expect(row.avatarFileId == 8)
@@ -239,7 +236,7 @@ struct LibraryStoreTests {
         defer { store.close(); try? FileManager.default.removeItem(at: directory) }
         store.appendTracks([track("a")])
         store.setLocalPath("/tmp/a.mp3", uniqueId: "a")
-        // A walk re-reads the same message and reports no path: the row must stay playable.
+        // 验证重复扫描未携带本地路径的同一曲目时仍保留既有离线文件路径
         store.appendTracks([track("a")])
         #expect(store.track(uniqueId: "a")?.localPath == "/tmp/a.mp3")
         #expect(store.downloadedCount() == 1)
@@ -284,8 +281,7 @@ struct LibraryStoreTests {
 
     @Test("a re-read that names no cover keeps the name already stored")
     func rereadingKeepsTheCoverName() throws {
-        // A row written before covers had their own column, or a page TDLib answered without the
-        // remote, must not blank the identity the picture is filed under.
+        // 验证未携带封面标识的增量扫描不会抹除已保存的封面唯一标识
         let (store, directory) = try makeStore()
         defer { store.close(); try? FileManager.default.removeItem(at: directory) }
         var row = track("a")
@@ -297,8 +293,7 @@ struct LibraryStoreTests {
 
     @Test("a length the app measured outlives the walk that never had one")
     func measuredDurationSurvivesTheWalk() throws {
-        // A document post has no duration in the schema, so every page of it arrives as a NULL and
-        // would otherwise blank the number the app read off the file.
+        // 验证无时长字段的文档曲目重扫不会覆盖本地已测得的真实时长
         let (store, directory) = try makeStore()
         defer { store.close(); try? FileManager.default.removeItem(at: directory) }
         store.appendTracks([track("a", duration: nil)])
@@ -306,7 +301,7 @@ struct LibraryStoreTests {
         #expect(store.track(uniqueId: "a")?.duration == 212)
         store.appendTracks([track("a", duration: nil)])
         #expect(store.track(uniqueId: "a")?.duration == 212)
-        // Telegram's own number wins when the post carries one: it is the sender's, not a guess.
+        // 验证服务端明确下发新时长时以服务端权威时长为准更新记录
         store.appendTracks([track("a", duration: 180)])
         #expect(store.track(uniqueId: "a")?.duration == 180)
     }
@@ -459,9 +454,7 @@ struct LibraryStoreTests {
         #expect(store.playlists().first?.coverPath == nil)
     }
 
-    /// The database a phone already holds was made by the build before list covers, and
-    /// `CREATE TABLE IF NOT EXISTS` will not add a column to the table that build left behind — so
-    /// the upgrade has to notice. Written out here in the shape version 1 made.
+    /// 验证未包含歌单封面列的早期版本数据库在打开时自动补齐新列
     @Test("a library from the build before list covers still opens, and gains the column")
     func oldDatabaseGainsTheCoverColumn() throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
@@ -510,8 +503,7 @@ struct LibraryStoreTests {
         #expect(store.track(uniqueId: "h")?.isLocal == true)
         #expect(store.track(uniqueId: "a")?.isLocal == false)
 
-        // A page that no longer mentions the channel's song retires it — and has to leave the
-        // imported one alone, since no channel will ever bring it back.
+        // 验证清空频道曲目时仅移除该频道记录而完整保留用户本地导入音频
         store.replaceTracks(chatId: -1001, tracks: [])
         #expect(store.tracks().map(\.uniqueId) == ["h"])
 
@@ -538,8 +530,7 @@ struct LibraryStoreTests {
         #expect(store.createPlaylist(name: "Sau khi đăng xuất") != nil, "the tables are still there")
     }
 
-    /// What a sign-out does now, and what deleting the rows never was: the file itself goes, so the
-    /// pages the library was written on do not stay behind inside it for anyone who opens it after.
+    /// 验证登出删除数据库文件并重新初始化后旧曲目数据页零残留且表结构重建完好
     @Test("throwing the database away and reopening leaves no trace of what was in it")
     func reopenReplacesTheFile() throws {
         let (store, directory) = try makeStore()
@@ -548,8 +539,7 @@ struct LibraryStoreTests {
         store.appendTracks((0..<200).map { track("song-\($0)") })
         #expect(store.trackCount() == 200)
 
-        // Closing is what folds the write-ahead log back into the file, so this is the moment the
-        // rows are certainly in it — and certainly must not be after.
+        // 关闭连接以触发预写日志完整合并落盘，确保关闭前文件中确实包含写入记录
         store.close()
         let written = try Data(contentsOf: file)
         #expect(written.contains(Array("song-7.mp3".utf8)), "the library is in the file to begin with")
@@ -569,16 +559,14 @@ struct LibraryStoreTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        // Not a SQLite file at all: whatever the user's library.db turned into — a truncated write,
-        // a disk that filled mid-download, a sync that replaced it with something else.
+        // 写入非数据库格式的损坏字节以模拟磁盘写满或同步截断故障
         let file = directory.appendingPathComponent("library.db")
         try Data("this is not a database".utf8).write(to: file)
 
         let store = LibraryStore(path: file.path)
         defer { store.close() }
 
-        // The old behaviour: every read answers nothing and the app tells the user they have no
-        // music. The rows are the same either way; the message is the whole difference.
+        // 验证损坏文件打开失败时明确暴露可读错误信息而非伪装为空资料库
         #expect(store.trackCount() == 0)
         #expect(store.failure != nil, "\(String(describing: store.failure))")
     }

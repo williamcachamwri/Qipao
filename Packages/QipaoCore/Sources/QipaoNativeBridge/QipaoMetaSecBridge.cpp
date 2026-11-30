@@ -69,7 +69,7 @@ std::vector<std::string> ResolveCandidatePaths(const char* explicit_path) {
         }
     }
 
-    // 1. Relative to running executable (`.../Contents/MacOS/Qipao` -> `.../Contents/Frameworks/libMetaSecML.dylib`)
+    // 优先按当前运行可执行文件路径定位应用包内置签名动态库
     uint32_t exec_size = 0;
     _NSGetExecutablePath(nullptr, &exec_size);
     if (exec_size > 0) {
@@ -83,7 +83,7 @@ std::vector<std::string> ResolveCandidatePaths(const char* explicit_path) {
         }
     }
 
-    // 2. Relative to this C++ translation unit at compile time (`.../Packages/QipaoCore/Sources/QipaoNativeBridge/...` -> repo `Frameworks/libMetaSecML.dylib`)
+    // 其次回退至源码仓库框架目录以支持命令行单元测试
     const std::string compile_file = __FILE__;
     std::string repo_root = ParentDir(compile_file, 5);
     if (!repo_root.empty()) {
@@ -102,7 +102,7 @@ void ReleaseSdkString(char* ptr) {
     }
 }
 
-} // namespace
+}
 
 extern "C" int qipao_metasec_init_status(const char* dylib_path, const char* device_id) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -187,8 +187,7 @@ extern "C" int qipao_metasec_init_status(const char* dylib_path, const char* dev
     msBridgeML(1, bridge_cmd);
 
     if (g_http_cb == nullptr) {
-        // SDK 内部状态已初始化，ObjC 运行时注册的类无法安全卸载，因此这里不 dlclose，
-        // 仅保留句柄以避免重复 dlopen 引用计数泄漏。
+        // 运行时类已注册不可卸载，保留句柄防止重复加载泄漏
         g_dylib_handle = handle;
         return QIPAO_METASEC_INIT_CALLBACK_MISSING;
     }

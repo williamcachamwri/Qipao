@@ -2,7 +2,7 @@ import CoreFoundation
 import Foundation
 import Observation
 
-/// Supported interface languages in Qipao (`简体中文`, `繁體中文`, `English`).
+/// 气泡音支持的界面显示语言枚举（简体中文、繁体中文与英文）
 public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
     case zhHans = "zh-Hans"
     case zhHant = "zh-Hant"
@@ -35,8 +35,7 @@ public extension Notification.Name {
     static let qipaoLanguageDidChange = Notification.Name("local.qipao.languageDidChange")
 }
 
-/// Live-reactive `@Observable` localization controller.
-/// Switching `AppLocalization.shared.language` updates 100% of views, menus, popovers, and panels immediately without restarting.
+/// 支持免重启实时刷新全局界面与菜单语言的响应式本地化控制器
 @MainActor
 @Observable
 public final class AppLocalization {
@@ -68,7 +67,7 @@ public final class AppLocalization {
     }
 }
 
-/// Thread-safe, zero-idle-overhead 3-language (`zh-Hans`, `zh-Hant`, `en`) translator.
+/// 线程安全且零空闲开销的简繁英三语翻译工具
 public enum QipaoL10n {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var snapshotLanguage: AppLanguage = {
@@ -85,8 +84,7 @@ public enum QipaoL10n {
         lock.unlock()
     }
 
-    /// Reads the active `AppLanguage`. On the main thread, accesses `@Observable AppLocalization.shared.language`
-    /// so SwiftUI automatically tracks language changes on every view that renders localized text.
+    /// 读取当前激活界面语言并在主线程自动建立视图观察依赖
     public static func currentLanguage() -> AppLanguage {
         if Thread.isMainThread {
             return MainActor.assumeIsolated {
@@ -99,7 +97,7 @@ public enum QipaoL10n {
         return current
     }
 
-    /// Explicit 3-way inline translation helper.
+    /// 按当前激活语言返回简繁英三选一内联文案
     public static func tr(_ zhHans: String, _ zhHant: String, _ en: String, language: AppLanguage? = nil) -> String {
         switch language ?? currentLanguage() {
         case .zhHans: return zhHans
@@ -108,7 +106,7 @@ public enum QipaoL10n {
         }
     }
 
-    /// Translates a Simplified Chinese UI string or dynamic phrase into the active language (`zh-Hans`, `zh-Hant`, `en`).
+    /// 将简体中文静态词条或动态短语翻译为当前激活语言
     public static func s(_ zhHans: String, language: AppLanguage? = nil) -> String {
         let lang = language ?? currentLanguage()
         guard !zhHans.isEmpty, lang != .zhHans else { return zhHans }
@@ -127,15 +125,14 @@ public enum QipaoL10n {
         return zhHans
     }
 
-    /// Translates a `String(format:)` template and interpolates `CVarArg` arguments.
+    /// 翻译格式化模板字符串并填入动态参数
     public static func format(_ formatKey: String, _ arguments: [CVarArg], language: AppLanguage? = nil) -> String {
         let translatedFormat = s(formatKey, language: language)
         guard !arguments.isEmpty else { return translatedFormat }
         return String(format: translatedFormat, arguments: arguments)
     }
 
-    /// Converts Simplified Chinese text (such as dynamic Qipao server categories, radio titles, or IP regions)
-    /// into idiomatic Traditional Chinese (`zh-Hant`) using CoreFoundation ICU `"Hans-Hant"` + regional vocabulary overrides.
+    /// 使用系统底层转换器将简体中文动态文案转为地道繁体中文
     public static func toTraditionalChinese(_ text: String) -> String {
         guard !text.isEmpty else { return text }
         let mutable = NSMutableString(string: text)
@@ -168,10 +165,10 @@ public enum QipaoL10n {
         ("字號", "字級")
     ]
 
-    // MARK: - Dynamic / Interpolated Phrase Translator
+    // MARK: - 动态插值短语模式匹配翻译器
 
     private static func translateDynamic(_ raw: String, to lang: AppLanguage) -> String? {
-        // 1. Track / Song / Reply / Mode counts (specific prefixes BEFORE generic `hasSuffix(" 首")`)
+        // 优先匹配曲目数、评论回复数与场景模式数等特定前后缀短语
         if raw.hasPrefix("隐私 · "), raw.hasSuffix(" 首") {
             let num = String(raw.dropFirst("隐私 · ".count).dropLast(" 首".count))
             return lang == .zhHant ? "隱私 · \(num) 首" : "Private · \(num) songs"
@@ -397,7 +394,7 @@ public enum QipaoL10n {
                 : "Imported \(num) songs into “\(name)”"
         }
 
-        // 2. Profile metadata (`累计听歌 X 小时 Y 分钟`, `本周听歌 X 小时 Y 分钟`, `18岁`, `男 · 18岁`, `抖音号 X`, `村龄 X 天`)
+        // 匹配个人主页听歌时长、年龄性别、抖音号与注册天数动态短语
         if raw.hasPrefix("累计听歌 "), raw.hasSuffix(" 分钟"), let hrRange = raw.range(of: " 小时 ") {
             let h = String(raw[raw.index(raw.startIndex, offsetBy: "累计听歌 ".count)..<hrRange.lowerBound])
             let m = String(raw[hrRange.upperBound..<raw.index(raw.endIndex, offsetBy: -" 分钟".count)])
@@ -459,7 +456,7 @@ public enum QipaoL10n {
                 : "Your shared music and comments received \(n) likes."
         }
 
-        // 3. Comments & Replies (`展开 X 条回复`, `X 条回复`, `回复 @X`, `X 分钟前`, `来自 @X 的评论配图`)
+        // 匹配评论区展开回复数、用户回复提及与相对时间短语
         if raw.hasPrefix("展开 "), raw.hasSuffix(" 条回复") {
             let n = String(raw.dropFirst("展开 ".count).dropLast(" 条回复".count))
             return lang == .zhHant ? "展開 \(n) 則回覆" : "View \(n) replies"
@@ -509,7 +506,7 @@ public enum QipaoL10n {
             return lang == .zhHant ? "\(n) 天前" : "\(n)d ago"
         }
 
-        // 4. Context menus & Navigation actions
+        // 匹配右键菜单查看歌手与跳转导航动态动作文案
         if raw.hasPrefix("查看歌手「"), raw.hasSuffix("」") {
             let name = String(raw.dropFirst("查看歌手「".count).dropLast())
             return lang == .zhHant ? "查看歌手「\(name)」" : "Go to Artist \"\(name)\""
@@ -531,7 +528,7 @@ public enum QipaoL10n {
             return lang == .zhHant ? "汽水單曲 #\(suffix)" : "Qipao Track #\(suffix)"
         }
 
-        // 5. Toasts & Confirmations
+        // 匹配轻提示通知与确认弹窗动态文案
         if raw.hasPrefix("已添加到「"), raw.hasSuffix("」") {
             let target = String(raw.dropFirst("已添加到「".count).dropLast())
             let localTarget = s(target, language: lang)
@@ -644,7 +641,7 @@ public enum QipaoL10n {
             return lang == .zhHant ? "已打開用戶「\(name)」主頁" : "Opened \"\(name)\"'s profile"
         }
 
-        // 6. Error templates
+        // 匹配网络与接口动态错误提示前缀
         if raw.hasPrefix("无效的请求地址：") {
             let p = String(raw.dropFirst("无效的请求地址：".count))
             return lang == .zhHant ? "無效的請求位址：\(p)" : "Invalid request URL: \(p)"
@@ -694,14 +691,14 @@ public enum QipaoL10n {
         return String(text.dropLast(suffix.count))
     }
 
-    // MARK: - Complete 3-Language Dictionary (`zh-Hans` -> `(zhHant, en)`)
+    // MARK: - 完整简繁英三语静态词典表
 
     public static var allSimplifiedKeys: [String] {
         Array(exactTable.keys)
     }
 
     private static let exactTable: [String: (zhHant: String, en: String)] = [
-        // Brand, Menu Bar & System Menus
+        // 品牌名称、菜单栏与系统主菜单词条
         "气泡音": ("氣泡音", "Qipao"),
         "关于气泡音": ("關於氣泡音", "About Qipao"),
         "气泡音迷你播放器": ("氣泡音迷你播放器", "Qipao Mini Player"),
@@ -838,7 +835,7 @@ public enum QipaoL10n {
         "语言与外观": ("語言與顯示", "Language & Display"),
         "切换简体中文、繁体中文或英文界面（实时生效，无需重启）": ("切換簡體中文、繁體中文或英文介面（即時生效，無需重啟）", "Switch between Simplified Chinese, Traditional Chinese, and English instantly"),
 
-        // Home Heroes & Discover Shelves
+        // 首页精选英雄卡与发现页各货架标题词条
         "为你精选": ("為你精選", "Picked for You"),
         "专属推荐": ("專屬推薦", "Personalized"),
         "个性电台": ("個性電台", "Personal Radio"),
@@ -866,7 +863,7 @@ public enum QipaoL10n {
         "去发现音乐": ("去發現音樂", "Explore Music"),
         "查看全部": ("查看全部", "See All"),
 
-        // Built-in & Server Scene Modes / Categories / Charts
+        // 内置与云端听歌场景模式、分类及排行榜词条
         "个性推荐": ("個性推薦", "For You"),
         "熟悉模式": ("熟悉模式", "Familiar Mode"),
         "新鲜模式": ("新鮮模式", "Fresh Discovery"),
@@ -917,7 +914,7 @@ public enum QipaoL10n {
         "欧美榜": ("歐美榜", "Western Chart"),
         "抖音热歌榜": ("抖音熱歌榜", "Douyin Hits"),
 
-        // Search
+        // 搜索页分类与交互词条
         "综合": ("綜合", "Top"),
         "单曲": ("單曲", "Songs"),
         "专辑": ("專輯", "Albums"),
@@ -937,7 +934,7 @@ public enum QipaoL10n {
         "暂无推荐专辑": ("暫無推薦專輯", "No recommended albums"),
         "暂无推荐歌单": ("暫無推薦歌單", "No recommended playlists"),
 
-        // Profile, Stats, Social, Music Wall & Privacy
+        // 个人主页、听歌统计、社交关注、音乐墙与隐私词条
         "关注": ("關注", "Following"),
         "粉丝": ("粉絲", "Followers"),
         "获赞": ("獲讚", "Likes"),
@@ -1014,7 +1011,7 @@ public enum QipaoL10n {
         "解除拉黑该用户": ("解除封鎖此用戶", "Unblock User"),
         "复制用户主页分享链接": ("複製用戶主頁分享連結", "Copy Profile Link"),
 
-        // Player, Transport, Audio Quality, DSP Effects, Queue & Chorus
+        // 播放器控制、音质档位、音效均衡器、待播队列与副歌词条
         "播放": ("播放", "Play"),
         "暂停": ("暫停", "Pause"),
         "播放 / 暂停": ("播放 / 暫停", "Play / Pause"),
@@ -1123,7 +1120,7 @@ public enum QipaoL10n {
         "正在解析音频流…": ("正在解析音訊串流…", "Loading audio stream…"),
         "无法打开解密后的媒体流": ("無法打開解密後的媒體串流", "Unable to open decrypted audio stream"),
 
-        // Track Rows, Multi-Select, Playlists, Share & Badges
+        // 曲目列表行、批量多选、歌单管理、分享与徽标词条
         "全部": ("全部", "All"),
         "常用": ("常用", "Popular"),
         "单曲与视频": ("單曲與影片", "Songs & Videos"),
@@ -1205,7 +1202,7 @@ public enum QipaoL10n {
         "复制封面图片": ("複製封面圖片", "Copy Cover Image"),
         "保存封面图片…": ("儲存封面圖片…", "Save Cover Image…"),
 
-        // Lyrics, Desktop Lyrics & Menu Bar Lyrics
+        // 滚动歌词、桌面悬浮歌词与菜单栏歌词词条
         "歌词": ("歌詞", "Lyrics"),
         "纯音乐，请欣赏": ("純音樂，請欣賞", "Instrumental — Enjoy the Music"),
         "此曲目为纯音乐，暂无歌词显示": ("此曲目為純音樂，暫無歌詞顯示", "Instrumental track — no lyrics to display"),
@@ -1242,7 +1239,7 @@ public enum QipaoL10n {
         "打开 / 关闭菜单栏歌词": ("打開 / 關閉選單列歌詞", "Toggle Menu Bar Lyrics"),
         "在顶部状态栏实时显示当前歌词（⌃⌥M）": ("在頂部狀態列即時顯示目前歌詞（⌃⌥M）", "Show live lyrics in the macOS Menu Bar (⌃⌥M)"),
 
-        // Comments, Replies, Emoji Picker, Image Lightbox & Report
+        // 评论区、楼中楼回复、表情面板、大图预览与举报词条
         "评论": ("評論", "Comments"),
         "歌曲评论": ("歌曲評論", "Song Comments"),
         "查看评论": ("查看評論", "View Comments"),
@@ -1303,7 +1300,7 @@ public enum QipaoL10n {
         "提交举报": ("提交檢舉", "Submit Report"),
         "图片上传失败，请检查网络后重试": ("圖片上傳失敗，請檢查網路後重試", "Image upload failed. Please check your connection."),
 
-        // Settings, Shortcuts, Privacy, Storage, Lyrics Settings & About
+        // 设置面板、全局快捷键、隐私开关、存储清理与关于页词条
         "完成": ("完成", "Done"),
         "取消": ("取消", "Cancel"),
         "重试": ("重試", "Retry"),
@@ -1422,7 +1419,7 @@ public enum QipaoL10n {
         "前往发布页": ("前往發佈頁", "View Release"),
         "稍后再说": ("稍後再說", "Later"),
 
-        // QR Login & Session Errors
+        // 扫码登录流程与会话异常提示词条
         "正在获取登录二维码…": ("正在取得登入 QR Code…", "Generating login QR code…"),
         "使用汽水音乐或抖音扫码登录": ("使用汽水音樂或抖音掃碼登入", "Scan with Qipao or Douyin to sign in"),
         "已扫码，请在手机上确认登录": ("已掃碼，請在手機上確認登入", "Scanned — confirm sign-in on your phone"),
@@ -1453,7 +1450,7 @@ public enum QipaoL10n {
         "验证请求目标不受支持": ("驗證請求目標不受支援", "Unsupported verification target"),
         "验证请求超时": ("驗證請求逾時", "Verification request timed out"),
 
-        // Static Toasts
+        // 静态操作反馈轻提示词条
         "已加入我喜欢的音乐": ("已加入我喜歡的音樂", "Added to Liked Songs"),
         "已取消喜欢": ("已取消喜歡", "Removed from Liked Songs"),
         "已开启菜单栏歌词": ("已開啟選單列歌詞", "Menu Bar lyrics enabled"),
@@ -1491,7 +1488,7 @@ public enum QipaoL10n {
         "隐私设置已同步至云端": ("隱私設定已同步至雲端", "Privacy settings synced to cloud"),
         "保存隐私设置失败，请稍后重试": ("儲存隱私設定失敗，請稍後重試", "Failed to save privacy settings"),
 
-        // Window Menus (`DesktopCommands.swift`) & Mini Player
+        // 窗口菜单栏命令与迷你播放器词条
         "设置…": ("設定…", "Settings…"),
         "通用": ("一般", "General"),
         "播放与歌词": ("播放與歌詞", "Playback & Lyrics"),
@@ -1507,7 +1504,7 @@ public enum QipaoL10n {
         "迷你播放器": ("迷你播放器", "Mini Player"),
         "播放进度": ("播放進度", "Playback Progress"),
 
-        // QipaoLyrics Engine Keys (`Packages/QipaoLyrics/Sources/QipaoLyrics/Seam/L10n.swift`)
+        // 逐字歌词渲染引擎专属本地化词条
         "自定义": ("自訂", "Custom"),
         "关闭": ("關閉", "Off"),
         "替换": ("替換", "Replace"),
@@ -1550,7 +1547,7 @@ public enum QipaoL10n {
         "采用原生流体排版、透明度与逐行弹簧跟随曲线。": ("採用原生流體排版、透明度與逐行彈簧跟隨曲線。", "Fluid typography, opacity hierarchy, and spring line-following curves."),
         "使用自定义排版、焦点与弹簧参数。": ("使用自訂排版、焦點與彈簧參數。", "Use custom typography, focus, and spring parameters."),
 
-        // Chorus Mode, 30s Hook Audition, MV Feed, Weekly Leaderboard, Artist Milestones, Listen Together & Lyric Poster Studio
+        // 副歌巡航、高潮试听、视频流、好友周榜、一起听与歌词海报工坊词条
         "汽水好友": ("汽水好友", "Qipao Friend"),
         "副歌巡航中": ("副歌巡航中", "Chorus On"),
         "立即跳至副歌": ("立即跳至副歌", "Jump to Chorus"),
@@ -1631,7 +1628,7 @@ public enum QipaoL10n {
         "已复制 @3x 高清歌词海报到剪贴板": ("已複製 @3x 高畫質歌詞海報到剪貼簿", "Copied @3x high-res poster to clipboard"),
         "已保存高清歌词海报": ("已儲存高畫質歌詞海報", "Saved high-res PNG poster"),
 
-        // Vinyl Turntable, Atmosphere Danmaku, Crossfade & Loudness, AI Assistant, External Playlist Importer & Profile Editor
+        // 黑胶唱机、气氛弹幕、交叉淡入淡出、智能找歌、外部歌单导入与资料编辑词条
         "无法打开视频媒体流": ("無法開啟影片媒體串流", "Unable to open video stream"),
         "切换为经典方形封面": ("切換為經典方形封面", "Switch to Square Cover"),
         "开启黑胶唱机模式": ("開啟黑膠唱機模式", "Enable Vinyl Turntable"),
@@ -1717,7 +1714,7 @@ public enum QipaoL10n {
         "同步无损音质、红心歌单与云端听歌记录": ("同步無損音質、紅心歌單與雲端聽歌紀錄", "Syncs lossless audio, liked playlists, and listening history"),
         "二维码已过期": ("QR Code 已過期", "QR Code Expired"),
 
-        // Embedded macOS Dock Liquid Glass Mini-Player (`Mac/DockPlayer/`)
+        // 程序坞内嵌液态玻璃迷你播放器词条
         "打开气泡音主窗口": ("打開氣泡音主視窗", "Open Qipao Main Window"),
         "左侧图标样式": ("左側圖示樣式", "Leading Icon Style"),
         "气泡音图标": ("氣泡音圖示", "Qipao App Icon"),
@@ -1740,7 +1737,7 @@ public enum QipaoL10n {
         "授权辅助功能后可实时像素级跟随程序坞缩放、位移与自动隐藏": ("授權輔助使用後可即時像素級跟隨 Dock 縮放、位移與自動隱藏", "Grant Accessibility access to follow Dock magnification, position, and auto-hide with pixel accuracy"),
         "前往授权…": ("前往授權…", "Grant Access…"),
 
-        // Upgraded External Playlist Importer (`Mac/Playlists/DesktopExternalPlaylistImporter.swift`)
+        // 外部多平台歌单导入匹配状态词条
         "已匹配": ("已比對", "Matched"),
         "未匹配": ("未比對", "Unmatched"),
         "剪贴板检测到歌单链接": ("剪貼簿偵測到歌單連結", "Playlist link detected on clipboard"),
@@ -1749,7 +1746,7 @@ public enum QipaoL10n {
         "匹配中…": ("比對中…", "Matching…"),
         "源曲目": ("來源曲目", "Source"),
 
-        // Bit-Perfect Hardware Sample-Rate Switching (`BitPerfectSampleRateMatcher` + `OutputDeviceMonitor`)
+        // 原生硬件采样率直通与声卡状态词条
         "原生采样率直通": ("原生取樣率直通", "Bit-Perfect"),
         "原生采样率直通（Bit-Perfect）": ("原生取樣率直通（Bit-Perfect）", "Bit-Perfect Sample Rate"),
         "根据无损音源自动切换有线耳机或外置 DAC 硬件时钟（44.1 – 384 kHz），消除系统重采样损耗": (
@@ -1759,7 +1756,7 @@ public enum QipaoL10n {
         "蓝牙固定时钟": ("藍牙固定時脈", "Bluetooth Fixed Clock"),
         "输出时钟": ("輸出時脈", "Output Clock"),
 
-        // Native Apple CFStringTokenizer Phonetic Lyric Romanization (`QipaoLyricRomanizer`)
+        // 中日韩歌词拼音与罗马音注音开关词条
         "音": ("音", "Ā"),
         "已开启歌词注音（拼音 / 罗马音）": ("已開啟歌詞注音（拼音 / 羅馬音）", "Phonetic Romanization Enabled"),
         "已关闭歌词注音": ("已關閉歌詞注音", "Phonetic Romanization Off"),
@@ -1778,7 +1775,7 @@ public enum QipaoL10n {
         "全部歌词行": ("全部歌詞行", "All Lines"),
         "仅当前演唱行": ("僅目前演唱行", "Focused Line Only"),
 
-        // iPhone-Style Mixed Video + Track Feed (`QipaoFeedContentMode.mix`)
+        // 视频与单曲混排推荐模式词条
         "视频混排": ("影片混排", "Mix Videos"),
         "已开启视频混排推荐 — 漫游将同时推荐音乐视频与单曲": (
             "已開啟影片混排推薦 — 漫遊將同時推薦音樂影片與單曲",
@@ -1786,7 +1783,7 @@ public enum QipaoL10n {
         ),
         "已切换为纯音乐推荐": ("已切換為純音樂推薦", "Switched to Audio-Only feed"),
 
-        // Qishui Mobile 20.4.0 Parity Features (#1–#5) & Full Screen Controls
+        // 移动端功能对齐与全屏播放控制词条
         "退出全屏": ("退出全螢幕", "Exit Full Screen"),
         "长视频": ("長影片", "Long Video"),
         "长视频歌单 (10p+)": ("長影片歌單 (10p+)", "Long Videos (10m+)"),
@@ -1820,7 +1817,7 @@ public enum QipaoL10n {
         "免费领 VIP": ("免費領 VIP", "Free VIP"),
         "领取免费 VIP": ("領取免費 VIP", "Claim Free VIP"),
 
-        // Hashtag Search (`#话题`) & `听抖音` ("Listen Douyin") Sidebar Tab
+        // 社区话题搜索与听抖音侧栏频道词条
         "听抖音": ("聽抖音", "Listen Douyin"),
         "闭屏也能听抖音 · 同步抖音喜欢与收藏视频": (
             "閉屏也能聽抖音 · 同步抖音喜歡與收藏影片",
@@ -1905,7 +1902,7 @@ public enum QipaoL10n {
         "显示边栏（⌃⌘S）": ("顯示邊欄（⌃⌘S）", "Show Sidebar (⌃⌘S)"),
         "隐藏边栏（⌃⌘S）": ("隱藏邊欄（⌃⌘S）", "Hide Sidebar (⌃⌘S)"),
 
-        // Complete Overflow Menu, Video Context Menu, AI Studio, Listen Together & Account l10n
+        // 更多操作菜单、视频上下文菜单、创作工坊与黑名单管理词条
         "拉黑该歌手": ("封鎖此歌手", "Block Artist"),
         "拉黑该视频创作者": ("封鎖此影片創作者", "Block Video Creator"),
         "拉黑该创作者": ("封鎖此創作者", "Block Creator"),
@@ -1992,7 +1989,7 @@ public enum QipaoL10n {
         "重命名作品…": ("重新命名作品…", "Rename…"),
         "重试生成": ("重試產生", "Retry Generation"),
 
-        // Douyin Compilation Episodes, Playlist Privacy & Comments, and Action Sync Feedback
+        // 抖音视频合集选集、歌单隐私评论与双向同步反馈词条
         "AI 写词暂时繁忙，请稍后重试": ("AI 寫詞暫時繁忙，請稍後重試", "AI lyricist is busy, please try again"),
         "AI 歌词已生成": ("AI 歌詞已產生", "AI lyrics generated"),
         "保存歌单排序失败，请稍后重试": ("儲存歌單排序失敗，請稍後重試", "Failed to save playlist order"),
@@ -2057,7 +2054,7 @@ public enum QipaoL10n {
         "相似歌手": ("相似歌手", "Similar Artists"),
         "热门视频": ("熱門影片", "Music Videos"),
 
-        // Complete UI Controls, Menus, Alerts & Tooltips Audit
+        // 全局控件无障碍标签、悬浮提示与弹窗文案补全词条
         "macOS 原生 Swift 6 客户端 · Apple Music × Liquid Glass 视觉体系": (
             "macOS 原生 Swift 6 用戶端 · Apple Music × Liquid Glass 視覺體系",
             "Native macOS Swift 6 Client · Apple Music × Liquid Glass"
@@ -2135,7 +2132,7 @@ public enum QipaoL10n {
         "该歌单暂无可播放曲目": ("該歌單暫無可播放曲目", "No playable tracks in this playlist"),
         "已删除本机歌单": ("已刪除本機歌單", "Local playlist deleted"),
 
-        // Server AI Creation Statuses & Discover / Playlist-Square Categories
+        // 云端智能创作状态标签与歌单广场分类词条
         "生成成功，请发布": ("產生成功，請發佈", "Ready to publish"),
         "生成成功": ("產生成功", "Generated"),
         "正在生成中": ("正在產生中", "Generating…"),

@@ -4,7 +4,7 @@ import Accelerate
 import Foundation
 import Support
 
-/// Native Qipao DSP audio effect presets (`汽水音效` rendered zero-latency via `AVAudioEngine`).
+/// 由实时音频引擎零延迟渲染的汽水音效预设枚举
 public enum QipaoAudioEffect: String, CaseIterable, Identifiable, Codable, Sendable {
     case off = "off"
     case intelligent = "intelligent"
@@ -48,7 +48,7 @@ public enum QipaoAudioEffect: String, CaseIterable, Identifiable, Codable, Senda
         }
     }
 
-    /// 6-band EQ gains in dB at `[60, 150, 400, 1600, 4500, 11000]` Hz.
+    /// 六频段均衡器在各中心频点的分贝增益数组
     public var eqGainsDB: [Float] {
         switch self {
         case .off:
@@ -78,9 +78,9 @@ public enum QipaoAudioEffect: String, CaseIterable, Identifiable, Codable, Senda
     }
 }
 
-// MARK: - Custom 10-Band Parametric Graphic EQ & Real-Time Vocal Karaoke DSP
+// MARK: - 十段自定义参量均衡器与实时伴奏人声消除数字信号处理
 
-/// Built-in audiophile 10-band curves (`[31, 62, 125, 250, 500, 1K, 2K, 4K, 8K, 16K]` Hz).
+/// 内置十频段发烧级均衡器预设曲线枚举
 public enum QipaoCustomEQPreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case flat = "flat"
     case harmanTarget = "harman"
@@ -124,7 +124,7 @@ public enum QipaoCustomEQPreset: String, CaseIterable, Identifiable, Codable, Se
     }
 }
 
-/// 10-band ISO octave parametric EQ profile (`31Hz .. 16kHz`) stored globally and per CoreAudio output device.
+/// 支持全局与按输出设备独立记忆的十频段参量均衡器配置模型
 public struct QipaoCustomEQProfile: Codable, Equatable, Sendable {
     public static let frequencies: [Float] = [31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
     public static let bandLabels: [String] = ["31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
@@ -158,14 +158,14 @@ public struct QipaoCustomEQProfile: Codable, Equatable, Sendable {
         bandGainsDB = preset.gainsDB
     }
 
-    /// Computes final 10-band dB gains combining either the active 10-band custom curve or the 6-band `QipaoAudioEffect` preset.
+    /// 融合十段自定义曲线或六段音效预设并叠加低音增强计算出最终十段增益
     public func resolvedTenBandGains(fallbackEffect: QipaoAudioEffect) -> [Float] {
         var base: [Float]
         if isEnabled {
             base = bandGainsDB
         } else {
             let g6 = fallbackEffect.eqGainsDB
-            // Interpolate 6-band `[60, 150, 400, 1600, 4500, 11000]` onto 10-band `[31..16000]`
+            // 将六段音效预设平滑插值映射到标准十段倍频程频点
             base = [
                 g6[0],
                 g6[0] * 0.92 + g6[1] * 0.08,
@@ -188,9 +188,7 @@ public struct QipaoCustomEQProfile: Codable, Equatable, Sendable {
     }
 }
 
-/// Real-time band-limited Mid/Side center vocal canceller & stereo spatial expander (`K歌 · 一键消原唱`).
-/// Preserves center kick drums & sub-bass (`< 175 Hz`) and airy highs (`> 5.8 kHz`) while attenuating
-/// center-panned lead vocals (`175 Hz .. 5.8 kHz`) cleanly without phasey bass loss.
+/// 保留低频底鼓与高频空气感的实时中侧声道人声消除与声场扩展处理器
 public struct QipaoVocalKaraokeDSP: Sendable {
     private struct Biquad: Sendable {
         let b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
@@ -200,7 +198,7 @@ public struct QipaoVocalKaraokeDSP: Sendable {
         static func lowPass(fc: Double, sampleRate: Double) -> Biquad {
             let w0 = 2.0 * Double.pi * min(max(fc, 20.0), sampleRate * 0.45) / sampleRate
             let cosW = cos(w0)
-            let alpha = sin(w0) / sqrt(2.0) // Butterworth Q = 1/sqrt(2)
+            let alpha = sin(w0) / sqrt(2.0) // 二阶巴特沃斯滤波器品质因数常量
             let a0 = 1.0 + alpha
             return Biquad(
                 b0: Float(((1.0 - cosW) * 0.5) / a0),
@@ -214,7 +212,7 @@ public struct QipaoVocalKaraokeDSP: Sendable {
         static func highPass(fc: Double, sampleRate: Double) -> Biquad {
             let w0 = 2.0 * Double.pi * min(max(fc, 20.0), sampleRate * 0.45) / sampleRate
             let cosW = cos(w0)
-            let alpha = sin(w0) / sqrt(2.0) // Butterworth Q = 1/sqrt(2)
+            let alpha = sin(w0) / sqrt(2.0) // 二阶巴特沃斯滤波器品质因数常量
             let a0 = 1.0 + alpha
             return Biquad(
                 b0: Float(((1.0 + cosW) * 0.5) / a0),
@@ -244,9 +242,7 @@ public struct QipaoVocalKaraokeDSP: Sendable {
 
     public init(sampleRate: Double = 44_100) {
         let sr = max(sampleRate, 8_000)
-        // True 2nd-order Butterworth biquads (RBJ Audio EQ Cookbook):
-        // - Low-pass < 150 Hz preserves center kick drum & bass guitar (-31 dB at 880 Hz)
-        // - High-pass > 7.5 kHz preserves crisp stereo/center air (-37 dB at 880 Hz, zero low/mid phase leakage!)
+        // 配置一百五十赫兹低通与七点五千赫兹高通滤波器以隔离中频人声频段
         self.bassLP = .lowPass(fc: 150.0, sampleRate: sr)
         self.airHP = .highPass(fc: 7_500.0, sampleRate: sr)
     }
@@ -261,14 +257,14 @@ public struct QipaoVocalKaraokeDSP: Sendable {
         let ax = abs(x)
         guard ax > 0.92 else { return x }
         let u = (ax - 0.92) * 4.0
-        // Exact Padé rational approximation of tanh(u), clamped smoothly at ±1.0 with zero libm overhead
+        // 使用有理帕德近似快速计算双曲正切软限幅，消除数学库调用开销
         let u2 = min(u * u, 9.0)
         let shaped = u * (27.0 + u2) / (27.0 + 9.0 * u2)
         let mag = min(0.92 + 0.08 * shaped, 1.0)
         return x >= 0 ? mag : -mag
     }
 
-    /// Processes planar stereo float samples in place.
+    /// 对双声道平面浮点采样缓冲区执行原地伴奏消音与声场扩展
     public mutating func processStereo(
         left: UnsafeMutablePointer<Float>,
         right: UnsafeMutablePointer<Float>,
@@ -280,9 +276,7 @@ public struct QipaoVocalKaraokeDSP: Sendable {
         let width = min(max(spatialWidth, 0), 1)
         guard frameCount > 0, (atten > 0.002 || width > 0.002) else { return }
 
-        // Fast SIMD path when only Spatial Width is active (0% vocal cancellation):
-        // Mathematically `newMid = mid` (`vocalKeep == 1`), so both biquads cancel out identically!
-        // `outL = 0.5*(1 + sideGain)*L + 0.5*(1 - sideGain)*R`, `outR = 0.5*(1 - sideGain)*L + 0.5*(1 + sideGain)*R`
+        // 仅开启空间声场扩展时走向量化快路径，跳过双二阶滤波器以保持相位透明
         if atten <= 0.002 {
             let sideGain = 1.0 + width * 0.55
             let gPos = 0.5 * (1.0 + sideGain)
@@ -321,7 +315,7 @@ public struct QipaoVocalKaraokeDSP: Sendable {
     }
 }
 
-/// Selectable Qipao audio quality tiers (`medium`, `higher`, `highest`, `lossless`, `hi_res`, `spatial`).
+/// 汽水音乐可选播放音质档位枚举
 public enum QipaoAudioQuality: String, CaseIterable, Identifiable, Codable, Sendable {
     case medium = "medium"
     case higher = "higher"
@@ -354,7 +348,7 @@ public enum QipaoAudioQuality: String, CaseIterable, Identifiable, Codable, Send
         }
     }
 
-    /// Official Qipao `qualityLabelMap` membership stage (`svip` for `hi_res` and `spatial`, `vip` for `lossless`).
+    /// 当前音质档位所需的会员等级门槛
     public var requiredVIPTier: QipaoVIPTier {
         switch self {
         case .hiRes, .spatial: return .svip
@@ -363,7 +357,7 @@ public enum QipaoAudioQuality: String, CaseIterable, Identifiable, Codable, Send
         }
     }
 
-    /// Fallback preference ranking when the exact requested tier is unavailable on a song.
+    /// 请求音质在当前曲目不可用时的自动降级优先级序列
     public var fallbackPreferenceOrder: [QipaoAudioQuality] {
         switch self {
         case .hiRes:
@@ -382,7 +376,7 @@ public enum QipaoAudioQuality: String, CaseIterable, Identifiable, Codable, Send
     }
 }
 
-/// Response from `POST /luna/pc/track_v2` (`GetTrackV2`).
+/// 单曲播放流与逐字歌词接口响应模型
 public struct QipaoTrackV2Response: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var track: QipaoTrack?
@@ -447,7 +441,7 @@ public struct QipaoTrackPlayerPayload: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Response from `POST /luna/pc/video_v2` (`GetVideoV2`) for `ugc_video` and `mv` entities.
+/// 视频与音乐短片播放流接口响应模型
 public struct QipaoVideoV2Response: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var video: QipaoVideo?
@@ -467,7 +461,7 @@ public struct QipaoVideoV2Response: Codable, Sendable {
     }
 }
 
-/// Fallback `url_player_info` response (`Result.Data.PlayInfoList[]` used by both `track_v2` and `video_v2`).
+/// 备用播放流信息列表接口响应模型
 public struct QipaoURLPlayerInfoResponse: Decodable, Sendable {
     public struct ResultPayload: Decodable, Sendable {
         public struct DataPayload: Decodable, Sendable {
@@ -542,7 +536,7 @@ public struct QipaoURLPlayerInfoResponse: Decodable, Sendable {
     }
 }
 
-/// Decodes `track_player.video_model`, where `video_list` can be either an array or a dictionary keyed by index/tier.
+/// 兼容数组与字典双形态视频流列表的内嵌播放模型
 public struct QipaoEmbeddedVideoModel: Decodable, Sendable {
     public let allEntries: [QipaoVideoStreamEntry]
 
@@ -577,7 +571,7 @@ public struct QipaoVideoStreamEntry: Codable, Equatable, Sendable {
         case encryptInfo = "encrypt_info"
     }
 
-    /// Ordered candidate CDN URLs preferring fast international-reachable backup edges first, then `main_url`.
+    /// 优先排列高速备用节点再回退主节点的候选流地址列表
     public var candidateURLs: [URL] {
         [backupURL, backupURL1, mainURL]
             .compactMap { $0 }

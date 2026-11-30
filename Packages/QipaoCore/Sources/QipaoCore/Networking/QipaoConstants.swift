@@ -1,6 +1,6 @@
 import Foundation
 
-/// Canonical protocol constants extracted from Qipao (`汽水音乐`) v3.7.0 for macOS (`LunaPC`).
+/// 汽水音乐桌面端核心协议常量集
 public enum QipaoConstants {
     public static let appID = "386088"
     public static let appIDNumeric = 386_088
@@ -19,7 +19,7 @@ public enum QipaoConstants {
     public static let sdkGlueScriptURL =
         "https://lf-headquarters-speed.yhgfb-cn-static.com/obj/rc-client-security/web/glue/1.0.0.36/sdk-glue.js"
 
-    /// Fast global Anycast CDN host for Qipao cover artwork and user avatars.
+    /// 封面与头像优先使用的全球任播内容分发域名前缀
     public static let preferredCoverCDNPrefix = "https://p3-luna.douyinpic.com/img/"
     public static let preferredAvatarCDNHost = "p3.douyinpic.com"
 }

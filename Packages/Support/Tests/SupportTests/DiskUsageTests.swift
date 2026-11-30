@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Support
 
-/// A tree the test builds and throws away: two files at the top and one in a folder under them.
+/// 在临时目录构造含两层子文件的测试目录树并返回原始写入字节列表
 private func makeTree() throws -> (URL, [Int64]) {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())
         .appendingPathComponent("qipao-disk-\(UUID().uuidString)", isDirectory: true)
@@ -27,13 +27,12 @@ struct DiskUsageTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let counted = DiskUsage.bytes(at: directory)
-        // Allocated rather than logical bytes, so the floor is the sum of what was written and the
-        // two numbers only ever part by a filesystem block.
+        // 验证已分配物理块字节数不小于逻辑写入字节总和
         #expect(counted >= sizes.reduce(0, +))
         let each = sizes.reduce(Int64(0)) { $0 + $1 }
         #expect(counted - each < 3 * 4096, "the walk should not be inventing whole files")
 
-        // The file itself answers on its own, which is what lets the same call serve both jobs.
+        // 验证同一字节统计函数同时支持单文件路径与目录路径
         let single = directory.appendingPathComponent("one.bin")
         #expect(DiskUsage.bytes(at: single) >= sizes[0])
     }

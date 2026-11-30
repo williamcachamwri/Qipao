@@ -1,6 +1,6 @@
 import Foundation
 
-/// Raw lyric payload returned inside `GetTrackV2` (`lyric.content`, `lyric.type`, `lyric.translations`).
+/// 曲目详情接口返回的原始歌词与多语种译文载荷模型
 public struct QipaoRawLyric: Codable, Equatable, Sendable {
     public var content: String?
     public var type: String?

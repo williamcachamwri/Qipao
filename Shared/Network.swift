@@ -2,15 +2,12 @@ import Foundation
 import Network
 import SwiftUI
 
-/// Whether this phone has a path to the internet, for when a song stops mid-playback: is the network to
-/// blame or Telegram? `NWPathMonitor` over a probe request — a probe answers about one server, not the
-/// connection, and nothing here leaves the device.
+// 基于系统路径监视器的实时网络连通性观察器
 @MainActor
 final class Network: ObservableObject {
     static let shared = Network()
 
-    /// The last path the system reported. Assumed up at launch: the monitor answers immediately, and a
-    /// wrong "down" would stop a song that is playing fine.
+    // 当前系统网络可达状态，启动时默认在线以避免误停播放
     @Published private(set) var isOnline = true
 
     private let monitor = NWPathMonitor()

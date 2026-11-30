@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Reactive 3-language (`简体中文`, `繁體中文`, `English`) string lookup and `CVarArg` formatter.
+// 简体中文、繁体中文与英文三语响应式本地化查询与格式化入口
 @inline(__always)
 func tr(_ zhHans: String) -> String {
     QipaoL10n.s(zhHans)

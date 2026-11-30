@@ -3,9 +3,7 @@ import Foundation
 import QipaoNativeBridge
 import zlib
 
-/// Generates and persists stable ByteDance `device_id` / `iid` identifiers for both GoAPI
-/// (importing registered `DeviceV1` `did`/`iid` when present on macOS)
-/// and Passport QR authentication (`16`-digit `device_id` + `15`-digit `install_id`, first digit `1-8`, matching `sodam`/`libresoda`).
+/// 生成并持久化接口与通行证双通道稳定设备标识的模型
 public struct QipaoDeviceIdentity: Equatable, Sendable, Codable {
     public let deviceID: String
     public let installID: String
@@ -128,7 +126,7 @@ public struct QipaoDeviceIdentity: Equatable, Sendable, Codable {
         return out
     }
 
-    /// Reads registered `did` & `iid` from `~/Library/Application Support/汽水音乐/DeviceV1` (gzipped JSON) if present.
+    /// 尝试读取本机官方客户端已注册的压缩设备标识文件
     private static func readOfficialRegisteredDeviceV1() -> (did: String, iid: String)? {
         guard let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil

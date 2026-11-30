@@ -5,19 +5,7 @@ import Security
 import Support
 import WebKit
 
-/// Pure HTTP QR Scan Login & Second-Verify (`2046`) coordinator ported from `sodahub-org/sodam` & `sodahub-org/libresoda` (`qr_login.rs`).
-///
-/// Key protocol invariants verified against live `api.qishui.com`:
-/// 1. Persistent 16-digit `device_id` & 15-digit `install_id` (first digit `1-8`), per-session `msToken` (`88` random bytes base64url + `"=="`),
-///    and `<uuid>.login` `x-tt-passport-verify-portrait`.
-/// 2. Full JS-SDK `2.4.13` common parameters (`is_from_ttaccountsdk=1`, `p_js_v=2.4.13`, `p_js_t=pro`, `p_zt=3.3.5`, `p_ver=1.0.29`,
-///    `request_host=app%3A%2F%2Fresources`, `p_bd=1.0.0.41`, `version_code=3.7.0`, `account_sdk_source_info=00`) with `User-Agent: LunaPC/3.7.0(452316191)`
-///    — eliminating the legacy `"当前版本过低，需要 2.8.8 及以上版本"` rejection and eliminating `WKWebView` / Chromium dependencies.
-/// 3. Renders server-issued `qrcode_index_url` (`ucenter_web/app/sdk-next?...&uc_sdk=scan-auth`) **verbatim** so mobile confirmation transitions
-///    cleanly from `scanned` -> `confirmed`.
-/// 4. Polls `POST /passport/web/check_qrconnect/` with `x-ss-stub = MD5(body).uppercased()`, preserving `is_frontier`, treating `error_code=7`
-///    as a temporary rate-limit cooldown, closing the `error_code=2046` MFA loop via `QipaoSecondVerifyBridge`, and capturing `Set-Cookie`
-///    across every redirect hop when following `redirect_url`.
+/// 负责汽水与抖音扫码登录及二次安全验证轮询的协调器
 @MainActor
 public final class QipaoPassportQRController: NSObject, ObservableObject {
     @Published public private(set) var step: QipaoQRLoginStep = .idle
@@ -76,7 +64,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         }
     }
 
-    /// Harvests cookies from a user-visible interactive `WKWebView` fallback sheet when login completes.
+    /// 登录完成后从内嵌网页存储提取会话凭证
     public func harvestCookies(from dataStore: WKWebsiteDataStore) async -> Bool {
         let all = await dataStore.httpCookieStore.allCookies()
         cookieJar.mergeHTTPCookies(all, persistChanges: true)
@@ -88,7 +76,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         return false
     }
 
-    // MARK: - Create & Poll Lifecycle
+    // MARK: - 二维码创建与轮询生命周期
 
     private func createAndPollQRSession() async {
         var qrSession = ActiveQRSession(
@@ -154,7 +142,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
 
     private func pollQRSession(token: String) async {
         for _ in 0..<90 {
-            // If MFA (`2046`) window reported completion, resend confirmation immediately.
+            // 二次验证窗口完成后立即重发确认请求
             if let current = activeSession,
                current.token == token,
                current.secondVerifyDict != nil,
@@ -201,7 +189,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
                 activeSession = qrSession
                 if terminal { return }
             } catch {
-                // Single transient network jitter should not abort an active QR scan loop.
+                // 单次网络抖动不中断当前扫码轮询循环
                 continue
             }
         }
@@ -227,7 +215,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
 
         let confirmed = Self.isConfirmed(data: data, rawStatus: rawStatus)
 
-        // 1. Second Verify (`error_code == 2046`)
+        // 处理服务端触发的二次安全验证状态
         if errorCode == 2046 {
             let decisionData = (try? JSONSerialization.data(withJSONObject: data)) ?? Data("{}".utf8)
             session.secondVerifyData = decisionData
@@ -251,32 +239,32 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
             return false
         }
 
-        // 2. Expired (`error_code == 2` or `expired`/`expire`/`timeout`)
+        // 处理二维码过期、超时或用户取消状态
         if errorCode == 2 || ["expired", "expire", "timeout", "cancel", "cancelled"].contains(rawStatus) {
             QipaoSecondVerifyBridge.shared.clear(token: token)
             step = .expired
             return true
         }
 
-        // 3. Rate-limited (`error_code == 7`) — cool down 5s and continue without failing!
+        // 遇到频率限制时冷却五秒后继续轮询
         if (errorCode == 7 || description.contains("访问太频繁") || description.contains("操作频繁")) && !confirmed {
             try? await Task.sleep(for: .seconds(5))
             return false
         }
 
-        // 4. Non-zero fatal error
+        // 处理非零致命错误码并终止本轮会话
         if errorCode != 0 && !confirmed {
             let msg = description.isEmpty ? QipaoL10n.s("扫码登录失败（错误码 \(errorCode)）") : QipaoL10n.s(description)
             step = .failed(msg)
             return true
         }
 
-        // 5. Confirmed!
+        // 手机端已确认授权，写入凭据并完成登录
         if confirmed {
             return try await finishConfirmed(payload: payload, data: data, session: &session, token: token)
         }
 
-        // 6. Scanned vs Waiting
+        // 区分已扫码待确认与等待扫码状态
         if rawStatus == "scanned" || rawStatus == "2" {
             let avatarStr = data["avatar_url"] as? String
             let nick = (data["screen_name"] as? String) ?? (data["nickname"] as? String)
@@ -385,7 +373,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         return true
     }
 
-    // MARK: - Pure HTTP Request Builder (`libresoda::request_passport`)
+    // MARK: - 纯网络通行证请求构造
 
     private func requestPassport(
         session: inout ActiveQRSession,
@@ -444,7 +432,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         return (parsed, data)
     }
 
-    // MARK: - Deterministic Helpers (Internal for Unit Testing)
+    // MARK: - 确定性编码辅助方法
 
     nonisolated static func commonParams(for identity: QipaoDeviceIdentity, msToken: String, bizTraceID: String) -> [(String, String)] {
         [
@@ -502,7 +490,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         ]
     }
 
-    /// Preserves server-issued `qrcode_index_url` verbatim (never rewriting to `light/invoke/scan_login`).
+    /// 原样保留服务端下发的扫码引导链接
     nonisolated static func officialScanURL(_ indexURL: String) throws -> String {
         let trimmed = indexURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -520,7 +508,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
         return trimmed
     }
 
-    /// Go `url.Values.Encode` semantics: sorted by key, `A-Za-z0-9-_.~` unescaped, space -> `+`, others `%XX` uppercase.
+    /// 按键名字典序对表单参数执行百分号编码
     nonisolated static func encodeSortedParams(_ map: [String: String]) -> String {
         map.keys.sorted().map { key in
             "\(queryEscape(key))=\(queryEscape(map[key] ?? ""))"
@@ -549,7 +537,7 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
             .joined()
     }
 
-    /// 88 random bytes encoded as base64url without padding + `"=="` (120 chars total).
+    /// 生成八十八字节随机安全令牌编码串
     nonisolated static func randomMsToken() -> String {
         var bytes = [UInt8](repeating: 0, count: 88)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -668,10 +656,9 @@ public final class QipaoPassportQRController: NSObject, ObservableObject {
     }
 }
 
-// MARK: - Redirect-Aware Isolated HTTP Transport
+// MARK: - 感知重定向的隔离传输层
 
-/// Executes a single Passport request while intercepting every intermediate `3xx` redirect to capture
-/// all `Set-Cookie` headers into an isolated cookie string and forward them onto subsequent hops.
+/// 拦截所有重定向响应头以完整收集跨域登录凭据的会话传输器
 final class QipaoPassportHTTPTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var cookieHeader: String

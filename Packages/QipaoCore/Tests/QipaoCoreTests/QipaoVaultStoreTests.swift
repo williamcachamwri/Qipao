@@ -14,7 +14,7 @@ struct QipaoVaultStoreTests {
 
         let fileURL = QipaoKeychainStore.sealedFileURL(for: testAccount)
         let onDiskCiphertext = try Data(contentsOf: fileURL)
-        // Ciphertext on disk must never contain the raw session token substring
+        // 验证磁盘密文绝不包含原始会话令牌明文字串
         #expect(onDiskCiphertext.range(of: Data("qipao_secret_token".utf8)) == nil)
 
         let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)

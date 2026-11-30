@@ -1,11 +1,6 @@
 import Foundation
 
-/// Deterministic, pause-safe sample clock for `AVAudioPlayerNode` + `AVAudioUnitTimePitch`.
-///
-/// `AVAudioPlayerNode.pause()` preserves `playerTime.sampleTime` (only `stop()` resets `sampleTime` to `0`).
-/// Mutating `scheduleStartSeconds` inside `pause()` would therefore double-count `played` (`2x`, `3x`, ...)
-/// on subsequent reads or rapid play/pause toggles. This clock keeps `scheduleStartSeconds` strictly anchored
-/// to the last `stop()+schedule` frame while freezing `pausedPositionSeconds` across pause intervals.
+/// 保障音频节点暂停、恢复、倍速与声卡重配期间进度单调精确的采样时钟
 public struct AudioNodePlaybackClock: Sendable, Equatable {
     public let fileDuration: TimeInterval
     public let sampleRate: Double
@@ -21,7 +16,7 @@ public struct AudioNodePlaybackClock: Sendable, Equatable {
         self.sampleRate = max(1, sampleRate)
     }
 
-    /// Reads the current playback timestamp without mutating state when paused.
+    /// 无副作用读取当前播放秒数，暂停状态下严格返回冻结位置
     public mutating func currentTime(
         sampleTime: Int64?,
         isNodePlaying: Bool,
@@ -40,7 +35,7 @@ public struct AudioNodePlaybackClock: Sendable, Equatable {
         )
     }
 
-    /// Called when `playerNode.stop()` + buffer rescheduling occurs at `seconds`.
+    /// 记录音频节点停止并从新起点重新调度缓冲区的基准秒数
     public mutating func recordSchedule(from seconds: TimeInterval) {
         let clamped = clamp(seconds)
         scheduleStartSeconds = clamped
@@ -51,8 +46,7 @@ public struct AudioNodePlaybackClock: Sendable, Equatable {
         needsRescheduleOnPlay = false
     }
 
-    /// Transitions to playing. Returns a non-nil target timestamp if the caller must reschedule buffers first
-    /// (for example after an `AVAudioEngineConfigurationChange` or stopped engine while paused).
+    /// 切换至播放状态并在引擎停止或声卡变更后返回需重调度的目标秒数
     public mutating func beginPlay(engineIsRunning: Bool) -> TimeInterval? {
         let resumeTarget = pausedPositionSeconds ?? lastKnownPositionSeconds
         isPlayingDesired = true
@@ -64,8 +58,7 @@ public struct AudioNodePlaybackClock: Sendable, Equatable {
         return nil
     }
 
-    /// Freezes the exact playback position on pause without touching `scheduleStartSeconds`.
-    /// Idempotent: redundant `pause()` calls while already paused never alter the frozen timestamp.
+    /// 幂等冻结暂停瞬间的精确播放秒数且不篡改调度起点
     public mutating func pause(
         sampleTime: Int64?,
         isNodePlaying: Bool,
@@ -94,8 +87,7 @@ public struct AudioNodePlaybackClock: Sendable, Equatable {
         pausedPositionSeconds = lastKnownPositionSeconds
     }
 
-    /// Marks that CoreAudio reconfigured the graph (`AVAudioEngineConfigurationChange`).
-    /// Returns a non-nil timestamp if currently playing and immediate reschedule is needed.
+    /// 标记声卡拓扑发生重配并在播放中返回立即重调度的恢复秒数
     public mutating func noteConfigurationChanged() -> TimeInterval? {
         if isPlayingDesired {
             return clamp(lastKnownPositionSeconds)

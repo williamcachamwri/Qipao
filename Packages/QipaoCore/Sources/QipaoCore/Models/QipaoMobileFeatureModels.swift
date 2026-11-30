@@ -2,9 +2,9 @@ import Foundation
 import QipaoLyrics
 import Support
 
-// MARK: - #1 Listen-Video V2 Modules, Categories & Timestamped Video Chapters
+// MARK: - 听视频分类模块与时间戳视频章节
 
-/// Official Qishui `听视频` category (`GET /luna/v2/feed/listen-video/module` -> `categories[]`).
+/// 官方听视频顶部分类标签模型
 public struct QipaoListenVideoCategory: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: Int64
     public var name: String
@@ -50,7 +50,7 @@ public struct QipaoListenVideoCategory: Codable, Equatable, Hashable, Identifiab
     }
 }
 
-/// Official Qishui `听视频` quick module (`GET /luna/v2/feed/listen-video/module` -> `modules[]`).
+/// 官方听视频快捷功能模块模型
 public struct QipaoListenVideoModule: Decodable, Equatable, Hashable, Identifiable, Sendable {
     public struct ExtraPlaylist: Decodable, Equatable, Hashable, Sendable {
         public var playlistID: String?
@@ -152,7 +152,7 @@ public struct QipaoListenVideoModuleResponse: Decodable, Sendable {
     }
 }
 
-/// Interactive chapter / timestamp jump marker on music videos & 30–90 min `听视频` compilations.
+/// 音乐视频与长视频合集的时间戳交互章节标记模型
 public struct QipaoVideoChapter: Equatable, Hashable, Identifiable, Sendable {
     public var id: String { "\(Int(startSeconds * 10))|\(title)" }
     public let title: String
@@ -178,13 +178,12 @@ public struct QipaoVideoChapter: Equatable, Hashable, Identifiable, Sendable {
 }
 
 public extension QipaoTrack {
-    /// True when this video is a long `听视频` compilation (`>= 10 minutes`).
+    /// 判断当前视频是否为十分钟以上的长视频合集
     var isLongFormVideo: Bool {
         isVideoEntity && (durationMs ?? 0) >= 600_000
     }
 
-    /// Extracts timestamped chapters from server `nodes[]`, inline `HH:MM:SS` / `MM:SS` tracklist lines,
-    /// or clean segment markers for long `听视频` compilations (`>= 12 min`).
+    /// 从服务端节点、简介时间轴或长视频等分点提取章节跳转列表
     var resolvedVideoChapters: [QipaoVideoChapter] {
         extractVideoChapters(fallbackDurationSeconds: Double(durationSeconds ?? 0))
     }
@@ -193,13 +192,13 @@ public extension QipaoTrack {
         let totalSecs = max(fallbackDurationSeconds, Double(durationSeconds ?? 0))
         var parsed: [QipaoVideoChapter] = []
 
-        // 1. Parse explicit `MM:SS Title` or `HH:MM:SS Title` tracklist lines from description / subtitle
+        // 优先解析视频简介或副标题中的显式分秒曲目时间轴
         let candidateText = [rawDescription, subName, name]
             .compactMap { $0 }
             .joined(separator: "\n")
         parsed.append(contentsOf: Self.parseTimestampChapters(from: candidateText, maxDuration: totalSecs))
 
-        // 2. Include server `nodes[]` (such as chorus / highlight / track nodes)
+        // 合并服务端下发的高潮与章节时间节点
         if let nodes, !nodes.isEmpty {
             for (idx, node) in nodes.enumerated() {
                 guard let startMs = node.start, startMs >= 0 else { continue }
@@ -228,9 +227,9 @@ public extension QipaoTrack {
             return parsed
         }
 
-        // 3. For long 12–120 minute compilations without text timestamps, provide proportional quick-jump chapters
+        // 对无文本时间轴的超长合集按固定间隔生成快捷跳转章节
         guard isVideoEntity, totalSecs >= 720 else { return [] }
-        let stepSeconds: TimeInterval = totalSecs >= 2700 ? 600 : 300 // 10-min or 5-min chapters
+        let stepSeconds: TimeInterval = totalSecs >= 2700 ? 600 : 300 // 按总时长选择十分钟或五分钟章节步长
         var chapters: [QipaoVideoChapter] = []
         var cursor: TimeInterval = 0
         var part = 1
@@ -273,7 +272,7 @@ public extension QipaoTrack {
     }
 }
 
-// MARK: - #2 Qishui Cloud AI Song Creation Studio (`STNetProto.AICreation*`)
+// MARK: - 汽水云端智能歌曲创作工坊模型
 
 public struct QipaoAICreationTagItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -390,7 +389,7 @@ public struct QipaoAICreationConfigResponse: Decodable, Sendable {
     }
 }
 
-/// Cloud AI Song Creation entry (`POST /luna/ai/creation/list`, `/progress`, `/gen`).
+/// 云端智能创作歌曲条目模型
 public struct QipaoAICreationItem: Decodable, Equatable, Hashable, Identifiable, Sendable {
     public struct CoverSet: Decodable, Equatable, Hashable, Sendable {
         public var thumbURL: String?
@@ -463,7 +462,7 @@ public struct QipaoAICreationItem: Decodable, Equatable, Hashable, Identifiable,
 
     public var id: String { creationID }
     public var creationID: String
-    /// `0` = initial, `1` = generating, `2` = generateSuccess, `3` = generateFailed, `4` = publishing, `5` = publishSuccess
+    /// 作品状态码（零初始、一生成中、二生成成功、三失败、四发布中、五已发布）
     public var status: Int
     public var statusDesc: String?
     public var displayTitle: String?
@@ -566,7 +565,7 @@ public struct QipaoAICreationItem: Decodable, Equatable, Hashable, Identifiable,
         return nil
     }
 
-    /// Converts this cloud AI creation into a native `QipaoTrack` playable anywhere in `Player`.
+    /// 将云端智能创作条目包装为播放器可直接播放的标准曲目模型
     public func asPlayableTrack(fallbackAuthor: String = "汽水 AI 创作") -> QipaoTrack {
         let trackIdentifier = (audioCreation?.trackID?.isEmpty == false)
             ? audioCreation!.trackID!
@@ -609,7 +608,7 @@ public struct QipaoAICreationSpecDetail: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - #3 Hashtag Topic Community (`#话题`) & Saved Videos (`视频收藏`)
+// MARK: - 音乐社区话题与视频收藏模型
 
 public struct QipaoHashtagInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -822,7 +821,7 @@ public struct QipaoMyVideoListResponse: Codable, Sendable {
     }
 }
 
-// MARK: - #5 Official Cloud `好友一起听` (`mate/room`) & Free VIP / Privilege Center
+// MARK: - 官方好友一起听房间与免费会员权益模型
 
 public struct QipaoListenTogetherRoom: Codable, Equatable, Sendable {
     public var roomID: String

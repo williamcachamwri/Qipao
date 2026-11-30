@@ -23,14 +23,13 @@ struct Base64Table {
     }
 };
 
-// 使用 C++11 线程安全的局部静态初始化（magic static）。
-// 旧实现以非原子 `bool initialized` 标记懒加载，音频解析与视频流加载器并发解码 spade 时存在数据竞争（UB）。
+// 使用线程安全的局部静态常量初始化解码查找表，杜绝并发数据竞争
 const int8_t* Base64DecodeTable() {
     static const Base64Table table;
     return table.values;
 }
 
-} // namespace
+}
 
 extern "C" bool qipao_spade_decode(const char* spade_b64,
                                     char* out_key_hex,

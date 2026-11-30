@@ -1,14 +1,14 @@
 import Foundation
 import Support
 
-/// Official Qipao membership tier (`vip_stage` / `membership_type`).
+/// 汽水音乐会员等级枚举
 public enum QipaoVIPTier: String, Codable, Equatable, Hashable, Sendable {
     case none
     case vip
     case svip
 }
 
-/// Authenticated Qipao user account (`my_info` / `user_info` / `owner`).
+/// 登录用户与公开创作者个人资料模型
 public struct QipaoUserProfile: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var nickname: String
@@ -143,7 +143,7 @@ public struct QipaoUserProfile: Codable, Equatable, Hashable, Identifiable, Send
             ?? thumbAvatarURL?.resolvedURL(sidePixels: 160)
     }
 
-    /// Matches Qipao's `CommentBlock` (`vip_stage === "svip" ? "svip" : vip_stage === "vip" || vip_stage === "free_vip" ? "vip" : null`).
+    /// 根据会员阶段标识解析用户会员等级
     public var vipTier: QipaoVIPTier {
         if let stage = vipStage?.lowercased() {
             if stage.contains("svip") {
@@ -264,14 +264,14 @@ public struct QipaoUserStats: Codable, Equatable, Sendable {
         try c.encodeIfPresent(listenDurationSubtitle, forKey: .listenDurationSubtitle)
     }
 
-    /// Number of Douyin-synced (`SourceAweme`) accounts followed by this user.
+    /// 抖音同步来源的关注账号数量
     public var countDouyinFollowing: Int {
         guard let total = countFollowing else { return 0 }
         guard let luna = countLunaFollowing else { return 0 }
         return max(0, total - luna)
     }
 
-    /// Number of Douyin-synced (`SourceAweme`) followers of this user.
+    /// 抖音同步来源的粉丝账号数量
     public var countDouyinFollower: Int {
         guard let total = countFollower else { return 0 }
         guard let luna = countLunaFollower else { return 0 }
@@ -279,12 +279,12 @@ public struct QipaoUserStats: Codable, Equatable, Sendable {
     }
 }
 
-/// Mobile Qipao cumulative & weekly listening statistics (`POST /luna/me/listen_stats`, `STNetProto.GetMyListenStatsRequest`).
+/// 移动端累计与本周听歌时长及好友周榜统计响应模型
 public struct QipaoMyListenStatsResponse: Codable, Equatable, Sendable {
     public struct MyListenDuration: Codable, Equatable, Sendable {
-        /// Cumulative all-time listening duration in seconds (e.g. `5578915` = 1549h 41m).
+        /// 历史累计听歌总秒数
         public var totalDuration: Int?
-        /// Current week listening duration in seconds (e.g. `181917` = 50h 31m).
+        /// 本周累计听歌总秒数
         public var weekDuration: Int?
         public var weekRank: Int?
         public var likeCount: Int?
@@ -464,7 +464,7 @@ public struct QipaoMyListenStatsResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// Response from `GET /luna/pc/me` (`GetMyInfo`).
+/// 当前登录用户资料与统计数据接口响应模型
 public struct QipaoMyInfoResponse: Codable, Equatable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var myInfo: QipaoUserProfile?
@@ -477,7 +477,7 @@ public struct QipaoMyInfoResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// Response from `POST /luna/pc/commerce/v2/commerce_info` (`GetCommerceInfo`).
+/// 用户会员商业权益状态接口响应模型
 public struct QipaoCommerceInfoResponse: Codable, Equatable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var membership: Membership?
@@ -521,7 +521,7 @@ public struct QipaoCommerceInfoResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// Follow / follower list item returned by `GET /luna/pc/users/{user_id}/following` and `/follower`.
+/// 关注与粉丝列表条目模型
 public struct QipaoFollowItem: Codable, Equatable, Identifiable, Sendable {
     public struct MyUserState: Codable, Equatable, Sendable {
         public var followStatus: Int?
@@ -597,7 +597,7 @@ public struct QipaoFollowItem: Codable, Equatable, Identifiable, Sendable {
         artist ?? userArtistInfo?.artistBrief
     }
 
-    /// Official Qipao `FollowStatus` (`0` = 未关注, `1` = 已关注, `2` = 互相关注, `3` = 回关).
+    /// 解析关注关系状态码（零未关注、一已关注、二互关、三回关）
     public var resolvedFollowStatus: Int {
         if let s = followStatus { return s }
         if user?.isFollowing == true { return 1 }
@@ -655,7 +655,7 @@ public struct QipaoFollowListResponse: Codable, Sendable {
     }
 }
 
-/// Blocked user / artist item returned by `GET /luna/pc/me/block/list` (`GetBlockUserList`).
+/// 黑名单屏蔽用户或歌手条目模型
 public struct QipaoBlockItem: Codable, Equatable, Identifiable, Sendable {
     public var userBrief: QipaoUserProfile?
     public var artistBrief: QipaoArtist?
@@ -752,7 +752,7 @@ public struct QipaoBlockListResponse: Codable, Sendable {
     }
 }
 
-/// Official Qipao cloud privacy settings (`GET /luna/pc/me/privacy/setting` & `POST /luna/pc/user/me/privacy/setting`).
+/// 云端个人主页与听歌数据隐私可见性设置模型
 public struct QipaoPrivacySetting: Codable, Equatable, Sendable {
     /// `0` = 公开可见, `1` = 私密
     public var followInfoVisibility: Int
@@ -833,7 +833,7 @@ public struct QipaoPrivacySettingResponse: Codable, Sendable {
     }
 }
 
-/// Official Qipao `听歌排行` (`GET /luna/me/music_wall`) response with top ranked songs, genre tags, and optional listen duration.
+/// 个人音乐墙听歌排行、曲风标签与累计时长响应模型
 public struct QipaoMusicWallResponse: Sendable {
     public var tracks: [QipaoTrack]
     public var tags: [String]
@@ -936,7 +936,7 @@ extension QipaoMusicWallResponse: Decodable {
         var bestSeconds: Int? {
             let raw = totalDuration ?? yearDuration ?? listenDuration ?? duration
             guard let raw, raw > 0 else { return nil }
-            // Normalize milliseconds vs seconds
+            // 兼容毫秒与秒级时间戳单位并统一折算为秒
             return raw > 500_000_000 ? raw / 1000 : raw
         }
     }
@@ -961,7 +961,7 @@ extension QipaoMusicWallResponse: Decodable {
     }
 }
 
-/// Response from `GET /luna/pc/users/{user_id}` (`GetUserInfo`).
+/// 他人公开主页资料与统计接口响应模型
 public struct QipaoPublicUserInfoResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var userInfo: QipaoUserProfile?
@@ -1003,7 +1003,7 @@ public struct QipaoPublicUserInfoResponse: Codable, Sendable {
     }
 }
 
-/// Response from `GET /luna/pc/share_info` (`GetShareInfo`).
+/// 官方分享口令与链接生成接口响应模型
 public struct QipaoShareInfoResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var shareURL: String?

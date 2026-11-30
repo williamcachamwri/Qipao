@@ -2,11 +2,7 @@ import CoreFoundation
 import Foundation
 import QipaoLyrics
 
-/// Pure Apple `CoreFoundation` (`CFStringTokenizer` + `kCFStringTokenizerAttributeLatinTranscription`)
-/// offline phonetic romanizer for Chinese (`zh` — Mandarin Pinyin with native NLP polyphone & tone-sandhi
-/// disambiguation across Simplified & Traditional), Japanese (`ja` — MeCab Kanji/Kana Romaji), and Korean (`ko`).
-///
-/// Zero hardcoded dictionaries, zero network calls, zero API keys (`< 0.4ms` per song).
+/// 基于系统原生分词器的中日韩离线歌词注音与罗马音转换器
 public enum QipaoLyricRomanizer {
     public enum DominantScript: String, Sendable {
         case none = ""
@@ -15,8 +11,7 @@ public enum QipaoLyricRomanizer {
         case korean = "ko"
     }
 
-    /// Enriches `LyricLine`s with native Apple `CFStringTokenizer` phonetic romanization when missing,
-    /// skipping pure-Latin/Vietnamese lines and song production credit headers.
+    /// 为缺失注音的歌词行补充拼音或罗马音并自动跳过纯外文与演职员表头
     public static func enrich(_ lines: [LyricLine]) -> [LyricLine] {
         guard !lines.isEmpty else { return lines }
         let dominant = detectDominantScript(in: lines)
@@ -53,7 +48,7 @@ public enum QipaoLyricRomanizer {
         }
     }
 
-    // MARK: - Script Detection
+    // MARK: - 语种字符集判定
 
     public static func detectDominantScript(in lines: [LyricLine]) -> DominantScript {
         var hasKana = false
@@ -108,12 +103,12 @@ public enum QipaoLyricRomanizer {
         }
         let colonIdx = trimmed.firstIndex(where: { $0 == ":" || $0 == "：" })!
         let role = trimmed[..<colonIdx].trimmingCharacters(in: .whitespaces)
-        // Production credits have short role labels (1–5 CJK/ASCII chars like `作词`, `作曲`, `编曲`, `OP`) right at timestamp ~0
+        // 曲首演职员信息通常为冒号前五字以内的短角色标签
         return role.count >= 1 && role.count <= 5 && !role.contains(" ")
             && ["作词", "作詞", "作曲", "编曲", "編曲", "制作", "製作", "制作人", "製作人", "混音", "母带", "母帶", "录音", "錄音", "和声", "和聲", "监制", "監製", "出品", "词", "詞", "曲", "OP", "SP"].contains(String(role))
     }
 
-    // MARK: - Unified Apple `CFStringTokenizer` Transcription (`zh` / `ja` / `ko`)
+    // MARK: - 系统分词器中日韩统一注音转换
 
     private static func transcribeWithAppleTokenizer(
         text: String,
@@ -207,7 +202,7 @@ public enum QipaoLyricRomanizer {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         switch script {
         case .chinese:
-            // Normalize ICU `v` + combining tone marks (`lv̌` -> `lǚ`) into proper Pinyin `ü` glyphs
+            // 将分词器输出的替代声调组合符规范化为标准带调拼音字符
             out = out
                 .replacingOccurrences(of: "v\u{0304}", with: "ǖ")
                 .replacingOccurrences(of: "v\u{0301}", with: "ǘ")
@@ -228,7 +223,7 @@ public enum QipaoLyricRomanizer {
         return out
     }
 
-    // MARK: - Unicode Script Ranges
+    // MARK: - 字符编码区间判定
 
     private static func isJapaneseKana(_ s: UnicodeScalar) -> Bool {
         (0x3040...0x309F).contains(s.value)

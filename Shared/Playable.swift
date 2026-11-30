@@ -2,8 +2,7 @@ import Foundation
 import QipaoCore
 import Support
 
-/// Unified contract consumed by `Player`, `CoverArtwork`, `DesktopTrackRow`, `DesktopMediaCard`,
-/// `DesktopQueuePane`, and `DesktopFloatingLyricsController`.
+// 供播放器、封面缓存、列表行、卡片与歌词浮窗统一消费的可播放媒体协议
 protocol Playable {
     var uniqueId: String { get }
     var chatId: Int64 { get }
@@ -21,21 +20,21 @@ protocol Playable {
     var mimeType: String { get }
     var miniArtwork: Data? { get }
     var coverFileId: Int? { get }
-    /// Holds the HTTPS cover URL (for Qipao songs) or local cover token.
+    // 云端封面远程地址或本地封面标识
     var coverUniqueId: String? { get }
-    /// Whether Qipao marks this track as `only_vip_playable`.
+    // 是否为会员专享曲目
     var isVIPTrack: Bool { get }
-    /// Whether Qipao marks this track as AI-generated (`AI 创作`).
+    // 是否为智能生成的创作曲目
     var isAITrack: Bool { get }
-    /// Whether Qipao marks this track as `原唱` (`label_info.is_original`).
+    // 是否带有原唱标识
     var isOriginalTrack: Bool { get }
-    /// Underlying Qipao media type (`"track"`, `"ugc_clip"`, `"ugc_video"`, `"mv"`).
+    // 底层媒体实体类型标识
     var qipaoMediaType: String { get }
-    /// Chorus / highlight segment `(startSeconds, durationSeconds)` when available.
+    // 歌曲副歌高潮起止秒数区间
     var chorusSegment: (start: TimeInterval, duration: TimeInterval)? { get }
-    /// High-resolution (`1200px`) cover URL for full-screen Lightbox inspection & saving.
+    // 供大图预览与保存使用的高分辨率封面链接
     var highResCoverURL: URL? { get }
-    /// Natural video width/height aspect ratio (`W / H`) when known from Qipao video metadata.
+    // 视频媒体原始宽高比
     var metadataVideoAspect: CGFloat? { get }
 }
 

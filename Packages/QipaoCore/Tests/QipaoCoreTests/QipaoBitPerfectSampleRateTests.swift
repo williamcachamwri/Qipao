@@ -22,7 +22,7 @@ struct QipaoBitPerfectSampleRateTests {
 
     @Test("Prefers synchronous integer harmonic rate over fractional 48 kHz family when exact rate is absent")
     func integerHarmonicFallback() {
-        // DAC supports 44.1k, 48k, 88.2k, 96k (Apple Silicon built-in 3.5mm / speakers profile)
+        // 模拟内置扬声器与耳机孔支持的四档标准高解析采样率
         let macBookRanges: [BitPerfectSampleRateMatcher.SampleRateRange] = [
             .init(min: 44_100, max: 44_100),
             .init(min: 48_000, max: 48_000),
@@ -30,9 +30,9 @@ struct QipaoBitPerfectSampleRateTests {
             .init(min: 96_000, max: 96_000),
         ]
 
-        // 176.4 kHz Hi-Res master divides cleanly by 2 into 88.2 kHz (zero fractional phase error)
+        // 一百七十六点四千赫兹母带精确二分频匹配至八十八点二千赫兹
         #expect(BitPerfectSampleRateMatcher.selectTargetSampleRate(sourceHz: 176_400, supportedRanges: macBookRanges) == 88_200)
-        // 192 kHz Hi-Res master divides cleanly by 2 into 96 kHz
+        // 一百九十二千赫兹母带精确二分频匹配至九十六千赫兹
         #expect(BitPerfectSampleRateMatcher.selectTargetSampleRate(sourceHz: 192_000, supportedRanges: macBookRanges) == 96_000)
     }
 
@@ -44,7 +44,7 @@ struct QipaoBitPerfectSampleRateTests {
         ]
         #expect(BitPerfectSampleRateMatcher.selectTargetSampleRate(sourceHz: 44_100, supportedRanges: handsFreeOnly) == nil)
 
-        // Continuous range spanning 16k..96k clamps cleanly to >= 44.1k even for 22.05k voice memo
+        // 宽连续采样率区间对低采样率语音仍稳健钳制至音乐级下限
         let wideContinuous: [BitPerfectSampleRateMatcher.SampleRateRange] = [
             .init(min: 16_000, max: 96_000),
         ]

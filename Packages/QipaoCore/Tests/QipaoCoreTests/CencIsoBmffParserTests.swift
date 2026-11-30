@@ -7,11 +7,11 @@ import Testing
 struct CencIsoBmffParserTests {
     @Test("Passes through unencrypted MP4 container unchanged without throwing")
     func passThroughUnencrypted() throws {
-        // Minimal 24-byte `ftyp` box with no `enca` sample entry
+        // 构造不含加密样本条目的二十四字节最小文件类型盒
         var ftyp = Data([
             0x00, 0x00, 0x00, 0x18,
-            0x66, 0x74, 0x79, 0x70, // "ftyp"
-            0x4D, 0x34, 0x41, 0x20, // "M4A "
+            0x66, 0x74, 0x79, 0x70, // 文件类型盒四字符标识
+            0x4D, 0x34, 0x41, 0x20, // 音频容器主品牌标识
             0x00, 0x00, 0x00, 0x00,
             0x4D, 0x34, 0x41, 0x20,
             0x69, 0x73, 0x6F, 0x6D
@@ -25,15 +25,15 @@ struct CencIsoBmffParserTests {
     @Test("AesCtrCryptor.KeystreamContext matches CommonCrypto kCCModeCTR bit-for-bit across multi-4KB batches, unaligned offsets, and 64-bit carry")
     func keystreamContextMatchesCommonCryptoCTRBitExact() throws {
         let key = Data((0..<16).map { UInt8(($0 * 17 + 91) & 0xFF) })
-        // Use an IV near UInt64.max in bytes 8..15 to exercise 128-bit counter carry across block 2!
+        // 在低六十四位逼近上限处构造初始向量以验证一百二十八位跨块进位
         let ivBytes: [UInt8] = [
             0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18,
             0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE
         ]
-        let payloadLen = 11_337 // spans >2 × 4096-byte batches + unaligned tail
+        let payloadLen = 11_337 // 跨越两个四千零九十六字节批次并附带非对齐尾部残余字节
         let original = Data((0..<payloadLen).map { UInt8(($0 * 31 + 7) & 0xFF) })
 
-        // Reference CommonCrypto kCCModeCTR | kCCModeOptionCTR_BE encryption
+        // 使用系统标准大端计数器模式生成参考密文
         var refEncrypted = original
         var cryptor: CCCryptorRef?
         let st = key.withUnsafeBytes { keyBuf in
@@ -61,7 +61,7 @@ struct CencIsoBmffParserTests {
         }
         #expect(refEncrypted != original)
 
-        // 1. Full-stream decryption in one call
+        // 验证整流一次性调用完整解密结果
         let ctx = try AesCtrCryptor.KeystreamContext(key: key)
         var fullDecrypted = refEncrypted
         try fullDecrypted.withUnsafeMutableBytes { mutBuf in
@@ -76,7 +76,7 @@ struct CencIsoBmffParserTests {
         }
         #expect(fullDecrypted == original)
 
-        // 2. Arbitrary unaligned random-access slices (e.g. subsample / HTTP range boundaries)
+        // 验证任意非对齐随机区间切片解密结果
         var slicedDecrypted = refEncrypted
         let cuts = [0, 3, 16, 17, 31, 32, 511, 4095, 4096, 4099, 8205, payloadLen]
         try slicedDecrypted.withUnsafeMutableBytes { mutBuf in

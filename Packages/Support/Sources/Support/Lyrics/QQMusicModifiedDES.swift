@@ -1,8 +1,6 @@
 import Foundation
 
-/// QQ Music QRC uses a legacy DES implementation whose S-box contains two
-/// values that differ from standardized DES. They must remain unchanged for
-/// compatibility with the encrypted lyric payload.
+/// 兼容腾讯音乐逐字歌词历史盒替换表的定制分组加解密算法
 enum QQMusicModifiedDES {
     static func decrypt(_ data: Data) -> Data? {
         guard data.count.isMultiple(of: 8) else { return nil }
@@ -79,8 +77,7 @@ enum QQMusicModifiedDES {
                     (left >> UInt32(28 - entry.element)) & 1
                 )
             } else {
-                // The QQ client historically subtracts 27 instead of 28
-                // when indexing the D half of PC-2. Preserve that quirk.
+                // 保留历史客户端在右半置换索引中减二十七而非二十八的偏移规则
                 let position = entry.element - 27
                 if position <= 28 {
                     result |= UInt64(

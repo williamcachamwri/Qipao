@@ -123,7 +123,7 @@ struct QipaoEmojiAndFeatureTests {
         }
         #expect(englishCJKLeaks.isEmpty, "English translations leaked CJK: \(englishCJKLeaks.joined(separator: "; "))")
 
-        // Verify dynamic profile, comment, and playlist interpolations
+        // 验证个人主页、评论时间与歌单计数的多语言动态插值
         #expect(QipaoL10n.s("累计听歌 30 小时 35 分钟", language: .zhHant) == "累計聽歌 30 小時 35 分鐘")
         #expect(QipaoL10n.s("累计听歌 30 小时 35 分钟", language: .en) == "Listened 30 hr 35 min")
         #expect(QipaoL10n.s("村龄 252 天", language: .zhHant) == "樂齡 252 天")

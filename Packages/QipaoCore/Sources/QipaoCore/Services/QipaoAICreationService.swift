@@ -1,18 +1,16 @@
 import Foundation
 
-/// 对齐汽水移动端 `STNetProto.GenCreationAction` 的云端创作动作枚举。
+/// 云端智能歌曲创作动作类型枚举
 public enum QipaoAICreationAction: Int, Sendable {
-    /// 全新创作（`action = 0`）。
+    /// 全新生成作品
     case create = 0
-    /// 基于已有 `creation_id` 重新编辑生成（`action = 1`，需在 `creation_spec.creation_id` 中携带原作品 ID）。
+    /// 基于已有作品编号重新编辑生成
     case reEdit = 1
-    /// 对生成失败的作品重试生成（`action = 2`，需携带失败作品的 `creation_spec.creation_id`）。
+    /// 对生成失败的作品重新发起合成
     case retry = 2
 }
 
-/// Official Qishui Cloud AI Song Creation Studio service (`/luna/ai/creation/*`),
-/// supporting config & style tags, real-time SSE lyric composition/polishing, cloud vocal song generation,
-/// live progress polling, and synced library management (`list`, `get_spec`, `update`, `publish`, `delete`).
+/// 汽水云端智能歌曲创作工坊接口服务
 public final class QipaoAICreationService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -20,7 +18,7 @@ public final class QipaoAICreationService: Sendable {
         self.client = client
     }
 
-    /// `GET /luna/ai/creation/config?scene=0` — fetches official genre/vocal/mood tags and prompt limits.
+    /// 拉取官方智能创作曲风、人声、心情标签及字数上限配置
     public func getConfig() async throws -> QipaoAICreationConfig {
         let resp: QipaoAICreationConfigResponse = try await client.get(
             "/luna/ai/creation/config",
@@ -29,8 +27,7 @@ public final class QipaoAICreationService: Sendable {
         return resp.creationConfig ?? QipaoAICreationConfig()
     }
 
-    /// `POST /luna/ai/creation/list` + `POST /luna/ai/creation/progress` — returns the user's cloud AI creations
-    /// hydrated with fresh signed `preview_url`, `player_infos`, `cover_url`, and full `[verse]/[chorus]` lyrics.
+    /// 拉取用户智能创作列表并补齐最新试听流、封面与生成进度
     public func listCreations(
         cursor: String = "",
         count: Int = 20,
@@ -74,7 +71,7 @@ public final class QipaoAICreationService: Sendable {
         return (baseItems, next, resp.hasMore ?? false)
     }
 
-    /// `POST /luna/ai/creation/progress` — fetches full audio stream URLs, lyrics, cover art, and generation status.
+    /// 批量查询指定创作任务的音频流地址、歌词、封面与合成状态
     public func fetchProgress(
         creationIDs: [String],
         authorName: String = "汽水 AI 创作"
@@ -101,7 +98,7 @@ public final class QipaoAICreationService: Sendable {
         return items
     }
 
-    /// `POST /luna/ai/creation/lyrics_enrich` — generates or polishes structured `[intro]/[verse]/[chorus]` lyrics via Qishui's AI Lyricist SSE endpoint.
+    /// 通过流式事件接口生成或润色结构化主副歌歌词
     public func enrichLyrics(
         prompt: String,
         existingLyric: String = "",
@@ -124,7 +121,7 @@ public final class QipaoAICreationService: Sendable {
         if !parsed.isEmpty {
             return parsed
         }
-        // Fallback if server returned plain JSON `{ "lyric": "..." }`
+        // 兼容服务端直接返回普通对象包裹歌词文本的回退情形
         if let dict = (try? JSONSerialization.jsonObject(with: rawBytes)) as? [String: Any],
            let text = (dict["lyric"] as? String) ?? (dict["message"] as? String),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -133,7 +130,7 @@ public final class QipaoAICreationService: Sendable {
         throw QipaoAPIError.emptyResponseBody
     }
 
-    /// Parses Server-Sent Events (`data: {"message":"..."}`) returned by `/luna/ai/creation/lyrics_enrich`.
+    /// 解析服务端事件流载荷并拼接完整歌词文本
     public static func parseSSEMessageStream(_ data: Data) -> String {
         let rawText = String(decoding: data, as: UTF8.self)
         var assembled = ""
@@ -155,8 +152,7 @@ public final class QipaoAICreationService: Sendable {
         return assembled.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 构造与汽水移动端 `STNetProto.GenCreationRequest.bodyParams()` 完全一致的请求体：
-    /// 顶层仅保留 snake_case 键（`creation_spec`、`action`、`creation_type`），避免携带多余 camelCase 字段或将新建误传为 `reEdit(1)` 触发 `1000004`。
+    /// 严格按下划线命名规范构造与移动端一致的云端作曲请求体
     public static func buildGenRequestBody(
         prompt: String,
         lyric: String = "",
@@ -211,7 +207,7 @@ public final class QipaoAICreationService: Sendable {
         ]
     }
 
-    /// `POST /luna/ai/creation/gen` (`STNetProto.GenCreationRequest`) — 触发汽水云端 AI 人声编曲合成。
+    /// 触发汽水云端智能人声编曲合成任务
     public func generateSong(
         prompt: String,
         lyric: String = "",
@@ -249,7 +245,7 @@ public final class QipaoAICreationService: Sendable {
         return item
     }
 
-    /// `POST /luna/ai/creation/get_spec` — fetches original prompt, lyrics, and style tags of an AI creation.
+    /// 查询指定智能创作作品的原始提示词、歌词与风格参数
     public func getCreationSpec(creationID: String) async throws -> QipaoAICreationSpecDetail? {
         struct SpecResp: Decodable {
             var creationSpec: QipaoAICreationSpecDetail?
@@ -264,7 +260,7 @@ public final class QipaoAICreationService: Sendable {
         return resp.creationSpec
     }
 
-    /// `POST /luna/ai/creation/update` — renames a cloud AI creation.
+    /// 修改云端智能创作作品标题
     public func renameCreation(creationID: String, title: String) async throws {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !creationID.isEmpty, !trimmed.isEmpty else { return }
@@ -274,7 +270,7 @@ public final class QipaoAICreationService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/ai/creation/publish` — publishes a finished draft AI creation to the user's Qishui profile.
+    /// 将已完成的智能创作草稿正式发布至个人主页
     public func publishCreation(creationID: String) async throws {
         guard !creationID.isEmpty else { return }
         _ = try await client.postDictionary(
@@ -283,7 +279,7 @@ public final class QipaoAICreationService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/ai/creation/delete` — deletes one or more AI creations from Qishui Cloud.
+    /// 从云端批量删除一个或多个智能创作作品
     public func deleteCreations(creationIDs: [String]) async throws {
         let valid = creationIDs.filter { !$0.isEmpty }
         guard !valid.isEmpty else { return }

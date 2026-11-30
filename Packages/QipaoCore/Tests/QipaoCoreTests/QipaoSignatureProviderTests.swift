@@ -169,7 +169,7 @@ struct QipaoSignatureSelectionTests {
     }
 }
 
-// MARK: - 原生 MetaSec 后端
+// MARK: - 原生安全签名后端单元测试
 
 @Suite("NativeMetaSecProvider：libMetaSecML.dylib 初始化、签名、错误与并发")
 struct NativeMetaSecProviderTests {
@@ -261,7 +261,7 @@ struct NativeMetaSecProviderTests {
     }
 }
 
-// MARK: - HTTP 客户端集成（URLProtocol 桩，不访问网络）
+// MARK: - 网络客户端签名注入桩测试
 
 final class SigningStubURLProtocol: URLProtocol, @unchecked Sendable {
     struct Captured: Sendable {

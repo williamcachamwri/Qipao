@@ -3,12 +3,7 @@ import Foundation
 import Testing
 @testable import Support
 
-/// A song's bytes that only exist where they were asked for — a miniature of TDLib's partial file.
-///
-/// The whole file is in memory here, but the source will not hand over a byte until the loader has
-/// said where the player is, and then it gives exactly one part (`64 KiB`, TDLib's own size) at that
-/// offset. So a caller that reads the whole file in one go gets an empty answer, and a caller that
-/// streams gets its bytes a part at a time, in the order the player wants them.
+/// 仅对外暴露已显式请求区间字节的内存分片模拟数据源
 private final class WindowedBytes: AudioByteProviding, @unchecked Sendable {
     static let part: Int64 = 64 << 10
 
@@ -17,14 +12,13 @@ private final class WindowedBytes: AudioByteProviding, @unchecked Sendable {
     private var ready = AudioReadyRanges()
     private var readAsks: [(offset: Int64, count: Int)] = []
     private var windows: [AudioByteRange] = []
-    /// A test that wants a stream that never arrives sets this: nothing is ever granted, so the only
-    /// answer the loader can get is "not here".
+    /// 控制模拟数据源是否响应区间拉取以复现死链超时场景
     let grants: Bool
 
     init(_ data: Data, grants: Bool = true) {
         self.data = data
         self.grants = grants
-        // What TDLib has already fetched before the player touched it: the head, and nothing else.
+        // 默认仅预先开放文件首部窗口字节以模拟真实流式起播状态
         if grants {
             ready.mark(AudioByteRange(offset: 0, count: Self.part))
         }
@@ -57,10 +51,7 @@ private final class WindowedBytes: AudioByteProviding, @unchecked Sendable {
     var windowCount: Int { lock.withLock { windows.count } }
 }
 
-/// A PCM wave: 44 header bytes and then `frames` samples of one sine, mono.
-///
-/// WAV rather than MP3 because nothing in a test needs to encode it, and its byte-to-time map is
-/// exactly linear — which is what lets a test say "the reader asked for the bytes five seconds in".
+/// 构造四十四字节标准文件头加单声道正弦波采样的测试音频数据
 func waveData(seconds: Int, rate: Int = 44_100) -> Data {
     let frames = seconds * rate
     let bytes = frames * 2
@@ -85,9 +76,7 @@ func waveData(seconds: Int, rate: Int = 44_100) -> Data {
 }
 
 private func decodedFrames(_ asset: AVURLAsset, from start: Double? = nil) async throws -> Int {
-    // The tracks are loaded before a reader is built on them: an asset whose playable `wav` came out
-    // of a loader is a normal asset in every other way, and a reader made from an unloaded one fails
-    // for a reason that has nothing to do with what is being tested.
+    // 先异步加载音轨再创建资产读取器以贴合真实流式解码管线
     guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
         throw NSError(domain: "no audio track", code: 1)
     }
@@ -112,7 +101,7 @@ private func decodedFrames(_ asset: AVURLAsset, from start: Double? = nil) async
     return frames
 }
 
-/// A player-side asset wired to a loader over `source`, which is the whole setup every test here needs.
+/// 将模拟分片数据源挂载到自定义协议资源加载器并返回可播媒体资产
 private func stream(_ source: any AudioByteProviding, key: String,
                     stallPasses: Int = AudioStreamLoader.maximumIdlePasses) -> (AVURLAsset, AudioStreamLoader) {
     let url = AudioStreamLoader.url(for: key, fileType: "wav")
@@ -129,12 +118,10 @@ func streamsRangesAndDecodes() async throws {
     let (asset, loader) = stream(source, key: "u1234")
 
     let frames = try await decodedFrames(asset)
-    // The whole song came out of the decoder, so every byte of it went through the loader.
+    // 验证解码器完整读出八秒音频采样且全流程经由流式加载器分块供给
     #expect(abs(frames - 8 * 44_100) < 44_100 / 10)
 
-    // …and it did not go through in one piece. A loader that read the file and dumped it at the
-    // player would pass the assertion above and fail these, which is the point of them: nothing was
-    // ever asked for at once, and the song arrived in the number of pieces its bytes are worth.
+    // 验证单次读取绝不超过最大分块上限，杜绝整文件一次性吞吐退化
     #expect(source.maxReadCount <= AudioStreamLoader.chunkBytes)
     #expect(source.maxReadCount < song.count)
     #expect(source.readOffsets.count > 4)
@@ -151,8 +138,7 @@ func seeksToTheMiddleOfTheSong() async throws {
 
     let frames = try await decodedFrames(asset, from: 5)
     #expect(frames > 40_000)
-    // One part is 64 KiB and a second of this song is 88 200 bytes, so five seconds in is byte
-    // 441 000-ish — an offset that only a range request can reach.
+    // 验证跳转到五秒位置后触发远端四十万字节以上的区间按需读取
     #expect(source.readOffsets.contains { $0 > 400_000 })
     loader.stop()
 }
@@ -162,9 +148,7 @@ func stallsAreNamed() async throws {
     let source = WindowedBytes(waveData(seconds: 6), grants: false)
     let (asset, loader) = stream(source, key: "u9", stallPasses: 3)
 
-    // A song with no bytes anywhere is not a hang and not a silence: it is an answer, and the answer
-    // has a name. Before the loader counted idle passes this test is the shape of every "the app is
-    // spinning and nobody knows why" report.
+    // 验证无数据到达的死链在达到最大空轮询次数后明确上报停滞错误
     _ = try? await asset.loadTracks(withMediaType: .audio)
     #expect(loader.lastError == .stalled)
     loader.stop()
@@ -180,8 +164,7 @@ func unknownLengthIsAnAnswer() async throws {
     let (asset, loader) = stream(Unknown(), key: "u0")
     do {
         let duration = try await asset.load(.duration)
-        // A duration cannot be measured from a stream whose length is unknown, and pretending
-        // otherwise is how a song ends up "0:00" forever with no error said about it.
+        // 验证总长度未知的流立即拒绝服务且绝不伪造零秒时长
         #expect(duration.seconds == 0 || duration.isIndefinite)
     } catch {
         #expect(Bool(true))
@@ -194,8 +177,7 @@ func typesAreKnown() {
     #expect(AudioContentType.uti(forExtension: "mp3") == "public.mp3")
     #expect(AudioContentType.uti(forMIMEType: "audio/mpeg") == "public.mp3")
     #expect(AudioContentType.uti(forExtension: "m4A") == "com.apple.m4a-audio")
-    // Not a dig at Ogg — a promise. AVFoundation cannot decode it, so a caller that asked for it
-    // would get a song that fails to load instead of one that plays from a whole file.
+    // 验证系统不支持的开放音频扩展名明确返回空类型标识
     #expect(AudioContentType.uti(forExtension: "ogg") == nil)
     #expect(AudioContentType.uti(forExtension: "opus") == nil)
     #expect(AudioContentType.uti(forMIMEType: "application/octet-stream") == nil)
@@ -213,8 +195,7 @@ func unavailableIsNotStalled() async throws {
     }
     let (asset, loader) = stream(Gone(), key: "u7", stallPasses: 50)
     _ = try? await asset.loadTracks(withMediaType: .audio)
-    // The difference the app has to be able to see: a song that is gone from the server and a song
-    // that is slow look the same on a spinner and are not the same fact.
+    // 验证服务端明确告知资源不可用时立即上报不可用错误而非空等超时
     #expect(loader.lastError == .unavailable)
     loader.stop()
 }

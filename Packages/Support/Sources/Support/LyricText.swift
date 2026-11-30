@@ -1,12 +1,11 @@
 import Foundation
 
-/// What a lyrics lookup can come back with, in the order the app has to treat them. Both cases carry
-/// the text rather than a parsed shape: turning LRC into timed lines is the lyrics screen's own parser.
+/// 外部歌词查询结果枚举（带时间轴文本、纯文本或无结果）
 public enum LyricText: Equatable, Sendable {
-    /// LRC text with stamps in it. What the screen scrolls.
+    /// 带标准分秒时间戳的滚动歌词文本
     case synced(String)
-    /// Words without times, which the screen has to spread itself.
+    /// 无时间轴的纯文本歌词
     case plain(String)
-    /// Nothing found, which is a state the screen says out loud rather than an empty scroll.
+    /// 未查询到可用歌词
     case none
 }

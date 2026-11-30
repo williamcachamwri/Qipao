@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Search category supported by Qipao Search (`综合` / `单曲` / `歌单` / `专辑` / `歌手` / `#话题`).
+/// 汽水搜索支持的实体分类枚举（综合、单曲、歌单、专辑、歌手、话题）
 public enum QipaoSearchType: String, CaseIterable, Identifiable, Sendable {
     case all = "all"
     case track = "track"
@@ -24,8 +24,7 @@ public enum QipaoSearchType: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Unified `#话题` search item combining official Qishui community topics (`/luna/hashtag/recommend`)
-/// and live Douyin/Qishui `#hashtag` music & video tags.
+/// 融合官方社区话题与抖音音乐视频标签的统一话题搜索结果模型
 public struct QipaoHashtagSearchResult: Equatable, Hashable, Identifiable, Sendable {
     public let hashtagID: String?
     public let cleanTitle: String
@@ -70,7 +69,7 @@ public struct QipaoHashtagSearchResult: Equatable, Hashable, Identifiable, Senda
     }
 }
 
-/// Live search suggestion item from `GET /luna/pc/sug`.
+/// 搜索框实时联想词条目模型
 public struct QipaoSugItem: Codable, Equatable, Identifiable, Sendable {
     public var suggestion: String
     public var contentType: String?
@@ -95,7 +94,7 @@ public struct QipaoSugResponse: Codable, Sendable {
     }
 }
 
-/// Response from `GET /luna/pc/search/{search_type}`.
+/// 多类型综合与分类搜索接口响应模型
 public struct QipaoSearchResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var resultGroups: [QipaoSearchResultGroup]?

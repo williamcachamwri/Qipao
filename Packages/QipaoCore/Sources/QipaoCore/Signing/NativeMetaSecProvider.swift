@@ -1,23 +1,19 @@
 import Foundation
 import QipaoNativeBridge
 
-/// 基于官方 arm64 `libMetaSecML.dylib` + 现有 C++17 桥接（`QipaoMetaSecBridge.cpp`）的签名后端。
-///
-/// - 进程内直接调用，无 IPC、无 HTTP 服务、无额外序列化（仅 C 字符串与 CRLF 头展开）。
-/// - 桥接层以全局 `std::mutex` 串行化 SDK 回调，因此本类型可安全地被并发调用。
-/// - dylib 句柄由桥接层持有至进程退出（SDK 注册了 ObjC 运行时状态，不可安全卸载）。
+/// 基于官方原生动态库与进程内桥接层的应用请求签名提供者
 public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sendable {
     public static let backendIdentifier = "native-metasec"
 
     /// 签名输出缓冲上限（与历史实现一致）。
     static let outputCapacity = 16_384
 
-    /// 初始化校验时使用的固定探测 URL（不会发出网络请求）。
+    /// 签名后端初始化自检使用的固定探测地址（不发起网络请求）
     static let probeURL = URL(string: "https://api.qishui.com/luna/pc/me?aid=386088&app_name=luna_pc")!
 
     public var backendID: String { Self.backendIdentifier }
 
-    /// 显式指定的 dylib 路径；为 `nil` 时由桥接层按「应用包 → 环境变量 → 源码树」顺序解析。
+    /// 显式指定的动态库路径，为空时按应用包、环境变量与源码树顺序查找
     private let explicitDylibPath: String?
     private let lock = NSLock()
     private var validatedDeviceIDs: Set<String> = []
@@ -26,7 +22,7 @@ public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sen
         self.explicitDylibPath = dylibPath
     }
 
-    // MARK: QipaoSignatureProvider
+    // MARK: - 签名提供者协议实现
 
     public func prepare(deviceID: String) throws(QipaoSignatureError) {
         let did = deviceID.isEmpty ? "" : deviceID
@@ -56,9 +52,9 @@ public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sen
         return try signSynchronously(request)
     }
 
-    // MARK: 同步签名路径（供兼容层与基准测试使用）
+    // MARK: - 供兼容层与基准测试调用的同步签名路径
 
-    /// 同步执行一次签名；调用方需确保 `prepare(deviceID:)` 已成功或接受首次初始化开销。
+    /// 同步执行单次请求签名
     func signSynchronously(_ request: QipaoSignatureRequest) throws(QipaoSignatureError) -> QipaoSignature {
         guard let scheme = request.url.scheme?.lowercased(), scheme == "https",
               let host = request.url.host, !host.isEmpty else {
@@ -75,7 +71,7 @@ public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sen
         }
         let crlfInput = crlfParts.joined(separator: "\r\n")
 
-        // 设备号变化时由桥接层快速路径完成 `mgr_set_device_id` 重绑定（仅互斥锁 + 字符串比较）。
+        // 设备号变更时由桥接层快速重绑定当前签名设备标识
         try initializeBridge(deviceID: request.deviceID)
 
         var outBuffer = [CChar](repeating: 0, count: Self.outputCapacity)
@@ -95,7 +91,7 @@ public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sen
         return try QipaoSignature.validated(Self.parseSignatureLines(raw), backendID: backendID)
     }
 
-    /// 解析桥接层返回的 `名称\r\n值\r\n名称\r\n值…` 成对格式，只保留 `x-` 前缀的签名头。
+    /// 解析桥接层按行返回的键值对并筛选签名请求头
     static func parseSignatureLines(_ raw: String) -> [String: String] {
         let lines = raw.components(separatedBy: "\r\n").filter { !$0.isEmpty }
         var signed: [String: String] = [:]
@@ -110,7 +106,7 @@ public final class NativeMetaSecProvider: QipaoSignatureProvider, @unchecked Sen
         return signed
     }
 
-    // MARK: 初始化
+    // MARK: - 动态库初始化与自检
 
     private func initializeBridge(deviceID: String) throws(QipaoSignatureError) {
         if let path = explicitDylibPath, !FileManager.default.fileExists(atPath: path) {

@@ -96,8 +96,7 @@ struct QipaoMobileFeaturesTests {
         #expect(track.artistDisplayName == "林清")
         #expect(QipaoDirectStreamRegistry.shared.entry(for: track.id)?.previewURL?.absoluteString.contains("test-ai-song.mp3") == true)
 
-        // 验证 GenCreationRequest 请求体严格对齐移动端 `STNetProto.GenCreationRequest`：
-        // 新建使用 `action = 0`（而非 `reEdit = 1`），且顶层仅包含 snake_case 键以防止服务端返回 `1000004`。
+        // 验证新建智能作曲请求动作码为零且顶层仅保留下划线字段
         let createBody = QipaoAICreationService.buildGenRequestBody(
             prompt: "雨夜微醺的都市 R&B",
             lyric: "[verse]\n霓虹街角",
@@ -116,7 +115,7 @@ struct QipaoMobileFeaturesTests {
         let createTags = try #require(createSpec["tags"] as? [[String: Any]])
         #expect(createTags.count == 2)
 
-        // reEdit / retry 必须携带 creation_id；若未提供 creation_id 则自动降级为 create(0)
+        // 验证重编与重试缺少作品编号时自动安全降级为新建动作
         let reEditBody = QipaoAICreationService.buildGenRequestBody(
             prompt: "复古合成器流行",
             action: .reEdit,
@@ -204,14 +203,14 @@ struct QipaoMobileFeaturesTests {
         let aiService = QipaoAICreationService()
         let accountService = QipaoAccountService()
 
-        // #1 Listen-Video V2 Modules & Long/Short Video Feed
+        // 验证听视频模块与长短视频推荐流接口
         let modules = try await feedService.fetchListenVideoModules()
         let videos = try await feedService.fetchListenVideoFeed(count: 10)
         print("LIVE #1 categories=\(modules.categories.count) modules=\(modules.modules.count) videos=\(videos.count)")
         #expect(!modules.categories.isEmpty)
         #expect(!videos.isEmpty)
 
-        // #2 AI Creation Studio Config, List & SSE Lyricist
+        // 验证智能创作工坊配置、列表与流式写词接口
         let aiConfig = try await aiService.getConfig()
         #expect(!aiConfig.tags.isEmpty)
         let enriched = try await aiService.enrichLyrics(prompt: "夏夜微风海边民谣")
@@ -223,7 +222,7 @@ struct QipaoMobileFeaturesTests {
             print("LIVE #2 myAICreations=\(aiList.items.map(\.resolvedTitle))")
         }
 
-        // #3 Hashtag Recommend + Detail + My Video List
+        // 验证社区推荐话题、话题详情与个人视频列表接口
         let hashtags = try await feedService.fetchRecommendedHashtags()
         print("LIVE #3 hashtags=\(hashtags.count) first=\(hashtags.first?.text ?? "-")")
         #expect(!hashtags.isEmpty)
@@ -234,11 +233,11 @@ struct QipaoMobileFeaturesTests {
         }
 
         if QipaoCookieJar.shared.hasAuthenticatedSession {
-            // #4 Cloud Blocklist (`/luna/me/block/list`)
+            // 验证云端黑名单列表查询接口
             let blockResp = try await accountService.getBlockUserList(cursor: "", count: 20)
             print("LIVE #4 blockList count=\(blockResp.items.count)")
 
-            // #5 Official Cloud `mate/room` + Free VIP Status & Privileges
+            // 验证官方好友一起听房间与每日免费会员权益接口
             if let sampleTrack = videos.first,
                let room = await accountService.createListenTogetherRoomFull(
                    trackID: sampleTrack.id,

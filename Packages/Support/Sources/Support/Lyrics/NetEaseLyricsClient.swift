@@ -19,8 +19,7 @@ struct NetEaseLyricsClient: Sendable {
             album: candidate.album, durationSeconds: candidate.durationSeconds
         )
         async let payload = lyric(id: candidate.id)
-        // AMLL is keyed by the NetEase song ID, so it rides along with this lookup — but only when the
-        // source is allowed, otherwise the request is never sent.
+        // 仅在允许社区逐字源时顺带按网易云歌曲编号请求逐字时间轴文档
         async let ttml: String? = includesAMLL
             ? AMLLLyricsClient(session: session).lyrics(
                 songID: candidate.id,

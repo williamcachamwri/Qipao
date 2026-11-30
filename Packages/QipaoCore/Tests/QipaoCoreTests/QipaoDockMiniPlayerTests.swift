@@ -21,7 +21,7 @@ struct QipaoDockMiniPlayerTests {
             ]
         ]
 
-        // 1. Install 2 pure spacer-tiles when Qipao was not pinned
+        // 未固定图标时验证首次安装精确插入两个纯空白占位格
         guard let first = DockSpacerLayoutPlanner.planInstall(
             existing: originalDock,
             totalSlotTiles: 2,
@@ -39,7 +39,7 @@ struct QipaoDockMiniPlayerTests {
         #expect(DockSpacerLayoutPlanner.findQipaoIndex(in: first.updatedApps, bundleID: bundleID, appURLString: appURL) == nil)
         #expect(((first.updatedApps[0]["tile-data"] as? [String: Any])?["book"] as? Data) == safariBookmark)
 
-        // 2. Second call with identical totalSlotTiles=2 returns nil (zero unnecessary Dock restarts)
+        // 槽位数未变时二次调用返回空值以避免无谓重启程序坞
         let second = DockSpacerLayoutPlanner.planInstall(
             existing: first.updatedApps,
             totalSlotTiles: 2,
@@ -50,7 +50,7 @@ struct QipaoDockMiniPlayerTests {
         )
         #expect(second == nil)
 
-        // 3. Removal restores exact original 1-item Safari Dock
+        // 移除占位格后精确恢复单图标原始程序坞布局
         guard let restored = DockSpacerLayoutPlanner.planRemoval(
             existing: first.updatedApps,
             knownSpacerStartIndex: first.spacerStartIndex,
@@ -93,7 +93,7 @@ struct QipaoDockMiniPlayerTests {
         }
         #expect(installed.spacerStartIndex == 1)
         #expect(installed.replacedUserPinnedTile == true)
-        #expect(installed.updatedApps.count == 4) // Photos(0), Spacer(1), Spacer(2), Reminders(3)
+        #expect(installed.updatedApps.count == 4) // 验证应用与两个空白占位格的目标槽位排列顺序
 
         guard let restored = DockSpacerLayoutPlanner.planRemoval(
             existing: installed.updatedApps,
@@ -128,7 +128,7 @@ struct QipaoDockMiniPlayerTests {
             return
         }
 
-        // Safari(0) + Qipao(1) = 2 items total, ZERO spacer-tiles left behind!
+        // 验证退出恢复后仅保留两个标准图标且零残留空白格
         #expect(exitRestored.count == 2)
         #expect(DockSpacerLayoutPlanner.findQipaoIndex(in: exitRestored, bundleID: bundleID, appURLString: appURL) == 1)
         #expect(exitRestored.contains(where: { DockSpacerLayoutPlanner.isAnySpacerTile($0) }) == false)

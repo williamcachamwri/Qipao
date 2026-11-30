@@ -1,10 +1,6 @@
 import Foundation
 
-/// Where a folded query actually sits inside the accented original.
-///
-/// `SearchTextFold.normalized` is the key both sides match on, but it collapses runs of whitespace, so
-/// a range found in its output cannot be mapped back. This builds the same key one character at a time,
-/// remembering which original character each emitted one came from.
+/// 在保留原始重音符号与空白的文本中精确定位折叠搜索词高亮区间的工具
 public enum SearchHighlight {
     public static func ranges(of rawQuery: String, in text: String) -> [Range<String.Index>] {
         let query = Array(SearchTextFold.normalized(rawQuery))
@@ -60,7 +56,7 @@ public enum SearchHighlight {
         return true
     }
 
-    /// The text split into the runs the caller styles: matched, then unmatched, alternating.
+    /// 将原始文本切分为命中高亮片段与普通未命中片段交替序列
     public static func segments(of rawQuery: String, in text: String) -> [(text: String, isMatch: Bool)] {
         var segments: [(text: String, isMatch: Bool)] = []
         var cursor = text.startIndex

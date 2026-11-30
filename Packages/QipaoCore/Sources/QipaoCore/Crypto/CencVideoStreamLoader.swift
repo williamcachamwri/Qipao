@@ -3,14 +3,11 @@ import CommonCrypto
 import Foundation
 import UniformTypeIdentifiers
 
-/// Progressive HTTP `206` Byte-Range + On-the-Fly ISO-BMFF `cenc` AES-128-CTR Resource Loader (`AVAssetResourceLoaderDelegate`).
-///
-/// Enables instant `<300ms` time-to-first-frame and sub-quarter-second arbitrary seeking on 50–200 MB Qipao MVs
-/// and Douyin videos without waiting to download the full `.mp4` container to disk.
+/// 支持两百零六字节区间请求与实时流式解密的视频资源加载代理
 public final class QipaoCencVideoStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     public static let customScheme = "qipao-cenc"
-    fileprivate static let blockSize = 1_048_576 // 1 MiB HTTP Range block
-    fileprivate static let maxCachedBlocks = 28  // 28 MiB bounded LRU window
+    fileprivate static let blockSize = 1_048_576 // 单次网络区间请求块大小为一兆字节
+    fileprivate static let maxCachedBlocks = 28  // 二十八兆字节有界最近最少使用滑动缓存窗口
 
     private let candidateURLs: [URL]
     private let keyBytes: Data?
@@ -172,7 +169,7 @@ private actor StreamCoreActor {
             let targetEnd = min(meta.totalLength, reqStart + reqLen)
 
             var cursor = reqStart
-            let stepSize: Int64 = 524_288 // 512 KiB delivery slices for snappy AVPlayer decoder feed
+            let stepSize: Int64 = 524_288 // 按五百一十二千字节切片向播放器高速投喂解密数据
             while cursor < targetEnd && !box.isCancelled {
                 let sliceEnd = min(targetEnd, cursor + stepSize)
                 let slice = try await readDecryptedRange(
@@ -196,7 +193,7 @@ private actor StreamCoreActor {
         }
     }
 
-    // MARK: - Header & `moov` CENC Inspection
+    // MARK: - 容器头部与媒体元数据盒解析
 
     private func ensureMetadata(candidateURLs: [URL], keyBytes: Data?) async throws -> ParsedContainerMetadata {
         if let existing = metadataTask {
@@ -215,7 +212,7 @@ private actor StreamCoreActor {
     }
 
     private func probeAndParseContainer(candidateURLs: [URL], keyBytes: Data?) async throws -> ParsedContainerMetadata {
-        let initialProbeLen = 1_048_576 // 1 MiB initial probe covers `ftyp` + `moov` + initial frames
+        let initialProbeLen = 1_048_576 // 首兆字节探测足以覆盖文件类型盒、元数据盒与首帧数据
         var chosenURL: URL?
         var headData = Data()
         var totalLength: Int64 = 0
@@ -255,7 +252,7 @@ private actor StreamCoreActor {
             cachedKeystream = try? AesCtrCryptor.KeystreamContext(key: keyBytes)
         }
 
-        // Locate top-level `moov` box
+        // 定位并拉取顶层媒体元数据盒
         let moovLocation = try await locateAndFetchMoov(
             headData: headData,
             totalLength: totalLength,
@@ -284,7 +281,7 @@ private actor StreamCoreActor {
             sortedEncryptedSamples: samples,
             keyBytes: samples.isEmpty ? nil : keyBytes
         )
-        // Decrypt block 0 ONCE and seed into LRU cache so initial AVPlayer header + frame probes do zero repeat work
+        // 首块仅解密一次并写入滑动缓存，避免播放器探测重复计算
         let decryptedHead = decryptBlockOnce(rawBlock: headData, blockStart: 0, meta: builtMeta)
         cacheBlock(index: 0, data: decryptedHead)
         return builtMeta
@@ -333,13 +330,13 @@ private actor StreamCoreActor {
             }
 
             pos += boxSize
-            // Safety cap: max 16 top-level boxes
+            // 顶层原子盒扫描上限保护
             if pos >= totalLength { break }
         }
         return nil
     }
 
-    // MARK: - Zero-Repeat Cached Block Read + One-Time Hardware AES-CTR Block Decryption
+    // MARK: - 零重复滑动块读取与单次硬件流式解密
 
     private func readDecryptedRange(
         start: Int64,
@@ -347,7 +344,7 @@ private actor StreamCoreActor {
         meta: ParsedContainerMetadata
     ) async throws -> Data {
         guard end > start else { return Data() }
-        // Every 1 MiB block inside `blockCache` is already neutralized (`moov`) and CENC-decrypted ONCE upon arrival!
+        // 缓存池内每个一兆分块均已完成元数据脱敏与单次解密
         return try await assembleDecryptedRange(start: start, end: end, meta: meta)
     }
 
@@ -360,7 +357,7 @@ private actor StreamCoreActor {
         let blockEnd = blockStart + Int64(rawBlock.count)
         var output = rawBlock
 
-        // 1. Overlay neutralized `moov` bytes if `[blockStart..<blockEnd]` overlaps `moov`
+        // 若当前分块与元数据盒重叠则覆盖写入脱敏后的元数据字节
         if let patchedMoov = meta.patchedMoovData {
             let moovStart = meta.patchedMoovOffset
             let moovEnd = moovStart + Int64(patchedMoov.count)
@@ -373,7 +370,7 @@ private actor StreamCoreActor {
             }
         }
 
-        // 2. Decrypt all CENC samples overlapping `[blockStart..<blockEnd]` in a single pointer pass
+        // 单次指针遍历解密落入当前分块区间的全部加密样本
         guard let keyBytes = meta.keyBytes,
               keyBytes.count == 16,
               !meta.sortedEncryptedSamples.isEmpty else {
@@ -463,14 +460,14 @@ private actor StreamCoreActor {
         return output
     }
 
-    // MARK: - 1 MiB Decrypted Sliding Block Cache + Prefetch
+    // MARK: - 一兆字节解密分块缓存与顺序预取
 
     private func assembleDecryptedRange(start: Int64, end: Int64, meta: ParsedContainerMetadata) async throws -> Data {
         let blockSz = Int64(QipaoCencVideoStreamLoader.blockSize)
         let firstBlock = start / blockSz
         let lastBlock = (end - 1) / blockSz
 
-        // Fast single-block slice (zero extra buffer concatenation for aligned <= 512 KiB slices)
+        // 单块命中时直接返回切片以避免多余内存拼接
         if firstBlock == lastBlock {
             let blockData = try await getBlock(index: firstBlock, meta: meta)
             let blockFileStart = firstBlock * blockSz
@@ -501,7 +498,7 @@ private actor StreamCoreActor {
             }
         }
 
-        // Prefetch the next 1 MiB block asynchronously so sequential playback never stalls
+        // 异步预取下一个一兆分块以保证顺序播放零卡顿
         let nextBlock = lastBlock + 1
         if nextBlock * blockSz < meta.totalLength, blockCache[nextBlock] == nil, blockTasks[nextBlock] == nil {
             Task {
@@ -580,7 +577,7 @@ private actor StreamCoreActor {
         return (data, total)
     }
 
-    // MARK: - Multi-Track (`enca` + `encv`) `moov` CENC Parser & Neutralizer
+    // MARK: - 多轨音视频加密元数据解析与脱敏
 
     private static func parseAndNeutralizeMoov(rawMoov: Data) -> (patchedMoov: Data, samples: [EncryptedSample]) {
         struct TrackCencState {
@@ -634,7 +631,7 @@ private actor StreamCoreActor {
                             } else if entryType == "encv" {
                                 state.encryptedEntryOffset = entryPos
                                 state.originalFormat = "avc1"
-                                // VisualSampleEntry header is 86 bytes (8 box + 78 visual header)
+                                // 视频样本描述条目头部固定为八十六字节
                                 if entrySize >= 86 {
                                     walkTrack(raw: raw, start: entryPos + 86, end: entryPos + entrySize, state: &state)
                                 }
@@ -661,7 +658,7 @@ private actor StreamCoreActor {
                     if pos + 20 <= pos + boxSize {
                         let defSz = Int(IsoBmffReader.readUInt32BE(raw, at: pos + 12))
                         let cnt = Int(IsoBmffReader.readUInt32BE(raw, at: pos + 16))
-                        // 防御：拒绝声明超大样本数的损坏 `stsz`，避免一次性申请巨量内存。
+                        // 拒绝声明超大样本数的损坏样本表以防止巨量内存分配
                         guard cnt <= IsoBmffReader.maxSampleEntries else { break }
                         if defSz != 0 {
                             state.sampleSizes = Array(repeating: defSz, count: cnt)
@@ -759,7 +756,7 @@ private actor StreamCoreActor {
 
         patched.withUnsafeMutableBytes { mutRaw in
             let raw = UnsafeRawBufferPointer(mutRaw)
-            let freeBytes: [UInt8] = [0x66, 0x72, 0x65, 0x65] // "free"
+            let freeBytes: [UInt8] = [0x66, 0x72, 0x65, 0x65] // 空闲盒四字符常量
 
             for trk in tracks {
                 guard let sencOffset = trk.sencOffset,

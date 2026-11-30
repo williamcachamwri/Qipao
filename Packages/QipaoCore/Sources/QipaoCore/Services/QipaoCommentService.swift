@@ -3,11 +3,11 @@ import Foundation
 import zlib
 
 public enum QipaoImageUploadScene: Int, Sendable {
-    /// Feedback / report attachment bucket (`b829550vbb`).
+    /// 问题反馈与举报附件图片存储桶
     case feedback = 0
-    /// Song / video comment image bucket (`p14lwwcsbr`, `biz_tag=aweme_comment`).
+    /// 歌曲与视频评论配图存储桶
     case comment = 1
-    /// Custom playlist cover / avatar bucket (`0wx4r9yasq`).
+    /// 自定义歌单封面与用户头像存储桶
     case playlistCover = 4
 }
 
@@ -26,16 +26,15 @@ public struct QipaoPendingCommentImage: Sendable, Identifiable {
     }
 }
 
-/// Thread-safe persistence layer keeping comment digg (`点赞评论`) state & newly created comments consistent
-/// across `GET /luna/pc/comments` edge caches (which omit `user_digged` on `LunaPC`).
+/// 跨边缘缓存保持评论点赞状态与新发评论一致性的线程安全持久化存储
 public final class QipaoCommentDiggStore: @unchecked Sendable {
     public static let shared = QipaoCommentDiggStore()
 
     private static let diggDefaultsKey = "qipao.diggedCommentBaselines.v1"
     private let lock = NSLock()
-    /// Maps `commentID -> baselineServerCountBeforeDigg`.
+    /// 记录点赞前服务端基准赞数以修正边缘节点延迟
     private var diggedBaselines: [String: Int]
-    /// Maps `"\(groupType):\(trackID)" -> [QipaoComment]` for newly created top-level comments in this session.
+    /// 按目标媒体分组暂存当前会话新发布的一级评论
     private var recentCreatedByTarget: [String: [QipaoComment]] = [:]
 
     private init() {
@@ -128,8 +127,7 @@ public final class QipaoCommentDiggStore: @unchecked Sendable {
     }
 }
 
-/// Official Qipao comment service (`ListComments`, `ListReplies`, `CommentAction`, `CreateComment`, `DeleteComment`)
-/// matching `/Users/wica/Qipao/packages/renderers/main/src/main.ts` (`CommentModel`, lines 27702–27920).
+/// 官方评论列表、楼中楼回复、点赞、发布、举报与配图上传服务
 public final class QipaoCommentService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -137,7 +135,7 @@ public final class QipaoCommentService: Sendable {
         self.client = client
     }
 
-    /// Maps Qipao `media_type` (`track`, `ugc_video`, `mv`, `ugc_clip`, `playlist`) to GoAPI comment `group_type`.
+    /// 将媒体实体类型映射为评论接口对应的分组编号
     public static func groupType(forMediaType mediaType: String) -> Int {
         switch mediaType.lowercased() {
         case "ugc_video": return 1
@@ -148,7 +146,7 @@ public final class QipaoCommentService: Sendable {
         }
     }
 
-    /// `GET /luna/pc/comments` (`group_type=0` for tracks, `image_strategy=2`, `sort_type`: `0` = 最热, `1` = 最新).
+    /// 分页获取曲目、视频或歌单的一级热评与最新评论列表
     public func listComments(
         trackID: String,
         groupType: Int = 0,
@@ -182,7 +180,7 @@ public final class QipaoCommentService: Sendable {
         return resp
     }
 
-    /// `GET /luna/pc/comments/{comment_id}/replies` — fetches level-2 replies for a top-level comment.
+    /// 分页获取指定一级评论下的二级楼中楼回复列表
     public func listReplies(
         commentID: String,
         trackID: String,
@@ -206,8 +204,7 @@ public final class QipaoCommentService: Sendable {
         return resp
     }
 
-    /// `POST /luna/pc/comments/action` — likes (`type=1`) or unlikes (`type=3`) a comment or reply (`scene_name="comment_detail"`),
-    /// matching `CommentActionRequestToRequestData` (`comment_id`, `reply_id`, `group_id`, `type`, `scene_name`) and signed via `QipaoTicketGuardSigner`.
+    /// 对评论或回复执行点赞与取消点赞并同步本地边缘缓存基准
     public func setCommentDigged(
         trackID: String,
         groupType: Int = 0,
@@ -239,7 +236,7 @@ public final class QipaoCommentService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/count/shared` (`ShareCount`) — increments cloud share counter on Qishui Mobile & PC.
+    /// 上报媒体分享计数至汽水云端
     public func reportShareCount(itemID: String, itemType: String) async {
         guard !itemID.isEmpty else { return }
         _ = try? await client.postDictionary(
@@ -251,15 +248,14 @@ public final class QipaoCommentService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// Quick lightweight query returning total comment count for a media item (`count=1`).
+    /// 轻量查询指定媒体的评论总数
     public func fetchCommentCount(trackID: String, groupType: Int = 0) async -> Int {
         guard !trackID.isEmpty, !trackID.hasPrefix("local:") else { return 0 }
         let resp = try? await listComments(trackID: trackID, groupType: groupType, cursor: "", count: 1)
         return resp?.count ?? resp?.comments?.count ?? 0
     }
 
-    /// `POST /luna/pc/comments/create` — posts a top-level comment or reply on a song (`CommentModel.requestCreateComment`),
-    /// including Qipao native emoji `[比心]` `text_extra` spans (`type = 65280`) and optional `image_list` attachments.
+    /// 发布带原生表情标注与可选配图的一级评论或回复
     public func createComment(
         trackID: String,
         groupType: Int = 0,
@@ -371,7 +367,7 @@ public final class QipaoCommentService: Sendable {
         return built
     }
 
-    /// `POST /luna/pc/report` — reports an inappropriate or spam comment (`report_type = 2`).
+    /// 举报违规或垃圾评论内容
     public func reportComment(
         commentID: String,
         reasonCode: Int,
@@ -387,9 +383,9 @@ public final class QipaoCommentService: Sendable {
         _ = try await client.postDictionary("/luna/pc/report", body: body) as QipaoEmptyResponse
     }
 
-    // MARK: - ByteDance ImageX STS Upload (`GET /luna/pc/video/uploader` + `ApplyImageUpload` + TOS + `CommitImageUpload`)
+    // MARK: - 字节跳动图像云临时凭证申请与分步上传
 
-    /// Uploads raw JPEG/PNG image bytes to ByteDance ImageX and returns the committed `Uri` (used for custom playlist covers & comment images).
+    /// 上传原始图片字节至字节图像云并返回提交后的资源标识
     public func uploadImageData(
         _ data: Data,
         width: Int = 600,
@@ -450,7 +446,7 @@ public final class QipaoCommentService: Sendable {
             return nil
         }
 
-        // 1. ApplyImageUpload (AWS4-HMAC-SHA256 signed GET)
+        // 第一步使用哈希消息认证码签名申请图像上传存储槽位
         let applyQuery = [
             ("Action", "ApplyImageUpload"),
             ("FileSize", String(item.data.count)),
@@ -479,7 +475,7 @@ public final class QipaoCommentService: Sendable {
             return nil
         }
 
-        // 2. Direct TOS Upload
+        // 第二步将原始图片字节直传至对象存储节点
         guard let tosURL = URL(string: "https://\(uploadHost)/upload/v1/\(storeURI)") else { return nil }
         var tosReq = URLRequest(url: tosURL)
         tosReq.httpMethod = "POST"
@@ -494,7 +490,7 @@ public final class QipaoCommentService: Sendable {
         tosReq.httpBody = item.data
         _ = try await URLSession.shared.data(for: tosReq)
 
-        // 3. CommitImageUpload
+        // 第三步提交上传会话密钥以确认图像资源生效
         let commitBody = try JSONSerialization.data(withJSONObject: ["SessionKey": sessionKey])
         let commitQuery = [
             ("Action", "CommitImageUpload"),
@@ -586,7 +582,7 @@ public final class QipaoCommentService: Sendable {
         return str.addingPercentEncoding(withAllowedCharacters: allowed) ?? str
     }
 
-    /// `POST /luna/pc/comments/delete` — deletes a comment or reply owned by the signed-in user.
+    /// 删除当前登录用户自己发布的评论或回复
     public func deleteComment(
         commentID: String,
         replyID: String? = nil

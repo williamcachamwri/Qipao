@@ -1,32 +1,21 @@
 import Foundation
 
-/// What the player writes down about itself, in the reference's shape
-/// (`PlaybackPersistence.swift:3-42`).
-///
-/// MeloX keeps the whole `[Song]` array; Qipao keeps the queue's `unique_id`s and reads the rows back
-/// out of SQLite, because `file_id` is TDLib's number inside its own database (`td_api.tl:326`) and
-/// only a re-read row carries the one that is true now. A snapshot therefore cannot play a song the
-/// walk has since deleted.
+// 持久化的播放队列、当前索引、进度与循环模式快照
 struct PlaybackSnapshot: Codable, Equatable {
-    /// The queue in the order it will be played, by `unique_id`.
+    // 按当前实际播放顺序排列的曲目唯一标识数组
     var queue: [String]
-    /// The order the list was opened in, which is what turning shuffle off goes back to. MeloX keeps
-    /// this as `shuffledOrder: [Int]` indices (`PlaybackPersistence.swift:9`); ids survive a row
-    /// leaving the store.
+    // 关闭随机播放后用于恢复原始顺序的曲目唯一标识数组
     var source: [String]
-    /// Which of those rows is under the playhead.
+    // 当前播放曲目在队列中的下标
     var currentIndex: Int
-    /// The second the song had reached.
+    // 当前曲目已播放秒数进度
     var progress: TimeInterval
     var isShuffled: Bool
     var repeatMode: Player.RepeatMode
     var volume: Float
 }
 
-/// One key in `UserDefaults`, holding one JSON blob (`PlaybackPersistence.swift:21, 35-38`).
-///
-/// The plan, not a second copy of the library's SQLite store: what was queued, in what order, how far
-/// it had got. Nothing here is a secret — the account's own material stays in Keychain.
+// 将播放队列状态读写至用户默认配置存储的轻量级工具
 enum PlaybackPersistence {
     private static let key = "player.playbackSnapshot"
 

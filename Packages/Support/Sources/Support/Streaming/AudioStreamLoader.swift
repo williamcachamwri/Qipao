@@ -1,75 +1,49 @@
 import AVFoundation
 import Foundation
 
-/// Why a range could not be handed to the player, said out loud rather than answered with silence:
-/// a stalled progress bar and a song out of bytes look identical on screen.
+/// 流式音频资源加载器向播放器报告的显式传输错误枚举
 public enum AudioStreamError: Error, Equatable, Sendable {
-    /// The file's length is not known, so no byte range can be promised to anything.
+    /// 服务端文件总长度未知，无法提供字节区间流服务
     case lengthUnknown
-    /// The reader asked for bytes that are not on the phone and nothing arrived for them in time.
+    /// 请求的字节区间超时未到达导致流读取停滞
     case stalled
-    /// The transport says these bytes are never coming — gone from the server, or the row number asked
-    /// with belongs to another song. Waiting on this is pointless where `stalled` is only slow.
+    /// 底层传输层确认目标文件已失效或永久不可用
     case unavailable
 }
 
-/// Whoever holds the song's bytes, in ranges.
-///
-/// The smallest shape still honest about a partial file: no "give me the whole thing", and no asking
-/// for bytes without saying where the player wants to be — moving the download is the only way.
+/// 按字节区间异步读取局部音频数据并响应按需拉取调度的字节源协议
 public protocol AudioByteProviding: Sendable {
-    /// The exact size on the server, or `nil` when it is not known — which means nothing can be served.
+    /// 返回媒体文件的精确总字节数，未知时返回空值
     func totalBytes() async -> Int64?
 
-    /// The bytes at `offset`, as many as are actually there.
-    ///
-    /// Implementations must not hand back bytes the transport has not declared ready: a Telegram file
-    /// on disk is longer than its parts and the gap between them is somebody else's bytes. An empty
-    /// answer means "not yet" and is waited through; `nil` means "not ever" and ends the request.
+    /// 从指定偏移读取当前已就绪的连续字节数据
     func read(at offset: Int64, count: Int) async -> Data?
 
-    /// Move the fetch to `range`. Called every time `read` came back short, and only then.
+    /// 通知底层传输层将下载窗口移动至当前急需的字节区间
     func want(_ range: AudioByteRange) async
 }
 
-/// Serves a song to AVFoundation one byte range at a time out of an `AudioByteProviding`.
-///
-/// What makes it streaming rather than a download manager with a delegate attached is that every
-/// answer here is bounded twice: by what the player asked for, and by what the provider says is on
-/// the device.
-///
-/// AVFoundation calls the delegate on a queue of its own with requests it does not describe as
-/// `Sendable`, so each one lives in a box with a lock and is answered in a task per request — which
-/// is also how `didCancel` is answered: it sets the flag that task is about to read.
+/// 按字节区间分块向系统播放器流式供给音频数据的资源加载代理
 public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
-    /// How much of a request is answered in one go: big enough for the decoder to get a frame
-    /// boundary, small enough that a truncated answer comes back quickly.
+    /// 单次向播放器回调供给的最大分块字节数（二百五十六千字节）
     public static let chunkBytes = 256 * 1024
 
-    /// How often to look again for a range the transport was told about: short next to a Telegram
-    /// part arriving over the network, long next to a disk read.
+    /// 等待底层网络分片到达时的轮询间隔纳秒数
     static let pollNanoseconds: UInt64 = 60_000_000
 
-    /// How many "not yet" looks before the range is called stalled: at sixty milliseconds a look, five
-    /// hundred is half a minute — measured, not guessed. On a phone's connection a 64 KiB Telegram
-    /// part lands one to eight seconds after being asked, so giving up early breaks on every seek.
+    /// 判定流读取超时停滞前允许的最大空轮询次数
     public static let maximumIdlePasses = 500
 
-    /// How many empty passes this loader will wait through for one range.
+    /// 当前加载器实例允许的最大空等待轮次
     private let stallPasses: Int
 
-    /// The uniform type identifier of the container, which the player has to be *told*: a resource
-    /// loader is not a URL AVFoundation probes, and answering content-information without a type is
-    /// reported as "the server is not correctly configured" (-11850), not as a missing type.
+    /// 告知系统播放器的容器统一类型标识字符串
     private let contentType: String?
 
     private let source: any AudioByteProviding
     private let queue = DispatchQueue(label: "local.qipao.audio.stream-loader", attributes: .concurrent)
 
-    /// One loading request the player is waiting on.
-    ///
-    /// The cancel flag is behind a lock: the player sets it on its own queue while the serving task
-    /// reads it every pass, and answering after the player stopped listening is a broken stream.
+    /// 线程安全跟踪单个进行中资源加载请求与取消状态的内部句柄
     private final class Open: @unchecked Sendable {
         let request: AVAssetResourceLoadingRequest
         private let lock = NSLock()
@@ -83,19 +57,14 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
 
     private var open: [ObjectIdentifier: Open] = [:]
 
-    /// The last reason this loader gave up on a range — the only way to tell a slow stream from a dead
-    /// one, and what a test asserts on.
+    /// 最近一次放弃字节区间请求时记录的错误原因
     public private(set) var lastError: AudioStreamError?
     private let errorLock = NSLock()
 
-    /// Said as soon as a range is given up on, not left for a caller to notice by polling: a player
-    /// still drawing a progress bar across a stopped song needs it the moment the bytes are not coming.
+    /// 字节区间请求失败瞬间立即通知上层播放器的错误回调
     public var onFailure: (@Sendable (AudioStreamError) -> Void)?
 
-    /// - Parameters:
-    ///   - source: whoever holds the bytes.
-    ///   - url: the address the asset plays from, made by `url(for:fileType:)`; its extension is the
-    ///     container, since a URL and a container that disagree is a bug no player can recover from.
+    /// 使用字节供给源、自定义协议地址与超时轮次初始化流式加载器
     public init(source: any AudioByteProviding, url: URL,
                 stallPasses: Int = AudioStreamLoader.maximumIdlePasses) {
         self.source = source
@@ -104,9 +73,7 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
         super.init()
     }
 
-    /// The address a song is played from: a scheme of this app's own, with the file's durable identity
-    /// in the query so a byte provider is asked about it and nothing else. The extension rides in the
-    /// path because AVFoundation reads the URL's name to guess a container.
+    /// 构造携带曲目稳定唯一标识与容器扩展名的自定义流式播放地址
     public static func url(for key: String, fileType: String) -> URL {
         let name = fileType.isEmpty ? "audio" : "audio.\(fileType)"
         var components = URLComponents()
@@ -141,13 +108,12 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
         }
     }
 
-    // MARK: Serving
+    // MARK: - 字节区间流式响应调度
 
     private func serve(_ held: Open) async {
         let request = held.request
         if let info = request.contentInformationRequest {
-            // What makes a stream seekable to the player: the exact size, and permission to come back
-            // for any range. Without byte-range access the loader is a downloader again.
+            // 声明精确文件总长并开启字节区间随机访问支持以启用进度条自由拖拽
             info.isByteRangeAccessSupported = true
             info.contentType = contentType
             if let total = await source.totalBytes() {
@@ -166,15 +132,11 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
     }
 
     private func serve(_ data: AVAssetResourceLoadingDataRequest, for held: Open) async {
-        // Idleness is counted in passes rather than seconds: a stream that is going to arrive may take
-        // a minute on a bad connection and must not be called broken for it, while one that stopped
-        // answers with nothing on every pass. A caller wanting the give-up sooner passes a smaller number.
+        // 按空轮询次数而非固定秒数判定停滞，兼顾弱网慢速传输与死链快速失败
         var idle = 0
         while !held.cancelled {
             let offset = data.currentOffset
-            // Exactly as much as this request still wants, never more. AVFoundation opens a stream with
-            // a two-byte probe (`requestedLength: 2`), and a delegate answering it with a megabyte is
-            // answered back with -11850: the parser asked for a nibble and gave up.
+            // 严格按播放器当前请求的剩余长度切片返回，绝不越界多投喂字节
             let asked = Int64(data.requestedLength)
             let remaining = asked > 0 ? asked - (offset - Int64(data.requestedOffset)) : Int64(Self.chunkBytes)
             let count = max(1, min(Self.chunkBytes, Int(min(remaining, Int64(Self.chunkBytes)))))
@@ -192,8 +154,7 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
                 }
                 continue
             }
-            // Nothing there yet: say where the player is and go round again — the seek tells the
-            // transport to fetch from this offset, not from the beginning of the song.
+            // 当前偏移尚无就绪字节时通知传输层优先拉取该播放点窗口并继续轮询
             await source.want(AudioByteRange(offset: offset, count: Int64(Self.chunkBytes * 4)))
             idle += 1
             if idle >= stallPasses {
@@ -205,11 +166,7 @@ public final class AudioStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @
         drop(held)
     }
 
-    /// Whether the player has now been given everything it asked for in this request.
-    ///
-    /// A request with no length is "everything to the end of the file", the first probe AVFoundation
-    /// makes before it knows the format; answering it in full is the download-manager mistake, so it
-    /// is answered as far as the bytes reach and the player comes back for a range.
+    /// 判断当前数据请求所需的全部字节是否均已完整投喂完毕
     private func isSatisfied(_ data: AVAssetResourceLoadingDataRequest, by end: Int64) -> Bool {
         let asked = Int64(data.requestedLength)
         if asked > 0 { return end >= Int64(data.requestedOffset) + asked }

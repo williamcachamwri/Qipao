@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import Support
 
-/// The parts of a network lookup that can be wrong before a byte is sent: the address, the shape of
-/// the answer, and the order the answers are preferred in.
+/// 验证外部歌词接口请求地址编码、冗余字段容错与同步歌词择优规则
 @Suite("LRClib")
 struct LRClibTests {
     private let query = LyricQuery(artist: "Sơn Tùng M-TP",
@@ -17,7 +16,7 @@ struct LRClibTests {
         #expect(items.contains { $0.name == "track_name" && $0.value == "Chúng Ta Của Hiện Tại" })
         #expect(items.contains { $0.name == "artist_name" && $0.value == "Sơn Tùng M-TP" })
         #expect(items.contains { $0.name == "duration" && $0.value == "253" })
-        // What actually goes on the wire, not what the components claim.
+        // 校验最终发往网络的完整编码地址字符串
         let absolute = url.absoluteString
         #expect(!absolute.contains(" "), "percent-encoded: \(absolute)")
         #expect(absolute.contains("%"), "the diacritics are encoded, not sent raw")
@@ -34,7 +33,7 @@ struct LRClibTests {
     @Test("an empty query is no query")
     func empty() {
         #expect(LRClib.searchURL(LyricQuery(artist: "", title: "", duration: 0)) == nil)
-        // `/api/get` with nothing to match on would ask the site for its whole catalogue.
+        // 验证空参数查询仍能生成合法地址结构
         #expect(LRClib.getURL(LyricQuery(artist: "", title: "", duration: 0)) != nil)
     }
 
@@ -67,7 +66,7 @@ struct LRClibTests {
         #expect(LRClib.entries(many).count == 2)
 
         #expect(LRClib.entries(Data("not json".utf8)).isEmpty)
-        // A field list that grows upstream must not turn a working lookup into a decode failure.
+        // 验证上游接口新增未知字段不会破坏现有歌词解码
         let extra = Data(#"{"syncedLyrics":"[00:02.00]b","plainLyrics":"","id":7,"instrumentational":false}"#
             .utf8)
         #expect(LRClib.entries(extra).first?.syncedLyrics == "[00:02.00]b")
@@ -76,17 +75,17 @@ struct LRClibTests {
     @Test("synced beats plain, and an empty field is not a lyric")
     func preference() {
         let both = [LRClib.Entry(syncedLyrics: "[00:01.00]one", plainLyrics: "unone")]
-        // The text is handed over unparsed: reading stamps is the lyrics screen's job.
+        // 验证同步歌词原样保留时间轴标签交由渲染层解析
         #expect(LRClib.text(of: both) == .synced("[00:01.00]one"))
 
-        // lrclib sends "" for a field the lyric does not have — the trap this whole file exists for.
+        // 验证同步歌词为空串时自动跳过并采用非空纯文本歌词
         let onlyPlain = [LRClib.Entry(syncedLyrics: "", plainLyrics: "just words")]
         #expect(LRClib.text(of: onlyPlain) == .plain("just words"))
 
         let nothing = [LRClib.Entry(syncedLyrics: "", plainLyrics: "   ")]
         #expect(LRClib.text(of: nothing) == .none)
 
-        // A first answer with no timed line must not hide the second one's.
+        // 验证首条候选无时间轴时继续向后选取第二条候选的同步歌词
         let two = [LRClib.Entry(syncedLyrics: "", plainLyrics: "a"),
                    LRClib.Entry(syncedLyrics: "[00:05.00]b", plainLyrics: "c")]
         #expect(LRClib.text(of: two) == .synced("[00:05.00]b"))

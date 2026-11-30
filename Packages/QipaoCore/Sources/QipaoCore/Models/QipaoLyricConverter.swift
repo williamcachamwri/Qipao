@@ -1,8 +1,7 @@
 import QipaoLyrics
 import Foundation
 
-/// Converts Qipao KRC word-synced karaoke (`[startMs,durMs]<offMs,durMs,0>word`) and LRC (`[mm:ss.xx]`)
-/// lyrics + optional translations directly into `QipaoLyrics.LyricLine` models for Apple Music-grade rendering.
+/// 将汽水逐字歌词与时间轴译文转换为统一歌词行模型的解析器
 public enum QipaoLyricConverter {
     public static func parse(_ raw: QipaoRawLyric?) -> [LyricLine] {
         guard let raw, let content = raw.content?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -12,7 +11,7 @@ public enum QipaoLyricConverter {
 
         let translationLines = pickTranslationMap(from: raw.translations)
 
-        // Detect KRC / QRC `[startMs,durationMs]` format
+        // 检测方括号行起止毫秒加尖括号逐字时间片格式
         if content.contains("<"), content.range(of: #"\[\d+,\d+\]"#, options: .regularExpression) != nil {
             let parsed = parseKRCLines(content, translations: translationLines)
             if !parsed.isEmpty {
@@ -23,7 +22,7 @@ public enum QipaoLyricConverter {
         return QipaoLyricRomanizer.enrich(parseLRCLines(content, translations: translationLines))
     }
 
-    // MARK: - KRC Word-Synced Parser (`[27780,2160]<0,120,0>有<300,390,0>太...`)
+    // MARK: - 逐字卡拉歌词解析
 
     private static func extractOffsetMs(from text: String) -> Double {
         guard let regex = try? NSRegularExpression(
@@ -92,7 +91,7 @@ public enum QipaoLyricConverter {
     }
 
     private static func parseKRCSyllables(_ body: String, lineStart: TimeInterval) -> [LyricSyllable] {
-        // Pattern: `<offsetMs,durationMs,unknown>token`
+        // 匹配尖括号内的字偏移毫秒、字持续毫秒与字面文本
         guard let regex = try? NSRegularExpression(pattern: #"<(\d+),(\d+),[^>]*>([^<]*)"#) else {
             return []
         }
@@ -111,7 +110,7 @@ public enum QipaoLyricConverter {
             guard let offMs = Double(offStr), let durMs = Double(durStr), !word.isEmpty else {
                 continue
             }
-            // Add trailing space between Latin words when adjacent tokens are ASCII letters without spaces
+            // 相邻纯拉丁字母词元之间自动补齐空格分隔
             if idx + 1 < matches.count,
                let lastScalar = word.unicodeScalars.last,
                lastScalar.isASCII, CharacterSet.alphanumerics.contains(lastScalar) {
@@ -129,12 +128,12 @@ public enum QipaoLyricConverter {
         return syllables
     }
 
-    // MARK: - LRC Line-Synced Parser (`[01:23.45]Line` or `[27780,2160]Line`)
+    // MARK: - 逐行时间轴歌词解析
 
     private static func parseLRCLines(_ text: String, translations: [(time: TimeInterval, text: String)]) -> [LyricLine] {
         let parsedStamps = parseTimestampedText(text)
         guard !parsedStamps.isEmpty else {
-            // Plain unsynced lines
+            // 解析无时间轴纯文本歌词行
             let plainLines = text
                 .components(separatedBy: .newlines)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

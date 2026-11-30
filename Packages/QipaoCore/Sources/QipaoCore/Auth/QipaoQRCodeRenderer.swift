@@ -4,8 +4,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 
-/// Renders high-DPI vector-styled QR codes with rounded squircle finder eyes and an embedded center `Qipao` emblem.
-/// Uses Reed-Solomon Error Correction Level `H` (`30%` recovery) so the center `Qipao` mark scans instantaneously.
+/// 渲染高容错超椭圆定位眼与中心气泡音徽标的矢量二维码绘制器
 public enum QipaoQRCodeRenderer {
     public static func makeImage(
         from payload: String,
@@ -24,7 +23,7 @@ public enum QipaoQRCodeRenderer {
         let gridH = Int(integral.height)
         guard gridW > 10, gridH == gridW else { return nil }
 
-        // Extract exact 1-pixel-per-module luminance matrix from CoreImage
+        // 从系统滤镜提取每模块单像素亮度矩阵
         var pixels = [UInt8](repeating: 255, count: gridW * gridH * 4)
         let ciContext = CIContext(options: [.useSoftwareRenderer: true])
         ciContext.render(
@@ -41,7 +40,7 @@ public enum QipaoQRCodeRenderer {
             return pixels[idx] < 128
         }
 
-        // Trim CoreImage's built-in 1-module quiet border so (0, 0) is the exact top-left QR module
+        // 裁掉滤镜自带静区使左上角对齐零号模块
         var minCol = gridW, maxCol = -1, minRow = gridH, maxRow = -1
         for r in 0..<gridH {
             for c in 0..<gridW where rawDark(c, r) {
@@ -82,14 +81,14 @@ public enum QipaoQRCodeRenderer {
             return nil
         }
 
-        // Flip to top-down coordinate space (0, 0 at top-left) matching QR matrix rows
+        // 翻转画布为左上角原点的自上而下坐标系
         ctx.translateBy(x: 0, y: CGFloat(bitmapSide))
         ctx.scaleBy(x: 1, y: -1)
         ctx.setShouldAntialias(true)
         ctx.setAllowsAntialiasing(true)
 
         let side = CGFloat(bitmapSide)
-        let inkColor = CGColor(srgbRed: 0.043, green: 0.047, blue: 0.059, alpha: 1.0) // #0B0C0F
+        let inkColor = CGColor(srgbRed: 0.043, green: 0.047, blue: 0.059, alpha: 1.0) // 深曜石前景墨色
         let paperColor = CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
 
         ctx.setFillColor(paperColor)
@@ -101,12 +100,12 @@ public enum QipaoQRCodeRenderer {
         let origin = quietModules * mod
         let qrSpan = CGFloat(moduleCount) * mod
 
-        // Center emblem exclusion zone (~20.5% of QR span -> ~4.2% area, well within Level H's 30% capacity)
+        // 预留中心徽标镂空区并控制在最高容错阈值以内
         let emblemSide = embedsBrandMark ? qrSpan * 0.205 : 0
         let clearHalf = emblemSide * 0.56
         let centerPt = CGPoint(x: side * 0.5, y: side * 0.5)
 
-        // 1. Render non-finder data modules as crisp micro-rounded obsidian dots
+        // 将非定位区数据模块绘制为微圆角曜石矩阵点
         ctx.setFillColor(inkColor)
         let dotInset = mod * 0.045
         let dotRadius = mod * 0.26
@@ -137,7 +136,7 @@ public enum QipaoQRCodeRenderer {
             }
         }
 
-        // 2. Render the 3 architectural squircle Finder Patterns (7x7 outer ring + 3x3 solid core)
+        // 绘制三个七乘七超椭圆外环加三乘三实心内核定位眼
         let finderOrigins = [
             (0, 0),
             (moduleCount - 7, 0),
@@ -170,7 +169,7 @@ public enum QipaoQRCodeRenderer {
             ctx.fillPath()
         }
 
-        // 3. Render embedded center Qipao emblem in a single seamless squircle badge
+        // 在中心安全区绘制无缝超椭圆品牌徽标
         if embedsBrandMark {
             let badgeRect = CGRect(
                 x: centerPt.x - emblemSide * 0.5,
@@ -210,12 +209,12 @@ public enum QipaoQRCodeRenderer {
             }
         }
         let repoRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Auth
-            .deletingLastPathComponent() // QipaoCore
-            .deletingLastPathComponent() // Sources
-            .deletingLastPathComponent() // QipaoCore pkg
-            .deletingLastPathComponent() // Packages
-            .deletingLastPathComponent() // Repo root
+            .deletingLastPathComponent() // 定位认证源码目录
+            .deletingLastPathComponent() // 定位核心模块目录
+            .deletingLastPathComponent() // 定位源码根目录
+            .deletingLastPathComponent() // 定位核心包目录
+            .deletingLastPathComponent() // 定位本地包集合目录
+            .deletingLastPathComponent() // 定位仓库根目录
         let candidates = [
             repoRoot.appendingPathComponent("Shared/Assets.xcassets/QipaoMark.imageset/qipao-mark.png").path,
             repoRoot.appendingPathComponent("Docs/qipao.png").path
@@ -231,7 +230,7 @@ public enum QipaoQRCodeRenderer {
         return nil
     }
 
-    /// Renders the exact `Qipao` brand image (`qipao-mark.png`) clipped to a single seamless superellipse.
+    /// 将气泡音品牌图标裁剪为连续超椭圆并绘制到画布
     public static func drawQipaoBrandMark(
         in ctx: CGContext,
         rect: CGRect,
@@ -242,7 +241,7 @@ public enum QipaoQRCodeRenderer {
             ctx.saveGState()
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil))
             ctx.clip()
-            // Flip locally so CGContext.draw renders right-side-up inside our top-down flipped context
+            // 局部翻转坐标系以在自上而下画布中正立绘制位图
             ctx.translateBy(x: rect.minX, y: rect.maxY)
             ctx.scaleBy(x: 1, y: -1)
             ctx.interpolationQuality = .high
@@ -251,7 +250,7 @@ public enum QipaoQRCodeRenderer {
             return
         }
 
-        // Pure CoreGraphics fallback if asset file is absent
+        // 图标资源缺失时使用纯矢量图形回退绘制
         ctx.saveGState()
         ctx.setFillColor(fallbackColor)
         ctx.fillEllipse(in: rect.insetBy(dx: rect.width * 0.18, dy: rect.height * 0.18))

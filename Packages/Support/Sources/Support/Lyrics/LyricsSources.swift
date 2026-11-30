@@ -21,8 +21,7 @@ public enum LyricsSources {
                     return .lrclib(value)
                 }
             }
-            // NetEase is always asked: it is the backbone AMLL keys off, and it carries the
-            // pure-music flag every preference falls back to.
+            // 始终并发查询网易云歌词以提供社区逐字库关联主键与纯音乐兜底标记
             group.addTask {
                 do {
                     let result = try await NetEaseLyricsClient(session: session)

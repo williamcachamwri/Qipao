@@ -1,16 +1,14 @@
 import Foundation
 
-/// One song's claim on the disk, in the terms a quota has to be argued in.
+/// 单首曲目的磁盘缓存占用与最近收听时间记录模型
 public struct AudioCacheRow: Sendable, Equatable {
     public let uniqueId: String
-    /// What it occupies now: the whole file when it is complete, the ready parts when it is not.
+    /// 当前已落盘的完整文件或局部分片字节数
     public let bytes: Int64
     public let isComplete: Bool
-    /// When the user last listened. `nil` is a song that was fetched and never played, which is the
-    /// first thing to go, not the last.
+    /// 最近一次收听时间，为空表示仅预取未播放的优先淘汰项
     public let lastPlayedAt: Date?
-    /// The song under the playhead. TDLib has no partial delete — `deleteFile` gives up the whole
-    /// file (`td_api.tl:15051`) — so a song being streamed right now cannot be a victim of a sweep.
+    /// 标记是否为当前正在播放的曲目（播放中曲目严禁被缓存清理淘汰）
     public let isCurrent: Bool
 
     public init(uniqueId: String, bytes: Int64, isComplete: Bool,
@@ -23,13 +21,7 @@ public struct AudioCacheRow: Sendable, Equatable {
     }
 }
 
-/// Which songs the disk has to give back.
-///
-/// Eviction is whole-file because that is the only granularity TDLib offers, so this is a choice about
-/// *people*, not bytes, and its order is recency rather than completeness: a half-downloaded song is
-/// worth as much as a whole one to a listener about to play it, since the missing parts arrive while
-/// the song plays. Inside one moment of equal recency the half file does go first, and the same
-/// library always names the same victims.
+/// 在磁盘配额超限时按收听热度决定整曲淘汰集合的缓存清理策略
 public enum AudioCachePolicy {
     public static func evictions(_ rows: [AudioCacheRow], quotaBytes: Int64) -> [String] {
         let total = rows.reduce(Int64(0)) { $0 + $1.bytes }
@@ -45,8 +37,7 @@ public enum AudioCachePolicy {
         return victims
     }
 
-    /// Worst to keep first: never the song under the playhead, then the never-opened before the
-    /// opened, then the oldest listen.
+    /// 按永不淘汰在播曲目、未播放优先、最久未听次之的顺序排列候选淘汰项
     public static func ranked(_ rows: [AudioCacheRow]) -> [AudioCacheRow] {
         rows.filter { !$0.isCurrent }.sorted { left, right in
             switch (left.lastPlayedAt, right.lastPlayedAt) {

@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Structured errors surfaced by `QipaoHTTPClient` and domain services.
+/// 网络客户端与各领域服务抛出的结构化业务错误枚举
 public enum QipaoAPIError: Error, LocalizedError, Equatable, Sendable {
     case invalidURL(String)
     case httpStatus(Int)

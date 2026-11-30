@@ -1,13 +1,8 @@
 import Foundation
 
-/// Byte counting for a storage screen, on the reference's rules
-/// (`StorageMaintenance.swift:203-253`, `:179-199`).
-///
-/// Allocated size rather than logical: allocated is what the system charges an app for in its own
-/// Settings panel, so it is the number the screen has to agree with.
+/// 按文件系统真实分配块字节数统计缓存目录与设备容量的工具
 public enum DiskUsage {
-    /// Everything a path holds, in allocated bytes: a file's own size, or every regular file under a
-    /// directory. A path that is not there is nothing rather than a failure, as a first launch looks.
+    /// 统计单个文件或整个目录下所有常规文件的已分配磁盘字节总数
     public static func bytes(at url: URL, fileManager: FileManager = .default) -> Int64 {
         guard fileManager.fileExists(atPath: url.path) else { return 0 }
         if let size = allocated(of: url) { return size }
@@ -24,8 +19,7 @@ public enum DiskUsage {
         return total
     }
 
-    /// Throwing away a file or a whole directory, and saying how many bytes that got back. Zero when
-    /// anything is left, so a screen can promise room only when it really made room.
+    /// 删除指定文件或目录并返回实际释放的字节数
     @discardableResult
     public static func clear(_ url: URL, fileManager: FileManager = .default) -> Int64 {
         guard fileManager.fileExists(atPath: url.path) else { return 0 }
@@ -34,11 +28,7 @@ public enum DiskUsage {
         return fileManager.fileExists(atPath: url.path) ? 0 : freed
     }
 
-    /// Emptying a directory without removing it. A cache root carries things its children cannot: the
-    /// backup exclusion set once when it was made, and the fact that a `static let` creates it exactly
-    /// once — so a cleanup that unlinks the directory leaves every later write failing in silence for
-    /// the life of the process. Zero when anything is left, so a screen can promise room only when it
-    /// really made room.
+    /// 清空目录内全部子项但保留根目录本身并返回释放的字节数
     @discardableResult
     public static func clearContents(_ url: URL, fileManager: FileManager = .default) -> Int64 {
         let freed = bytes(at: url, fileManager: fileManager)
@@ -52,8 +42,7 @@ public enum DiskUsage {
         return left.isEmpty ? freed : 0
     }
 
-    /// The volume this app lives on: its capacity and what is free. Either is `nil` when the system
-    /// will not say, which is the signal to draw no bar at all rather than an empty one.
+    /// 查询当前应用所在磁盘卷的总容量与可用剩余空间
     public static func deviceCapacity() -> (total: Int64?, available: Int64?) {
         let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(
             forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
@@ -66,8 +55,7 @@ public enum DiskUsage {
         .fileAllocatedSizeKey, .fileSizeKey, .isRegularFileKey, .totalFileAllocatedSizeKey
     ]
 
-    /// The one answer that means "this is a file, and it weighs this". A directory answers nil, which
-    /// is what sends the caller on to its children.
+    /// 读取单个常规文件的真实分配字节数，目录返回空值以便递归遍历
     private static func allocated(of url: URL) -> Int64? {
         guard let values = try? url.resourceValues(forKeys: keys),
               values.isRegularFile == true else { return nil }

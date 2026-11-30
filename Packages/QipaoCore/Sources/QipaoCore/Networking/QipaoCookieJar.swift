@@ -1,7 +1,6 @@
 import Foundation
 
-/// Thread-safe cookie jar managing `.qishui.com` authentication cookies (`sessionid`, `sid_tt`, `ssid_ucp_v1`, `ttwid`, `odin_tt`)
-/// with automatic `Set-Cookie` rotation and Keychain + Application Support persistence.
+/// 支持响应头自动轮换与硬件加密持久化的线程安全会话凭据罐
 public final class QipaoCookieJar: @unchecked Sendable {
     public static let shared = QipaoCookieJar()
 
@@ -19,7 +18,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         }
     }
 
-    /// True when at least one authenticated Passport session token is present and non-empty.
+    /// 判断当前凭据罐是否持有非空的已登录通行证令牌
     public var hasAuthenticatedSession: Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -29,7 +28,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         }
     }
 
-    /// Serialized `Cookie` HTTP header value (`k1=v1; k2=v2`).
+    /// 序列化为标准请求头格式的全部会话凭据字符串
     public var cookieHeaderValue: String {
         lock.lock()
         defer { lock.unlock() }
@@ -45,7 +44,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         return cookies
     }
 
-    /// Imports a raw `Cookie:` header string (or `Set-Cookie` lines / JSON cookie map).
+    /// 导入原始凭据请求头、响应设置行或键值映射文本
     @discardableResult
     public func importRawCookieString(_ raw: String, persistChanges: Bool = true) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,7 +52,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
 
         var parsed: [String: String] = [:]
 
-        // Support JSON object `{ "sessionid": "..." }` or `{ "cookie": "..." }`
+        // 兼容解析键值对象格式的会话凭据文本
         if trimmed.first == "{", let data = trimmed.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let innerCookie = obj["cookie"] as? String {
@@ -95,7 +94,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         return Self.authCookieKeys.contains { parsed[$0]?.isEmpty == false }
     }
 
-    /// Absorbs `[HTTPCookie]` harvested from `WKHTTPCookieStore` or `HTTPURLResponse`.
+    /// 合并网页视图或网络响应提取的凭据数组并按需落盘
     public func mergeHTTPCookies(_ httpCookies: [HTTPCookie], persistChanges: Bool = true) {
         guard !httpCookies.isEmpty else { return }
         var changed = false
@@ -124,7 +123,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         }
     }
 
-    /// Absorbs `Set-Cookie` headers from a Qipao API `HTTPURLResponse`.
+    /// 从业务接口响应头吸收并更新滚动会话凭据
     public func absorbResponse(_ response: HTTPURLResponse) {
         guard let url = response.url else { return }
         var stringHeaders: [String: String] = [:]
@@ -149,7 +148,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         let snapshot = allCookies
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         if QipaoKeychainStore.writeData(data, account: Self.keychainAccount) {
-            // Clean up legacy plaintext cookie file once sealed in the 0600 AES-GCM vault
+            // 凭据成功封存至加密保险箱后立即清理旧版明文残留文件
             if FileManager.default.fileExists(atPath: Self.fallbackFileURL.path) {
                 try? FileManager.default.removeItem(at: Self.fallbackFileURL)
             }
@@ -163,7 +162,7 @@ public final class QipaoCookieJar: @unchecked Sendable {
         var data = QipaoKeychainStore.readData(account: Self.keychainAccount)
         if data == nil, let legacyData = try? Data(contentsOf: Self.fallbackFileURL) {
             data = legacyData
-            // Seamlessly migrate legacy v0.1.x session into the zero-prompt AES-GCM vault
+            // 将旧版会话平滑迁移至零弹窗硬件绑定加密保险箱
             if QipaoKeychainStore.writeData(legacyData, account: Self.keychainAccount) {
                 try? FileManager.default.removeItem(at: Self.fallbackFileURL)
             }

@@ -2,9 +2,7 @@ import Darwin
 import Foundation
 import Support
 
-/// Loopback-only (`127.0.0.1:0`) Second-Verify (`error_code=2046`) bridge ported from `sodahub-org/libresoda` (`http_login.rs`).
-/// Hosts official `security_host.html` + `ucWebSecondVerify` assets and proxies whitelisted HTTPS verification calls
-/// using the active QR session's cookie jar without exposing cookies to foreign origins.
+/// 承载二次安全验证页面的本地回环临时服务桥接器
 final class QipaoSecondVerifyBridge: @unchecked Sendable {
     static let shared = QipaoSecondVerifyBridge()
 
@@ -87,7 +85,7 @@ final class QipaoSecondVerifyBridge: @unchecked Sendable {
         lock.unlock()
     }
 
-    // MARK: - Loopback Server
+    // MARK: - 本地回环验证服务
 
     private func ensureServerStarted() throws -> UInt16 {
         lock.lock()

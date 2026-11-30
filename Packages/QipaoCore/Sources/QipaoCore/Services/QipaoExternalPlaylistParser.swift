@@ -1,6 +1,6 @@
 import Foundation
 
-/// A parsed `(title, artist)` track entry from an external playlist link or text tracklist.
+/// 从外部平台歌单链接或纯文本曲目单解析出的待匹配种子曲目模型
 public struct QipaoParsedSeedTrack: Identifiable, Equatable, Hashable, Sendable {
     public let id = UUID()
     public let title: String
@@ -21,13 +21,7 @@ public struct QipaoParsedSeedTrack: Identifiable, Equatable, Hashable, Sendable 
     }
 }
 
-/// Multi-platform External Playlist Extractor supporting:
-/// - **Spotify** (`open.spotify.com/playlist/...`, `/album/...`, `/track/...`, `spotify.link/...`, `spotify:playlist:...`) via SSR Embed `__NEXT_DATA__`
-/// - **NetEase Cloud Music** (`music.163.com/#/playlist?id=...`, `y.music.163.com/m/playlist?id=...`, `163cn.tv/...`) via `/api/v6/playlist/detail` + `/api/v3/song/detail`
-/// - **Apple Music** (`music.apple.com/{region}/playlist/.../pl....`, `/album/...`) via `serialized-server-data` JSON AST
-/// - **QQ Music** (`y.qq.com/n/ryqq/playlist/{id}`, `i.y.qq.com/.../taoge.html?id={id}`, `c6.y.qq.com/...`) via `fcg_ucc_getcdinfo_byids_cp.fcg`
-/// - **Qipao / Douyin Music** (`music.douyin.com/qishui/share/playlist?playlist_id=...`, `qishui.douyin.com/s/...`)
-/// - **Plain Text Tracklists** (`Song - Artist`, `1. Song — Artist`, TSV/CSV)
+/// 支持多平台歌单链接、短链重定向与纯文本曲目单的外部歌单提取器
 public enum QipaoExternalPlaylistParser {
     private static let browserUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -36,17 +30,17 @@ public enum QipaoExternalPlaylistParser {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, []) }
 
-        // 0. Direct `spotify:playlist:ID` / `spotify:album:ID` URI support
+        // 直接识别海外流媒体协议格式的歌单或专辑资源标识
         if let uriMatch = extractSpotifyKindAndID(from: trimmed) {
             let sp = await fetchSpotifyEmbed(kind: uriMatch.kind, id: uriMatch.id)
             if !sp.seeds.isEmpty { return sp }
         }
 
-        // 1. HTTP(S) URL detection (handles share copy with surrounding Chinese/Vietnamese/English text)
+        // 从混杂分享文案中提取网页链接地址
         if let urlRange = trimmed.range(of: #"https?://[^\s"<>，。！）)】\]]+"#, options: .regularExpression) {
             let rawURLString = String(trimmed[urlRange])
 
-            // Check raw URL string BEFORE redirect too (preserves `#/playlist?id=...` fragments!)
+            // 重定向前先行识别带井号路由片段的网易云歌单链接
             if rawURLString.lowercased().contains("163.com"),
                let neteaseID = extractNeteaseID(from: rawURLString) {
                 let ne = await fetchNeteasePlaylist(id: neteaseID)
@@ -62,19 +56,19 @@ public enum QipaoExternalPlaylistParser {
                 if !qq.seeds.isEmpty { return qq }
             }
 
-            // Follow short-link redirects (`spotify.link`, `spoti.fi`, `163cn.tv`, `c6.y.qq.com`, `qishui.douyin.com`)
+            // 跟随各平台分享短链重定向以还原真实目标地址
             if let initialURL = URL(string: rawURLString) {
                 let (finalURL, fetchedHTML) = await fetchURLFollowingRedirects(initialURL)
                 let combinedURLText = "\(rawURLString) \(finalURL.absoluteString)"
                 let host = finalURL.host?.lowercased() ?? ""
 
-                // A. Spotify after short-link redirect
+                // 解析重定向后的海外流媒体歌单或专辑页面
                 if let sp = extractSpotifyKindAndID(from: combinedURLText) {
                     let res = await fetchSpotifyEmbed(kind: sp.kind, id: sp.id)
                     if !res.seeds.isEmpty { return res }
                 }
 
-                // B. NetEase Cloud Music after `163cn.tv` redirect
+                // 解析重定向后的网易云音乐歌单页面
                 if host.contains("163.com") || combinedURLText.lowercased().contains("163.com") {
                     if let neteaseID = extractNeteaseID(from: combinedURLText) {
                         let ne = await fetchNeteasePlaylist(id: neteaseID)
@@ -82,7 +76,7 @@ public enum QipaoExternalPlaylistParser {
                     }
                 }
 
-                // C. QQ Music after `c6.y.qq.com` redirect
+                // 解析重定向后的腾讯音乐歌单页面
                 if host.contains("qq.com") || combinedURLText.lowercased().contains("qq.com") {
                     if let qqID = extractQQMusicDissID(from: combinedURLText)
                         ?? extractQQMusicDissID(from: fetchedHTML) {
@@ -91,13 +85,13 @@ public enum QipaoExternalPlaylistParser {
                     }
                 }
 
-                // D. Apple Music (`music.apple.com`)
+                // 解析苹果音乐歌单或专辑页面内嵌数据
                 if host.contains("music.apple.com") {
                     let apple = parseAppleMusicHTML(fetchedHTML)
                     if !apple.seeds.isEmpty { return apple }
                 }
 
-                // E. Qipao / Douyin Music (`qipao` / `douyin.com`)
+                // 解析汽水音乐或抖音分享歌单链接
                 if host.contains("douyin.com") || host.contains("qishui.com") {
                     if let plID = extractQueryOrPathID(from: finalURL, key: "playlist_id", marker: "playlist"),
                        let detail = try? await QipaoPlaylistService().getPlaylistDetail(playlistID: plID, count: 150),
@@ -109,21 +103,21 @@ public enum QipaoExternalPlaylistParser {
                     }
                 }
 
-                // F. Generic HTML fallback (`serialized-server-data`, `__NEXT_DATA__`, JSON-LD)
+                // 兜底解析通用网页内嵌脚本与结构化歌单数据
                 let generic = parseGenericPlaylistHTML(fetchedHTML)
                 if !generic.seeds.isEmpty { return generic }
             }
         }
 
-        // 2. Plain-text line-by-line tracklist parser
+        // 按行解析用户粘贴的纯文本歌名与歌手列表
         let plainSeeds = parsePlainTextTracklist(trimmed)
         return (nil, plainSeeds)
     }
 
-    // MARK: - 1. Spotify (`open.spotify.com/embed/{playlist|album|track}/{id}`)
+    // MARK: - 海外流媒体嵌入页歌单提取
 
     public static func extractSpotifyKindAndID(from text: String) -> (kind: String, id: String)? {
-        // Matches `open.spotify.com/playlist/37i9...`, `open.spotify.com/intl-vi/playlist/37i9...`, `open.spotify.com/embed/playlist/37i9...`
+        // 匹配国际区与嵌入页格式的歌单、专辑或单曲链接
         let urlPattern = #"open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(playlist|album|track)/([A-Za-z0-9]{15,32})"#
         if let regex = try? NSRegularExpression(pattern: urlPattern),
            let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
@@ -131,7 +125,7 @@ public enum QipaoExternalPlaylistParser {
            let idRange = Range(m.range(at: 2), in: text) {
             return (String(text[kindRange]).lowercased(), String(text[idRange]))
         }
-        // Matches `spotify:playlist:37i9...`
+        // 匹配原生协议格式的歌单、专辑或单曲标识
         let uriPattern = #"spotify:(playlist|album|track):([A-Za-z0-9]{15,32})"#
         if let regex = try? NSRegularExpression(pattern: uriPattern),
            let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
@@ -192,7 +186,7 @@ public enum QipaoExternalPlaylistParser {
             }
         }
 
-        // Single track embed fallback (`spotify.com/track/...`)
+        // 单曲嵌入页无曲目数组时回退提取单曲标题与艺人
         if seeds.isEmpty, let singleTitle = playlistName, !singleTitle.isEmpty {
             let artistsList = (entity["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ")
             let subtitle = (entity["subtitle"] as? String) ?? artistsList ?? ""
@@ -204,7 +198,7 @@ public enum QipaoExternalPlaylistParser {
         return (playlistName, seeds)
     }
 
-    // MARK: - 2. NetEase Cloud Music (`music.163.com`)
+    // MARK: - 网易云音乐歌单提取
 
     public static func extractNeteaseID(from text: String) -> String? {
         let patterns = [
@@ -257,7 +251,7 @@ public enum QipaoExternalPlaylistParser {
             }
         }
 
-        // If `trackIds` contains additional tracks not expanded in `tracks`, batch-fetch up to 180 via `/api/v3/song/detail`
+        // 当曲目编号列表超出首屏展开曲目时批量补齐最多一百八十首详情
         if let trackIDObjs = pl["trackIds"] as? [[String: Any]] {
             let allIDs = Array(trackIDObjs.compactMap { ($0["id"] as? NSNumber)?.int64Value }.prefix(180))
             let missingIDs = allIDs.filter { byID[$0] == nil }
@@ -296,7 +290,7 @@ public enum QipaoExternalPlaylistParser {
         return (name, orderedSeeds)
     }
 
-    // MARK: - 3. Apple Music (`music.apple.com` `serialized-server-data`)
+    // MARK: - 苹果音乐序列化服务数据歌单提取
 
     public static func parseAppleMusicHTML(_ html: String) -> (suggestedTitle: String?, seeds: [QipaoParsedSeedTrack]) {
         guard !html.isEmpty else { return (nil, []) }
@@ -339,7 +333,7 @@ public enum QipaoExternalPlaylistParser {
         return (pageTitle, seeds)
     }
 
-    // MARK: - 4. QQ Music (`y.qq.com`)
+    // MARK: - 腾讯音乐歌单提取
 
     public static func extractQQMusicDissID(from text: String) -> String? {
         let patterns = [
@@ -398,7 +392,7 @@ public enum QipaoExternalPlaylistParser {
         return (name, seeds)
     }
 
-    // MARK: - 5. Plain Text & Generic HTML Helpers
+    // MARK: - 纯文本曲目单与通用网页回退解析
 
     public static func parsePlainTextTracklist(_ text: String) -> [QipaoParsedSeedTrack] {
         var seeds: [QipaoParsedSeedTrack] = []
@@ -409,10 +403,10 @@ public enum QipaoExternalPlaylistParser {
             guard !line.isEmpty,
                   !line.lowercased().hasPrefix("http://"),
                   !line.lowercased().hasPrefix("https://") else { continue }
-            // Strip leading track numbers (`1. `, `01 - `, `#3 `)
+            // 剥离行首曲目序号前缀
             line = line.replacingOccurrences(of: #"^\s*#?\d+[\.\)、\-\s]+"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            // Strip trailing clock durations (`03:45`)
+            // 剥离行尾分秒时长后缀
             line = line.replacingOccurrences(of: #"\s+\d{1,2}:\d{2}\s*$"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }

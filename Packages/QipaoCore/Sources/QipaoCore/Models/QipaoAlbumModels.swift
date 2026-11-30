@@ -1,6 +1,6 @@
 import Foundation
 
-/// Qipao album entity (`album` / `/luna/pc/albums/{album_id}`).
+/// 汽水音乐专辑实体模型
 public struct QipaoAlbum: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String

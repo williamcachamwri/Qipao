@@ -1,11 +1,7 @@
 import CommonCrypto
 import Foundation
 
-/// High-throughput CommonCrypto `AES-128-CTR` big-endian counter decryptor for ISO/IEC 23001-7 CENC samples.
-///
-/// Reuses a single hardware-accelerated `AES-128-ECB` key schedule (`1` `CCCryptorRef` per file/block instead of
-/// `25,000` `CCCryptorCreateWithMode` + `CCCryptorRelease` calls per lossless/Hi-Res/Spatial stream) to generate
-/// 4 KiB batches of CTR keystream blocks on the stack and XOR 64-bit words directly in-place with zero heap churn.
+/// 复用单次硬件密钥扩展的高吞吐大端计数器流式解密器
 public enum AesCtrCryptor {
     public enum Failure: Error, Equatable {
         case invalidKeyLength(Int)
@@ -13,7 +9,7 @@ public enum AesCtrCryptor {
         case cryptorStatus(CCCryptorStatus)
     }
 
-    /// Reusable single-key AES-128-CTR keystream generator (`1` key expansion total).
+    /// 单密钥可复用流式密钥流生成器
     public final class KeystreamContext {
         private var cryptor: CCCryptorRef?
 
@@ -53,8 +49,7 @@ public enum AesCtrCryptor {
             }
         }
 
-        /// Decrypts `length` bytes in-place at `targetPtr`, starting at `ctrStreamByteOffset` bytes into the CTR stream
-        /// defined by 16-byte big-endian `iv16Ptr` (`ISO/IEC 23001-7` / `kCCModeCTR | kCCModeOptionCTR_BE`).
+        /// 按指定字节偏移对目标内存区执行原地流式异或解密
         @inline(__always)
         public func decryptSliceInPlace(
             targetPtr: UnsafeMutableRawPointer,
@@ -77,12 +72,12 @@ public enum AesCtrCryptor {
             var dstBytes = targetPtr.assumingMemoryBound(to: UInt8.self)
             var remaining = length
 
-            // 256 AES blocks = 4,096 bytes stack buffer (zero heap allocation)
+            // 栈上临时分配四千零九十六字节缓冲以实现零堆分配批处理
             try withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 4096) { scratch in
                 guard let scratchBase = scratch.baseAddress else { return }
                 let scratchRaw = UnsafeMutableRawPointer(scratchBase)
 
-                // 1. Handle unaligned leading partial block (`intraBlockOffset > 0`)
+                // 先处理块内未对齐的前导残余字节
                 if intraBlockOffset > 0 {
                     scratchRaw.storeBytes(of: hiBE, toByteOffset: 0, as: UInt64.self)
                     scratchRaw.storeBytes(of: ctrLo.bigEndian, toByteOffset: 8, as: UInt64.self)
@@ -101,7 +96,7 @@ public enum AesCtrCryptor {
                     remaining -= take
                 }
 
-                // 2. Process full/tail blocks in up-to-4096-byte hardware-AES batches
+                // 按四千零九十六字节批次执行硬件加速整块与尾块解密
                 while remaining > 0 {
                     let blocksNeeded = min(256, (remaining + 15) >> 4)
                     let batchByteLen = blocksNeeded << 4
@@ -142,7 +137,7 @@ public enum AesCtrCryptor {
         }
     }
 
-    /// Decrypts `ciphertext` in-place at `ranges` inside `buffer` using 16-byte `key` and 8-or-16-byte `iv`.
+    /// 使用十六字节密钥与初始向量对缓冲区指定区间执行原地解密
     public static func decryptInPlace(
         buffer: UnsafeMutableRawBufferPointer,
         ranges: [Range<Int>],

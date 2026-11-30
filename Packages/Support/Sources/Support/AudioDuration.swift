@@ -2,18 +2,9 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-/// How long a song is, in whole seconds.
-///
-/// Telegram says it only for a `messageAudio` (`td_api.tl:583` has `duration`); the same song posted
-/// as a `messageDocument` (`:594`) has a name, a mime type and a size, and TDLib does not open the
-/// container to fill one in. So the app measures: `seconds(ofPath:)` on a file the phone holds whole,
-/// `read(head:totalSize:)` on a few hundred bytes of one it does not.
-///
-/// The measurement is kept: a re-read walk sends `NULL` for a document row and the upsert's
-/// `COALESCE` leaves the app's number alone.
+/// 从完整本地文件或首尾字节分片解析音频整秒时长的工具
 public enum AudioDuration {
-    /// The length of a file that is on the device, via `AVURLAsset` rather than a hand-rolled parse:
-    /// the file is whole here so the answer is the container's own. A header read, not a decode.
+    /// 使用系统媒体资产加载器读取本地完整音频文件的精确时长
     public static func seconds(ofPath path: String) async -> Int? {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         guard let time = try? await asset.load(.duration) else { return nil }
@@ -21,31 +12,27 @@ public enum AudioDuration {
         return checked(seconds)
     }
 
-    /// A song is between these; outside them the bytes that made the number were not a duration. This
-    /// is the defence against an audio sample that happens to spell the right pattern.
+    /// 校验时长落在合理单曲秒数区间内以过滤损坏伪造帧数据
     private static func checked(_ seconds: Double) -> Int? {
         guard seconds.isFinite, seconds >= 1, seconds <= 3 * 3600 else { return nil }
         return Int(seconds.rounded())
     }
 
-    // MARK: From a few bytes
+    // MARK: - 局部字节分片时长嗅探
 
-    /// What a handful of bytes at one end of a file say about its length.
+    /// 音频文件头部或尾部字节切片的时长解析结果枚举
     public enum Reading: Equatable {
-        /// The container said it.
+        /// 成功从容器头或帧头提取出整秒时长
         case seconds(Int)
-        /// An MP3 whose ID3v2 tag is bigger than the bytes handed over: the cover art lives inside it
-        /// and the first audio frame, where the length is written, starts after — ask again for `bytes`.
+        /// 标签内嵌封面过大导致当前首部切片尚未触达首个音频帧
         case headTooSmall(bytes: Int)
-        /// An MP4 written with the audio first: its `moov`, and the `mvhd` inside it, are at the
-        /// other end of the file, where the head cannot reach.
+        /// 媒体元数据盒位于文件末尾，需继续请求尾部切片
         case tailNeeded
-        /// Not one of the containers this reads, or nothing in it that could pass for a length.
+        /// 未知容器格式或切片内无有效时长信息
         case nothing
     }
 
-    /// `head` is the first bytes of the file and `totalSize` its size on the server — TDLib knows
-    /// both without the file (`td_api.tl:326`), and a constant-bitrate MP3 has to divide the second.
+    /// 基于文件首部字节切片与文件总字节数嗅探音频时长
     public static func read(head: Data, totalSize: Int64) -> Reading {
         let bytes = [UInt8](head)
         guard bytes.count >= 10 else { return .nothing }
@@ -53,9 +40,8 @@ public enum AudioDuration {
             return mvhdSeconds(in: bytes).map(Reading.seconds) ?? .tailNeeded
         }
         var start = 0
-        if bytes[0] == 0x49, bytes[1] == 0x44, bytes[2] == 0x33 {  // "ID3", three letters not four
-            // Bytes 6 through 9 are the tag's size and synchsafe — seven bits per byte, so an ordinary
-            // read of the same four is 128× too big. Everything after the ten-byte header is inside it.
+        if bytes[0] == 0x49, bytes[1] == 0x44, bytes[2] == 0x33 {  // 识别文件起始的三字节标签头标识
+            // 解码每字节七位有效位的同步安全整数标签长度
             let size = (Int(bytes[6]) << 21) | (Int(bytes[7]) << 14) | (Int(bytes[8]) << 7) | Int(bytes[9])
             start = 10 + size
             guard start < bytes.count else { return .headTooSmall(bytes: start + 4096) }
@@ -63,23 +49,19 @@ public enum AudioDuration {
         return mp3Seconds(in: bytes, from: start, totalSize: totalSize)
     }
 
-    /// The last bytes of a file, for the MP4s that keep their `moov` after the audio.
+    /// 从文件尾部字节切片扫描后置媒体头盒以提取时长
     public static func read(tail: Data) -> Reading {
         mvhdSeconds(in: [UInt8](tail)).map(Reading.seconds) ?? .nothing
     }
 
-    /// ISO base media files — m4a among them — open with a box, and the type spelled at byte four
-    /// says which family this is. Anything else does not start with a box.
+    /// 通过首盒类型字段判断字节流是否为基础媒体容器家族
     private static func isMp4(_ bytes: [UInt8]) -> Bool {
         ["ftyp", "styp", "moov", "mdat", "free", "skip", "uuid", "pnot"].contains(ascii(bytes, 4))
     }
 
-    /// The `mvhd` header: a timescale and a duration whose quotient is the length.
-    ///
-    /// Scanned for rather than walked to, because a tail slice holds no box tree — the atom is in the
-    /// middle of what was read and only its four letters say so. Both the 32-bit and 64-bit forms are.
+    /// 在字节切片中扫描影片头盒并由时间刻度与总刻度商值计算秒数
     private static func mvhdSeconds(in bytes: [UInt8]) -> Int? {
-        let tag: [UInt8] = [0x6D, 0x76, 0x68, 0x64]  // "mvhd"
+        let tag: [UInt8] = [0x6D, 0x76, 0x68, 0x64]  // 影片头盒四字符标识
         var at = 0
         while at + 40 <= bytes.count {
             guard let found = index(of: tag, in: bytes, from: at) else { return nil }
@@ -87,8 +69,7 @@ public enum AudioDuration {
             defer { at += 4 }
             let version = bytes[found + 4]
             guard version < 2 else { continue }
-            // After the tag: version and flags (4), two dates, then the timescale and duration.
-            // Version 1 makes the dates 64-bit, which shifts both fields along, and the duration too.
+            // 兼容零版三十二位与一版六十四位时间字段偏移读取刻度与总时长
             let timescale = version == 0 ? be32(bytes, found + 16) : be32(bytes, found + 24)
             let duration = version == 0 ? be32(bytes, found + 20) : be64(bytes, found + 28)
             guard timescale > 0, timescale < 10_000_000, duration > 0 else { continue }
@@ -97,14 +78,9 @@ public enum AudioDuration {
         return nil
     }
 
-    // MARK: MP3
+    // MARK: - 音频帧头与可变码率标签时长计算
 
-    /// The length from the first MPEG layer III frame: the encoder's own frame count when it wrote one,
-    /// and the bitrate divided into the file's size when it did not.
-    ///
-    /// LAME writes a `Xing` tag into the first frame for variable bitrate and that count is exact;
-    /// with no tag the file is constant bitrate and the division is exact too. `VBRI` means variable
-    /// bitrate but keeps its count in a layout of its own, so it is refused rather than guessed.
+    /// 从首个有效音频帧的编码总帧数或恒定码率文件体积推算秒数
     private static func mp3Seconds(in bytes: [UInt8], from start: Int,
                                    totalSize: Int64) -> Reading {
         guard let frame = firstMp3Frame(in: bytes, from: start) else { return .nothing }
@@ -115,8 +91,7 @@ public enum AudioDuration {
         case .unreadable:
             return .nothing
         case nil:
-            // Constant bitrate: every frame is the same size, so the file is one long frame. A
-            // trailing 128-byte ID3v1 tag counts as audio — a fifth of a second at 128 kbps, rounds away.
+            // 恒定码率文件按扣除首部偏移后的音频净字节数除以每秒字节数计算时长
             let audio = totalSize - Int64(frame.at)
             guard audio > 0 else { return .nothing }
             return checked(Double(audio) * 8 / Double(frame.bitrate * 1000))
@@ -124,7 +99,7 @@ public enum AudioDuration {
         }
     }
 
-    /// An MP3 frame header, and the three numbers that follow from it.
+    /// 解析后的音频帧头偏移、码率、采样率与单帧样本数结构
     private struct Mp3Frame {
         let at: Int
         let bitrate: Int
@@ -134,8 +109,7 @@ public enum AudioDuration {
 
     private static func firstMp3Frame(in bytes: [UInt8], from start: Int) -> Mp3Frame? {
         var at = start
-        // A tag can be padded, but 64 KB without a sync word is not a file this should keep
-        // scanning — by then the buffer was the wrong answer anyway.
+        // 在六十四千字节上限内扫描帧同步字，防止在非音频数据中无限查找
         while at + 4 <= bytes.count, at - start < 64 * 1024 {
             if let frame = mp3Frame(in: bytes, at: at) { return frame }
             at += 1
@@ -143,16 +117,13 @@ public enum AudioDuration {
         return nil
     }
 
-    /// The 32 bits of a frame header, or nil for four bytes that are not one. `0xFF`, eleven sync
-    /// bits, then the version, the layer, and the two indexes that pick a bitrate and a sample rate
-    /// out of the tables below (`ISO/IEC 11172-3` and `13818-3`, table III.23).
+    /// 校验十一比特帧同步字并解码协议版本、层级、码率与采样率参数
     private static func mp3Frame(in bytes: [UInt8], at: Int) -> Mp3Frame? {
         guard bytes[at] == 0xFF, bytes[at + 1] & 0xE6 == 0xE2 else { return nil }
-        // Byte 1: bits 4-3 version (3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5, 1 reserved),
-        //         bits 2-1 layer (1 layer III, 0 reserved), bit 0 protection (1 means no CRC).
+        // 提取版本位、层级位与校验保护位
         let versionBits = Int((bytes[at + 1] >> 3) & 0x03)
         let layerBits = Int((bytes[at + 1] >> 1) & 0x03)
-        // Byte 2: bits 7-6 channel mode, bits 5-2 the bitrate index, bits 1-0 the sample rate.
+        // 提取声道模式位、码率索引位与采样率索引位
         let bitrateIndex = Int((bytes[at + 2] >> 2) & 0x0F)
         let sampleIndex = Int(bytes[at + 2] & 0x03)
         guard versionBits != 1, layerBits == 1, bitrateIndex > 0, bitrateIndex < 15,
@@ -164,21 +135,17 @@ public enum AudioDuration {
                         samplesPerFrame: isMpeg1 ? 1152 : 576)
     }
 
-    /// MPEG-1 layer III: 32 kbps at index 1 up to 320 at index 14.
+    /// 一代第三层标准码率查找表（千比特每秒）
     private static let mp3BitratesMpeg1 = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
-    /// MPEG-2 and MPEG-2.5 layer III: 8 kbps at index 1 up to 160 at index 14.
+    /// 二代与二点五代第三层标准码率查找表（千比特每秒）
     private static let mp3BitratesMpeg2 = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
     private static let mp3SampleRates = [[44100, 48000, 32000], [22050, 24000, 16000],
                                          [11025, 12000, 8000]]
 
-    /// The encoder's tag inside the first frame, if there is one.
-    ///
-    /// `Xing` and `Info` sit 36 bytes into a stereo MPEG-1 frame and 21 into a mono one, two later when
-    /// a CRC follows the header, and `VBRI` sits nearer the start again — a run of a few dozen bytes,
-    /// not a position re-derivable from the header. Whatever spells a tag in it is read.
+    /// 首帧内部携带的可变码率总帧数标签解析结果
     private enum VbrTag {
         case frames(Int)
-        /// A tag that means variable bitrate and does not say how many frames.
+        /// 确认为可变码率但未记录总帧数，禁止按恒定码率误算
         case unreadable
     }
 
@@ -188,8 +155,7 @@ public enum AudioDuration {
             switch ascii(bytes, frame + offset) {
             case "VBRI": return .unreadable
             case "Xing", "Info":
-                // The four bytes after the tag are its flags, and bit 0 of them says a frame count
-                // follows at +8. The field is big-endian, so that bit is in its last byte.
+                // 检查大端标志位最低比特确认后续四字节包含有效总帧数
                 guard be32(bytes, frame + offset + 4) & 0x01 != 0 else { return .unreadable }
                 return .frames(Int(be32(bytes, frame + offset + 8)))
             default: continue
@@ -198,9 +164,9 @@ public enum AudioDuration {
         return nil
     }
 
-    // MARK: Bytes
+    // MARK: - 字节序与模式查找辅助函数
 
-    /// A pattern in a buffer, from `from` on.
+    /// 从指定起点线性查找目标字节序列首次出现的位置
     private static func index(of pattern: [UInt8], in bytes: [UInt8], from: Int) -> Int? {
         guard from >= 0, bytes.count >= from + pattern.count else { return nil }
         var at = from
@@ -215,8 +181,7 @@ public enum AudioDuration {
         return nil
     }
 
-    /// Four bytes as big-endian. `-1` for a run that is not all there, which every caller rejects
-    /// because no field of a container is ever negative.
+    /// 按大端序读取四字节无符号整数，越界时返回负一供上层拒绝
     private static func be32(_ bytes: [UInt8], _ at: Int) -> Int64 {
         guard at >= 0, bytes.count >= at + 4 else { return -1 }
         return (Int64(bytes[at]) << 24) | (Int64(bytes[at + 1]) << 16)
@@ -230,7 +195,7 @@ public enum AudioDuration {
         return value
     }
 
-    /// Four bytes read as ASCII, for the tags a container spells rather than numbers.
+    /// 读取四字节字符编码标签字符串
     private static func ascii(_ bytes: [UInt8], _ at: Int) -> String {
         guard at >= 0, bytes.count >= at + 4 else { return "" }
         return String(decoding: bytes[at..<at + 4], as: UTF8.self)

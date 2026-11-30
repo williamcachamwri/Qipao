@@ -1,6 +1,6 @@
 import Foundation
 
-/// Parsed ISO-BMFF CENC sample table metadata needed to decrypt an encrypted `.m4a` / `.mp4` container in-place.
+/// 原地解密加密媒体容器所需的样本表布局元数据
 struct IsoBmffCencLayout {
     struct SampleToChunk {
         let firstChunk: Int
@@ -19,10 +19,9 @@ struct IsoBmffCencLayout {
     var neutralizeTypeOffsets: [Int] = []
 }
 
-/// Zero-copy ISO-BMFF box parser locating `enca`, `sinf/frma`, `tenc`, `stsz`, `stsc`, `stco`/`co64`, and `senc`.
+/// 零拷贝定位加密媒体容器各核心样本表与加密信息盒的解析器
 enum IsoBmffReader {
-    /// 单个 `stsz` 允许的最大样本条目数（与 `sodahub-org/libresoda` `MAX_SAMPLE_ENTRIES` 一致）。
-    /// 48 kHz AAC 每帧 1024 采样，数小时音频也只有数十万条，4M 足够宽裕。
+    /// 单个样本大小表允许的最大条目数上限
     static let maxSampleEntries = 4 * 1024 * 1024
 
     private static let containerBoxes: Set<String> = [
@@ -94,9 +93,7 @@ enum IsoBmffReader {
                 if pos + 20 <= pos + boxSize {
                     let defaultSize = Int(readUInt32BE(raw, at: pos + 12))
                     let count = Int(readUInt32BE(raw, at: pos + 16))
-                    // 防御：`sample_count` 为 32 位字段，损坏/伪造文件可声明约 43 亿条，
-                    // 旧实现会先 `reserveCapacity` / `Array(repeating:)` 直接申请数十 GB 内存导致崩溃。
-                    // 超过上限时保持样本表为空，由解密器以 `malformedSampleTable` 显式报错。
+                    // 拦截损坏文件伪造的超限样本数，交由上层显式返回样本表损坏错误
                     guard count <= maxSampleEntries else { break }
                     if defaultSize != 0 {
                         layout.sampleSizes = Array(repeating: defaultSize, count: count)

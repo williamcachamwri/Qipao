@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Response from `POST /luna/pc/discover` (`DiscoverView`).
+/// 发现页聚合推荐接口响应模型
 public struct QipaoDiscoverResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var blocks: [QipaoDiscoverBlock]?
@@ -11,7 +11,7 @@ public struct QipaoDiscoverResponse: Codable, Sendable {
         case blocks
     }
 
-    /// Extracts curated playlists across all discover shelves.
+    /// 提取发现页各货架中的精选推荐歌单列表
     public var featuredPlaylists: [QipaoPlaylist] {
         var seen = Set<String>()
         var output: [QipaoPlaylist] = []
@@ -27,7 +27,7 @@ public struct QipaoDiscoverResponse: Codable, Sendable {
         return output
     }
 
-    /// Extracts chart / ranked top lists (`热歌榜`, `新歌榜`, `欧美榜`, etc.) from `discover_top_song_list`.
+    /// 提取发现页热歌榜与新歌榜等官方排行榜分区
     public var chartSections: [QipaoChartSection] {
         var sections: [QipaoChartSection] = []
         for block in blocks ?? [] {
@@ -48,7 +48,7 @@ public struct QipaoDiscoverResponse: Codable, Sendable {
         return sections
     }
 
-    /// Extracts mood/genre radio stations (`discover_playlist_mix` -> `resources[0].type == "radio"`).
+    /// 提取发现页心情与曲风电台列表
     public var discoverRadios: [QipaoDiscoverRadio] {
         var seen = Set<String>()
         var out: [QipaoDiscoverRadio] = []
@@ -178,13 +178,13 @@ public struct QipaoDiscoverResource: Codable, Sendable {
     }
 }
 
-/// Feed content mode matching iPhone `STNetProto.FeedMode` (`mix` = mixed music videos + tracks, `track` = audio tracks only).
+/// 个性化信息流内容模式（视频单曲混排或纯音频单曲）
 public enum QipaoFeedContentMode: String, Codable, CaseIterable, Equatable, Sendable {
     case mix = "mix"
     case track = "track"
 }
 
-/// Response from `POST /luna/pc/feed/song-tab` (`FeedSongTab`) and `POST /luna/pc/feed/radio/tracks`.
+/// 个性化推荐单曲流与电台曲目流接口响应模型
 public struct QipaoFeedSongTabResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var hasMore: Bool?
@@ -201,8 +201,7 @@ public struct QipaoFeedSongTabResponse: Codable, Sendable {
     }
 }
 
-/// Response from iPhone `POST /luna/feed/video_playlist` (`STNetProto.FeedVideoPlaylistResponseInfo`),
-/// returning `video_track_mix` (`music_video`) items in `videos`.
+/// 移动端音乐视频混排流接口响应模型
 public struct QipaoFeedVideoPlaylistResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var videos: [QipaoMediaEnvelope]?
@@ -220,7 +219,7 @@ public struct QipaoFeedVideoPlaylistResponse: Codable, Sendable {
     }
 }
 
-/// Response from `GET /luna/pc/me/recently-played-media`.
+/// 云端最近播放媒体历史接口响应模型
 public struct QipaoRecentMediaResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var media: [QipaoMediaEnvelope]?
@@ -241,14 +240,14 @@ public struct QipaoRecentMediaResponse: Codable, Sendable {
     }
 }
 
-/// Official Qipao `FeedMode` item (`熟悉模式`, `新鲜模式`, `深夜 EMO`, `DJ模式`, `动感健身`, `Chill 放松`, `小酒馆`, `助眠模式`, etc.).
+/// 官方个性化听歌场景与心情模式条目模型
 public struct QipaoSceneModeItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var sceneModeID: Int
     public var subQueueType: String
     public var title: String
     public var urlInfo: QipaoURLInfo?
     public var cutoverToast: String?
-    /// Optional embedded PNG base64 string (used by Qipao's built-in `熟悉模式` and `新鲜模式`).
+    /// 内置熟悉模式与新鲜模式携带的嵌入式图标编码串
     public var embeddedIconBase64: String?
 
     public var id: String {
@@ -279,7 +278,7 @@ public struct QipaoSceneModeItem: Codable, Equatable, Hashable, Identifiable, Se
         self.embeddedIconBase64 = embeddedIconBase64
     }
 
-    /// Official Qipao `FamiliarModePng` (`熟悉模式`) and `FreshModePng` (`新鲜模式`) extracted verbatim from Qipao v3.7.0.
+    /// 客户端内置的熟悉模式与新鲜模式快捷入口常量
     public static let builtInTopModes: [QipaoSceneModeItem] = [
         QipaoSceneModeItem(
             sceneModeID: -1,
@@ -298,7 +297,7 @@ public struct QipaoSceneModeItem: Codable, Equatable, Hashable, Identifiable, Se
     ]
 }
 
-/// Response from `POST /luna/pc/feed/mode` (`FeedMode`).
+/// 听歌场景模式列表接口响应模型
 public struct QipaoFeedModeResponse: Decodable, Sendable {
     public struct ModeBlock: Decodable, Sendable {
         public let title: String?
@@ -387,7 +386,7 @@ public struct QipaoFeedModeResponse: Decodable, Sendable {
     }
 }
 
-/// Curated mood / genre radio station from `DiscoverView` / `DiscoverMix` (`探索更多新模式`).
+/// 发现页探索更多心情与曲风电台条目模型
 public struct QipaoDiscoverRadio: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var radioID: String
     public var title: String
@@ -405,7 +404,7 @@ public struct QipaoDiscoverRadio: Codable, Equatable, Hashable, Identifiable, Se
     }
 }
 
-/// Response from `POST /luna/pc/discover/mix` (`DiscoverMix`).
+/// 发现页电台混排加载更多接口响应模型
 public struct QipaoDiscoverMixResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var hasMore: Bool?
@@ -422,7 +421,7 @@ public struct QipaoDiscoverMixResponse: Codable, Sendable {
     }
 }
 
-/// Category item from `POST /luna/pc/feed/playlist-square` (`FeedPlaylistSquare`).
+/// 歌单广场分类标签条目模型
 public struct QipaoPlaylistSquareCategory: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var name: String
@@ -444,7 +443,7 @@ public struct QipaoPlaylistSquareCategory: Codable, Equatable, Hashable, Identif
     }
 }
 
-/// Response from `POST /luna/pc/feed/playlist-square`.
+/// 歌单广场分类与歌单列表接口响应模型
 public struct QipaoPlaylistSquareResponse: Codable, Sendable {
     public var statusInfo: QipaoStatusInfo?
     public var categories: [QipaoPlaylistSquareCategory]?

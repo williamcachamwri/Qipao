@@ -1,25 +1,23 @@
 import Foundation
 
-/// The app's own version numbers, and the arithmetic that says which one is newer.
-/// `CFBundleVersion` carries the marketing version in its digits — `90 | major(2) | minor(2) | patch(2)`,
-/// so `9000100` is `0.1.0` — letting a build number compare against a Sparkle appcast or GitHub tag cleanly.
+// 应用构建号与语义化版本号双向编解码及比较工具
 enum AppVersion {
     private static let prefix = 90
 
     static var marketing: String { Bundle.main.appVersion }
     static var build: String { Bundle.main.appBuildNumber }
 
-    /// The version to show and compare: the digits where they are ours, the marketing version when not.
+    // 返回当前用于展示和比对的标准版本号字符串
     static var current: String { releaseVersion(fromBuildNumber: build) ?? marketing }
 
-    /// `9000100` → `0.1.0`. A number without the `90` prefix falls back to `CFBundleShortVersionString`.
+    // 将编码构建号还原为三段式主次补丁版本号
     static func releaseVersion(fromBuildNumber buildNumber: String) -> String? {
         guard let digits = Int(buildNumber), digits / 100_000 == prefix else { return nil }
         let body = digits % 100_000
         return "\(body / 10_000).\((body % 10_000) / 100).\(body % 100)"
     }
 
-    /// Encode `major.minor.patch` into `90XXYYZZ` (`0.1.0` → `9000100`).
+    // 将三段式语义版本号编码为七位构建号
     static func encodedBuildNumber(for version: String) -> String {
         let p = parts(version)
         let major = min(max(p.count > 0 ? p[0] : 0, 0), 9)
@@ -28,8 +26,7 @@ enum AppVersion {
         return String(format: "%02d%d%02d%02d", prefix, major, minor, patch)
     }
 
-    /// Which of two versions is newer, ignoring a leading `v`, spacing, and parts the shorter one lacks
-    /// (`0.1` and `0.1.0` are the same release).
+    // 忽略前缀字符与缺省段位比较两个版本号的新旧顺序
     static func compare(_ lhs: String, to rhs: String) -> ComparisonResult {
         let left = parts(lhs), right = parts(rhs)
         for index in 0..<max(left.count, right.count) {
@@ -40,7 +37,7 @@ enum AppVersion {
         return .orderedSame
     }
 
-    /// A version without its tag decoration, for a screen that has to say `0.1.0` and not `v0.1.0`.
+    // 去除版本号前导标签字母以生成纯数字展示名
     static func displayName(_ version: String) -> String {
         version.hasPrefix("v") || version.hasPrefix("V") ? String(version.dropFirst()) : version
     }

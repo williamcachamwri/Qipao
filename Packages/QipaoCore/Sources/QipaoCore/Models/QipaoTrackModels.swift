@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Track commercial/entitlement label metadata (`track.label_info`).
+/// 曲目商业授权与原唱会员标识元数据模型
 public struct QipaoTrackLabelInfo: Codable, Equatable, Hashable, Sendable {
     public var onlyVIPPlayable: Bool?
     public var isOriginal: Bool?
@@ -60,14 +60,14 @@ public struct QipaoTrackLabelInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Qipao song entity (`track` / `ugc_clip` / converted `QipaoVideo`).
+/// 汽水音乐单曲、片段与可播放视频统一实体模型
 public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var subName: String?
-    /// Media type from GoAPI: `"track"`, `"ugc_clip"`, `"ugc_video"`, or `"mv"`.
+    /// 服务端返回的底层媒体类型标识
     public var mediaType: String?
-    /// Duration in milliseconds (`184298` = 184.298s).
+    /// 毫秒级媒体总时长
     public var durationMs: Int?
     public var album: QipaoAlbum?
     public var artists: [QipaoArtist]?
@@ -82,7 +82,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var labelInfo: QipaoTrackLabelInfo?
     public var videoWidth: Int?
     public var videoHeight: Int?
-    /// Preserves raw multi-line video description for timestamped chapter & `#hashtag` extraction.
+    /// 保留原始多行视频文案以供章节时间轴与话题标签提取
     public var rawDescription: String?
 
     enum CodingKeys: String, CodingKey {
@@ -184,8 +184,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.videoHeight = QipaoFlexibleDecode.int(from: c, forKey: .videoHeight)
     }
 
-    /// Resolves Qipao's chorus highlight segment across `chorus` (`{"start": 60480, "duration": 0}`),
-    /// `nodes` (`type == 2`), and `preview` (`{"start": 60480, "duration": 30001}`).
+    /// 综合副歌字段、时间节点与试听片段解析歌曲副歌高潮区间
     public static func resolveChorus(
         chorus: QipaoChorus?,
         preview: QipaoChorus?,
@@ -262,7 +261,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
             ?? artists?.first?.urlAvatar?.resolvedURL(sidePixels: sidePixels)
     }
 
-    /// Extracts clean `#hashtag` tokens (without leading `#`) from video subtitle / description.
+    /// 从视频副标题与文案中提取去井号的话题标签列表
     public var extractedHashtags: [String] {
         let combined = [subName, rawDescription].compactMap { $0 }.joined(separator: " ")
         guard combined.contains("#") else { return [] }
@@ -282,7 +281,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
         return tags
     }
 
-    /// Converts a live Qipao track or video into `StoreTrack` (`mimeType` encodes exact Qipao `media_type` and `chorus`).
+    /// 将在线曲目或视频转换为编码了媒体类型与副歌信息的本地存储模型
     public func toStoreTrack(date: Int64 = Int64(Date().timeIntervalSince1970), localPath: String? = nil) -> StoreTrack {
         let maxSize = bitRates?.compactMap(\.size).max() ?? 0
         let coverStr = coverURL(sidePixels: 640)?.absoluteString
@@ -321,7 +320,7 @@ public struct QipaoTrack: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Video highlight/chorus/chapter node (`video.nodes[]`, `type == 2` is CHORUS).
+/// 视频高潮、副歌与章节时间节点模型
 public struct QipaoVideoNode: Codable, Equatable, Hashable, Sendable {
     public var type: Int?
     public var start: Int?
@@ -367,7 +366,7 @@ public struct QipaoVideoNode: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Qipao MV / Douyin UGC music video entity (`entity.video`, `entity.video_wrapper.video`, `mvs[]`, `hot_mvs[]`).
+/// 汽水官方音乐短片与抖音创作视频实体模型
 public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
     public struct WarnInfo: Codable, Equatable, Hashable, Sendable {
         public var title: String?
@@ -497,7 +496,7 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         try c.encodeIfPresent(warnInfo, forKey: .warnInfo)
     }
 
-    /// Splits a Douyin/Qishui caption like `"你问我怎么回到2025年夏天. #音乐分享 #戴上耳机"` into clean `(title, hashtagSubtitle)`.
+    /// 将带井号标签的视频文案拆分为纯净标题与话题副标题
     public static func cleanCaption(_ raw: String) -> (title: String, subtitle: String?) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ("", nil) }
@@ -512,7 +511,7 @@ public struct QipaoVideo: Codable, Equatable, Hashable, Identifiable, Sendable {
         return (head, tail.isEmpty ? nil : tail)
     }
 
-    /// Adapts a Qipao MV or Douyin `ugc_video` into `QipaoTrack` so queues, playlists, search, and `Player` handle it uniformly.
+    /// 将视频实体适配为标准曲目模型以便播放队列与歌单统一调度
     public func asPlayableTrack() -> QipaoTrack? {
         guard !videoID.isEmpty else { return nil }
         let normalizedType: String = {
@@ -675,7 +674,7 @@ public struct QipaoBitRateDescriptor: Codable, Equatable, Hashable, Sendable {
     public var size: Int64?
 }
 
-/// Polymorphic wrapper matching iOS `STNetProto.FeedItem` / `DisplayEntityWrapper` (`track_wrapper`, `video`, `video_wrapper`, `ranked_track`, `featured_track`).
+/// 兼容单曲、排行曲目与视频包装结构的多态媒体信封模型
 public struct QipaoMediaEnvelope: Codable, Equatable, Sendable {
     public var id: String?
     public var type: String?

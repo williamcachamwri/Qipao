@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Account, profile, subscription, and recent playback endpoints (`/luna/pc/me/*`).
+/// 账号资料、会员订阅、隐私设置与播放历史接口服务
 public final class QipaoAccountService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -9,17 +9,17 @@ public final class QipaoAccountService: Sendable {
         self.client = client
     }
 
-    /// `GET /luna/pc/me` — returns the signed-in Qipao user profile and library statistics.
+    /// 获取当前登录用户的个人资料与曲库统计概览
     public func getMyInfo() async throws -> QipaoMyInfoResponse {
         try await client.get("/luna/pc/me")
     }
 
-    /// `POST /luna/me/listen_stats` (`STNetProto.GetMyListenStatsRequest`) — returns cumulative all-time and weekly listening seconds and Friend Weekly Leaderboard from Qipao's mobile stats service.
+    /// 获取累计与本周听歌时长及好友周榜数据
     public func getMyListenStats() async throws -> QipaoMyListenStatsResponse {
         try await client.postDictionary("/luna/me/listen_stats", body: [:])
     }
 
-    /// `POST /luna/user/listen_duration/like` (`STNetProto.UserListenDurationActionRequest`) — likes or unlikes a friend's weekly listening duration on the leaderboard.
+    /// 为好友周榜上的听歌时长记录点赞或取消点赞
     public func setFriendListenDurationLiked(userID: String, liked: Bool = true) async throws {
         guard !userID.isEmpty else { return }
         let body: [String: Any] = [
@@ -30,8 +30,7 @@ public final class QipaoAccountService: Sendable {
         _ = try await client.postDictionary("/luna/user/listen_duration/like", body: body) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/social/mate/room/create` (`STNetProto.ListenTogetherCreateRoomRequest`) — creates an official Qishui
-    /// cloud `好友一起听` room (`room_type = 1`) and returns the server `room_id` + `music.douyin.com/qishui/share/mate_room` invite link.
+    /// 创建官方云端好友一起听房间并返回分享链接与房间状态
     public func createListenTogetherRoomFull(
         trackID: String?,
         mediaType: String = "track"
@@ -82,7 +81,7 @@ public final class QipaoAccountService: Sendable {
 
         var body: [String: Any] = ["room_type": 1]
         if let trackID, !trackID.isEmpty, !trackID.hasPrefix("local:"), !trackID.hasPrefix("aicreate_") {
-            // Mate room endpoint expects track entity or omits media when starting from a video
+            // 一起听建房接口仅接受音频单曲实体，视频播放时省略初始曲目字段
             let isAudioTrack = (mediaType != "ugc_video" && mediaType != "mv" && mediaType != "video")
             if isAudioTrack {
                 body["media"] = ["id": trackID, "type": "track"]
@@ -111,7 +110,7 @@ public final class QipaoAccountService: Sendable {
         await createListenTogetherRoomFull(trackID: trackID, mediaType: mediaType)?.roomID
     }
 
-    /// `POST /luna/social/mate/room/info` — polls live membership & status of an active Qishui `一起听` room.
+    /// 轮询指定一起听房间的在线成员与当前曲目状态
     public func getListenTogetherRoomInfo(roomID: String) async -> QipaoListenTogetherRoom? {
         guard !roomID.isEmpty else { return nil }
         struct InfoResp: Decodable {
@@ -157,7 +156,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/commerce/v2/commerce_info` — returns official VIP / SVIP membership entitlement.
+    /// 查询当前账号的会员等级与商业权益详情
     public func getCommerceInfo() async throws -> QipaoCommerceInfoResponse {
         try await client.postDictionary(
             "/luna/pc/commerce/v2/commerce_info",
@@ -167,7 +166,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/me/recently-played-media` — returns recently played songs and videos on the cloud account.
+    /// 拉取云端账号最近播放的歌曲与视频列表
     public func getRecentlyPlayed(cursor: String = "", count: Int = 200) async throws -> QipaoRecentMediaResponse {
         try await client.get(
             "/luna/pc/me/recently-played-media",
@@ -180,7 +179,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/me/collection/mixed` — returns playlists, albums, and artists collected by the signed-in user (`Me` page).
+    /// 拉取当前登录用户收藏的歌单、专辑与关注歌手混合列表
     public func getMyMixedCollections(cursor: String = "", count: Int = 200) async throws -> QipaoMixedCollectionsResponse {
         try await client.get(
             "/luna/pc/me/collection/mixed",
@@ -196,7 +195,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/users/{user_id}` — fetches another Qipao user's public profile and statistics.
+    /// 获取指定汽水用户的公开个人主页资料与统计信息
     public func getUserInfo(userID: String) async throws -> QipaoPublicUserInfoResponse {
         if let primary: QipaoPublicUserInfoResponse = try? await client.get(
             "/luna/users/\(userID)",
@@ -210,7 +209,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/pc/user/playlist` — fetches public playlists created by another Qipao user.
+    /// 获取指定汽水用户公开创建的歌单列表
     public func getUserPlaylists(userID: String, cursor: String = "0", count: Int = 60) async throws -> [QipaoPlaylist] {
         let resp: QipaoMyPlaylistsResponse = try await client.get(
             "/luna/pc/user/playlist",
@@ -224,7 +223,7 @@ public final class QipaoAccountService: Sendable {
         return resp.playlists ?? []
     }
 
-    /// `GET /luna/pc/user/collection/mixed` — fetches playlists, albums, and artists collected by another Qipao user.
+    /// 获取指定汽水用户公开收藏的歌单、专辑与歌手列表
     public func getUserMixedCollections(userID: String, cursor: String = "", count: Int = 100) async throws -> QipaoMixedCollectionsResponse {
         try await client.get(
             "/luna/pc/user/collection/mixed",
@@ -241,13 +240,13 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/me/follow` or `/luna/pc/me/unfollow` — follows or unfollows a Qipao user.
+    /// 关注或取消关注指定汽水用户
     public func setUserFollowed(userID: String, followed: Bool) async throws {
         let path = followed ? "/luna/pc/me/follow" : "/luna/pc/me/unfollow"
         _ = try await client.postDictionary(path, body: ["user_id": userID]) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/pc/me/recently-played-media/delete` — removes one or more tracks/videos from Qipao cloud playback history.
+    /// 从云端播放历史中批量移除指定歌曲或视频记录
     public func deleteRecentlyPlayed(items: [(id: String, type: String)]) async throws {
         guard !items.isEmpty else { return }
         let media = items.map { item in
@@ -259,7 +258,7 @@ public final class QipaoAccountService: Sendable {
         ) as QipaoEmptyResponse
     }
 
-    /// `GET /luna/users/{user_id}/following` — returns followed artists and users (`FollowListSceneType`: `2` = SourceLuna 汽水音乐, `1` = SourceAweme 抖音同步).
+    /// 分页获取指定用户的关注歌手与用户列表（支持汽水与抖音双来源）
     public func getFollowingList(
         userID: String,
         cursor: String = "",
@@ -284,7 +283,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `GET /luna/users/{user_id}/follower` — returns followers (`FollowListSceneType`: `2` = SourceLuna 汽水音乐, `1` = SourceAweme 抖音同步).
+    /// 分页获取指定用户的粉丝列表（支持汽水与抖音双来源）
     public func getFollowerList(
         userID: String,
         cursor: String = "",
@@ -309,7 +308,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/me/recently-played-media` — records a song or video play on the Qipao cloud account.
+    /// 向云端账号上报单曲或视频播放记录
     public func appendRecentlyPlayed(trackID: String, mediaType: String = "track") async throws {
         let normalizedType = QipaoCatalogService.wireMediaType(mediaType)
         let body: [String: Any] = [
@@ -320,12 +319,12 @@ public final class QipaoAccountService: Sendable {
         _ = try await client.postDictionary("/luna/pc/me/recently-played-media", body: body) as QipaoEmptyResponse
     }
 
-    /// `GET /luna/me/music_wall` — returns the signed-in user's top ranked tracks, music taste tags, and optional listen duration.
+    /// 获取登录用户的音乐墙听歌排行、口味标签与累计时长
     public func getMusicWall() async throws -> QipaoMusicWallResponse {
         try await client.get("/luna/me/music_wall")
     }
 
-    /// `GET /luna/me/block/list` — fetches blocked users and artists (`STNetProto.GetBlockUserListResponse`).
+    /// 分页获取当前账号已拉黑的用户与歌手列表
     public func getBlockUserList(cursor: String = "", count: Int = 50) async throws -> QipaoBlockListResponse {
         let query = [
             "cursor": cursor,
@@ -337,7 +336,7 @@ public final class QipaoAccountService: Sendable {
         return try await client.get("/luna/pc/me/block/list", query: query)
     }
 
-    /// `POST /luna/me/block_v2` or `/luna/me/block_v2/cancel` (`STNetProto.CommitBlockV2Request`) — blocks or unblocks a user (`"user"`) or artist (`"artist"`).
+    /// 将指定用户或歌手加入或移出云端黑名单
     public func setBlocked(id: String, itemType: String = "user", blocked: Bool) async throws {
         guard !id.isEmpty else { return }
         let path = blocked ? "/luna/me/block_v2" : "/luna/me/block_v2/cancel"
@@ -353,7 +352,7 @@ public final class QipaoAccountService: Sendable {
         _ = try await client.postDictionary(path, body: body) as QipaoEmptyResponse
     }
 
-    /// `GET /luna/me/video_list` (`STNetProto.GetMyVideoListRequest`) — fetches user-published / synced Qishui videos.
+    /// 分页获取当前用户发布或同步的音乐视频列表
     public func getMyVideoList(cursor: String = "0", count: Int = 30) async throws -> QipaoMyVideoListResponse {
         try await client.get(
             "/luna/me/video_list",
@@ -364,7 +363,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/commerce/vip/redeem` (`first_request: true`) — fetches live VIP expiry, remaining lossless download quota, and daily free VIP status.
+    /// 查询会员到期时间、剩余无损下载额度与每日免费会员领取状态
     public func fetchFreeVIPStatus() async throws -> QipaoFreeVIPStatus {
         struct WireResp: Decodable {
             struct DownloadEnt: Decodable {
@@ -442,7 +441,7 @@ public final class QipaoAccountService: Sendable {
         )
     }
 
-    /// `POST /luna/commerce/v2/apply_free_vip` + `POST /luna/commerce/vip/redeem` — claims daily free VIP when eligible.
+    /// 领取每日免费畅听会员权益并返回最新状态
     public func claimFreeDailyVIP() async throws -> (succeeded: Bool, message: String, updatedStatus: QipaoFreeVIPStatus?) {
         struct ApplyResp: Decodable {
             var applyStatus: Int?
@@ -470,7 +469,7 @@ public final class QipaoAccountService: Sendable {
         return (false, QipaoL10n.s("当前账号暂不符合今日免费领 VIP 活动条件"), statusAfter)
     }
 
-    /// `POST /luna/commerce/v2/commerce_config` — fetches official Qishui VIP privilege descriptions (`Hi-Res`, `无损`, etc.).
+    /// 拉取官方会员权益说明列表
     public func fetchVIPPrivileges() async throws -> [QipaoVIPPrivilegeItem] {
         let raw = try await client.sendRaw(
             method: "POST",
@@ -501,13 +500,13 @@ public final class QipaoAccountService: Sendable {
         return items
     }
 
-    /// `GET /luna/pc/me/privacy/setting` — reads cloud privacy visibility toggles (`SettingPrivacyMenu`).
+    /// 读取云端个人主页与听歌动态隐私可见性开关
     public func getPrivacySetting() async throws -> QipaoPrivacySetting {
         let resp: QipaoPrivacySettingResponse = try await client.get("/luna/pc/me/privacy/setting")
         return resp.privacySetting ?? QipaoPrivacySetting()
     }
 
-    /// `POST /luna/pc/user/me/privacy/setting` — updates cloud privacy visibility toggles.
+    /// 更新云端个人主页与听歌动态隐私可见性开关
     public func updatePrivacySetting(_ setting: QipaoPrivacySetting) async throws {
         let body: [String: Any] = [
             "follow_info_visibility": setting.followInfoVisibility,
@@ -520,7 +519,7 @@ public final class QipaoAccountService: Sendable {
         _ = try await client.postDictionary("/luna/pc/user/me/privacy/setting", body: body) as QipaoEmptyResponse
     }
 
-    /// `POST /luna/me/update` (`STNetProto.UpdateLunaUserRequestV2`) — updates signed-in user's nickname, bio/signature, gender, or ImageX avatar URI.
+    /// 更新当前登录用户的昵称、简介签名、性别或已上传头像标识
     public func updateMyProfile(
         nickname: String,
         signature: String,

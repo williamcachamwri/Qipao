@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import QipaoCore
 
-/// 合成最小 CENC 加密 `.m4a`（单音轨、`enca` + `sinf/frma/schi/tenc` + `stsz/stsc/stco/senc` + `mdat`）。
+/// 合成单音轨最小通用加密音频容器的测试固件工具
 private enum SyntheticCencFile {
     static func box(_ type: String, _ payload: Data) -> Data {
         var out = Data()
@@ -15,18 +15,15 @@ private enum SyntheticCencFile {
     static func be32(_ v: UInt32) -> Data { withUnsafeBytes(of: v.bigEndian) { Data($0) } }
     static func be16(_ v: UInt16) -> Data { withUnsafeBytes(of: v.bigEndian) { Data($0) } }
 
-    /// - Parameters:
-    ///   - samples: 已加密的样本数据。
-    ///   - ivs: 写入 `senc` 的 8 字节 IV（可少于样本数以模拟截断）。
-    ///   - declaredSampleCount: 覆盖 `stsz` 声明的样本数（用于模拟损坏文件）。
+    /// 按给定加密样本、初始向量与声明样本数构造测试容器字节流
     static func make(samples: [Data], ivs: [Data], declaredSampleCount: UInt32? = nil) -> Data {
         let ftyp = box("ftyp", Data("M4A ".utf8) + be32(0) + Data("M4A isom".utf8))
 
         func moov(chunkOffset: UInt32) -> Data {
             let frma = box("frma", Data("mp4a".utf8))
-            var tencPayload = be32(0)                       // version / flags
-            tencPayload.append(contentsOf: [0, 0, 1, 8])    // reserved, reserved, isProtected, perSampleIVSize = 8
-            tencPayload.append(Data(repeating: 0xAB, count: 16)) // KID
+            var tencPayload = be32(0)                       // 轨道加密盒版本与标志位字段
+            tencPayload.append(contentsOf: [0, 0, 1, 8])    // 保留字节、加密启用标志与八字节样本向量长度
+            tencPayload.append(Data(repeating: 0xAB, count: 16)) // 十六字节测试密钥标识
             let schi = box("schi", box("tenc", tencPayload))
             let sinf = box("sinf", frma + schi)
             let encaPayload = Data(repeating: 0, count: 28) + sinf

@@ -1,15 +1,8 @@
 import Foundation
 
-/// The container names AVFoundation has to be told, keyed by the extension a Telegram file carries.
-///
-/// A resource loader is not a URL the player probes: answering content-information without a type gets
-/// -11850 "the server is not correctly configured", which reads like a broken network and is really a
-/// missing string. The list says nothing about a format iOS cannot decode — an answer here is a promise
-/// that `AVPlayer` can play the bytes.
+/// 按文件扩展名或媒体类型映射系统音频播放器可流式解码的统一类型标识
 public enum AudioContentType {
-    /// The uniform type identifier for an extension, `nil` when AVFoundation cannot open the container.
-    /// `nil` is not "try it": a format nobody can decode cannot be streamed by ranges either, so the
-    /// caller takes the whole-file path.
+    /// 根据文件扩展名返回系统原生可解码的容器类型标识，不支持时返回空值
     public static func uti(forExtension extension_: String) -> String? {
         switch extension_.lowercased() {
         case "mp3": return "public.mp3"
@@ -20,14 +13,13 @@ public enum AudioContentType {
         case "aif", "aiff", "aifc": return "public.aiff-audio"
         case "flac": return "public.flac-audio"
         case "caf": return "com.apple.core-audio-format"
-        // OGG Vorbis and Opus are not decodable by AVFoundation at all, on any OS version, so they
-        // are named here only so that the answer is known rather than guessed at by a caller.
+        // 系统原生解码器不支持开放容器音频编码，显式返回空值以避免无效流加载
         case "ogg", "oga", "opus": return nil
         default: return nil
         }
     }
 
-    /// The same question asked of a mime type, which is what a Telegram audio object carries.
+    /// 根据媒体类型字符串返回系统原生可解码的容器类型标识
     public static func uti(forMIMEType mimeType: String) -> String? {
         switch mimeType.lowercased() {
         case "audio/mpeg", "audio/mp3": return uti(forExtension: "mp3")
@@ -41,18 +33,12 @@ public enum AudioContentType {
         }
     }
 
-    /// Whether these bytes can be streamed at all, before any of the machinery is switched on.
+    /// 在挂载流式资源加载器前判断媒体格式是否支持边下边播
     public static func isStreamable(mimeType: String, fileName: String) -> Bool {
         resolve(mimeType: mimeType, fileName: fileName) != nil
     }
 
-    /// The container of a song, from whichever of the two the row actually carries.
-    ///
-    /// The mime type first, because a channel's `messageAudio` so often has no file name at all: a gate
-    /// looking only at the extension called every one of those "not streamable" and went back to
-    /// downloading the whole file. The extension is the fallback, and what a document post carries when
-    /// its mime type is the meaningless `application/octet-stream`. Both come back because the player
-    /// needs the type for content information and a name for the URL it loads.
+    /// 优先按媒体类型回退文件名扩展名解析流式播放所需的类型标识与后缀
     public static func resolve(mimeType: String, fileName: String) -> (uti: String, ext: String)? {
         if let uti = uti(forMIMEType: mimeType), let ext = `extension`(forMIMEType: mimeType) {
             return (uti, ext)
@@ -64,8 +50,7 @@ public enum AudioContentType {
         return nil
     }
 
-    /// The name a stream's URL should carry for this mime type. `nil` for a type AVFoundation cannot
-    /// open, so a caller never builds a URL for a song it cannot play.
+    /// 将可播放的媒体类型字符串映射为标准容器文件扩展名
     private static func `extension`(forMIMEType mimeType: String) -> String? {
         switch mimeType.lowercased() {
         case "audio/mpeg", "audio/mp3": return "mp3"

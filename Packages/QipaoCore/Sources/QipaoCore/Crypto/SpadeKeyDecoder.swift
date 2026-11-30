@@ -1,17 +1,17 @@
 import Foundation
 import QipaoNativeBridge
 
-/// Decoded Spade stream encryption key material from `encrypt_info.spade_a`.
+/// 从音频流加密信封解码出的密钥材料
 public struct DecodedSpadeKey: Equatable, Sendable {
-    /// Lowercase 32-character hexadecimal AES-128 key.
+    /// 三十二位小写十六进制对称解密密钥
     public let hexKey: String
-    /// Raw 16-byte AES-128 key ready for CommonCrypto CTR decryption.
+    /// 供计数器模式直接使用的十六字节原始密钥数据
     public let keyBytes: Data
-    /// Encryption method tag encoded in the Spade envelope (typically `"1"`).
+    /// 加密信封携带的算法版本标识
     public let methodID: String
 }
 
-/// Pure native Swift wrapper over Qipao's `DecodeSpadeV1` / `app_v2` algorithm.
+/// 封装汽水音频流密钥信封解码算法的原生工具
 public enum SpadeKeyDecoder {
     public static func decode(_ spadeBase64: String) -> DecodedSpadeKey? {
         let trimmed = spadeBase64.trimmingCharacters(in: .whitespacesAndNewlines)

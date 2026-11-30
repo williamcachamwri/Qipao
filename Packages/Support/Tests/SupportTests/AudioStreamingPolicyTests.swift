@@ -8,7 +8,7 @@ func rangesMerge() {
     ready.mark(AudioByteRange(offset: 64, count: 64))
     ready.mark(AudioByteRange(offset: 128, count: 64))
     ready.mark(AudioByteRange(offset: 192, count: 64))
-    // 64…256 is contiguous, so the three parts are one span and a reader gets all of them at once.
+    // 验证三段首尾相接的六十四千字节分片自动合并为单一连续区间
     #expect(ready.spans.count == 1)
     #expect(ready.contiguous(at: 64) == 192)
     #expect(ready.totalBytes == 192)
@@ -37,8 +37,7 @@ func shortReadsAreHonest() {
 func windowHysteresis() {
     var policy = AudioWindowPolicy(leadBytes: 1 << 20)
     let bytesPerSecond = 40_000.0
-    // One megabyte of lead is twenty-six seconds of this song, so the first window is still half
-    // whole ten seconds in and must not be re-asked — a re-ask cancels the parts that were arriving.
+    // 验证播放十秒时首个一兆前瞻窗口仍剩余过半，不重复发起冗余拉取
     let first = policy.window(atSeconds: 0, bytesPerSecond: bytesPerSecond, fileBytes: 15_000_000)
     #expect(first?.offset == 0)
     #expect(first?.count == 1 << 20)
@@ -47,7 +46,7 @@ func windowHysteresis() {
 
     let moved = policy.window(atSeconds: 20, bytesPerSecond: bytesPerSecond, fileBytes: 15_000_000)
     #expect(moved != nil)
-    // On the part grid, and a part behind the playhead so a scrub back costs no round trip.
+    // 验证新窗口起始偏移严格对齐分片网格并预留回退余量
     #expect(moved!.offset % AudioWindowPolicy.partBytes == 0)
     #expect(moved!.offset <= Int64(20 * bytesPerSecond))
     #expect(moved!.end > Int64(20 * bytesPerSecond))
@@ -56,14 +55,13 @@ func windowHysteresis() {
 @Test("a seek away from the window asks for the place the user jumped to")
 func windowFollowsSeeks() {
     var policy = AudioWindowPolicy(leadBytes: 1 << 20)
-    // An hour-long set: the byte the playhead lands on is far past the first window, which is the
-    // whole difference between this and waiting for the front of the file to arrive.
+    // 验证一小时长音频在中途跳转时直接请求目标偏移分片而无需等待文件前部
     let set: Int64 = 140_000_000
     _ = policy.window(atSeconds: 10, bytesPerSecond: 40_000, fileBytes: set)
     let jumped = policy.window(atSeconds: 900, bytesPerSecond: 40_000, fileBytes: set)
     #expect(jumped?.offset == 35_913_728)
     #expect(jumped?.count == 1 << 20)
-    // Backwards is the same ask: the window does not cover where the sound is now.
+    // 验证向前拖拽超出当前窗口时同样立即请求新位置分片窗口
     let back = policy.window(atSeconds: 90, bytesPerSecond: 40_000, fileBytes: set)
     #expect(back != nil)
     #expect((back?.offset ?? set) < 4_000_000)
@@ -91,7 +89,7 @@ func leadAdapts() {
     policy.noteRebuffer()
     #expect(policy.leadBytes == AudioWindowPolicy.maximumLeadBytes)
 
-    // One good moment is not permission to halve the plan: it has to be twice as good as it needs.
+    // 验证单次缓冲刚好达标时不急于缩减窗口，需超两倍充裕度才温和减半
     policy.noteComfortable(aheadBytes: policy.leadBytes)
     #expect(policy.leadBytes == AudioWindowPolicy.maximumLeadBytes)
     policy.noteComfortable(aheadBytes: policy.leadBytes * 3)
@@ -100,7 +98,7 @@ func leadAdapts() {
         policy.noteComfortable(aheadBytes: policy.leadBytes * 3)
     }
     #expect(policy.leadBytes == AudioWindowPolicy.minimumLeadBytes)
-    // A lead that has run out is not trusted to still cover the playhead.
+    // 验证发生缓冲欠载后立即作废旧窗口并倍增下一次前瞻窗口
     policy.noteRebuffer()
     _ = policy.window(atSeconds: 0, bytesPerSecond: 40_000, fileBytes: 15_000_000)
     policy.noteRebuffer()
@@ -119,7 +117,7 @@ func headAndTail() {
     #expect(m4a[1].end == 15_000_000)
     #expect(m4a[1].count == AudioWindowPolicy.tailBytes)
 
-    // A file shorter than the head is the head, and no tail window overlapping it.
+    // 验证短于首部窗口的小文件仅返回单个首部区间且不生成重叠尾部区间
     #expect(AudioWindowPolicy.head(for: 40_000, includingTail: true).count == 1)
     #expect(AudioWindowPolicy.head(for: 40_000, includingTail: true)[0].count == 40_000)
     #expect(AudioWindowPolicy.head(for: 0, includingTail: true).isEmpty)
@@ -142,9 +140,7 @@ func evictionsChooseByRecency() {
         AudioCacheRow(uniqueId: "whole-new", bytes: 3_000_000, isComplete: true, lastPlayedAt: now),
         AudioCacheRow(uniqueId: "never", bytes: 2_000_000, isComplete: true, lastPlayedAt: nil)
     ]
-    // 14 MB in the library against a 10 MB quota: the song that was fetched and never opened goes,
-    // then the oldest listen, and that is enough — the two rows listened to today stay on the phone
-    // whether or not one of them is only half there.
+    // 验证十四兆缓存面对十兆配额时优先淘汰未播放项与最久未听项并保留今日常听
     let victims = AudioCachePolicy.evictions(rows, quotaBytes: 10_000_000)
     #expect(victims.first == "never")
     #expect(victims.count == 2)
@@ -161,8 +157,7 @@ func currentSongSurvives() {
                       lastPlayedAt: nil, isCurrent: true),
         AudioCacheRow(uniqueId: "other", bytes: 9_000_000, isComplete: false, lastPlayedAt: nil)
     ]
-    // The quota cannot be met without the current song: the sweep takes what it can and leaves the
-    // song making noise, rather than emptying the file under the player's own feet.
+    // 验证配额极小时宁可保留超额也绝不淘汰正在播放的当前曲目
     let victims = AudioCachePolicy.evictions(rows, quotaBytes: 1_000)
     #expect(victims == ["other"])
 }

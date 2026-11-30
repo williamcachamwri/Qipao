@@ -18,11 +18,10 @@ struct QipaoLyricRomanizerTests {
         )
         let lines = QipaoLyricConverter.parse(krcRaw)
         #expect(lines.count == 3)
-        // Credit header must not receive noisy ruby annotations
+        // 验证曲首作词作曲演职员行不会生成多余注音
         #expect(lines[0].romanization == nil)
 
-        // Polyphones: 音乐(yīnyuè) vs 快乐(kuàilè), 重逢(chóngféng), 归还(guīhuán)
-        // Note: macOS 15 separates syllables with spaces ("yīn yuè"), while macOS 26 joins compound words ("yīnyuè").
+        // 验证多音字在不同词组语境下的拼音声调准确性
         let roma1Compact = (lines[1].romanization ?? "").replacingOccurrences(of: " ", with: "")
         #expect(roma1Compact.contains("yīnyuè"))
         #expect(roma1Compact.contains("kuàilè"))
@@ -30,7 +29,7 @@ struct QipaoLyricRomanizerTests {
         #expect(roma1Compact.contains("guīhuán"))
         #expect(!lines[1].romanizationSyllables.isEmpty)
 
-        // Traditional Chinese: 長大(zhǎngdà) + 銀行(yínháng)
+        // 验证繁体中文多音字词组的拼音转换结果
         let roma2Compact = (lines[2].romanization ?? "").replacingOccurrences(of: " ", with: "")
         #expect(roma2Compact.contains("zhǎngdà"))
         #expect(roma2Compact.contains("yínháng"))
@@ -41,7 +40,7 @@ struct QipaoLyricRomanizerTests {
         let input = [
             LyricLine(time: 1.0, duration: 2.0, text: "夜に駆ける"),
             LyricLine(time: 3.0, duration: 2.5, text: "明日世界が終わるなら"),
-            LyricLine(time: 6.0, duration: 2.0, text: "未来世界") // Pure Kanji line inside a J-Pop song!
+            LyricLine(time: 6.0, duration: 2.0, text: "未来世界") // 日语流行歌曲中的纯汉字歌词行样本
         ]
         let enriched = QipaoLyricRomanizer.enrich(input)
         let j0 = (enriched[0].romanization ?? "").replacingOccurrences(of: " ", with: "")
@@ -50,7 +49,7 @@ struct QipaoLyricRomanizerTests {
         #expect(j0.contains("yoru"))
         #expect(j0.contains("kakeru"))
         #expect(j1.contains("sekai"))
-        // Must use Japanese Romaji ("mirai" / "sekai"), never Mandarin Pinyin ("wèilái")
+        // 验证日语语境下纯汉字行输出日语罗马音而非汉语拼音
         #expect(j2.contains("sekai"))
     }
 

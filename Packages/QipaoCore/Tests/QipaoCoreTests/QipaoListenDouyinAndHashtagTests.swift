@@ -214,14 +214,14 @@ struct QipaoListenDouyinAndHashtagTests {
         let feedService = QipaoFeedService()
         let searchService = QipaoSearchService()
 
-        // 1. Live `/luna/v2/feed/listen-video/module?scene=0`
+        // 验证听视频官方分类与模块在线接口
         let modResp = try await feedService.fetchListenVideoModules()
         #expect(!modResp.categories.isEmpty)
         #expect(!modResp.modules.isEmpty)
         let favModule = modResp.modules.first { $0.type == "listen_video_my_favourite" }
         #expect(favModule?.playlistID?.isEmpty == false)
 
-        // 2. Live `/luna/feed/video-tab` & combined `fetchListenDouyinFeed`
+        // 验证听抖音综合推荐视频流在线接口
         let douyinTab = try await feedService.fetchDouyinVideoTabFeed(count: 10)
         #expect(!douyinTab.isEmpty)
         #expect(douyinTab.allSatisfy { !$0.id.isEmpty && $0.isVideoEntity })
@@ -229,7 +229,7 @@ struct QipaoListenDouyinAndHashtagTests {
         let combinedFeed = try await feedService.fetchListenDouyinFeed(count: 14)
         #expect(!combinedFeed.isEmpty)
 
-        // 3. Live `#话题` Hashtag search (official topic + Douyin video `#tag`)
+        // 验证官方社区话题与抖音视频标签聚合搜索
         let officialBundle = try await searchService.searchHashtags(query: "#汽水开放麦")
         #expect(!officialBundle.hashtags.isEmpty)
         #expect(officialBundle.hashtags.contains { $0.isOfficialTopic && $0.cleanTitle.contains("汽水开放麦") })
@@ -247,7 +247,7 @@ struct QipaoListenDouyinAndHashtagTests {
         #expect(!sugItems.isEmpty)
         #expect(sugItems[0].contentType == "hashtag")
 
-        // 4. Verify live Load More pagination across category tags returns unseen videos
+        // 验证分类视频流分页加载更多返回全新未见视频
         for cat in modResp.categories.prefix(2) {
             let page1 = try await feedService.fetchListenVideoCategoryFeed(categoryID: cat.id, count: 8, playedMedia: [])
             #expect(!page1.isEmpty)

@@ -1,13 +1,11 @@
 import Foundation
 
-/// Resolves Qipao `url_cover`, `url_avatar`, `medium_avatar_url`, and comment `image_list` descriptors into fast HTTPS or local `file://` image URLs.
+/// 将封面、头像与评论图片描述解析为高速网络或本地文件地址的工具
 public enum QipaoImageURLBuilder {
     private static let mirrorLock = NSLock()
     private nonisolated(unsafe) static var alternateMirrors: [String: [URL]] = [:]
 
-    /// Produces a stable, signature-agnostic cache identity for ByteDance/Qishui CDN URLs
-    /// so rotating `?x-expires=...&x-signature=...&l=...` params or mirror hosts (`p3-sign` vs `p26-sign`)
-    /// never cause cache misses or SwiftUI view identity resets.
+    /// 剥离轮换签名查询串与镜像节点差异以生成稳定的图片缓存主键
     public static func canonicalCacheKey(for url: URL) -> String {
         if url.isFileURL {
             return "file:\(url.path)"
@@ -47,7 +45,7 @@ public enum QipaoImageURLBuilder {
         let clamped = max(96, min(sidePixels, 1080))
 
         if let uri = info.uri, !uri.isEmpty {
-            // Prefer fastest global Anycast edges (`p3-sign`, `p11-sign`) & hardware-accelerated `.jpeg`/`.jpg` URLs
+            // 优先选用全球高速任播节点与硬件加速解码的压缩图片格式地址
             if let preferredJPEG = preferredURL(from: info.urls, matching: {
                 $0.contains(uri) && $0.hasPrefix("http") && ($0.contains(".jpeg") || $0.contains(".jpg"))
             }), let resolved = URL(string: rewriteFastHost(preferredJPEG)) {
@@ -94,7 +92,7 @@ public enum QipaoImageURLBuilder {
         return nil
     }
 
-    /// Resolves transparent PNG icon descriptors (`img-template-type="resize"` in Qipao `FeedModeItem`).
+    /// 解析场景模式条目的透明背景缩放图标地址
     public static func resizeIconURL(from info: QipaoURLInfo?, sidePixels: Int = 96) -> URL? {
         guard let info else { return nil }
         let clamped = max(48, min(sidePixels, 512))
@@ -187,8 +185,7 @@ public enum QipaoImageURLBuilder {
         guard var components = URLComponents(string: rawURL), let host = components.host else {
             return rawURL
         }
-        // Regional `p5-ex-*`, `p26`, `p6-luna` edges occasionally throttle outside CN;
-        // `p3-luna.douyinpic.com` and `p3.douyinpic.com` are ByteDance's fastest global Anycast edges.
+        // 将海外易限速的区域边缘域名统一改写至高速全球任播主节点
         if host.hasSuffix("-luna.douyinpic.com") && host != "p3-luna.douyinpic.com" {
             components.host = "p3-luna.douyinpic.com"
         } else if (host.hasPrefix("p26.") || host.hasPrefix("p9.") || host.contains("-ex-"))

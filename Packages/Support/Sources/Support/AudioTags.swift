@@ -1,11 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// What an audio file says about itself.
-///
-/// A Telegram post brings title and artist in the schema (`td_api.tl:583` has both; a bot posting a
-/// bare file puts them in the caption). A file picked out of the Files app brings nothing until its
-/// container is opened — this read, the same `APIC`/`©nam` pass, without decoding any audio.
+/// 本地音频容器内嵌的标题与演唱者标签模型
 public struct AudioTags: Equatable, Sendable {
     public var title: String
     public var performer: String
@@ -15,12 +11,10 @@ public struct AudioTags: Equatable, Sendable {
         self.performer = performer
     }
 
-    /// A song with nothing written in it. The caller falls back to the file's own name the way a
-    /// captionless channel post does, so an empty answer is a normal one rather than a failure.
+    /// 判断标题与演唱者标签是否同时为空
     public var isEmpty: Bool { title.isEmpty && performer.isEmpty }
 
-    /// The tags of a file on the device, or empty when the container has none — or will not open,
-    /// which is the same answer as far as a row is concerned.
+    /// 异步读取本地音频文件的通用元数据标签，不可读时返回空标签
     public static func read(path: String) async -> AudioTags {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         guard let items = try? await asset.load(.commonMetadata) else { return AudioTags() }
@@ -28,8 +22,7 @@ public struct AudioTags: Equatable, Sendable {
                          performer: await text(.commonIdentifierArtist, in: items))
     }
 
-    /// The first item carrying this identifier, asked for its string: `load(.stringValue)` rather than
-    /// `item.value`, whose accessors were deprecated in iOS 16 and answer nil for unresolved metadata.
+    /// 从通用元数据项列表中读取首个匹配标识符的非空字符串
     private static func text(_ identifier: AVMetadataIdentifier,
                              in items: [AVMetadataItem]) async -> String {
         guard let item = AVMetadataItem.metadataItems(

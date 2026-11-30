@@ -1,7 +1,7 @@
 import Foundation
 import Support
 
-/// Metadata for a Douyin Video Compilation / Series (`合集 · 选集`, e.g. `土耳其合集 · 232集`) synced into Qishui `听抖音` / `听视频`.
+/// 同步至听抖音与听视频的抖音视频合集与剧集元数据模型
 public struct QipaoDouyinMixInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String { mixID }
     public let mixID: String
@@ -32,7 +32,7 @@ public struct QipaoDouyinMixInfo: Codable, Equatable, Hashable, Identifiable, Se
     }
 }
 
-/// One episode inside a Douyin Compilation / Series (`第 187 集 | 土耳其大叔 沉浸式体验...`, `21:00`, `♡ 7609`).
+/// 抖音视频合集内的单集选集条目模型
 public struct QipaoDouyinMixEpisode: Equatable, Hashable, Identifiable, Sendable {
     public var id: String { track.id }
     public let episodeNumber: Int
@@ -74,9 +74,7 @@ public struct QipaoDouyinMixPage: Sendable {
     }
 }
 
-/// Resolves Douyin video compilation (`合集`) metadata (`iesdouyin.com/share/video/{id}/`) and paginated episode lists
-/// (`iesdouyin.com/web/api/mix/item/list/?mix_id=...&count=...&cursor=...`), registering direct unencrypted MP4 streams
-/// in `QipaoDirectStreamRegistry.shared` so every episode plays immediately in Cinema or Audio-Only mode.
+/// 解析抖音视频合集信息与分页拉取全集选集列表的隔离服务
 public actor QipaoDouyinMixService {
     public static let shared = QipaoDouyinMixService()
 
@@ -84,7 +82,7 @@ public actor QipaoDouyinMixService {
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
 
     private let session: URLSession
-    /// Caches `videoID -> Optional<QipaoDouyinMixInfo>` (`Optional.some(nil)` caches confirmed non-mix videos).
+    /// 缓存视频编号到合集信息的映射（含已确认非合集视频的空值缓存）
     private var videoMixCache: [String: QipaoDouyinMixInfo?] = [:]
     private var inFlightMixLookups: [String: Task<QipaoDouyinMixInfo?, Never>] = [:]
 
@@ -104,7 +102,7 @@ public actor QipaoDouyinMixService {
         videoMixCache[videoID] = info
     }
 
-    /// Inspects whether `videoID` belongs to a Douyin Compilation / Series (`mix_info`) and returns its `QipaoDouyinMixInfo`.
+    /// 检测指定视频是否归属抖音合集并返回合集详情
     public func resolveMixInfo(videoID: String) async -> QipaoDouyinMixInfo? {
         guard !videoID.isEmpty, !videoID.hasPrefix("local:"), !videoID.hasPrefix("aicreate_") else { return nil }
         if let cachedEntry = videoMixCache[videoID] {
@@ -124,7 +122,7 @@ public actor QipaoDouyinMixService {
         return result
     }
 
-    /// Fetches a page of episodes from `mixID` starting at 0-based `cursor` (e.g. `cursor = 0` for Ep 1+, `cursor = 180` for Ep 181+).
+    /// 按零基游标分页拉取抖音合集内的剧集列表
     public func fetchEpisodes(
         mixInfo: QipaoDouyinMixInfo,
         cursor: Int,
@@ -178,7 +176,7 @@ public actor QipaoDouyinMixService {
         )
     }
 
-    // MARK: - Internal Parsing
+    // MARK: - 合集网页与接口数据内部解析
 
     private func performResolveMixInfo(videoID: String) async -> QipaoDouyinMixInfo? {
         guard let url = URL(string: "https://www.iesdouyin.com/share/video/\(videoID)/") else { return nil }
@@ -208,7 +206,7 @@ public actor QipaoDouyinMixService {
                 continue
             }
 
-            // Also register direct video stream fallback for the seed video if not yet registered!
+            // 若种子视频尚未注册内联流则顺带注册直连视频流回退项
             if QipaoDirectStreamRegistry.shared.entry(for: videoID) == nil {
                 _ = Self.registerDirectVideoStreamsIfPresent(from: item0, videoID: videoID, existingMetadata: nil)
             }
@@ -274,7 +272,7 @@ public actor QipaoDouyinMixService {
             ?? parentMix.mixName
         let cleaned = QipaoVideo.cleanCaption(rawCaption)
 
-        // Author -> QipaoArtist (`isPureUserCreator` via `userInfo`)
+        // 将抖音视频作者映射为带用户信息标识的创作者模型
         let authorDict = (item["author"] as? [String: Any]) ?? [:]
         let authorUID = flexString(authorDict["uid"]) ?? flexString(item["author_user_id"]) ?? ""
         let authorName = (authorDict["nickname"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -300,7 +298,7 @@ public actor QipaoDouyinMixService {
             )
         ]
 
-        // Cover URLs: prefer `video.origin_cover` / `video.cover` / `Cover`, preferring `p3-sign` / `p11-sign`
+        // 优先提取高清原图封面并置顶高速签名节点
         var coverURLs: [String] = []
         for candidate in [
             vidDict["origin_cover"] as? [String: Any],
@@ -315,7 +313,7 @@ public actor QipaoDouyinMixService {
         }
         let coverInfo = coverURLs.isEmpty ? nil : QipaoURLInfo(urls: coverURLs)
 
-        // Extract Douyin `chapter_list` if present (`desc` + `timestamp` in seconds)
+        // 提取抖音视频自带的分段章节时间戳节点
         var chapterNodes: [QipaoVideoNode] = []
         if let chList = item["chapter_list"] as? [[String: Any]] {
             for ch in chList {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The app's mark rendered with Apple's 22.5% continuous superellipse icon mask.
+// 按苹果连续超椭圆圆角遮罩渲染的应用图标组件
 struct QipaoLogo: View {
     var side: CGFloat = 72
 

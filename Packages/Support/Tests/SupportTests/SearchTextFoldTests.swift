@@ -11,7 +11,7 @@ struct SearchTextFoldTests {
     @Test("acceptance case from the spec")
     func specCase() {
         Self.assertNormalized("Em ghi điều anh dặn dò", "em ghi dieu anh dan do")
-        // the unaccented query must fold to the same key as the accented title
+        // 验证无音调越南语查询词与带完整声调修饰的原始标题折叠至同一检索键
         #expect(SearchTextFold.normalized("em ghi dieu anh dan do")
             == SearchTextFold.normalized("Em ghi điều anh dặn dò"))
     }
@@ -37,9 +37,7 @@ struct SearchTextFoldTests {
         Self.assertNormalized("", "")
     }
 
-    /// Regression guard for the design decision: if Foundation's folding ever
-    /// starts handling `đ`, the transform above becomes redundant and this test
-    /// tells us. It documents why `folding` alone is not the implementation.
+    /// 验证越南语横杠字母必须经显式映射才能完成无音调折叠的回归守卫测试
     @Test("diacritic folding alone is not enough for Vietnamese")
     func foldingAloneIsInsufficient() {
         let folded = ("điều" as NSString).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)

@@ -1,8 +1,7 @@
 import CommonCrypto
 import Foundation
 
-/// Decrypts ISO/IEC 23001-7 `cenc` AES-128-CTR `.m4a` / `.mp4` streams from Qipao into standard
-/// unencrypted Apple-playable `.m4a` containers (AAC `mp4a` or lossless `fLaC`) without shifting chunk offsets.
+/// 将通用加密音频与视频容器原地还原为系统原生可播容器的解密器
 public enum CencMp4Decryptor {
     public enum Error: Swift.Error, Equatable {
         case invalidKeyHex
@@ -11,8 +10,7 @@ public enum CencMp4Decryptor {
         case cryptorFailure(AesCtrCryptor.Failure)
     }
 
-    /// Decrypts `encryptedData` using a 32-character hex AES-128 key (`spadeKeyHex`).
-    /// If the input container is already unencrypted (`enca` box absent), returns `encryptedData` unchanged.
+    /// 使用三十二位十六进制密钥解密容器数据，未加密流直接透传
     public static func decrypt(_ encryptedData: consuming Data, hexKey: String) throws -> Data {
         guard let keyBytes = Data(hexString: hexKey.trimmingCharacters(in: .whitespacesAndNewlines)),
               keyBytes.count == 16 else {
@@ -21,8 +19,7 @@ public enum CencMp4Decryptor {
         return try decrypt(encryptedData, keyBytes: keyBytes)
     }
 
-    /// Decrypts `encryptedData` in-place (when uniquely referenced) using 16-byte raw AES-128 `keyBytes`
-    /// and a single hardware-accelerated `AesCtrCryptor.KeystreamContext` across all samples.
+    /// 使用十六字节原始密钥与单次密钥流上下文原地解密全部音频样本
     public static func decrypt(_ encryptedData: consuming Data, keyBytes: Data) throws -> Data {
         guard keyBytes.count == 16 else {
             throw Error.invalidKeyHex
@@ -30,7 +27,7 @@ public enum CencMp4Decryptor {
 
         let layout = IsoBmffReader.parseCencLayout(in: encryptedData)
         guard let encaOffset = layout.encaOffset else {
-            // Unencrypted stream (e.g. share/track fallback) — pass through untouched.
+            // 未加密媒体流直接原样返回
             return encryptedData
         }
         guard let sencOffset = layout.sencOffset,
@@ -40,7 +37,7 @@ public enum CencMp4Decryptor {
             throw Error.malformedSampleTable
         }
 
-        // Compute exact byte offset of every audio sample inside `mdat` in O(samples) time
+        // 线性扫描计算媒体数据盒内每个样本的精确字节偏移
         var sampleOffsets: [Int] = []
         sampleOffsets.reserveCapacity(layout.sampleSizes.count)
         var sampleIndex = 0
@@ -93,8 +90,7 @@ public enum CencMp4Decryptor {
                 hasConstantIV = false
             }
 
-            // 每个加密样本都必须有一条 `senc` 记录；记录不足说明加密表被截断，
-            // 旧实现会把剩余样本的密文原样写出，播放时表现为噪声，这里改为显式报错。
+            // 校验样本加密表记录数完整，防止截断样本输出刺耳噪声
             guard sencCount >= sampleOffsets.count else {
                 throw Error.malformedSampleTable
             }
@@ -180,7 +176,7 @@ public enum CencMp4Decryptor {
                 }
             }
 
-            // Restore original sample entry FourCC (`enca` -> `mp4a` / `fLaC`)
+            // 将加密样本条目四字符编码还原为标准音频编码标识
             let formatBytes = Array(layout.originalFormat.utf8.prefix(4))
             if formatBytes.count == 4, encaOffset + 8 <= mutableRaw.count {
                 for bIdx in 0..<4 {
@@ -188,8 +184,8 @@ public enum CencMp4Decryptor {
                 }
             }
 
-            // Neutralize `sinf`, `senc`, `saio`, `saiz` into harmless `free` boxes so chunk offsets never move
-            let freeBytes: [UInt8] = [0x66, 0x72, 0x65, 0x65] // "free"
+            // 将加密元数据盒原地覆写为空闲盒以保持块偏移不变
+            let freeBytes: [UInt8] = [0x66, 0x72, 0x65, 0x65] // 空闲盒四字符常量
             for typeOffset in layout.neutralizeTypeOffsets where typeOffset + 4 <= mutableRaw.count {
                 for bIdx in 0..<4 {
                     mutableRaw[typeOffset + bIdx] = freeBytes[bIdx]

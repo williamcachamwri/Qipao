@@ -1,8 +1,6 @@
 import Foundation
 
-/// Pure, lossless plist array planner for `com.apple.dock` (`persistent-apps`).
-/// Reserves pure `spacer-tile` slots (with `NSApp.activationPolicy == .accessory` while Dock Mini-Player is active)
-/// so macOS `Dock.app` NEVER draws a running-indicator dot (`•`) underneath the embedded Mini-Player card.
+/// 无损规划系统程序坞持久应用数组中空白占位格与主图标的布局工具
 public enum DockSpacerLayoutPlanner {
     public struct InstallResult {
         public let updatedApps: [[String: Any]]
@@ -10,9 +8,7 @@ public enum DockSpacerLayoutPlanner {
         public let replacedUserPinnedTile: Bool
     }
 
-    /// Computes the updated `persistent-apps` array with exact `totalSlotTiles` (`2`, `3`, or `4`) `spacer-tile` items
-    /// and zero `气泡音` `file-tile` (eliminating the `•` running indicator dot).
-    /// Returns `nil` when `existing` already has exact `totalSlotTiles` spacers at `knownSpacerStartIndex` and no `气泡音` tile.
+    /// 计算写入指定数量纯空白占位格并隐藏原驻留图标后的程序坞数组
     public static func planInstall(
         existing: [[String: Any]],
         totalSlotTiles: Int,
@@ -23,7 +19,7 @@ public enum DockSpacerLayoutPlanner {
     ) -> InstallResult? {
         let targetTiles = max(2, min(totalSlotTiles, 5))
 
-        // Case 1: `气泡音` `file-tile` is currently in `persistent-apps` -> replace it (+ any adjacent spacers) with `targetTiles` pure spacers
+        // 情形一：程序坞已固定本应用图标时原地替换为目标数量的空白占位格
         if let qipaoIdx = findQipaoIndex(in: existing, bundleID: bundleID, appURLString: appURLString) {
             let userHadPinned = !wasAutoPinnedPreviously
             let trailingSpacers = countContiguousSpacers(in: existing, startingAt: qipaoIdx + 1)
@@ -38,13 +34,13 @@ public enum DockSpacerLayoutPlanner {
             )
         }
 
-        // Case 2: Already in pure-spacer mode at `knownSpacerStartIndex`
+        // 情形二：已知起始下标处已处于空白占位模式时按目标宽度增删对齐
         if let startIdx = knownSpacerStartIndex,
            startIdx >= 0, startIdx < existing.count,
            isAnySpacerTile(existing[startIdx]) {
             let currentRun = countContiguousSpacers(in: existing, startingAt: startIdx)
             if currentRun == targetTiles {
-                return nil // Already exact — zero Dock restart needed!
+                return nil // 当前占位格数量已完全匹配，无需改动或重启程序坞
             }
             var updated = existing
             updated.removeSubrange(startIdx..<(startIdx + currentRun))
@@ -57,7 +53,7 @@ public enum DockSpacerLayoutPlanner {
             )
         }
 
-        // Fallback scan: check if trailing end of `persistent-apps` already has contiguous spacers from an earlier session
+        // 兜底检查数组末尾是否残留上一次会话写入的连续空白占位格
         if let lastIdx = existing.indices.last, isAnySpacerTile(existing[lastIdx]) {
             var runStart = lastIdx
             while runStart > 0 && isAnySpacerTile(existing[runStart - 1]) {
@@ -78,7 +74,7 @@ public enum DockSpacerLayoutPlanner {
             )
         }
 
-        // Case 3: Brand-new install when `气泡音` was never pinned in `persistent-apps`
+        // 情形三：应用此前未固定在程序坞时在末尾追加指定数量的空白占位格
         var updated = existing
         let insertIdx = updated.count
         let spacers = (0..<targetTiles).map { _ in makeSpacerTile() }
@@ -90,8 +86,7 @@ public enum DockSpacerLayoutPlanner {
         )
     }
 
-    /// Removes Qipao's contiguous `spacer-tile` block at `knownSpacerStartIndex` (or trailing end)
-    /// and restores `气泡音`'s `file-tile` if the user had pinned `气泡音` manually prior to enabling Dock Mode.
+    /// 移除连续空白占位格并在用户原本固定过图标时原位恢复应用图标
     public static func planRemoval(
         existing: [[String: Any]],
         knownSpacerStartIndex: Int?,
@@ -140,9 +135,7 @@ public enum DockSpacerLayoutPlanner {
         return cleaned
     }
 
-    /// Used when Qipao terminates while Dock Mini-Player is enabled:
-    /// Atomically collapses all Qipao `spacer-tile` items back into a single normal `气泡音` `file-tile`
-    /// so the Dock NEVER shows an empty hole while the app is closed and always keeps `气泡音`'s normal icon ready to click!
+    /// 应用退出时将所有空白占位格原子折叠回单个标准气泡音程序坞图标
     public static func planExitRestoreIcon(
         existing: [[String: Any]],
         knownSpacerStartIndex: Int?,
@@ -173,7 +166,7 @@ public enum DockSpacerLayoutPlanner {
         ]
     }
 
-    /// Strips any duplicate `气泡音` entries from `recent-apps` while Dock Mini-Player is active.
+    /// 在程序坞迷你播放器启用期间清理最近运行栏中的重复应用条目
     public static func planCleanedRecents(
         existingRecents: [[String: Any]],
         bundleID: String,

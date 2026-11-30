@@ -21,7 +21,7 @@ struct QipaoLiveAPIAuditProbeTests {
             #expect(cg != nil, "Missing CGImage representation for emoji \(item.name)")
         }
 
-        // Verify all screenshot tags (`[助威][种草][yes][手花][上链接][好想要][加鸡腿][尴尬流汗][无语流汗][星星眼][发呆]`)
+        // 验证截图中全部直播与评论原生表情标签均可精确分词解析
         let sample = "[助威][种草][yes][手花][上链接][好想要][加鸡腿][尴尬流汗][无语流汗][星星眼][发呆]"
         let segments = catalog.tokenize(sample, textExtra: nil)
         let emojiSegments = segments.compactMap { seg -> String? in

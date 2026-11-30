@@ -2,10 +2,7 @@ import Foundation
 
 // MARK: - 请求与结果模型
 
-/// 一次应用级签名（`X-Helios` / `X-Medusa`）的输入。
-///
-/// 签名覆盖「URL + 将要发送的全部请求头」，因此 `headers` 必须与真实发出的请求头一致
-/// （尤其是 `Cookie` 与 `X-SS-STUB`）。
+/// 单次应用级请求签名的完整输入参数模型
 public struct QipaoSignatureRequest: Sendable, Equatable {
     public let url: URL
     public let method: String
@@ -20,7 +17,7 @@ public struct QipaoSignatureRequest: Sendable, Equatable {
     }
 }
 
-/// 签名后端产出的签名头。只有通过校验（`X-Helios` 与 `X-Medusa` 均存在且非空）的结果才会被构造。
+/// 经双签名头非空校验后的合法应用签名结果模型
 public struct QipaoSignature: Sendable, Equatable {
     /// 需要合并进请求的签名头（键保持后端原样大小写）。
     public let headers: [String: String]
@@ -62,22 +59,13 @@ public struct QipaoSignature: Sendable, Equatable {
 
 // MARK: - 错误模型
 
-/// 签名层的显式错误类型。
-///
-/// 严格区分四类故障，上层据此决定是否重试或提示用户：
-/// - 初始化失败：`backendUnavailable` / `noBackendAvailable`
-/// - 输入非法：`invalidInput`
-/// - 签名执行失败：`signingFailed`
-/// - 签名结果无效：`invalidSignature`
-///
-/// 认证失败（`status_code == 1000016`）与网络失败由 `QipaoAPIError` / `URLError` 表达，不属于签名层。
-/// 错误描述只包含后端标识与原因，绝不包含 Cookie、签名值等敏感材料。
+/// 严格区分初始化失败、输入非法、执行失败与取消的签名错误枚举
 public enum QipaoSignatureError: Error, Equatable, Sendable, LocalizedError {
-    /// 指定后端初始化或校验失败（例如 dylib 缺失、ABI 不兼容）。
+    /// 指定签名后端初始化或自检失败
     case backendUnavailable(backend: String, reason: String)
     /// 所有候选后端均不可用；按优先级顺序保留每个后端的失败原因。
     case noBackendAvailable(reasons: [String])
-    /// 签名输入非法（URL 非 HTTPS、请求头含换行等）。
+    /// 签名输入地址或请求头格式非法
     case invalidInput(String)
     /// 后端已就绪，但本次签名执行失败。
     case signingFailed(backend: String, reason: String)
@@ -114,15 +102,9 @@ public enum QipaoSignatureError: Error, Equatable, Sendable, LocalizedError {
 
 // MARK: - 签名提供者协议
 
-/// 应用级请求签名后端的抽象。
-///
-/// 约定：
-/// 1. `prepare(deviceID:)` 完成初始化 **并** 校验（实际产出一次合法签名），成功后后端才视为可用；
-/// 2. `sign(_:)` 只在后端可用时调用，失败时抛出 `QipaoSignatureError`，绝不返回空签名冒充成功；
-/// 3. 实现必须线程安全，可被多个并发请求同时调用；
-/// 4. 调用前检查任务取消状态，已取消时抛出 `.cancelled` 而不执行签名。
+/// 应用级请求签名后端抽象协议
 public protocol QipaoSignatureProvider: Sendable {
-    /// 后端稳定标识（例如 `native-metasec`），仅用于诊断。
+    /// 供日志与诊断使用的签名后端稳定标识
     var backendID: String { get }
 
     /// 初始化并校验后端；重复调用应当廉价且幂等。
@@ -142,14 +124,7 @@ public enum QipaoSigningRequirement: Sendable, Equatable {
     case bestEffort
 }
 
-/// GoAPI 端点签名策略。
-///
-/// 官方客户端（`src/app.ts` → `bdms.generateHttpSignatureHeaders`）对每个 `api.qishui.com` 请求都加签，
-/// 为降低风控差异，Qipao 同样对所有 GoAPI 请求尝试签名；但只有下列经实测「无签名即返回 HTTP 200 空 body」
-/// 的取流端点被标记为 `.required`（依据 `sodahub-org/libresoda` `signature.rs` / `FULL-QUALITY-STREAM.md`）。
-///
-/// Passport 端点（`/passport/web/*`）不使用 MetaSec 应用签名，走 `msToken` + `bd-ticket-guard` 提供方头，
-/// 不经过本策略。`bd-ticket-guard` 消费方签名（`ree_path`）由 `QipaoTicketGuardSigner` 独立负责。
+/// 区分强签名校验端点与尽力签名端点的路由策略工具
 public enum QipaoSigningPolicy {
     public static let requiredPathPrefixes: [String] = [
         "/luna/pc/track_v2",

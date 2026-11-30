@@ -1,15 +1,12 @@
 import Foundation
 import OSLog
 
-/// Notification posted whenever Qipao returns `status_code == 1000016` (session invalidated remotely).
+/// 服务端返回登录态远程失效状态码时广播的全局通知名
 public extension Notification.Name {
     static let qipaoSessionDidExpire = Notification.Name("local.qipao.sessionDidExpire")
 }
 
-/// 原生 Swift 6 GoAPI HTTP 客户端（`https://api.qishui.com`）。
-///
-/// 应用签名通过注入的 `QipaoSignatureProvider` 完成（默认 `QipaoSignatureBackendSelector.shared` →
-/// `NativeMetaSecProvider` → `libMetaSecML.dylib`），客户端本身不依赖任何具体签名实现。
+/// 集成请求体摘要、零信任票据与应用级签名的汽水核心网络客户端
 public final class QipaoHTTPClient: Sendable {
     public static let shared = QipaoHTTPClient()
 
@@ -43,7 +40,7 @@ public final class QipaoHTTPClient: Sendable {
         try? signatureProvider.prepare(deviceID: identity.deviceID)
     }
 
-    /// Performs a signed `GET` request to `/luna/pc/...` and decodes JSON into `T`.
+    /// 发送带签名的查询请求并将响应解码为目标模型
     public func get<T: Decodable>(
         _ path: String,
         query: [String: String] = [:],
@@ -59,7 +56,7 @@ public final class QipaoHTTPClient: Sendable {
         return try Self.makeDecoder().decode(T.self, from: data)
     }
 
-    /// Performs a signed `POST` request with an `Encodable` JSON body to `/luna/pc/...` and decodes `T`.
+    /// 发送带可编码请求体与签名的提交请求并解码响应模型
     public func post<Body: Encodable, T: Decodable>(
         _ path: String,
         query: [String: String] = [:],
@@ -70,7 +67,7 @@ public final class QipaoHTTPClient: Sendable {
         return try Self.makeDecoder().decode(T.self, from: data)
     }
 
-    /// Performs a signed `POST` request with a raw JSON dictionary and decodes `T`.
+    /// 发送带原始字典请求体与签名的提交请求并解码响应模型
     public func postDictionary<T: Decodable>(
         _ path: String,
         query: [String: String] = [:],
@@ -81,7 +78,7 @@ public final class QipaoHTTPClient: Sendable {
         return try Self.makeDecoder().decode(T.self, from: data)
     }
 
-    /// Sends a signed GoAPI HTTP request and returns validated response bytes.
+    /// 发送带签名的底层网络请求并返回经校验的响应字节流
     public func sendRaw(
         method: String,
         path: String,
@@ -134,7 +131,7 @@ public final class QipaoHTTPClient: Sendable {
         )
 
         let activeSID = cookieJar.allCookies["sessionid"] ?? cookieJar.allCookies["sessionid_ss"] ?? ""
-        // 登录时服务端以 Cookie 下发 `bd_ticket_guard_server_data`；在签名前补录，保证重启后的会话也已绑定。
+        // 签名前从持久化凭据补录零信任票据以确保重启后会话即时生效
         QipaoTicketGuardSigner.shared.absorbCookieValue(
             cookieJar.allCookies[QipaoTicketGuardSigner.serverDataCookieName],
             sessionID: activeSID
@@ -176,7 +173,7 @@ public final class QipaoHTTPClient: Sendable {
             throw QipaoAPIError.emptyResponseBody
         }
 
-        // Inspect top-level `status_code` when non-zero
+        // 检查顶层非零业务状态码并映射为结构化错误
         if let envelope = try? Self.makeDecoder().decode(QipaoErrorEnvelope.self, from: data),
            let code = envelope.statusCode, code != 0 {
             if code == 1_000_016 {
@@ -192,11 +189,7 @@ public final class QipaoHTTPClient: Sendable {
         return data
     }
 
-    /// 按端点策略获取应用签名头。
-    ///
-    /// - `.required` 端点：任何签名错误都以 `QipaoAPIError.signingUnavailable` 抛出，绝不发送未签名请求。
-    /// - `.bestEffort` 端点：签名失败时保持历史行为（不带签名头继续），仅记录错误类别（不含签名材料）。
-    /// - 任务取消始终向上抛出 `CancellationError`。
+    /// 按端点强弱签名策略生成应用签名头并响应任务取消
     func applicationSignature(
         url: URL,
         method: String,

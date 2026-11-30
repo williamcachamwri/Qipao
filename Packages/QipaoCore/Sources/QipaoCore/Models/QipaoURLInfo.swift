@@ -1,6 +1,6 @@
 import Foundation
 
-/// Common Qipao GoAPI status envelope (`status_info`).
+/// 汽水接口通用状态码与提示信息信封模型
 public struct QipaoStatusInfo: Codable, Equatable, Sendable {
     public var logID: String?
     public var now: Int64?
@@ -15,7 +15,7 @@ public struct QipaoStatusInfo: Codable, Equatable, Sendable {
     }
 }
 
-/// Qipao multi-CDN image descriptor (`url_cover`, `url_avatar`, `medium_avatar_url`, `larger_avatar_url`).
+/// 汽水多节点图片资源描述模型
 public struct QipaoURLInfo: Codable, Equatable, Hashable, Sendable {
     public var uri: String?
     public var urls: [String]?
@@ -57,7 +57,7 @@ public struct QipaoURLInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Hex RGB color swatch returned on Qipao tracks, albums, and playlists.
+/// 曲目、专辑与歌单附带的十六进制主题色模型
 public struct QipaoRGBColor: Codable, Equatable, Hashable, Sendable {
     public var rgb: String?
     public var alpha: String?

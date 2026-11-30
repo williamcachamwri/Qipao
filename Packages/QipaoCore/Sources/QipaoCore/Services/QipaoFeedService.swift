@@ -1,7 +1,6 @@
 import Foundation
 
-/// Home recommendations, personalized infinite stream (`FeedSongTab`), scene/mood modes (`FeedMode`),
-/// discover mix radios, playlist square, and seed-based song/artist radio (`GetRelatedMedia`).
+/// 首页推荐、无限个性化漫游流、场景模式、歌单广场与相似电台服务
 public final class QipaoFeedService: Sendable {
     public let client: QipaoHTTPClient
 
@@ -13,7 +12,7 @@ public final class QipaoFeedService: Sendable {
         (raw == "ugc_video" || raw == "mv" || raw == "video") ? "video" : "track"
     }
 
-    /// `POST /luna/pc/discover` — fetches featured playlists, mood radios, and Qipao top charts.
+    /// 拉取发现页精选歌单、心情电台与官方排行榜数据
     public func fetchDiscover(firstRequest: Bool = true) async throws -> QipaoDiscoverResponse {
         try await client.postDictionary(
             "/luna/pc/discover",
@@ -24,7 +23,7 @@ public final class QipaoFeedService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/feed/mode` — fetches all official Qipao scene & mood modes (`深夜 EMO`, `DJ模式`, `动感健身`, `助眠模式`, etc.).
+    /// 拉取官方个性化听歌场景与心情模式列表
     public func fetchFeedModes() async throws -> [QipaoSceneModeItem] {
         let resp: QipaoFeedModeResponse = try await client.postDictionary(
             "/luna/pc/feed/mode",
@@ -33,7 +32,7 @@ public final class QipaoFeedService: Sendable {
         return resp.allSceneModes
     }
 
-    /// `POST /luna/pc/discover/mix` — fetches additional mood/genre radio stations (`探索更多新模式`).
+    /// 排除已有电台并加载更多发现页心情与曲风电台
     public func fetchDiscoverMix(excludedRadioIDs: [String] = []) async throws -> [QipaoDiscoverRadio] {
         let resp: QipaoDiscoverMixResponse = try await client.postDictionary(
             "/luna/pc/discover/mix",
@@ -46,7 +45,7 @@ public final class QipaoFeedService: Sendable {
         return resp.radios
     }
 
-    /// `POST /luna/pc/feed/playlist-square` — fetches playlist categories (`每日推荐`, `流行`, `说唱`, `欧美`, etc.) and playlists.
+    /// 拉取歌单广场分类标签与对应分类下的精选歌单
     public func fetchPlaylistSquare(
         categoryID: Int = 0,
         includeCategories: Bool = false
@@ -64,13 +63,7 @@ public final class QipaoFeedService: Sendable {
         )
     }
 
-    /// Fetches personalized Qipao stream (`FeedSongTab`).
-    ///
-    /// On iPhone (`com.soda.music` `20.4.0`), `STNetProto.FeedSongTabRequest` sends `feed_mode: "mix"` to mix
-    /// `track` and `video_track_mix` (`music_video`) items in one stream. Because `LunaPC` (`aid=386088`) forces
-    /// `/luna/pc/feed/song-tab` to audio-only on the server while allowing iPhone's `POST /luna/feed/video_playlist`
-    /// (`STNetProto.FeedVideoPlaylistRequest`), `feedMode == .mix` concurrently fetches `/luna/pc/feed/song-tab` and
-    /// `/luna/feed/video_playlist` and interleaves `music_video` items organically just like iPhone's `推荐` stream.
+    /// 拉取个性化推荐漫游流并在混排模式下自然穿插音乐视频
     public func fetchFeedSongTab(
         count: Int = 18,
         isFirstRequest: Bool = false,
@@ -136,7 +129,7 @@ public final class QipaoFeedService: Sendable {
         )
     }
 
-    /// Returns `false` for sleep/focus scene modes where visual music videos would be unwanted.
+    /// 判断当前场景模式是否适合穿插音乐视频（助眠与专注模式除外）
     public static func supportsVideoMixing(sceneMode: QipaoSceneModeItem?) -> Bool {
         guard let sceneMode else { return true }
         let title = sceneMode.title
@@ -146,8 +139,7 @@ public final class QipaoFeedService: Sendable {
         return true
     }
 
-    /// Interleaves `music_video` (`video_track_mix`) items into regular audio `tracks` at a natural ~1:2 iPhone cadence
-    /// (`[T0, V0, T1, T2, V1, T3, T4, V2, ...]`) so both tracks and music videos are immediately visible on Home & `漫游`.
+    /// 按一比二自然节奏将音乐视频穿插进音频推荐序列并注册内联播放流
     public static func interleaveMixedFeed(
         tracks: [QipaoTrack],
         videos: [QipaoTrack],
@@ -173,7 +165,7 @@ public final class QipaoFeedService: Sendable {
         var videoIdx = 0
         for (idx, track) in cleanTracks.enumerated() {
             merged.append(track)
-            // Insert first video right after Track 0 (`[T0, V0]`), then every `safeStride` tracks (`[T1, T2, V1, ...]`)
+            // 首曲之后立即插入首支视频，随后按固定步长均匀穿插
             let shouldInsertVideo = (idx == 0) || (idx > 0 && idx % safeStride == 0)
             if shouldInsertVideo, videoIdx < cleanVideos.count {
                 merged.append(cleanVideos[videoIdx])
@@ -187,8 +179,7 @@ public final class QipaoFeedService: Sendable {
         return merged
     }
 
-    /// `POST /luna/feed/video_playlist` (`STNetProto.FeedVideoPlaylistRequest` from iPhone `20.4.0`) —
-    /// fetches song-length `music_video` (`video_track_mix`) items with automatic fallback to `/luna/feed/listen-video-tab`.
+    /// 拉取单曲时长级别的音乐视频混排流并自动去重已播媒体
     public func fetchVideoPlaylistFeed(
         count: Int = 10,
         playedMedia: [(id: String, type: String)] = []
@@ -215,7 +206,7 @@ public final class QipaoFeedService: Sendable {
         return try await fetchListenVideoTabOnly(count: count, playedMedia: playedMedia)
     }
 
-    /// `GET /luna/v2/feed/listen-video/module?scene=0` — fetches official Qishui `听视频` categories and curated modules.
+    /// 拉取官方听视频分类标签与精选内容模块
     public func fetchListenVideoModules() async throws -> QipaoListenVideoModuleResponse {
         if let v2: QipaoListenVideoModuleResponse = try? await client.get(
             "/luna/v2/feed/listen-video/module",
@@ -229,8 +220,7 @@ public final class QipaoFeedService: Sendable {
         )
     }
 
-    /// `POST /luna/feed/listen-video-tab` — fetches `听视频` / `听抖音` long-form & themed videos, optionally filtered by `categoryID`
-    /// inside `feed_extra.category_id` (`STNetProto.FeedExtra`), chaining sub-batches when needed so pagination always yields unseen items.
+    /// 按分类筛选拉取听视频与听抖音长短视频推荐流
     public func fetchListenVideoCategoryFeed(
         categoryID: Int64? = nil,
         count: Int = 14,
@@ -260,7 +250,7 @@ public final class QipaoFeedService: Sendable {
                 break
             }
         }
-        // Supplement from `/luna/feed/video-tab` if a narrow category's batch yielded fewer than 3 unseen videos
+        // 窄分类单次返回不足三条新视频时从抖音视频流自动补足
         if accumulated.count < 3, let moreDouyin = try? await fetchDouyinVideoTabFeed(count: max(8, count), playedMedia: excluded) {
             for item in moreDouyin where !item.id.isEmpty && excludedIDs.insert(item.id).inserted {
                 accumulated.append(item)
@@ -270,8 +260,7 @@ public final class QipaoFeedService: Sendable {
         return accumulated
     }
 
-    /// `POST /luna/feed/video-tab` (`STNetProto.FeedVideoTabRequest`) — fetches official Douyin `听抖音` video stream
-    /// (`video_track_mix` items with `#hashtag` captions, Douyin creator profiles, cover art, and inline `player_infos`).
+    /// 拉取带话题标签与创作者信息的官方听抖音视频流
     public func fetchDouyinVideoTabFeed(
         count: Int = 14,
         playedMedia: [(id: String, type: String)] = []
@@ -297,8 +286,7 @@ public final class QipaoFeedService: Sendable {
         return resp.tracks
     }
 
-    /// Fetches the complete `听抖音` recommended feed combining `/luna/feed/video-tab` (Douyin short/medium music & lifestyle videos)
-    /// and `/luna/feed/listen-video-tab` (long-form compilations, commentary & audio-visual mixes) without duplicates.
+    /// 融合抖音中短视频与精选长合集的听抖音综合推荐流
     public func fetchListenDouyinFeed(
         count: Int = 18,
         playedMedia: [(id: String, type: String)] = []
@@ -326,8 +314,7 @@ public final class QipaoFeedService: Sendable {
         return Array(combined.prefix(max(1, count)))
     }
 
-    /// Fetches Qipao's Music Video (`video_playlist`) & Douyin `listen_video` (`listen-video-tab`) stream (`音乐视频与 MV`),
-    /// interleaving 1:1 so both song-length MVs and 15–90 minute `听视频` compilations are immediately visible.
+    /// 一比一交替混排单曲音乐短片与长视频合集的音乐视频推荐流
     public func fetchListenVideoFeed(
         count: Int = 18,
         playedMedia: [(id: String, type: String)] = []
@@ -338,7 +325,7 @@ public final class QipaoFeedService: Sendable {
         let mvs = await mvTask ?? []
         let listenVideos = await listenTask ?? []
 
-        // Prioritize genuine long compilations (`>= 10 min`) from listen-video-tab alongside MVs
+        // 优先置顶十分钟以上的真正长视频合集与音乐短片交替呈现
         let longFirst = listenVideos.sorted { ($0.durationMs ?? 0) > ($1.durationMs ?? 0) }
         var seen = Set<String>()
         var combined: [QipaoTrack] = []
@@ -385,13 +372,13 @@ public final class QipaoFeedService: Sendable {
         return resp.tracks
     }
 
-    /// `GET /luna/hashtag/recommend` — fetches official Qishui music community `#话题` topics (`#汽水开放麦`, `#回忆树洞`, etc.).
+    /// 拉取汽水音乐社区官方推荐话题列表
     public func fetchRecommendedHashtags() async throws -> [QipaoHashtagInfo] {
         let resp: QipaoHashtagRecommendResponse = try await client.get("/luna/hashtag/recommend")
         return resp.recommendHashtags
     }
 
-    /// `GET /luna/hashtag/detail` — fetches topic description, stats, and community-curated tracks & stories for a `#话题`.
+    /// 拉取指定社区话题的简介、热度统计与精选歌单故事
     public func fetchHashtagDetail(
         hashtagID: String,
         cursor: String = "0",
@@ -408,7 +395,7 @@ public final class QipaoFeedService: Sendable {
         )
     }
 
-    /// `POST /luna/pc/feed/radio/tracks` — fetches tracks for a `QipaoDiscoverRadio` station (`flow_type = 2`).
+    /// 拉取指定心情或曲风电台的曲目序列
     public func fetchRadioTracks(
         radioID: String = "",
         cursor: String = "",
@@ -438,7 +425,7 @@ public final class QipaoFeedService: Sendable {
         return resp.tracks
     }
 
-    /// `POST /luna/pc/media/related` — fetches related songs for endless autoplay, Song Radio (`相似歌曲漫游`), or Artist Radio (`歌手电台`).
+    /// 拉取种子歌曲或歌手的相似推荐曲目以驱动无限漫游与歌手电台
     public func fetchRelatedTracks(
         seedTrackID: String? = nil,
         seedMediaType: String = "track",

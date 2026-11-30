@@ -1,17 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// ByteDance Zero-Trust Session Guard (`bd-ticket-guard` v2, NIST P-256 ECDSA) matching `@byted/bdticket-pc` (`iteration-version = 2`).
-///
-/// Protocol summary:
-/// 1. Maintains a persistent NIST P-256 signing keypair (`x963Representation` 65-byte uncompressed public key -> Base64).
-/// 2. Attaches `bd-ticket-guard-ree-public-key`, `bd-ticket-guard-version: 2`, `bd-ticket-guard-iteration-version: 2`,
-///    and `bd-ticket-guard-server-cert-sn` on Passport login/exchange requests (`/passport/web/check_qrconnect/`, redirects, etc.)
-///    so Passport binds the session and returns `bd-ticket-guard-server-data` (`ticket` + `ts_sign_ree` / `ts_sign`).
-/// 3. Absorbs `bd-ticket-guard-server-data` from any Passport or GoAPI HTTP response and persists it alongside the keypair.
-/// 4. Signs all `ree_path` GoAPI mutations (`/luna/pc/comments/action`, `/luna/pc/comments/create`, `/luna/pc/comments/delete`,
-///    `/luna/pc/me/collection/*`, `/luna/pc/me/follow`, `/luna/pc/me/playlist/media/delete`, `/luna/pc/user/me/privacy/setting`)
-///    with `ticket=<ticket>&path=<path>&timestamp=<unix_sec>` (`DER` ECDSA-SHA256 Base64).
+/// 基于椭圆曲线密钥对的零信任会话票据防重放签名器
 public final class QipaoTicketGuardSigner: @unchecked Sendable {
     public static let shared = QipaoTicketGuardSigner()
 
@@ -20,7 +10,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
     private static let certSNDefaultsKey = "local.qipao.bdticket.server_cert_sn.v1"
     private static let defaultServerCertSN = "533240336124694022040808462028007165443034493949"
 
-    /// 源自 `https://conf.qishui.com/service/settings/v3/`（`config_version: 20251029.1`）的 `ree_path` 受保护路由前缀（统一以 `/` 结尾）。
+    /// 服务端配置下发的受保护路由前缀列表
     private static let protectedPathPrefixes: [String] = [
         "/luna/pc/me/collection/media/",
         "/luna/pc/user/me/privacy/setting/",
@@ -73,7 +63,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         return privateKey.publicKey.x963Representation.base64EncodedString()
     }
 
-    /// True when the current authenticated `sessionid` has a bound `ts_sign_ree` / `ts_sign` from Passport.
+    /// 判断当前登录会话是否已绑定有效的服务端签名票据
     public func hasBoundTicket(forSessionID sessionID: String) -> Bool {
         guard !sessionID.isEmpty else { return false }
         lock.lock()
@@ -83,8 +73,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         return cachedSessionID.isEmpty || cachedSessionID == sessionID
     }
 
-    /// Headers attached to Passport login / QR confirmation / redirect requests so Passport binds `publicKeyBase64`
-    /// and returns `bd-ticket-guard-server-data`.
+    /// 生成扫码与通行证登录请求所需的公钥声明头
     public func providerHeaders() -> [String: String] {
         lock.lock()
         let pub = privateKey.publicKey.x963Representation.base64EncodedString()
@@ -98,12 +87,10 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         ]
     }
 
-    /// 服务端数据在 Cookie 中的名称。Passport 登录完成后，`bd-ticket-guard-server-data` 实际以
-    /// `Set-Cookie: bd_ticket_guard_server_data=<base64(JSON)>` 下发（而不是响应头），旧实现只读响应头，
-    /// 导致 `ts_sign_ree` 永远无法落地、`/luna/pc/comments/action` 的点赞被服务端静默丢弃。
+    /// 通行证下发零信任服务端票据数据时使用的凭据键名
     public static let serverDataCookieName = "bd_ticket_guard_server_data"
 
-    /// Absorbs `bd-ticket-guard-server-data` from any Passport or GoAPI HTTP response (header or `Set-Cookie`).
+    /// 从通行证或业务接口响应头与凭据中提取并绑定服务端票据
     public func absorbResponse(_ http: HTTPURLResponse, activeSessionID: String = "") {
         if let rawB64 = http.value(forHTTPHeaderField: "bd-ticket-guard-server-data"), !rawB64.isEmpty {
             absorbServerData(rawB64, sessionID: activeSessionID)
@@ -119,8 +106,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         }
     }
 
-    /// 从已持久化的 Cookie 值补录服务端数据（已登录的会话重启后、或 Cookie 先于响应头被保存时使用）。
-    /// 仅当该票据与 `sessionID` 匹配时才采用；解析失败时静默忽略，保持未绑定状态。
+    /// 从本地持久化凭据恢复与当前会话匹配的服务端签名票据
     public func absorbCookieValue(_ cookieValue: String?, sessionID: String) {
         guard let cookieValue, !cookieValue.isEmpty, !sessionID.isEmpty else { return }
         lock.lock()
@@ -130,8 +116,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         absorbServerData(cookieValue, sessionID: sessionID)
     }
 
-    /// 解析 `bd-ticket-guard-server-data` / `bd_ticket_guard_server_data`（URL 编码或标准/URL-safe Base64 的 JSON）。
-    /// 兼容两种结构：扁平 `{ticket, ts_sign_ree, ts_sign}` 与 `{tickets:[{ticket, ts_sign_ree, ts_sign, create_time}]}`（取最新）。
+    /// 解码百分号编码或安全编码的服务端票据结构
     static func decodeServerData(_ raw: String) -> (ticket: String, tsSignRee: String, tsSign: String)? {
         let decoded = raw.removingPercentEncoding ?? raw
         var b64 = decoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -177,7 +162,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         defaults.set(sn, forKey: Self.certSNDefaultsKey)
     }
 
-    /// 对齐官方 `bdticket.node` 中 `req_sign_content_with` 的 `slash_path` 规范化：剥离查询串并确保首尾均带单个 `/`。
+    /// 剥离查询参数并规范化首尾单斜杠签名路径
     static func canonicalSignedPath(_ path: String) -> String {
         let rawPath = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? path
         let leading = rawPath.hasPrefix("/") ? rawPath : "/\(rawPath)"
@@ -189,7 +174,7 @@ public final class QipaoTicketGuardSigner: @unchecked Sendable {
         return protectedPathPrefixes.contains { normalized.hasPrefix($0) }
     }
 
-    /// 当 `path` 命中 `ree_path` 且当前会话存在已绑定的 `ts_sign_ree` / `ts_sign` 时，生成 `bd-ticket-guard-*` 请求头。
+    /// 为命中受保护前缀的接口请求生成零信任票据签名头
     public func consumerHeaders(
         forPath path: String,
         sessionID: String,

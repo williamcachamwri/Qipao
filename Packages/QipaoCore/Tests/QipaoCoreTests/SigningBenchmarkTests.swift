@@ -4,14 +4,7 @@ import QipaoNativeBridge
 import Testing
 @testable import QipaoCore
 
-/// 可复现的签名后端基准测试（默认跳过）。
-///
-/// 运行方式（建议单独进程，以便测得真实冷启动）：
-/// ```bash
-/// QIPAO_SIGNING_BENCH=1 swift test --filter SigningBenchmark
-/// QIPAO_SIGNING_BENCH=1 QIPAO_LIVE_BENCH=1 swift test --filter SigningBenchmark   # 追加真实 API 往返拆分
-/// ```
-/// 结果以 JSON 打印（前缀 `QIPAO_BENCH_JSON`），并在设置 `QIPAO_BENCH_OUT` 时写入文件。
+/// 默认跳过的原生安全签名冷启动、热路径与内存开销基准测试
 @Suite("SigningBenchmark：原生 MetaSec 签名性能基准", .serialized)
 struct SigningBenchmarkTests {
     static var enabled: Bool { ProcessInfo.processInfo.environment["QIPAO_SIGNING_BENCH"] == "1" }
@@ -19,7 +12,7 @@ struct SigningBenchmarkTests {
 
     private static let deviceID = "7481920394817263105"
 
-    // MARK: 采样工具
+    // MARK: - 耗时与物理内存采样工具
 
     private static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 
@@ -71,7 +64,7 @@ struct SigningBenchmarkTests {
         )
     }
 
-    // MARK: 基准
+    // MARK: - 签名吞吐与延迟基准用例
 
     @Test("原生 MetaSec：冷启动、热签名分位数、并发吞吐、CPU、内存、失败率与资源回收", .enabled(if: SigningBenchmarkTests.enabled))
     func nativeMetaSecBenchmark() async throws {
@@ -85,7 +78,7 @@ struct SigningBenchmarkTests {
             "bridge_already_initialized": qipao_metasec_is_initialized()
         ]
 
-        // 1. 冷启动（dlopen + SDK 配置 + 回调注册 + 一次校验签名）
+        // 测量动态库加载、配置绑定与首签自检的完整冷启动开销
         let footprintBefore = Self.physFootprintBytes()
         let fdBefore = Self.openFileDescriptorCount()
         let provider = NativeMetaSecProvider()
@@ -99,7 +92,7 @@ struct SigningBenchmarkTests {
         // 2. 预热
         for i in 0..<200 { _ = try provider.signSynchronously(Self.request(i)) }
 
-        // 3. 热签名：原生桥接同步路径 vs Provider 异步路径 vs 兼容层（衡量抽象层开销）
+        // 对比原生桥接同步路径、异步提供者路径与兼容门面层的热签名耗时
         let iterations = 5_000
         var failures = 0
         var bridgeSamples: [UInt64] = []
@@ -193,7 +186,7 @@ struct SigningBenchmarkTests {
         report["failure_rate"] = Double(failures) / Double(totalOps)
         report["rust_backend"] = "不适用：libresoda 未以 Rust 实现 X-Helios/X-Medusa，仅委托外部签名服务"
 
-        // 6. 真实 API：拆分签名耗时与网络 + 服务端耗时
+        // 实网请求拆分统计本地签名耗时与网络服务端耗时
         if Self.liveEnabled {
             report["live_api"] = try await Self.liveBreakdown(native: provider)
         }

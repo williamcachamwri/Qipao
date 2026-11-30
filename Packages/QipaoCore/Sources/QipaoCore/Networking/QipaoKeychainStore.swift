@@ -3,13 +3,7 @@ import Foundation
 import IOKit
 import Security
 
-/// Zero-prompt, hardware-bound `AES-256-GCM` credential vault for Qipao session cookies.
-///
-/// Replaces legacy file-based `login.keychain-db` (`SecItemAdd` / `SecItemCopyMatching`) ACLs — which
-/// repeatedly prompt the user for their macOS login keychain password across Sparkle auto-updates whenever
-/// the host Mac does not have an Apple root-trusted Developer ID certificate — with an authenticated
-/// `AES.GCM` sealed file (`0700` directory, `0600` file mode) keyed via `HKDF-SHA256` to the Mac's
-/// immutable `IOPlatformUUID`.
+/// 基于本机硬件唯一标识派生的零弹窗加密会话凭据保险箱
 public enum QipaoKeychainStore {
     private static let legacyService = "local.qipao.auth"
     private static let hkdfSalt = Data("local.qipao.auth.hkdf.salt.v2".utf8)
@@ -23,7 +17,7 @@ public enum QipaoKeychainStore {
             return opened
         }
 
-        // Silent, strictly non-interactive (`UISkip`) one-time migration from legacy Keychain if unlocked & permitted
+        // 在钥匙串已解锁且免交互前提下静默执行一次性旧凭据迁移
         if let migrated = readLegacyKeychainSilently(account: account) {
             _ = writeData(migrated, account: account)
             return migrated
@@ -64,7 +58,7 @@ public enum QipaoKeychainStore {
         return true
     }
 
-    // MARK: - Internal Vault Plumbing
+    // MARK: - 加密保险箱底层读写
 
     public static var vaultDirectoryURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -91,7 +85,7 @@ public enum QipaoKeychainStore {
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
-            // Guarantee Security.framework NEVER displays a modal password dialog!
+            // 强制禁止系统安全框架弹出任何模态密码授权窗口
             kSecUseAuthenticationUI as String: kSecUseAuthenticationUISkip as String
         ]
         var item: CFTypeRef?
