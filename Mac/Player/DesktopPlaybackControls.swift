@@ -1,31 +1,37 @@
 import SwiftUI
 import TelegramDesignSystem
 
+/// Coda × Apple Music Liquid Glass transport cluster (`backward.fill`, `play.fill`/`pause.fill`, `forward.fill`),
+/// with right-click quick access to Shuffle & Repeat modes.
 struct DesktopPlaybackControls: View {
     @EnvironmentObject private var player: Player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            shuffleButton.frame(width: 28, height: 28)
-            previousButton.frame(width: 28, height: 28)
-            playButton.frame(width: 36, height: 36)
-            nextButton.frame(width: 28, height: 28)
-            repeatButton.frame(width: 28, height: 28)
+        PlayerLiquidGlassGroup(spacing: 4) {
+            HStack(spacing: 4) {
+                previousButton
+                playButton
+                nextButton
+            }
         }
-        .frame(width: 148, height: 36)
-        .buttonStyle(.plain)
+        .frame(height: 38)
         .foregroundStyle(.primary)
-    }
-
-    private var shuffleButton: some View {
-        Button {
-            player.setShuffled(!player.isShuffled)
-        } label: {
-            Image(systemName: "shuffle")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(player.isShuffled ? MusicTint.accent : .primary.opacity(0.58))
+        .contextMenu {
+            Button {
+                player.setShuffled(!player.isShuffled)
+            } label: {
+                Label(
+                    tr(player.isShuffled ? "关闭随机播放" : "开启随机播放"),
+                    systemImage: "shuffle"
+                )
+            }
+            Button {
+                player.cycleRepeatMode()
+            } label: {
+                Label(repeatHelp, systemImage: player.repeatSystemImage)
+            }
         }
-        .help(tr(player.isShuffled ? "关闭随机播放" : "开启随机播放"))
     }
 
     private var previousButton: some View {
@@ -33,8 +39,9 @@ struct DesktopPlaybackControls: View {
             player.previous()
         } label: {
             Image(systemName: "backward.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
         }
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 32))
         .disabled(!player.hasPrevious)
         .help(tr("上一首"))
     }
@@ -44,11 +51,20 @@ struct DesktopPlaybackControls: View {
             player.toggle()
         } label: {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 17.5, weight: .bold))
                 .contentTransition(
-                    .symbolEffect(.replace, options: .speed(DesktopPlayerMotion.playbackSymbolSpeed))
+                    reduceMotion
+                        ? .identity
+                        : .symbolEffect(.replace, options: .speed(DesktopPlayerMotion.playbackSymbolSpeed))
                 )
         }
+        .buttonStyle(
+            PlayerGlassCircleButtonStyle(
+                size: 38,
+                tint: player.isPlaying ? MusicTint.accent : nil,
+                isSelected: player.isPlaying
+            )
+        )
         .keyboardShortcut(DesktopPlaybackKeyboardShortcuts.togglePlayback)
         .help(tr(player.isPlaying ? "暂停（空格键）" : "播放（空格键）"))
     }
@@ -58,21 +74,11 @@ struct DesktopPlaybackControls: View {
             player.next()
         } label: {
             Image(systemName: "forward.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
         }
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 32))
         .disabled(!player.hasNext)
         .help(tr("下一首"))
-    }
-
-    private var repeatButton: some View {
-        Button {
-            player.cycleRepeatMode()
-        } label: {
-            Image(systemName: player.repeatSystemImage)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(player.repeatMode == .off ? .primary.opacity(0.58) : MusicTint.accent)
-        }
-        .help(repeatHelp)
     }
 
     private var repeatHelp: String {
@@ -88,78 +94,87 @@ struct DesktopVolumeControl: View {
     @EnvironmentObject private var player: Player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isExpanded: Bool
-    @State private var isPillHovered = false
     @State private var isVolumeTrackHovered = false
     @State private var volumeBeforeMute: Float?
 
     var body: some View {
-        surfacedControl
-            .fixedSize(horizontal: true, vertical: false)
-            .contentShape(.capsule)
-            .onHover { hovering in
-                isPillHovered = hovering
-                guard !hovering, isExpanded else { return }
-                setExpanded(false)
+        Group {
+            if isExpanded {
+                expandedControl
+            } else {
+                collapsedButton
             }
-            .animation(
-                reduceMotion ? nil : DesktopPlayerMotion.volume(expanded: isExpanded),
-                value: isExpanded
-            )
+        }
+        .onHover { hovering in
+            guard !hovering, isExpanded else { return }
+            setExpanded(false)
+        }
+        .animation(
+            reduceMotion ? nil : DesktopPlayerMotion.volume(expanded: isExpanded),
+            value: isExpanded
+        )
     }
 
-    @ViewBuilder private var surfacedControl: some View {
+    private var collapsedButton: some View {
+        Button {
+            setExpanded(true)
+        } label: {
+            Image(systemName: volumeSymbol)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(player.volume <= 0.001 ? MusicTint.accent : .primary)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+        }
+        .buttonStyle(PlayerGlassCircleButtonStyle(size: 32))
+        .help(tr("调节音量（右键静音）"))
+        .contextMenu {
+            Button(tr(player.volume > 0.001 ? "静音" : "取消静音"), systemImage: "speaker.slash") {
+                toggleMute()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var expandedControl: some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            controlContent.glassEffect(
-                isExpanded ? .regular : .identity,
-                in: .capsule
-            )
+            expandedBody
+                .glassEffect(.regular.interactive(), in: .capsule)
         } else {
-            controlContent.background {
-                if isExpanded {
-                    Capsule().fill(Color.primary.opacity(0.08))
-                }
-            }
+            expandedFallback
         }
         #else
-        controlContent.background {
-            if isExpanded {
-                Capsule().fill(Color.primary.opacity(0.08))
-            }
-        }
+        expandedFallback
         #endif
     }
 
-    private var controlContent: some View {
-        HStack(spacing: isExpanded ? 14 : 0) {
-            if isExpanded {
-                volumeTrack
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+    private var expandedFallback: some View {
+        expandedBody
+            .background(.ultraThinMaterial, in: .capsule)
+            .overlay {
+                Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
             }
+    }
+
+    private var expandedBody: some View {
+        HStack(spacing: 8) {
+            volumeTrack
+                .transition(.move(edge: .trailing).combined(with: .opacity))
 
             Button {
-                if !isExpanded {
-                    setExpanded(true)
-                } else if let before = volumeBeforeMute {
-                    player.volume = before
-                    volumeBeforeMute = nil
-                } else {
-                    volumeBeforeMute = player.volume
-                    player.volume = 0
-                }
+                toggleMute()
             } label: {
                 Image(systemName: volumeSymbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 18, height: 18)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(player.volume <= 0.001 ? MusicTint.accent : .primary)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .frame(width: 24, height: 24)
             }
-            .buttonStyle(.plain)
-            .help(tr(isExpanded ? "静音" : "调节音量"))
+            .buttonStyle(PlayerSpringTransportButtonStyle(haloSize: 24))
+            .help(tr(player.volume > 0.001 ? "静音" : "取消静音"))
         }
-        .padding(.leading, isExpanded ? 10 : 9)
-        .padding(.trailing, 9)
-        .frame(height: 36)
+        .padding(.leading, 10)
+        .padding(.trailing, 7)
+        .frame(height: 32)
         .contentShape(.capsule)
     }
 
@@ -187,7 +202,7 @@ struct DesktopVolumeControl: View {
         )
         .tint(MusicTint.accent)
         .controlSize(.small)
-        .frame(width: 64, height: 18)
+        .frame(width: 72, height: 18)
         .accessibilityLabel(Text(tr("音量")))
         .help(tr("音量"))
     }
@@ -198,6 +213,16 @@ struct DesktopVolumeControl: View {
         case ..<0.35: "speaker.wave.1.fill"
         case ..<0.7: "speaker.wave.2.fill"
         default: "speaker.wave.3.fill"
+        }
+    }
+
+    private func toggleMute() {
+        if let before = volumeBeforeMute {
+            player.volume = before
+            volumeBeforeMute = nil
+        } else {
+            volumeBeforeMute = max(player.volume, 0.2)
+            player.volume = 0
         }
     }
 
