@@ -8,8 +8,8 @@ import TelegramDesignSystem
 /// - **Track-Change Choreography**: Critically-damped directional optical lens swap on album art + smooth pigment
 ///   cross-dissolve on the blurred backdrop + directional masked slide on song titles, while keeping transport
 ///   buttons 100% stationary under the cursor so rapid skipping never misses a click.
-/// - **Refractive Pointer Hover**: Spring-interpolated cursor-tracked specular glass rim & whisper-soft internal
-///   caustic light (pure optical white, zero synthetic neon), paired with tactile frosted micro-capsules on controls.
+/// - **Native macOS 26+ Liquid Glass & Optical Fallback**: Uses native `.glassEffect(.clear, in: ...)` refraction
+///   over the living artwork aura with cursor-tracked specular glass rim and frosted micro-capsule controls.
 struct DesktopDockMiniPlayerView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -66,7 +66,50 @@ struct DesktopDockMiniPlayerView: View {
     var body: some View {
         let prefs = model.dockPlayerPrefs
 
-        ZStack {
+        dockSurfacedCard(prefs: prefs)
+            .scaleEffect(isHoveringCard && !reduceMotion ? 1.014 : 1.0)
+            .shadow(
+                color: .black.opacity(isHoveringCard ? 0.30 : 0.22),
+                radius: isHoveringCard ? 4.5 : 3.0,
+                x: 0,
+                y: isHoveringCard ? 2.0 : 1.5
+            )
+            .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0), value: isHoveringCard)
+            .onContinuousHover { phase in
+                switch phase {
+                case let .active(loc):
+                    if !isHoveringCard {
+                        isHoveringCard = true
+                    }
+                    let ux = min(max(loc.x / max(pillSize.width, 1), 0), 1)
+                    let uy = min(max(loc.y / max(pillSize.height, 1), 0), 1)
+                    if abs(ux - specularFocus.x) > 0.025 || abs(uy - specularFocus.y) > 0.025 {
+                        specularFocus = UnitPoint(x: ux, y: uy)
+                    }
+                case .ended:
+                    isHoveringCard = false
+                }
+            }
+            .onChange(of: trackIdentity) { _, newID in
+                guard newID != lastTrackID else { return }
+                if !lastTrackID.isEmpty && player.index != lastTrackIndex {
+                    transitionDirection = player.index >= lastTrackIndex ? 1.0 : -1.0
+                }
+                lastTrackIndex = player.index
+                lastTrackID = newID
+            }
+            .onAppear {
+                lastTrackIndex = player.index
+                lastTrackID = trackIdentity
+            }
+            .contextMenu {
+                dockContextMenu(prefs: prefs)
+            }
+    }
+
+    @ViewBuilder
+    private func dockSurfacedCard(prefs: DesktopDockMiniPlayerPreferences) -> some View {
+        let cardStack = ZStack {
             // 1. Full-Bleed Blurred & Saturated Album Artwork Backdrop (Smooth 0.50s Pigment Melt)
             DockBlurredArtworkBackdrop(
                 track: player.current,
@@ -76,16 +119,18 @@ struct DesktopDockMiniPlayerView: View {
             )
 
             // 2. Layout Content (Compact 2-Tile / Standard 3-Tile / Wide 4-Tile)
-            switch prefs.widthPreset {
-            case .compact:
-                compactArtworkGridLayout(prefs: prefs)
-            case .standard:
-                standardTitleTransportLayout(prefs: prefs)
-            case .wide:
-                wideFullSuiteLayout(prefs: prefs)
+            SurfaceGlassContainer(spacing: 2) {
+                switch prefs.widthPreset {
+                case .compact:
+                    compactArtworkGridLayout(prefs: prefs)
+                case .standard:
+                    standardTitleTransportLayout(prefs: prefs)
+                case .wide:
+                    wideFullSuiteLayout(prefs: prefs)
+                }
             }
 
-            // 3. Whisper-Soft Pointer-Tracked Optical Glass Caustic (Pure Achromatic White Light)
+            // 3. Whisper-Soft Pointer-Tracked Optical Glass Caustic
             if isHoveringCard && !reduceMotion {
                 RadialGradient(
                     colors: [
@@ -104,7 +149,6 @@ struct DesktopDockMiniPlayerView: View {
         .frame(width: pillSize.width, height: pillSize.height)
         .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
         .overlay {
-            // 4. Refractive Specular Rim Brightest Near Cursor Position (macOS Tahoe Liquid Glass Physics)
             RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                 .strokeBorder(
                     isHoveringCard && !reduceMotion
@@ -134,44 +178,16 @@ struct DesktopDockMiniPlayerView: View {
                 )
                 .allowsHitTesting(false)
         }
-        .scaleEffect(isHoveringCard && !reduceMotion ? 1.014 : 1.0)
-        .shadow(
-            color: .black.opacity(isHoveringCard ? 0.30 : 0.22),
-            radius: isHoveringCard ? 4.5 : 3.0,
-            x: 0,
-            y: isHoveringCard ? 2.0 : 1.5
-        )
-        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0), value: isHoveringCard)
-        .onContinuousHover { phase in
-            switch phase {
-            case let .active(loc):
-                if !isHoveringCard {
-                    isHoveringCard = true
-                }
-                let ux = min(max(loc.x / max(pillSize.width, 1), 0), 1)
-                let uy = min(max(loc.y / max(pillSize.height, 1), 0), 1)
-                if abs(ux - specularFocus.x) > 0.025 || abs(uy - specularFocus.y) > 0.025 {
-                    specularFocus = UnitPoint(x: ux, y: uy)
-                }
-            case .ended:
-                isHoveringCard = false
-            }
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            cardStack.glassEffect(.clear, in: .rect(cornerRadius: cardRadius))
+        } else {
+            cardStack
         }
-        .onChange(of: trackIdentity) { _, newID in
-            guard newID != lastTrackID else { return }
-            if !lastTrackID.isEmpty && player.index != lastTrackIndex {
-                transitionDirection = player.index >= lastTrackIndex ? 1.0 : -1.0
-            }
-            lastTrackIndex = player.index
-            lastTrackID = newID
-        }
-        .onAppear {
-            lastTrackIndex = player.index
-            lastTrackID = trackIdentity
-        }
-        .contextMenu {
-            dockContextMenu(prefs: prefs)
-        }
+        #else
+        cardStack
+        #endif
     }
 
     // MARK: - 1. Compact (`2` Tiles): Feathered Cover + `2 × 2` Crisp White Matrix
@@ -494,28 +510,30 @@ struct DesktopDockMiniPlayerView: View {
     @ViewBuilder
     private func directionalAnimatedTitle(fontSize: CGFloat) -> some View {
         let dir = transitionDirection
-        ZStack(alignment: .leading) {
-            Text(displayTitle)
-                .id(trackIdentity)
-                .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.97))
-                .shadow(color: .black.opacity(0.32), radius: 1.2, x: 0, y: 0.5)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: dir * 8.0)),
-                            removal: .opacity.combined(with: .offset(x: -dir * 8.0))
-                        )
-                )
+        Button(action: onOpenMainWindow) {
+            ZStack(alignment: .leading) {
+                Text(displayTitle)
+                    .id(trackIdentity)
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.97))
+                    .shadow(color: .black.opacity(0.32), radius: 1.2, x: 0, y: 0.5)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(x: dir * 8.0)),
+                                removal: .opacity.combined(with: .offset(x: -dir * 8.0))
+                            )
+                    )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.0), value: trackIdentity)
+            .contentShape(.rect)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
-        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.0), value: trackIdentity)
-        .contentShape(.rect)
-        .onTapGesture(perform: onOpenMainWindow)
+        .buttonStyle(DockCoverPressStyle(reduceMotion: reduceMotion))
     }
 
     private func rightReadabilityVeil(clearUntil: CGFloat) -> some View {
@@ -728,7 +746,7 @@ private struct DockRawTrackCoverImage: View {
     }
 }
 
-// MARK: - Tactile Frosted Micro-Capsule Controls & SF Symbol Physics
+// MARK: - Tactile Liquid Glass Micro-Capsule Controls & SF Symbol Physics
 
 private struct DockGridIconButton: View {
     let symbol: String
@@ -745,11 +763,7 @@ private struct DockGridIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                // Subtle frosted glass micro-pill on hover (zero neon, pure optical feedback)
-                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
-                    .fill(Color.white.opacity(isHovered && enabled ? 0.16 : 0.0))
-
+            dockMicroGlassCell(active: isHovered && enabled) {
                 Image(systemName: symbol)
                     .font(.system(size: pointSize, weight: .bold))
                     .foregroundStyle(tint.opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
@@ -782,13 +796,10 @@ private struct DockFavoriteHeartButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
-                    .fill(Color.white.opacity(isHovered && enabled ? 0.16 : 0.0))
-
+            dockMicroGlassCell(active: isHovered && enabled) {
                 Image(systemName: isFavorite ? "heart.fill" : "heart")
                     .font(.system(size: pointSize, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
+                    .foregroundStyle((isFavorite ? MusicTint.accent : Color.white).opacity(enabled ? (isHovered ? 1.0 : opacity) : 0.36))
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .symbolEffect(.bounce.up.byLayer, options: .speed(1.4), value: isFavorite)
                     .shadow(color: .black.opacity(0.28), radius: 1.2, x: 0, y: 0.5)
@@ -816,10 +827,7 @@ private struct DockQipaoCutoutBadgeButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5.0, style: .continuous)
-                    .fill(Color.white.opacity(isHovered ? 0.16 : 0.0))
-
+            dockMicroGlassCell(active: isHovered) {
                 Color.white
                     .opacity(isHovered ? 1.0 : 0.95)
                     .frame(width: badgeSide, height: badgeSide)
@@ -845,6 +853,27 @@ private struct DockQipaoCutoutBadgeButton: View {
         .onHover { isHovered = $0 }
         .help(helpText)
     }
+}
+
+@ViewBuilder
+private func dockMicroGlassCell<Content: View>(
+    active: Bool,
+    @ViewBuilder content: () -> Content
+) -> some View {
+    let base = ZStack {
+        RoundedRectangle(cornerRadius: 5.0, style: .continuous)
+            .fill(Color.white.opacity(active ? 0.16 : 0.0))
+        content()
+    }
+    #if compiler(>=6.2)
+    if #available(macOS 26.0, *), active {
+        base.glassEffect(.clear, in: .rect(cornerRadius: 5.0))
+    } else {
+        base
+    }
+    #else
+    base
+    #endif
 }
 
 private struct DockPressScaleButtonStyle: ButtonStyle {

@@ -8,30 +8,62 @@ struct DesktopAboutSection: View {
     private var version: String { AppVersion.displayName(AppVersion.current) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 26) {
+            // Liquid Glass App Identity Hero Card
             HStack(alignment: .center, spacing: 18) {
-                QipaoLogo(side: 60)
+                QipaoLogo(side: 62)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 60 * 0.225, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: 62 * 0.225, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
                     }
+                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("气泡音")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.primary)
 
                     Text("\(tr("软件版本")) \(version)  ·  \(tr("构建编号")) \(AppVersion.build)")
                         .font(.system(size: 12.5).monospacedDigit())
                         .foregroundStyle(.secondary)
 
-                    Text(tr("macOS 原生 Swift 6 客户端 · Liquid Glass 设计系统"))
+                    Text(tr("macOS 原生 Swift 6 客户端 · Apple Music × Liquid Glass 视觉体系"))
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 12)
+
+                SurfaceGlassContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button {
+                            model.updater.checkForUpdates()
+                        } label: {
+                            Label(tr("检查更新"), systemImage: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(
+                            SurfaceGlassPillButtonStyle(
+                                prominent: true,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 13,
+                                verticalPadding: 6,
+                                minHeight: 30
+                            )
+                        )
+
+                        Button {
+                            openURL(SparkleUpdaterController.repositoryURL)
+                        } label: {
+                            Label("GitHub", systemImage: "arrow.up.right.square")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 12, verticalPadding: 6, minHeight: 30))
+                    }
+                }
             }
+            .padding(18)
+            .surfaceLiquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), shadowRadius: 8, shadowY: 3)
 
             SettingsSection(title: "软件更新") {
                 SettingsRow(
@@ -81,7 +113,7 @@ struct DesktopAboutSection: View {
                     action: { openURL(SparkleUpdaterController.defaultAppcastURL) }
                 ) {
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -119,7 +151,7 @@ struct DesktopAboutSection: View {
                     action: { openURL(SparkleUpdaterController.repositoryURL) }
                 ) {
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
             }

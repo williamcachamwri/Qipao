@@ -3,11 +3,12 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Karaoke word-by-word desktop overlay view with hover chrome, palette presets, font scaling, and bilingual subtitle.
+/// Karaoke word-by-word desktop overlay view with Liquid Glass hover chrome, palette presets, font scaling, and bilingual subtitle.
 struct DesktopFloatingLyricsView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var lyrics: Lyrics
     @EnvironmentObject private var prefs: LyricsPreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let onClose: () -> Void
     let onToggleLock: () -> Void
@@ -23,7 +24,11 @@ struct DesktopFloatingLyricsView: View {
         VStack(spacing: 6) {
             if isHovered && !prefs.desktopLyricsLocked {
                 hoverToolbar
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.98))
+                    )
             } else {
                 Spacer().frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
             }
@@ -33,118 +38,187 @@ struct DesktopFloatingLyricsView: View {
                 let snap = lyrics.activeSnapshot(at: smoothTime)
                 lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(.spring(duration: 0.28, bounce: 0.0), value: snap.active?.id)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.0), value: snap.active?.id)
             }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .background {
             if isHovered && !prefs.desktopLyricsLocked {
-                RoundedRectangle(
-                    cornerRadius: QipaoDesktopLyricsTokens.cornerRadius,
-                    style: .continuous
-                )
-                .fill(.black.opacity(0.62))
-                .overlay {
-                    RoundedRectangle(
-                        cornerRadius: QipaoDesktopLyricsTokens.cornerRadius,
-                        style: .continuous
-                    )
-                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.7)
-                }
+                floatingGlassPanelSurface
             }
         }
         .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.16)) {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.0)) {
                 isHovered = hovering
             }
         }
     }
 
-    private var hoverToolbar: some View {
-        HStack(spacing: 10) {
-            Text(player.current?.displayTitle ?? tr("汽水音乐"))
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .lineLimit(1)
-                .frame(maxWidth: 180, alignment: .leading)
-
-            Spacer()
-
-            Button { player.previous() } label: {
-                Image(systemName: "backward.fill")
-            }
-            .disabled(!player.hasPrevious)
-
-            Button { player.toggle() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-            }
-
-            Button { player.next() } label: {
-                Image(systemName: "forward.fill")
-            }
-            .disabled(!player.hasNext)
-
-            Divider().frame(height: 14)
-
-            Button {
-                prefs.desktopLyricsFontSize = max(20, prefs.desktopLyricsFontSize - 2)
-            } label: {
-                Text("A−").font(.system(size: 11, weight: .bold))
-            }
-
-            Button {
-                prefs.desktopLyricsFontSize = min(44, prefs.desktopLyricsFontSize + 2)
-            } label: {
-                Text("A+").font(.system(size: 11, weight: .bold))
-            }
-
-            ForEach(QipaoDesktopLyricsTokens.PalettePreset.allCases) { preset in
-                Button {
-                    prefs.desktopLyricsPaletteRaw = preset.rawValue
-                } label: {
-                    Circle()
-                        .fill(preset.activeGradient)
-                        .frame(width: 13, height: 13)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(.white, lineWidth: palette == preset ? 1.6 : 0)
-                        }
-                }
-                .help(tr(preset.title))
-            }
-
-            Button {
-                prefs.desktopLyricsRomanization.toggle()
-            } label: {
-                Text(tr("音"))
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(prefs.desktopLyricsRomanization ? QipaoBrandTokens.sodaMint : .white.opacity(0.55))
-            }
-            .help(tr("显示 / 隐藏拼音与罗马音注音"))
-
-            Button {
-                prefs.desktopLyricsBilingual.toggle()
-            } label: {
-                Text(tr("译"))
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(prefs.desktopLyricsBilingual ? QipaoBrandTokens.sodaMint : .white.opacity(0.55))
-            }
-            .help(tr("显示 / 隐藏双语歌词"))
-
-            Button(action: onToggleLock) {
-                Image(systemName: prefs.desktopLyricsLocked ? "lock.fill" : "lock.open")
-            }
-            .help(tr("锁定桌面歌词（可通过 ⌘⌥L 或程序坞菜单解锁）"))
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-            }
-            .help(tr("关闭桌面歌词（⌘⇧D）"))
+    @ViewBuilder
+    private var floatingGlassPanelSurface: some View {
+        let shape = RoundedRectangle(
+            cornerRadius: QipaoDesktopLyricsTokens.cornerRadius,
+            style: .continuous
+        )
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            shape
+                .fill(.black.opacity(0.46))
+                .glassEffect(.regular, in: .rect(cornerRadius: QipaoDesktopLyricsTokens.cornerRadius))
+        } else {
+            fallbackPanelSurface(shape)
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.92))
+        #else
+        fallbackPanelSurface(shape)
+        #endif
+    }
+
+    private func fallbackPanelSurface(_ shape: RoundedRectangle) -> some View {
+        shape
+            .fill(.ultraThinMaterial)
+            .overlay {
+                shape.fill(.black.opacity(0.48))
+            }
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.28), .white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+            }
+            .shadow(color: .black.opacity(0.32), radius: 14, y: 5)
+    }
+
+    private var hoverToolbar: some View {
+        SurfaceGlassContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                Text(player.current?.displayTitle ?? tr("汽水音乐"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.84))
+                    .lineLimit(1)
+                    .frame(maxWidth: 168, alignment: .leading)
+
+                Spacer(minLength: 6)
+
+                Button {
+                    player.previous()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.94))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .disabled(!player.hasPrevious)
+                .help(tr("上一首"))
+
+                Button {
+                    player.toggle()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp.byLayer))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 27, prominent: true, onDarkBackdrop: true))
+                .help(tr(player.isPlaying ? "暂停" : "播放"))
+
+                Button {
+                    player.next()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.94))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .disabled(!player.hasNext)
+                .help(tr("下一首"))
+
+                Rectangle()
+                    .fill(.white.opacity(0.16))
+                    .frame(width: 0.5, height: 14)
+                    .padding(.horizontal, 2)
+
+                Button {
+                    prefs.desktopLyricsFontSize = max(20, prefs.desktopLyricsFontSize - 2)
+                } label: {
+                    Text("A−")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("缩小歌词字号"))
+
+                Button {
+                    prefs.desktopLyricsFontSize = min(44, prefs.desktopLyricsFontSize + 2)
+                } label: {
+                    Text("A+")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("放大歌词字号"))
+
+                HStack(spacing: 4) {
+                    ForEach(QipaoDesktopLyricsTokens.PalettePreset.allCases) { preset in
+                        Button {
+                            prefs.desktopLyricsPaletteRaw = preset.rawValue
+                        } label: {
+                            Circle()
+                                .fill(preset.activeGradient)
+                                .frame(width: 13, height: 13)
+                                .overlay {
+                                    Circle()
+                                        .strokeBorder(.white, lineWidth: palette == preset ? 1.6 : 0.4)
+                                }
+                        }
+                        .buttonStyle(SurfaceGlassCircleButtonStyle(size: 21, onDarkBackdrop: true))
+                        .help(tr(preset.title))
+                    }
+                }
+                .padding(.horizontal, 2)
+
+                Button {
+                    prefs.desktopLyricsRomanization.toggle()
+                } label: {
+                    Text(tr("音"))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(prefs.desktopLyricsRomanization ? QipaoBrandTokens.sodaMint : .white.opacity(0.68))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("显示 / 隐藏拼音与罗马音注音"))
+
+                Button {
+                    prefs.desktopLyricsBilingual.toggle()
+                } label: {
+                    Text(tr("译"))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(prefs.desktopLyricsBilingual ? QipaoBrandTokens.sodaMint : .white.opacity(0.68))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("显示 / 隐藏双语歌词"))
+
+                Button(action: onToggleLock) {
+                    Image(systemName: prefs.desktopLyricsLocked ? "lock.fill" : "lock.open")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("锁定桌面歌词（可通过 ⌘⌥L 或程序坞菜单解锁）"))
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .buttonStyle(SurfaceGlassCircleButtonStyle(size: 25, onDarkBackdrop: true))
+                .help(tr("关闭桌面歌词（⌘⇧D）"))
+            }
+        }
         .frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
     }
 

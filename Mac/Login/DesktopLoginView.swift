@@ -4,11 +4,8 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Minimalist macOS QR Login container (`396×468`).
-///
-/// Built with strict anti-AI-slop restraint: pure native alabaster/obsidian surface,
-/// crisp typography, an optical-white QR plinth with an embedded `Qipao` center mark,
-/// and smooth workspace expansion upon scan confirmation.
+/// Minimalist macOS QR Login container (`396×468`) upgraded with concentric Liquid Glass framing,
+/// optical-white scannable QR plinth, and tactile spring micro-interactions.
 struct DesktopLoginView: View {
     @ObservedObject var session: QipaoSession
     @ObservedObject private var qr: QipaoPassportQRController
@@ -16,8 +13,7 @@ struct DesktopLoginView: View {
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var isHoveringRefresh = false
-    @State private var isHoveringLanguage = false
+    @State private var refreshSpinCount = 0
 
     init(session: QipaoSession) {
         self.session = session
@@ -41,21 +37,21 @@ struct DesktopLoginView: View {
             VStack(spacing: 0) {
                 topUtilityBar(language: $appLoc.language)
 
-                Spacer(minLength: 14)
+                Spacer(minLength: 12)
 
                 editorialHeader
 
-                Spacer(minLength: 20)
+                Spacer(minLength: 18)
 
                 opticalQRStage
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 20)
 
                 editorialFooter
 
                 Spacer(minLength: 12)
             }
-            .padding(.bottom, 22)
+            .padding(.bottom, 20)
             .frame(
                 width: QipaoLoginMetrics.windowWidth,
                 height: QipaoLoginMetrics.windowHeight
@@ -70,16 +66,28 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Native Monochrome Surface
+    // MARK: - Ambient Studio Canvas
 
     private var studioBackdrop: some View {
-        (colorScheme == .dark
-            ? Color(red: 0.067, green: 0.067, blue: 0.075)
-            : Color(red: 0.961, green: 0.961, blue: 0.969))
-            .ignoresSafeArea()
+        ZStack {
+            (colorScheme == .dark
+                ? Color(red: 0.062, green: 0.065, blue: 0.078)
+                : Color(red: 0.955, green: 0.958, blue: 0.968))
+
+            RadialGradient(
+                colors: [
+                    MusicTint.accent.opacity(colorScheme == .dark ? 0.11 : 0.07),
+                    Color.clear
+                ],
+                center: .top,
+                startRadius: 12,
+                endRadius: 290
+            )
+        }
+        .ignoresSafeArea()
     }
 
-    // MARK: - Top Utility Bar (Traffic Lights Left · Monochrome Language Pill Right)
+    // MARK: - Top Utility Bar (Traffic Lights Left · Liquid Glass Language Capsule Right)
 
     private func topUtilityBar(language: Binding<AppLanguage>) -> some View {
         HStack {
@@ -99,27 +107,22 @@ struct DesktopLoginView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 4.5) {
                     Image(systemName: "globe")
-                        .font(.system(size: 11, weight: .regular))
-                    Text(shortLanguageCode)
                         .font(.system(size: 11, weight: .medium))
+                    Text(shortLanguageCode)
+                        .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(isHoveringLanguage ? .primary : .secondary)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(
-                    Color.primary.opacity(isHoveringLanguage ? 0.065 : 0.0),
-                    in: .capsule
-                )
+                .padding(.horizontal, 10)
+                .frame(height: 26)
                 .contentShape(.capsule)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .onHover { isHoveringLanguage = $0 }
+            .surfaceLiquidGlass(in: Capsule(), interactive: true, shadowRadius: 4, shadowY: 2)
             .help(tr("界面语言"))
         }
         .padding(.horizontal, 14)
@@ -145,6 +148,8 @@ struct DesktopLoginView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 310)
                 .frame(minHeight: 32, alignment: .top)
+                .contentTransition(reduceMotion ? .identity : .opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: subtitleText)
         }
         .padding(.horizontal, QipaoLoginMetrics.cardPadding)
     }
@@ -171,16 +176,16 @@ struct DesktopLoginView: View {
         }
     }
 
-    // MARK: - Optical QR Plinth
+    // MARK: - Concentric Liquid Glass + Optical QR Plinth
 
     private var opticalQRStage: some View {
         ZStack {
             RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
                 .fill(.white)
                 .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08),
-                    radius: 22,
-                    y: 9
+                    color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08),
+                    radius: 18,
+                    y: 7
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius, style: .continuous)
@@ -212,6 +217,12 @@ struct DesktopLoginView: View {
             width: QipaoLoginMetrics.qrBoxSide,
             height: QipaoLoginMetrics.qrBoxSide
         )
+        .padding(8)
+        .surfaceLiquidGlass(
+            in: RoundedRectangle(cornerRadius: QipaoLoginMetrics.qrCornerRadius + 8, style: .continuous),
+            shadowRadius: 16,
+            shadowY: 8
+        )
         .animation(reduceMotion ? nil : QipaoLoginMetrics.stateSpring, value: qr.step)
     }
 
@@ -229,8 +240,9 @@ struct DesktopLoginView: View {
         case let .scannedWaitingConfirmation(_, nickname):
             VStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(.black.opacity(0.88))
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(QipaoBrandTokens.sodaMint)
+                    .symbolEffect(.bounce, options: .speed(1.2), value: qr.step)
 
                 Text(nickname ?? tr("扫码成功"))
                     .font(.system(size: 13.5, weight: .semibold))
@@ -255,7 +267,7 @@ struct DesktopLoginView: View {
                     .foregroundStyle(.black.opacity(0.88))
                     .multilineTextAlignment(.center)
 
-                monochromeActionPill(title: tr("打开浏览器验证")) {
+                qrPlinthActionPill(title: tr("打开浏览器验证"), symbol: "safari") {
                     qr.openSecondVerifyInBrowser()
                 }
             }
@@ -282,7 +294,8 @@ struct DesktopLoginView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.black.opacity(0.66))
 
-                monochromeActionPill(title: tr("刷新二维码")) {
+                qrPlinthActionPill(title: tr("刷新二维码"), symbol: "arrow.clockwise") {
+                    refreshSpinCount += 1
                     qr.startQRSession()
                 }
             }
@@ -300,7 +313,8 @@ struct DesktopLoginView: View {
                     .lineLimit(3)
                     .padding(.horizontal, 16)
 
-                monochromeActionPill(title: tr("重试")) {
+                qrPlinthActionPill(title: tr("重试"), symbol: "arrow.clockwise") {
+                    refreshSpinCount += 1
                     qr.startQRSession()
                 }
             }
@@ -310,47 +324,54 @@ struct DesktopLoginView: View {
         }
     }
 
-    private func monochromeActionPill(title: String, action: @escaping () -> Void) -> some View {
+    private func qrPlinthActionPill(title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .background(Color(red: 0.06, green: 0.065, blue: 0.08), in: .capsule)
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            SurfaceGlassPillButtonStyle(
+                prominent: true,
+                tint: MusicTint.accent,
+                horizontalPadding: 14,
+                verticalPadding: 5.5,
+                minHeight: 28
+            )
+        )
     }
 
-    // MARK: - Minimalist Refresh Action
+    // MARK: - Liquid Glass Refresh Action
 
     private var editorialFooter: some View {
         Button {
+            refreshSpinCount += 1
             qr.startQRSession()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 5.5) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
+                    .symbolEffect(.rotate, options: .speed(1.3), value: refreshSpinCount)
                 Text(tr("刷新二维码"))
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isHoveringRefresh ? .primary : .secondary)
-            .padding(.horizontal, 14)
-            .frame(height: 28)
-            .background(
-                Color.primary.opacity(isHoveringRefresh ? 0.075 : 0.035),
-                in: .capsule
-            )
-            .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            SurfaceGlassPillButtonStyle(
+                horizontalPadding: 15,
+                verticalPadding: 5.5,
+                minHeight: 29
+            )
+        )
         .keyboardShortcut("r", modifiers: [.command])
         .disabled(session.isBusy || qr.step == .generating || qr.step == .confirming)
-        .onHover { isHoveringRefresh = $0 }
         .help(tr("刷新二维码（⌘R）"))
         .padding(.horizontal, QipaoLoginMetrics.cardPadding)
     }

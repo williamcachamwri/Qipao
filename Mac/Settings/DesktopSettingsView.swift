@@ -5,8 +5,8 @@ import Support
 import SwiftUI
 import TelegramDesignSystem
 
-/// Inline, open-canvas Settings view (`设置`) matching `DesktopProfilePane` —
-/// strictly minimalist, typographic, and free of modal chrome or colored icon-box clutter.
+/// Inline, open-canvas Settings view (`设置`) upgraded with Coda / Apple Music Liquid Glass
+/// tab capsule choreography, concentric grouped glass sections, and tactile spring buttons.
 struct DesktopSettingsView: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
@@ -14,22 +14,35 @@ struct DesktopSettingsView: View {
     @EnvironmentObject private var lyricsPrefs: LyricsPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Namespace private var settingsTabNamespace
     @State private var showsReset = false
-    @State private var isHoveringReset = false
 
     var body: some View {
         @Bindable var ui = model.ui
         let activeLang = AppLocalization.shared.language
 
-        ScrollView {
+        settingsScrollContainer(ui: $ui)
+            .environment(\.locale, activeLang.locale)
+            .navigationTitle(Text(tr("设置")))
+            .alert(tr("恢复默认设置？"), isPresented: $showsReset) {
+                Button(tr("恢复默认"), role: .destructive) { resetPreferences() }
+                Button(tr("取消"), role: .cancel) {}
+            } message: {
+                Text(tr("在线播放音质、歌词时间偏移与桌面歌词外观将恢复为初始设置。"))
+            }
+    }
+
+    @ViewBuilder
+    private func settingsScrollContainer(ui: Bindable<DesktopUIState>) -> some View {
+        let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 headerBar
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 18)
 
-                tabBar(selection: $ui.settingsTab)
-                    .padding(.bottom, 28)
+                tabBar(selection: ui.settingsTab)
+                    .padding(.bottom, 26)
 
-                tabContent(for: ui.settingsTab)
+                tabContent(for: ui.wrappedValue.settingsTab)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 36)
@@ -37,22 +50,24 @@ struct DesktopSettingsView: View {
             .padding(.bottom, 56)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .environment(\.locale, activeLang.locale)
-        .navigationTitle(Text(tr("设置")))
-        .alert(tr("恢复默认设置？"), isPresented: $showsReset) {
-            Button(tr("恢复默认"), role: .destructive) { resetPreferences() }
-            Button(tr("取消"), role: .cancel) {}
-        } message: {
-            Text(tr("在线播放音质、歌词时间偏移与桌面歌词外观将恢复为初始设置。"))
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            scroll.scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            scroll
         }
+        #else
+        scroll
+        #endif
     }
 
-    // MARK: - Open Canvas Header & Underline Tab Strip
+    // MARK: - Open Canvas Header & Liquid Glass Capsule Tab Strip
 
     private var headerBar: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
             Text(tr("设置"))
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.primary)
 
             Spacer(minLength: 16)
@@ -60,49 +75,61 @@ struct DesktopSettingsView: View {
             Button {
                 showsReset = true
             } label: {
-                Text(tr("恢复默认设置…"))
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(isHoveringReset ? Color.primary : Color.secondary)
-                    .lineLimit(1)
+                Label(tr("恢复默认设置…"), systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.plain)
-            .onHover { isHoveringReset = $0 }
+            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6, minHeight: 29))
         }
     }
 
     private func tabBar(selection: Binding<DesktopSettingsTab>) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 24) {
-                ForEach(DesktopSettingsTab.allCases) { tab in
-                    let isSelected = selection.wrappedValue == tab
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                            selection.wrappedValue = tab
+        SurfaceGlassContainer(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(DesktopSettingsTab.allCases) { tab in
+                        let isSelected = selection.wrappedValue == tab
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.08)) {
+                                selection.wrappedValue = tab
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: Self.tabSymbol(for: tab))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text(tab.displayTitle)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
                         }
-                    } label: {
-                        VStack(spacing: 8) {
-                            Text(tab.displayTitle)
-                                .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-
-                            Capsule()
-                                .fill(isSelected ? MusicTint.accent : Color.clear)
-                                .frame(width: 18, height: 2)
-                        }
-                        .padding(.top, 2)
-                        .contentShape(.rect)
+                        .buttonStyle(
+                            SurfaceGlassChipButtonStyle(
+                                isSelected: isSelected,
+                                tint: MusicTint.accent,
+                                horizontalPadding: 14,
+                                verticalPadding: 6.5
+                            )
+                        )
+                        .matchedGeometryEffect(
+                            id: tab.id,
+                            in: settingsTabNamespace,
+                            isSource: false
+                        )
                     }
-                    .buttonStyle(.plain)
                 }
-
-                Spacer(minLength: 0)
+                .padding(.vertical, 2)
             }
+        }
+    }
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.09))
-                .frame(height: 0.5)
+    private static func tabSymbol(for tab: DesktopSettingsTab) -> String {
+        switch tab {
+        case .general: return "gearshape"
+        case .playback: return "waveform.badge.magnifyingglass"
+        case .shortcuts: return "command"
+        case .privacy: return "hand.raised"
+        case .storage: return "internaldrive"
+        case .about: return "info.circle"
         }
     }
 
@@ -131,7 +158,7 @@ struct DesktopSettingsView: View {
         @Bindable var mbPrefs = model.menuBarPrefs
         @Bindable var dockPrefs = model.dockPlayerPrefs
 
-        return VStack(alignment: .leading, spacing: 32) {
+        return VStack(alignment: .leading, spacing: 26) {
             SettingsSection(title: "语言与外观") {
                 SettingsRow(
                     title: "界面语言",
@@ -241,11 +268,21 @@ struct DesktopSettingsView: View {
                             title: "辅助功能精准对齐",
                             subtitle: "授权辅助功能后可实时像素级跟随程序坞缩放、位移与自动隐藏"
                         ) {
-                            Button(tr("前往授权…")) {
+                            Button {
                                 model.dockPlayer.requestAccessibilityPermission()
+                            } label: {
+                                Label(tr("前往授权…"), systemImage: "lock.open.display")
+                                    .font(.system(size: 12, weight: .medium))
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(
+                                SurfaceGlassPillButtonStyle(
+                                    prominent: true,
+                                    tint: MusicTint.accent,
+                                    horizontalPadding: 12,
+                                    verticalPadding: 5,
+                                    minHeight: 27
+                                )
+                            )
                         }
                     }
                 }
@@ -258,7 +295,7 @@ struct DesktopSettingsView: View {
     private var playbackAndLyricsSection: some View {
         @Bindable var lyricSettings = Lyrics.settings
 
-        return VStack(alignment: .leading, spacing: 32) {
+        return VStack(alignment: .leading, spacing: 26) {
             SettingsSection(title: "音频与播放") {
                 SettingsRow(
                     title: "在线播放音质",
@@ -288,12 +325,9 @@ struct DesktopSettingsView: View {
                                         ? MusicTint.accent
                                         : .secondary
                                 )
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(
-                                    Color.primary.opacity(0.055),
-                                    in: .capsule
-                                )
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .surfaceLiquidGlass(in: Capsule(), shadowRadius: 2, shadowY: 1)
                         }
 
                         Toggle("", isOn: $player.isBitPerfectSampleRateEnabled)
@@ -482,12 +516,13 @@ struct DesktopSettingsView: View {
                 ) {
                     HStack(spacing: 8) {
                         if Int(lyricSettings.lyricsFontSize.rounded()) != 26 {
-                            Button("26pt") {
+                            Button {
                                 lyricSettings.lyricsFontSize = 26
+                            } label: {
+                                Text("26pt")
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 9, verticalPadding: 3.5))
                         }
 
                         Stepper("", value: $lyricSettings.lyricsFontSize, in: 16...44, step: 2)
@@ -503,12 +538,13 @@ struct DesktopSettingsView: View {
                 ) {
                     HStack(spacing: 8) {
                         if Int(lyricsPrefs.desktopLyricsFontSize.rounded()) != 28 {
-                            Button("28pt") {
+                            Button {
                                 lyricsPrefs.desktopLyricsFontSize = 28
+                            } label: {
+                                Text("28pt")
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 9, verticalPadding: 3.5))
                         }
 
                         Stepper("", value: $lyricsPrefs.desktopLyricsFontSize, in: 18...48, step: 2)
@@ -524,12 +560,13 @@ struct DesktopSettingsView: View {
                 ) {
                     HStack(spacing: 8) {
                         if abs(lyricsPrefs.offset) > 0.01 {
-                            Button("0.0s") {
+                            Button {
                                 lyricsPrefs.offset = 0
+                            } label: {
+                                Text("0.0s")
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(SurfaceGlassChipButtonStyle(horizontalPadding: 9, verticalPadding: 3.5))
                         }
 
                         Stepper("", value: $lyricsPrefs.offset, in: -5.0...5.0, step: 0.2)
@@ -589,7 +626,7 @@ struct DesktopSettingsView: View {
     }
 }
 
-// MARK: - Minimalist Editorial Section & Row Primitives (Zero Colored Icon Boxes)
+// MARK: - Concentric Liquid Glass Section & Row Primitives
 
 struct SettingsSection<Content: View>: View {
     let title: String?
@@ -600,22 +637,24 @@ struct SettingsSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 Text(tr(title))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .padding(.bottom, 10)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 9)
             }
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 0.5)
 
             VStack(spacing: 0) {
                 content()
             }
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 0.5)
+            .padding(.horizontal, 16)
+            .background(
+                Color.primary.opacity(0.032),
+                in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+            }
 
             if let footer {
                 Text(tr(footer))
@@ -623,7 +662,8 @@ struct SettingsSection<Content: View>: View {
                     .foregroundStyle(.tertiary)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 9)
             }
         }
     }
@@ -640,7 +680,7 @@ struct SettingsRow<Trailing: View>: View {
         let rowBody = HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(tr(title))
-                    .font(.system(size: 13.5, weight: .regular))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(destructive ? MusicTint.accent : Color.primary)
                     .lineLimit(2)
 
@@ -664,8 +704,10 @@ struct SettingsRow<Trailing: View>: View {
         if let action {
             Button(action: action) {
                 rowBody
+                    .padding(.horizontal, 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SurfaceGlassRowButtonStyle(cornerRadius: 9))
+            .padding(.horizontal, -6)
         } else {
             rowBody
         }
@@ -700,7 +742,7 @@ struct SettingsValue: View {
 struct Chevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.tertiary)
     }
 }

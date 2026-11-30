@@ -11,13 +11,14 @@ import TelegramDesignSystem
 struct DesktopStorageSection: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var artwork: CoverArtwork
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var usage: QipaoStorage?
     @State private var cleaning: StorageCleanup?
     @State private var message: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 26) {
             storageSummaryHeader
 
             SettingsSection(title: "缓存与离线空间") {
@@ -27,11 +28,13 @@ struct DesktopStorageSection: View {
                 ) {
                     HStack(spacing: 12) {
                         SettingsValue(DataSize.string(usage?.streamCacheBytes ?? 0))
-                        Button(tr("清除试听缓存")) {
+                        Button {
                             cleaning = .streamCache
+                        } label: {
+                            Text(tr("清除试听缓存"))
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 5, minHeight: 27))
                         .disabled((usage?.streamCacheBytes ?? 0) == 0)
                     }
                 }
@@ -44,11 +47,13 @@ struct DesktopStorageSection: View {
                 ) {
                     HStack(spacing: 12) {
                         SettingsValue(DataSize.string(usage?.pictureBytes ?? 0))
-                        Button(tr("清除图片缓存")) {
+                        Button {
                             cleaning = .pictures
+                        } label: {
+                            Text(tr("清除图片缓存"))
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 5, minHeight: 27))
                         .disabled((usage?.pictureBytes ?? 0) == 0)
                     }
                 }
@@ -61,11 +66,13 @@ struct DesktopStorageSection: View {
                 ) {
                     HStack(spacing: 12) {
                         SettingsValue("\(tr("\(library.downloadedCount) 首")) · \(DataSize.string(usage?.offlineBytes ?? 0))")
-                        Button(tr("删除下载歌曲")) {
+                        Button {
                             cleaning = .downloads
+                        } label: {
+                            Text(tr("删除下载歌曲"))
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 5, minHeight: 27))
                         .disabled(library.downloadedCount == 0 && (usage?.offlineBytes ?? 0) == 0)
                     }
                 }
@@ -81,9 +88,15 @@ struct DesktopStorageSection: View {
             }
 
             if let message {
-                Text(tr(message))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(QipaoBrandTokens.sodaMint)
+                    Text(tr(message))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
             }
         }
         .task { await measure() }
@@ -109,15 +122,16 @@ struct DesktopStorageSection: View {
         let offlineFrac = CGFloat(usage?.offlineBytes ?? 0) / CGFloat(total)
         let picFrac = CGFloat(usage?.pictureBytes ?? 0) / CGFloat(total)
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .firstTextBaseline) {
                 Text(tr("总占用空间"))
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text(DataSize.string(usage?.managedBytes ?? 0))
-                    .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 22, weight: .bold).monospacedDigit())
                     .foregroundStyle(.primary)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
             }
 
             GeometryReader { geo in
@@ -125,7 +139,7 @@ struct DesktopStorageSection: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(Color.primary.opacity(0.07))
-                        .frame(height: 5)
+                        .frame(height: 6)
 
                     if (usage?.managedBytes ?? 0) > 0 {
                         HStack(spacing: 1.5) {
@@ -145,13 +159,16 @@ struct DesktopStorageSection: View {
                                     .frame(width: max(4, w * picFrac))
                             }
                         }
-                        .frame(height: 5)
+                        .frame(height: 6)
                         .clipShape(.capsule)
                     }
                 }
             }
-            .frame(height: 5)
+            .frame(height: 6)
+            .animation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.0), value: usage?.managedBytes)
         }
+        .padding(16)
+        .surfaceLiquidGlass(in: RoundedRectangle(cornerRadius: 15, style: .continuous), shadowRadius: 6, shadowY: 2)
     }
 
     private var confirming: Binding<Bool> {
@@ -190,7 +207,7 @@ struct DesktopShortcutsSection: View {
     var body: some View {
         @Bindable var mbPrefs = model.menuBarPrefs
 
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 26) {
             SettingsSection(title: "全局控制") {
                 SettingsRow(
                     title: "启用全局媒体快捷键",
@@ -225,28 +242,19 @@ struct DesktopShortcutsSection: View {
                                 }
                             } label: {
                                 Text(isRecording ? tr("正在录制…") : binding.displayString)
-                                    .font(.system(size: 12, weight: .medium).monospaced())
+                                    .font(.system(size: 12, weight: .semibold).monospaced())
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundStyle(isRecording ? MusicTint.accent : Color.primary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4.5)
-                                    .frame(minWidth: 84)
-                                    .background(
-                                        isRecording
-                                            ? MusicTint.accent.opacity(0.12)
-                                            : Color.primary.opacity(0.05),
-                                        in: .rect(cornerRadius: 6, style: .continuous)
-                                    )
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(
-                                                isRecording ? MusicTint.accent : Color.primary.opacity(0.10),
-                                                lineWidth: 0.5
-                                            )
-                                    }
+                                    .frame(minWidth: 74)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(
+                                SurfaceGlassChipButtonStyle(
+                                    isSelected: isRecording,
+                                    tint: MusicTint.accent,
+                                    horizontalPadding: 11,
+                                    verticalPadding: 4.5
+                                )
+                            )
                             .disabled(!mbPrefs.isGlobalHotKeysEnabled)
 
                             Toggle("", isOn: Binding(
@@ -268,13 +276,15 @@ struct DesktopShortcutsSection: View {
 
             HStack {
                 Spacer()
-                Button(tr("恢复默认快捷键")) {
+                Button {
                     stopRecording()
                     mbPrefs.resetDefaultHotKeys()
                     model.catalog.showToast("已恢复默认全局快捷键")
+                } label: {
+                    Label(tr("恢复默认快捷键"), systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 13, verticalPadding: 6, minHeight: 29))
             }
         }
         .onDisappear {
@@ -334,7 +344,7 @@ struct DesktopPrivacyAndBlacklistSection: View {
     private let accountService = QipaoAccountService()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 26) {
             SettingsSection(title: "个人主页与听歌隐私") {
                 SettingsRow(
                     title: "公开我的关注与粉丝列表",
@@ -444,28 +454,32 @@ struct DesktopPrivacyAndBlacklistSection: View {
 
                             Spacer()
 
-                            Button(tr("解除拉黑")) {
+                            Button {
                                 Task { await unblock(item) }
+                            } label: {
+                                Text(tr("解除拉黑"))
+                                    .font(.system(size: 12, weight: .medium))
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 11, verticalPadding: 5, minHeight: 27))
                         }
                         .padding(.vertical, 10)
                     }
 
                     if blockHasMore {
                         SettingsDivider()
-                        Button {
-                            Task { await loadMoreBlocks() }
-                        } label: {
-                            Text(tr(isLoadingBlocks ? "加载中…" : "加载更多"))
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(MusicTint.accent)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                        HStack {
+                            Spacer()
+                            Button {
+                                Task { await loadMoreBlocks() }
+                            } label: {
+                                Text(tr(isLoadingBlocks ? "加载中…" : "加载更多"))
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .buttonStyle(SurfaceGlassPillButtonStyle(horizontalPadding: 14, verticalPadding: 5, minHeight: 27))
+                            .disabled(isLoadingBlocks)
+                            Spacer()
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isLoadingBlocks)
+                        .padding(.vertical, 10)
                     }
                 }
             }
