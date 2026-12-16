@@ -1,6 +1,6 @@
 import SwiftUI
 import Testing
-@testable import TelegramDesignSystem
+@testable import QipaoDesignSystem
 
 /// 校验音乐界面各派生尺寸、间距与动画时序令牌的数学一致性。
 @Suite("MusicScreenTheme")

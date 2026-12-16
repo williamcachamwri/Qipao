@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 struct DesktopNowPlayingWindow: View {
     @Environment(DesktopAppModel.self) private var model

@@ -5,7 +5,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 隔离导入列表试听状态订阅，避免播放状态更新刷新整张导入表。
 @MainActor

@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 /// 个人主页与公开用户主页视图。

@@ -3,7 +3,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 @MainActor
 @Observable

@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 /// 歌曲与视频评论面板目标实体描述。

@@ -850,7 +850,7 @@ public struct QipaoArtworkSpecularRimModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        let lineWidth = max(0.65, TelegramGeometry.hairline(displayScale: displayScale))
+        let lineWidth = max(0.65, QipaoGeometry.hairline(displayScale: displayScale))
         let gradient = colorScheme == .dark
             ? QipaoGlassCachedGradients.artworkDarkRim
             : QipaoGlassCachedGradients.artworkLightRim

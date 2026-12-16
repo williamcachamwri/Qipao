@@ -33,8 +33,8 @@ packages:
     from: "2.10.1"
   Support:
     path: Packages/Support
-  TelegramDesignSystem:
-    path: Packages/TelegramDesignSystem
+  QipaoDesignSystem:
+    path: Packages/QipaoDesignSystem
   QipaoLyrics:
     path: Packages/QipaoLyrics
   QipaoLyricsDesktop:
@@ -83,7 +83,7 @@ targets:
     dependencies:
       - package: Sparkle
       - package: Support
-      - package: TelegramDesignSystem
+      - package: QipaoDesignSystem
       - package: QipaoLyrics
       - package: QipaoLyricsDesktop
       - package: QipaoCore

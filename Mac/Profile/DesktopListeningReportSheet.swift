@@ -3,7 +3,7 @@ import Combine
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 // MARK: - 听歌档案与节律统计引擎

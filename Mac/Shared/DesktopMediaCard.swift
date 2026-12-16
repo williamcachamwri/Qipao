@@ -1,6 +1,6 @@
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 媒体卡片封面数据源枚举。
 enum DesktopCardArtwork {

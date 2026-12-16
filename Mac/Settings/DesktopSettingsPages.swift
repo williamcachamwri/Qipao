@@ -4,7 +4,7 @@ import QipaoLyrics
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 存储与缓存空间管理分区
 

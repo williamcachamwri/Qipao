@@ -3,7 +3,7 @@ import Combine
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 云端 AI 歌曲创作工坊弹窗
 

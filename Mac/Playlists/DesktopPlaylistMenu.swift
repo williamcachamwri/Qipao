@@ -1,7 +1,7 @@
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 曲目右键菜单中的新建与收藏至云端或本机歌单菜单项。
 struct DesktopPlaylistMenuItems: View {

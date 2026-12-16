@@ -2,7 +2,7 @@ import Combine
 import Observation
 import QipaoCore
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 将播放器与曲库的高频广播收敛为按属性精确追踪的轻量观察器，避免未播放行重算视图体。
 @MainActor
@@ -182,7 +182,7 @@ struct DesktopTrackRow: View {
             if showsDivider && !isHovered && !isSelected {
                 Rectangle()
                     .fill(Color.primary.opacity(0.075))
-                    .frame(height: TelegramGeometry.hairline(displayScale: displayScale))
+                    .frame(height: QipaoGeometry.hairline(displayScale: displayScale))
                     .padding(.leading, dividerLeadingInset)
                     .padding(.trailing, 10)
                     .allowsHitTesting(false)

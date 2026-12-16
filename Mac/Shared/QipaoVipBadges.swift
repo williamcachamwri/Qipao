@@ -1,7 +1,7 @@
 import AppKit
 import QipaoCore
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 矢量会员徽标与点赞图标缓存库，按矢量键与目标像素尺寸静态栅格化复用。
 enum QipaoNativeSVG {

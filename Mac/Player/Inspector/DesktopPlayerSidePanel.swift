@@ -1,5 +1,5 @@
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 主窗口右侧歌词、评论与待播队列抽屉面板。
 struct DesktopPlayerSidePanel: View {

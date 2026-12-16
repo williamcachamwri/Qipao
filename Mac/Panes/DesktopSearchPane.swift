@@ -1,7 +1,7 @@
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 多维度综合搜索面板（支持综合、单曲、歌单、专辑、歌手、话题与实时联想）。
 struct DesktopSearchPane: View {

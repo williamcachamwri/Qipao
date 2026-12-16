@@ -1,6 +1,6 @@
 import QipaoCore
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 enum DesktopBottomPlayerMetrics {
     static let outerWidth: CGFloat = 758

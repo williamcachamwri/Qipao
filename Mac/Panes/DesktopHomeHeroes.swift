@@ -1,6 +1,6 @@
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 推荐页顶部精选快捷入口枚举。
 enum DesktopHomeAction: String, CaseIterable, Identifiable {

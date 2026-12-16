@@ -1,5 +1,5 @@
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 enum DesktopQueuePresentation: Hashable {
     case inspector

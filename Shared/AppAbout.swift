@@ -16,8 +16,6 @@ struct QipaoLogo: View {
 
 enum AppAbout {
     static let copyright = "© 2026 Le Vinh Khang (@williamcachamwri)"
-    static let telegramHandle = "@williamcachamwri"
-    static let telegramURL = URL(string: "https://t.me/w1lliamcachamwri")!
 
     struct Licence: Identifiable {
         let nameKey: String

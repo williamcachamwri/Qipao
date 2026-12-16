@@ -1,10 +1,10 @@
 # 设计系统规范 — 气泡音（macOS Liquid Glass 液态玻璃原生视觉体系）
 
-本文档定义 **气泡音（Qipao）** 在 macOS 平台上的原生视觉工程体系，融合 **macOS 26 Tahoe 原生 Liquid Glass（液态玻璃）** 光学材质、**Apple Music** 物理弹性交互以及现代桌面音乐编辑排版规范。所有令牌与通用组件统一收敛于 `Packages/TelegramDesignSystem` 与 `Mac/Shared`。
+本文档定义 **气泡音（Qipao）** 在 macOS 平台上的原生视觉工程体系，融合 **macOS 26 Tahoe 原生 Liquid Glass（液态玻璃）** 光学材质、**Apple Music** 物理弹性交互以及现代桌面音乐编辑排版规范。所有令牌与通用组件统一收敛于 `Packages/QipaoDesignSystem` 与 `Mac/Shared`。
 
 ---
 
-## 1. 品牌与语义色彩体系（`TelegramDesignSystem`）
+## 1. 品牌与语义色彩体系（`QipaoDesignSystem`）
 
 | 设计令牌 | 十六进制色值 | 角色与语义用途 |
 | --- | --- | --- |

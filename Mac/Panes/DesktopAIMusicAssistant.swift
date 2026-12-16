@@ -3,7 +3,7 @@ import Combine
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 气泡音 AI 场景语义找歌助手弹窗视图。
 struct DesktopAIMusicAssistantSheet: View {

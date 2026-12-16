@@ -41,7 +41,7 @@ jobs:
 
       - name: Run Swift Package Test Suites
         run: |
-          cd Packages/TelegramDesignSystem && swift test
+          cd Packages/QipaoDesignSystem && swift test
           cd ../Support && swift test
           cd ../QipaoCore && swift test
 

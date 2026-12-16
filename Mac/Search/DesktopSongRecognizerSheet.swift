@@ -6,7 +6,7 @@ import ScreenCaptureKit
 import ShazamKit
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 识曲历史记录条目
 

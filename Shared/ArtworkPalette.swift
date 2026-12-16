@@ -3,7 +3,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // 驱动播放页流体背景、封面弥散光与迷你播放栏着色的多色感知调色板
 struct ArtworkDetailPalette: Equatable, Sendable {

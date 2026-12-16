@@ -169,7 +169,7 @@ Qipao/
 │   ├── QipaoCore/              # Qipao API client, QR Passport, AI Studio, CENC AES-128-CTR decryptor, EQ & Sing DSP
 │   ├── QipaoLyrics/            # Multi-provider KRC / TTML / YRC / QRC / LRCLIB parser, Pinyin ruby & 120Hz renderer
 │   ├── QipaoLyricsDesktop/     # NSPanel click-through 120Hz Desktop Floating Karaoke Lyrics
-│   ├── TelegramDesignSystem/   # Design tokens, spring motion curves & Liquid Glass surface modifiers
+│   ├── QipaoDesignSystem/      # Design tokens, spring motion curves & Liquid Glass surface modifiers
 │   └── Support/                # SQLite WAL store, ImageIO downsampled cache & live 3-language localization engine
 ├── Frameworks/                 # Universal (arm64 + x86_64) libMetaSecML.dylib bridge & Sparkle.framework
 ├── Scripts/                    # SemVer bump-version.sh & EdDSA Sparkle generate-appcast.sh

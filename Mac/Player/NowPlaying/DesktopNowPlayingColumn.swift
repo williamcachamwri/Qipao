@@ -3,7 +3,7 @@ import AVFoundation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 基于 AVPlayerLayer 的内联视频渲染表面。
 struct DesktopInlineVideoSurface: NSViewRepresentable {

@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 程序坞内嵌液态玻璃迷你播放器视图，支持封面渐变流光、切歌位移动效与微胶囊控制。
 struct DesktopDockMiniPlayerView: View {

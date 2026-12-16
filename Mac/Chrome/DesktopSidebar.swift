@@ -4,7 +4,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 隔离播放状态订阅，避免播放进度刷新触发侧边栏重绘。
 @MainActor

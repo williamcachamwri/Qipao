@@ -6,7 +6,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 全局媒体快捷键动作枚举，可在快捷键设置页自定义。
 enum QipaoHotKeyAction: UInt32, CaseIterable, Identifiable, Codable {

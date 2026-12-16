@@ -8,7 +8,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // 隔离高频进度更新的独立时钟，避免全局播放器通知冲刷整棵视图树
 @MainActor

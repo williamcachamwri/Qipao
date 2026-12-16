@@ -3,7 +3,7 @@ import Combine
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 struct DesktopRootView: View {

@@ -1,7 +1,7 @@
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 桌面端封面与头像视图，按目标点尺寸与屏幕倍率精确请求降采样缩略图。
 struct DesktopArtworkView: View {

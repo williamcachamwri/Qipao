@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 33⅓ 转黑胶唱机与 S 型金属万向唱臂
 

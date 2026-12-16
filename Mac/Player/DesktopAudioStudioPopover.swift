@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 三栏音频工作台（预设音效 / 10段均衡 / K歌伴奏）
 

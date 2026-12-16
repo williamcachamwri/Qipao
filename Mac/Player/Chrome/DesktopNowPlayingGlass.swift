@@ -1,5 +1,5 @@
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 // MARK: - 原生液态玻璃融合容器封装
 

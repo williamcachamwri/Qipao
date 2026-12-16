@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 // MARK: - 曲库液态玻璃基础组件

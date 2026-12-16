@@ -3,7 +3,7 @@ import QipaoLyrics
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 桌面端开放式液态玻璃设置面板主视图。
 struct DesktopSettingsView: View {

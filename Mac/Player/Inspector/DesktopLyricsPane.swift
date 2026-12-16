@@ -3,7 +3,7 @@ import QipaoLyrics
 import QipaoLyricsDesktop
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 struct DesktopLyricsPane: View {
     @Environment(DesktopAppModel.self) private var model

@@ -5,7 +5,7 @@ import QipaoLyrics
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 // MARK: - 歌词海报画幅比例（9:16 竖版 / 4:5 画报 / 1:1 方形）

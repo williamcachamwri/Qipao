@@ -126,3 +126,8 @@ public enum QipaoDesktopLyricsTokens {
         }
     }
 }
+
+/// 根据屏幕倍率计算一物理像素宽度的极细分割线高度。
+public enum QipaoGeometry {
+    public static func hairline(displayScale: CGFloat) -> CGFloat { 1.0 / max(1.0, displayScale) }
+}

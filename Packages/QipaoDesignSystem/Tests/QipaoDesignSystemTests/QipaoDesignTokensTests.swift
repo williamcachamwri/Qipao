@@ -1,5 +1,5 @@
 import Testing
-@testable import TelegramDesignSystem
+@testable import QipaoDesignSystem
 
 @Suite("品牌与窗口设计令牌测试")
 struct QipaoDesignTokensTests {

@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 后台预烘焙播放页模糊封面与六色调色板缓存。
 private final class DesktopNowPlayingBackdropCache: @unchecked Sendable {

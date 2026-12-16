@@ -1,5 +1,5 @@
 import Testing
-@testable import TelegramDesignSystem
+@testable import QipaoDesignSystem
 
 @Suite("SRGBComponents")
 struct SRGBComponentsTests {

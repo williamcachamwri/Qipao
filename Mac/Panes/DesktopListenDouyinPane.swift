@@ -6,7 +6,7 @@ import QipaoLyrics
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 听抖音沉浸式剧场与闭屏纯听主视图。
 struct DesktopListenDouyinPane: View {

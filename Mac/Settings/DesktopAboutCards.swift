@@ -1,5 +1,5 @@
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 struct DesktopAboutSection: View {
     @Environment(DesktopAppModel.self) private var model

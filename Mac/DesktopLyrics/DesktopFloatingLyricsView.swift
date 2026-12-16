@@ -1,7 +1,7 @@
 import QipaoLyrics
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 逐字卡拉渐变桌面悬浮歌词视图，支持液态玻璃悬停工具栏、多色预设、字号缩放与双语注音。
 struct DesktopFloatingLyricsView: View {

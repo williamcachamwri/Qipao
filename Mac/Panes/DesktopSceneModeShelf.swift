@@ -2,7 +2,7 @@ import AppKit
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 听歌模式与探索电台双层展架。
 struct DesktopSceneModeSection: View {

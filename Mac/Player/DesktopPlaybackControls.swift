@@ -1,5 +1,5 @@
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 底部迷你播放栏播放传输控制按钮组。
 struct DesktopPlaybackControls: View {

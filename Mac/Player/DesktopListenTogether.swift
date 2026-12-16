@@ -4,7 +4,7 @@ import Observation
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 好友一起听云端房间控制器，管理成员轮询、二维码口令邀请与进度补偿同步。
 @MainActor

@@ -169,7 +169,7 @@ Qipao/
 │   ├── QipaoCore/              # 汽水 API 用戶端、掃碼鑑權、AI 創作、CENC AES-128-CTR 解密、10 段 EQ 與 K歌 DSP
 │   ├── QipaoLyrics/            # 多源逐字 KRC / TTML / YRC / QRC / LRCLIB 解析、拼音注音與 120Hz 單通道算繪器
 │   ├── QipaoLyricsDesktop/     # NSPanel 跨空間滑鼠穿透 120Hz 桌面懸浮卡拉 OK 歌詞
-│   ├── TelegramDesignSystem/   # 流體動畫彈簧曲線、色彩令牌與液態玻璃材質修飾器
+│   ├── QipaoDesignSystem/      # 流體動畫彈簧曲線、色彩令牌與液態玻璃材質修飾器
 │   └── Support/                # SQLite WAL 本機曲庫、影像降取樣快取與簡 / 繁 / 英三語即時熱切換引擎
 ├── Frameworks/                 # 原生通用架構 (arm64 + x86_64) libMetaSecML.dylib 安全簽章動態庫與 Sparkle.framework
 ├── Scripts/                    # SemVer 版本號自增腳本與 Sparkle EdDSA appcast 產生器

@@ -1,7 +1,7 @@
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 import UniformTypeIdentifiers
 
 /// 曲目列表轻量指纹，用于在视图构造阶段识别增删、重排与下载状态变化。

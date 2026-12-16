@@ -1,6 +1,6 @@
 import SwiftUI
 import Testing
-@testable import TelegramDesignSystem
+@testable import QipaoDesignSystem
 
 @Suite("液态玻璃原语与尺寸令牌测试")
 struct LiquidGlassComponentsTests {

@@ -27,7 +27,7 @@ install: release-$(HOST_ARCH)
 	echo "Installed /Applications/气泡音.app ($(HOST_ARCH))"
 
 test:
-	cd Packages/TelegramDesignSystem && swift test
+	cd Packages/QipaoDesignSystem && swift test
 	cd Packages/Support && swift test
 	cd Packages/QipaoCore && swift test
 

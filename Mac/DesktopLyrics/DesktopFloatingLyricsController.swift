@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 /// 桌面悬浮歌词面板可见性状态，用于在遮挡或息屏时暂停逐帧刷新。
 @MainActor

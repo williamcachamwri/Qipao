@@ -1,6 +1,6 @@
 import QipaoCore
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 enum DesktopBottomProgressMetrics {
     static let idleTrackHeight: CGFloat = 3

@@ -1,7 +1,7 @@
 import QipaoCore
 import Support
 import SwiftUI
-import TelegramDesignSystem
+import QipaoDesignSystem
 
 struct DesktopAccountMark: View {
     @EnvironmentObject private var session: QipaoSession
