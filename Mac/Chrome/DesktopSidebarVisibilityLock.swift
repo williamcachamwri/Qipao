@@ -153,7 +153,8 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.configureWindow()
+                    // 窗口缩放时合并延迟巡检，避免逐帧遍历标题栏与工具栏层级造成卡顿
+                    self?.scheduleResizeSweep()
                 }
             }
 
@@ -211,6 +212,15 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             }
         }
 
+        private func scheduleResizeSweep() {
+            deferredConfigurationTask?.cancel()
+            deferredConfigurationTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled else { return }
+                self?.configureWindow()
+            }
+        }
+
         func detach() {
             deferredConfigurationTask?.cancel()
             deferredConfigurationTask = nil
@@ -258,6 +268,8 @@ struct DesktopSidebarVisibilityLock: NSViewRepresentable {
             if let themeFrame = window.contentView?.superview {
                 suppressSidebarAndOverflowControls(below: themeFrame)
             }
+
+            guard tracksSidebarFrame else { return }
 
             if let installedSidebarItem,
                installedSidebarItem.viewController.view.window === window {

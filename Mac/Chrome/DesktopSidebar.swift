@@ -107,15 +107,15 @@ private struct SidebarPlaylistsSnapshot {
     var localIDSet: Set<Int64> = []
 }
 
-/// 按输入数组缓冲标识缓存歌单行模型，消除重复过滤、拼接与地址解析。
+/// 按输入版本号缓存歌单行模型，消除重复过滤、拼接与深数组比对。
 @MainActor
 private final class SidebarPlaylistMemoizer {
     private var hasCached = false
     private var cachedUserID: String?
     private var cachedLanguage: AppLanguage?
-    private var cachedCloudPlaylists: [QipaoPlaylist] = []
-    private var cachedMixedCollections: [QipaoMixedCollectionItem] = []
-    private var cachedLocalPlaylists: [StoredPlaylist] = []
+    private var cachedCloudPlaylistsVersion: UInt64 = 0
+    private var cachedMixedCollectionsVersion: UInt64 = 0
+    private var cachedLocalPlaylistsVersion: UInt64 = 0
     private var cachedSnapshot = SidebarPlaylistsSnapshot()
 
     func resolve(
@@ -124,18 +124,22 @@ private final class SidebarPlaylistMemoizer {
         catalog: QipaoCatalogController,
         library: Library
     ) -> SidebarPlaylistsSnapshot {
-        let cloudPlaylists = catalog.cloudPlaylists
-        let mixedCollections = catalog.mixedCollections
-        let localPlaylists = library.playlists
+        let cloudVer = catalog.cloudPlaylistsVersion
+        let mixedVer = catalog.mixedCollectionsVersion
+        let localVer = library.playlistsVersion
 
         if hasCached,
            cachedUserID == myUserID,
            cachedLanguage == language,
-           cachedCloudPlaylists == cloudPlaylists,
-           cachedMixedCollections == mixedCollections,
-           cachedLocalPlaylists == localPlaylists {
+           cachedCloudPlaylistsVersion == cloudVer,
+           cachedMixedCollectionsVersion == mixedVer,
+           cachedLocalPlaylistsVersion == localVer {
             return cachedSnapshot
         }
+
+        let cloudPlaylists = catalog.cloudPlaylists
+        let mixedCollections = catalog.mixedCollections
+        let localPlaylists = library.playlists
 
         var createdCloud: [SidebarCloudPlaylistRowModel] = []
         createdCloud.reserveCapacity(cloudPlaylists.count)
@@ -226,15 +230,42 @@ private final class SidebarPlaylistMemoizer {
         hasCached = true
         cachedUserID = myUserID
         cachedLanguage = language
-        cachedCloudPlaylists = cloudPlaylists
-        cachedMixedCollections = mixedCollections
-        cachedLocalPlaylists = localPlaylists
+        cachedCloudPlaylistsVersion = cloudVer
+        cachedMixedCollectionsVersion = mixedVer
+        cachedLocalPlaylistsVersion = localVer
         cachedSnapshot = snapshot
         return snapshot
     }
 }
 
+/// 主窗口壳层：将侧边栏数据订阅与右侧内容页面完全解耦，避免 catalog/library 刷新级联重建主内容视图。
 struct DesktopSidebar: View {
+    @Environment(DesktopAppModel.self) private var model
+
+    var body: some View {
+        @Bindable var ui = model.ui
+        HStack(spacing: 0) {
+            DesktopSidebarColumn()
+
+            DesktopTabPage(section: ui.selection)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar(removing: .sidebarToggle)
+        .background {
+            DesktopSidebarVisibilityLock(
+                sidebarFrame: .constant(.zero),
+                navigationStamp: "\(ui.selection.rawValue)|\(ui.path.count)|\(ui.profilePath.count)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)",
+                reservedBottomInset: 0,
+                isProfileActive: ui.isProfilePresented || ui.isSettingsPresented,
+                tracksSidebarFrame: false,
+                onSidebarListClicked: {}
+            )
+            .frame(width: 0, height: 0)
+        }
+    }
+}
+
+private struct DesktopSidebarColumn: View {
     @Environment(DesktopAppModel.self) private var model
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var session: QipaoSession
@@ -282,45 +313,28 @@ struct DesktopSidebar: View {
         let outerInset = DesktopMainWindowMetrics.sidebarOuterInset
         let totalLeadingWidth = clampedSidebarWidth + outerInset + 6
 
-        HStack(spacing: 0) {
-            ZStack(alignment: .trailing) {
-                sidebarCardContent(activeItem: activeItem, snapshot: snapshot)
-                    .frame(width: clampedSidebarWidth)
-                    .frame(maxHeight: .infinity)
-                    .modifier(DesktopSidebarGlassSurface())
-                    .padding(.leading, outerInset)
-                    .padding(.bottom, outerInset)
-                    .padding(.top, topInset)
+        ZStack(alignment: .trailing) {
+            sidebarCardContent(activeItem: activeItem, snapshot: snapshot)
+                .frame(width: clampedSidebarWidth)
+                .frame(maxHeight: .infinity)
+                .modifier(DesktopSidebarGlassSurface())
+                .padding(.leading, outerInset)
+                .padding(.bottom, outerInset)
+                .padding(.top, topInset)
 
-                sidebarResizeHandle
-                    .padding(.top, topInset + 14)
-                    .padding(.bottom, outerInset + 14)
-            }
-            .frame(width: totalLeadingWidth)
-            .ignoresSafeArea(.container, edges: .top)
-            .zIndex(2)
-
-            DesktopTabPage(section: ui.selection)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            sidebarResizeHandle
+                .padding(.top, topInset + 14)
+                .padding(.bottom, outerInset + 14)
         }
+        .frame(width: totalLeadingWidth)
+        .ignoresSafeArea(.container, edges: .top)
+        .zIndex(2)
         .onAppear {
             playbackMonitor.bind(to: model.player)
             ui.setTabLeadingInset(totalLeadingWidth)
         }
         .onChange(of: clampedSidebarWidth) { _, _ in
             ui.setTabLeadingInset(totalLeadingWidth)
-        }
-        .toolbar(removing: .sidebarToggle)
-        .background {
-            DesktopSidebarVisibilityLock(
-                sidebarFrame: .constant(.zero),
-                navigationStamp: "\(ui.selection.rawValue)|\(ui.path.count)|\(ui.profilePath.count)|\(ui.isProfilePresented)|\(ui.isSettingsPresented)",
-                reservedBottomInset: 0,
-                isProfileActive: ui.isProfilePresented || ui.isSettingsPresented,
-                tracksSidebarFrame: false,
-                onSidebarListClicked: {}
-            )
-            .frame(width: 0, height: 0)
         }
         .sheet(isPresented: $ui.showsSidebarNewPlaylistSheet) {
             DesktopSidebarCreatePlaylistSheet(
@@ -1015,30 +1029,14 @@ struct DesktopSidebarAccountHeader: View {
             .frame(width: 31, height: 31)
             .contentShape(.circle)
 
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            icon
-                .background(
-                    (isSelected ? MusicTint.accent.opacity(0.14) : (isHoveringGear ? Color.primary.opacity(0.06) : Color.clear)),
-                    in: .circle
-                )
-                .glassEffect(
-                    .regular.tint(isSelected ? MusicTint.accent.opacity(0.18) : .clear).interactive(),
-                    in: .circle
-                )
-        } else {
-            fallbackGearGlyph(icon, isSelected: isSelected)
-        }
-        #else
+        // 侧边栏外框已使用 Liquid Glass，内部按钮改用轻量半透描边，避免双层 Metal 离屏背景模糊
         fallbackGearGlyph(icon, isSelected: isSelected)
-        #endif
     }
 
     private func fallbackGearGlyph<Content: View>(_ icon: Content, isSelected: Bool) -> some View {
         icon
-            .background(.ultraThinMaterial, in: .circle)
             .background(
-                (isSelected ? MusicTint.accent.opacity(0.15) : (isHoveringGear ? Color.primary.opacity(0.07) : Color.primary.opacity(0.03))),
+                (isSelected ? MusicTint.accent.opacity(0.16) : (isHoveringGear ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04))),
                 in: .circle
             )
             .overlay {
@@ -1046,7 +1044,7 @@ struct DesktopSidebarAccountHeader: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.28 : 0.62),
+                                Color.white.opacity(colorScheme == .dark ? 0.24 : 0.56),
                                 Color.primary.opacity(0.08)
                             ],
                             startPoint: .topLeading,
@@ -1055,7 +1053,6 @@ struct DesktopSidebarAccountHeader: View {
                         lineWidth: 0.65
                     )
             }
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.20 : 0.06), radius: 4, y: 1.5)
     }
 }
 
@@ -1261,17 +1258,8 @@ private struct DesktopSidebarCreatePlusButton: View {
             .frame(width: 24, height: 24)
             .contentShape(.circle)
 
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            icon
-                .background(Color.primary.opacity(isHovered ? 0.08 : 0.0), in: .circle)
-                .glassEffect(.regular.interactive(), in: .circle)
-        } else {
-            fallbackPlusSurface(icon)
-        }
-        #else
+        // 避免在 Liquid Glass 侧边栏内嵌套二层 glassEffect
         fallbackPlusSurface(icon)
-        #endif
     }
 
     private func fallbackPlusSurface<Content: View>(_ icon: Content) -> some View {
@@ -1312,17 +1300,8 @@ private struct DesktopSidebarRowHighlightBackground: View {
 
     @ViewBuilder
     private var selectedPill: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.075))
-                .glassEffect(.regular.tint(Color.primary.opacity(0.04)), in: .rect(cornerRadius: 10))
-        } else {
-            fallbackSelectedPill
-        }
-        #else
+        // 避免在 Liquid Glass 侧边栏内叠加第二层实时玻璃采样
         fallbackSelectedPill
-        #endif
     }
 
     private var fallbackSelectedPill: some View {

@@ -6,7 +6,9 @@ import SwiftUI
 // 同步汽水云端货架、无限个性化漫游电台与双向收藏歌单变更的核心目录控制器
 @MainActor
 final class QipaoCatalogController: ObservableObject {
-    @Published private(set) var feedTracks: [QipaoTrack] = []
+    @Published private(set) var feedTracks: [QipaoTrack] = [] {
+        didSet { feedTracksVersion &+= 1 }
+    }
     @Published private(set) var streamTracks: [QipaoTrack] = []
     @Published private(set) var videoFeedTracks: [QipaoTrack] = []
     @Published var feedContentMode: QipaoFeedContentMode = {
@@ -34,18 +36,23 @@ final class QipaoCatalogController: ObservableObject {
     @Published private(set) var cloudPlaylists: [QipaoPlaylist] = [] {
         didSet {
             cloudPlaylistIDs = Set(cloudPlaylists.map(\.id))
+            cloudPlaylistsVersion &+= 1
         }
     }
     @Published private(set) var likedPlaylistID: String?
     @Published private(set) var likedTracks: [QipaoTrack] = [] {
         didSet {
             likedTrackIDs = Set(likedTracks.map(\.id))
+            likedTracksVersion &+= 1
         }
     }
-    @Published private(set) var cloudRecentTracks: [QipaoTrack] = []
+    @Published private(set) var cloudRecentTracks: [QipaoTrack] = [] {
+        didSet { cloudRecentVersion &+= 1 }
+    }
     @Published private(set) var mixedCollections: [QipaoMixedCollectionItem] = [] {
         didSet {
             rebuildCollectionIndexSets()
+            mixedCollectionsVersion &+= 1
         }
     }
     @Published private(set) var musicWallTracks: [QipaoTrack] = []
@@ -84,6 +91,13 @@ final class QipaoCatalogController: ObservableObject {
     private var collectedArtistIDs: Set<String> = []
     private var cloudPlaylistIDs: Set<String> = []
     private var likedTrackIDs: Set<String> = []
+
+    // 单调递增版本号，供列表缓存与侧边栏记忆器常数时间判定失效
+    private(set) var feedTracksVersion: UInt64 = 0
+    private(set) var likedTracksVersion: UInt64 = 0
+    private(set) var cloudRecentVersion: UInt64 = 0
+    private(set) var cloudPlaylistsVersion: UInt64 = 0
+    private(set) var mixedCollectionsVersion: UInt64 = 0
 
     let feedService: QipaoFeedService
     let playlistService: QipaoPlaylistService
@@ -234,9 +248,11 @@ final class QipaoCatalogController: ObservableObject {
                 await (feedTask, modesTask, discoverTask, squareTask, playlistsTask, recentTask, mixedTask, musicWallTask, videoFeedTask)
             guard !Task.isCancelled else { return }
 
+            var stage1TracksToPersist: [QipaoTrack] = []
+
             if let fetchedVideos, !fetchedVideos.isEmpty {
                 if videoFeedTracks != fetchedVideos { videoFeedTracks = fetchedVideos }
-                library.upsertQipaoTracks(fetchedVideos)
+                stage1TracksToPersist.append(contentsOf: fetchedVideos)
                 prefetchVideoThumbnails(fetchedVideos, includeHero: true)
             }
 
@@ -249,7 +265,7 @@ final class QipaoCatalogController: ObservableObject {
                 if streamTracks.isEmpty {
                     streamTracks = fetchedFeed
                 }
-                library.upsertQipaoTracks(fetchedFeed)
+                stage1TracksToPersist.append(contentsOf: fetchedFeed)
                 prefetchVideoThumbnails(fetchedFeed)
                 if let player, !player.isPlaying, activeRadioID == nil {
                     player.replaceUpcomingQueue(with: fetchedFeed)
@@ -288,7 +304,7 @@ final class QipaoCatalogController: ObservableObject {
                     musicWallListenSeconds = wallSecs
                 }
                 if !fetchedWall.tracks.isEmpty {
-                    library.upsertQipaoTracks(fetchedWall.tracks)
+                    stage1TracksToPersist.append(contentsOf: fetchedWall.tracks)
                 }
             }
             if let fetchedPlaylists {
@@ -315,7 +331,9 @@ final class QipaoCatalogController: ObservableObject {
                             hasMore = (nextPage.hasMore == true) && !nextCur.isEmpty && nextCur != cursor
                             cursor = nextCur
                         }
-                        if likedTracks != allLiked { likedTracks = allLiked }
+                        let likedChanged = likedTracks.count != allLiked.count
+                            || zip(likedTracks, allLiked).contains { $0.id != $1.id || $0.name != $1.name }
+                        if likedChanged { likedTracks = allLiked }
                         if let idx = cloudPlaylists.firstIndex(where: { $0.id == favList.id }) {
                             let currentCount = cloudPlaylists[idx].countTracks ?? 0
                             if allLiked.count > currentCount {
@@ -327,8 +345,13 @@ final class QipaoCatalogController: ObservableObject {
                 }
             }
             if let recent = fetchedRecent?.tracks, !recent.isEmpty {
-                if cloudRecentTracks != recent { cloudRecentTracks = recent }
-                library.upsertQipaoTracks(recent)
+                let recentChanged = cloudRecentTracks.count != recent.count
+                    || zip(cloudRecentTracks, recent).contains { $0.id != $1.id }
+                if recentChanged { cloudRecentTracks = recent }
+                stage1TracksToPersist.append(contentsOf: recent)
+            }
+            if !stage1TracksToPersist.isEmpty {
+                library.upsertQipaoTracks(stage1TracksToPersist)
             }
 
             var uniqueDurations: [String: Int] = [:]
@@ -377,10 +400,11 @@ final class QipaoCatalogController: ObservableObject {
                     listenVideoModules = lvMod.modules
                 }
             }
+            var stage2TracksToPersist: [QipaoTrack] = []
             if let initialDouyin, !initialDouyin.isEmpty, listenDouyinTracks.isEmpty {
                 let clean = filterUnblockedTracks(initialDouyin)
                 listenDouyinTracks = clean
-                library.upsertQipaoTracks(clean)
+                stage2TracksToPersist.append(contentsOf: clean)
                 prefetchVideoThumbnails(clean, includeHero: true)
             }
             if let recTags, !recTags.isEmpty, recommendedHashtags != recTags {
@@ -394,8 +418,11 @@ final class QipaoCatalogController: ObservableObject {
             }
             if let myVids, !myVids.tracks.isEmpty {
                 if myPublishedVideos != myVids.tracks { myPublishedVideos = myVids.tracks }
-                library.upsertQipaoTracks(myVids.tracks)
+                stage2TracksToPersist.append(contentsOf: myVids.tracks)
                 prefetchVideoThumbnails(myVids.tracks)
+            }
+            if !stage2TracksToPersist.isEmpty {
+                library.upsertQipaoTracks(stage2TracksToPersist)
             }
             if let blkResp {
                 let nextBlocked = Set(blkResp.items.map(\.targetID).filter { !$0.isEmpty })

@@ -479,6 +479,7 @@ final class Player: ObservableObject {
     private var sleepTimerTicker: Timer?
     private var sleepTimerDeadline: Date?
     private var volumePersistTask: Task<Void, Never>?
+    private var snapshotPersistTask: Task<Void, Never>?
     private var autoplayTask: Task<Void, Never>?
     private var isFetchingAutoplay = false
     private var loading: Task<Void, Never>?
@@ -986,7 +987,10 @@ final class Player: ObservableObject {
         hasRestoredPlayback = true
         guard let snap = PlaybackPersistence.load(), !snap.queue.isEmpty else { return }
 
-        let byID = Dictionary(uniqueKeysWithValues: library.storedTracks.map { ($0.uniqueId, $0) })
+        var neededIDs = snap.queue
+        neededIDs.append(contentsOf: snap.source)
+        let rows = library.store.tracks(uniqueIds: neededIDs)
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.uniqueId, $0) })
         let restoredQueue = snap.queue.compactMap { byID[$0] }
         guard !restoredQueue.isEmpty else { return }
 
@@ -1005,6 +1009,8 @@ final class Player: ObservableObject {
     func stop() {
         volumePersistTask?.cancel()
         volumePersistTask = nil
+        snapshotPersistTask?.cancel()
+        snapshotPersistTask = nil
         cancelActiveCrossfade()
         loading?.cancel()
         loading = nil
@@ -1771,16 +1777,51 @@ final class Player: ObservableObject {
 
     private func persist() {
         guard !queue.isEmpty else { return }
+        // 将持久化队列裁剪至当前播放点附近的 300 首窗口，避免数千首红心队列反复主线程 JSON 序列化
+        let maxPersisted = 300
+        let safeIdx = min(max(index, 0), queue.count - 1)
+        let windowStart: Int
+        let windowEnd: Int
+        if queue.count <= maxPersisted {
+            windowStart = 0
+            windowEnd = queue.count
+        } else {
+            let lead = 60
+            let rawStart = max(0, safeIdx - lead)
+            windowEnd = min(queue.count, rawStart + maxPersisted)
+            windowStart = max(0, windowEnd - maxPersisted)
+        }
+        let persistedQueueIDs = queue[windowStart..<windowEnd].map(\.uniqueId)
+        let rebasedIndex = safeIdx - windowStart
+
+        let persistedSourceIDs: [String]
+        if source.count <= maxPersisted {
+            persistedSourceIDs = source.map(\.uniqueId)
+        } else if let curID = queue[safeIdx].uniqueId as String?,
+                  let srcIdx = source.firstIndex(where: { $0.uniqueId == curID }) {
+            let rawStart = max(0, srcIdx - 60)
+            let srcEnd = min(source.count, rawStart + maxPersisted)
+            let srcStart = max(0, srcEnd - maxPersisted)
+            persistedSourceIDs = source[srcStart..<srcEnd].map(\.uniqueId)
+        } else {
+            persistedSourceIDs = source.prefix(maxPersisted).map(\.uniqueId)
+        }
+
         let snap = PlaybackSnapshot(
-            queue: queue.map(\.uniqueId),
-            source: source.map(\.uniqueId),
-            currentIndex: index,
+            queue: persistedQueueIDs,
+            source: persistedSourceIDs,
+            currentIndex: rebasedIndex,
             progress: elapsed,
             isShuffled: isShuffled,
             repeatMode: repeatMode,
             volume: volume
         )
-        PlaybackPersistence.save(snap)
+        snapshotPersistTask?.cancel()
+        snapshotPersistTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            PlaybackPersistence.saveAsync(snap)
+        }
     }
 }
 

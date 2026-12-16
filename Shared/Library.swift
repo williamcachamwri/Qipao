@@ -31,7 +31,15 @@ final class Library: ObservableObject {
     @Published private(set) var disk: QipaoStorage?
     @Published private(set) var storeFailure: String?
 
+    // 单调递增版本号，供列表签名与行状态观察器常数时间判定变更，避免 O(N) 深数组比对
+    private(set) var storedTracksVersion: UInt64 = 0
+    private(set) var favoritesVersion: UInt64 = 0
+    private(set) var recentlyPlayedVersion: UInt64 = 0
+    private(set) var playlistsVersion: UInt64 = 0
+
     private var pendingUnpublishedListenSeconds = 0
+    private var favoriteMutationEpoch: UInt64 = 0
+    private var dbWorkTail: Task<Void, Never>?
 
     private static let recentLimit = 80
     private static let liveListenDefaultsKey = "qipao.listenSeconds.liveAccumulated"
@@ -48,7 +56,8 @@ final class Library: ObservableObject {
         liveListenSeconds = max(0, UserDefaults.standard.integer(forKey: Self.liveListenDefaultsKey))
         calibratedCloudBaseSeconds = max(0, UserDefaults.standard.integer(forKey: Self.calibratedBaseDefaultsKey))
         calibratedAtLiveSeconds = max(0, UserDefaults.standard.integer(forKey: Self.calibratedAnchorDefaultsKey))
-        refresh()
+        loadLightweightSnapshotSync()
+        hydrateHeavyCollectionsAsync()
         Task { await self.verifyFiles() }
     }
 
@@ -71,159 +80,402 @@ final class Library: ObservableObject {
         return dir
     }
 
-    // 刷新本地资料库状态且仅在值变化时发布变更通知
-    func refresh() {
-        let nextFailure = store.failure
-        if storeFailure != nextFailure { storeFailure = nextFailure }
+    private struct HeavySnapshot: Sendable {
+        let failure: String?
+        let favorites: [StoredFavorite]
+        let favoriteIDs: Set<String>
+        let storedTracks: [StoreTrack]
+    }
 
-        let favs = store.favorites()
-        if favorites != favs { favorites = favs }
-        favoriteIDs = Set(favs.map(\.track.uniqueId))
+    private struct FullSnapshot: Sendable {
+        let failure: String?
+        let favorites: [StoredFavorite]
+        let favoriteIDs: Set<String>
+        let playlists: [StoredPlaylist]
+        let summary: LibraryStore.SummaryStats
+        let storedTracks: [StoreTrack]
+        let recentlyPlayed: [StoreTrack]
+    }
 
-        let pls = store.playlists()
-        if playlists != pls { playlists = pls }
+    // 严格按 FIFO 顺序串行化全部后台 SQLite 读写，避免多线程抢锁与主线程阻塞
+    private func enqueueDBWork(
+        priority: TaskPriority = .utility,
+        _ work: @escaping @Sendable (LibraryStore) -> Void
+    ) {
+        let db = store
+        let previous = dbWorkTail
+        dbWorkTail = Task.detached(priority: priority) {
+            await previous?.value
+            work(db)
+        }
+    }
 
-        let summary = store.summaryStats()
+    private func enqueueDBWork<Result: Sendable>(
+        priority: TaskPriority = .utility,
+        _ work: @escaping @Sendable (LibraryStore) -> Result,
+        onComplete: @escaping @MainActor (Library, Result) -> Void
+    ) {
+        let db = store
+        let previous = dbWorkTail
+        dbWorkTail = Task.detached(priority: priority) { [weak self] in
+            await previous?.value
+            let result = work(db)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                onComplete(self, result)
+            }
+        }
+    }
+
+    private func applySummaryStats(_ summary: LibraryStore.SummaryStats) {
         if downloadedCount != summary.downloadedCount { downloadedCount = summary.downloadedCount }
         if downloadedBytes != summary.downloadedBytes { downloadedBytes = summary.downloadedBytes }
         if trackCount != summary.trackCount { trackCount = summary.trackCount }
         if songsHeardCount != summary.songsHeardCount { songsHeardCount = summary.songsHeardCount }
         let nextListen = max(summary.totalListenTime, liveListenSeconds + pendingUnpublishedListenSeconds)
         if totalListenTime != nextListen { totalListenTime = nextListen }
+    }
 
-        let allTracks = store.tracks()
-        if storedTracks != allTracks { storedTracks = allTracks }
+    // 启动首帧仅同步读取轻量标量、红心主键集合、歌单目录与最近 80 首，跳过全表扫描
+    private func loadLightweightSnapshotSync() {
+        let nextFailure = store.failure
+        if storeFailure != nextFailure { storeFailure = nextFailure }
+
+        let ids = store.favoriteIDs()
+        if favoriteIDs != ids {
+            favoriteIDs = ids
+            favoritesVersion &+= 1
+        }
+
+        let pls = store.playlists()
+        if playlists != pls {
+            playlists = pls
+            playlistsVersion &+= 1
+        }
+
+        applySummaryStats(store.summaryStats())
 
         let recent = store.recentlyPlayed(limit: Self.recentLimit)
-        if recentlyPlayed != recent { recentlyPlayed = recent }
+        if recentlyPlayed != recent {
+            recentlyPlayed = recent
+            recentlyPlayedVersion &+= 1
+        }
+    }
+
+    private func hydrateHeavyCollectionsAsync() {
+        let capturedFavEpoch = favoriteMutationEpoch
+        enqueueDBWork(priority: .userInitiated) { db in
+            let favs = db.favorites()
+            let ids = Set(favs.map(\.track.uniqueId))
+            let allTracks = db.tracks()
+            return HeavySnapshot(failure: db.failure, favorites: favs, favoriteIDs: ids, storedTracks: allTracks)
+        } onComplete: { library, snap in
+            if library.storeFailure != snap.failure { library.storeFailure = snap.failure }
+            if library.favoriteMutationEpoch == capturedFavEpoch {
+                library.favoriteIDs = snap.favoriteIDs
+                library.favorites = snap.favorites
+                library.favoritesVersion &+= 1
+            } else {
+                library.refreshFavoritesAsync()
+            }
+            library.storedTracks = snap.storedTracks
+            library.storedTracksVersion &+= 1
+        }
+    }
+
+    // 刷新本地资料库状态（后台查询，主线程单次提交，仅在值变化时发布变更通知）
+    func refresh() {
+        refreshAsync()
+    }
+
+    func refreshAsync(priority: TaskPriority = .userInitiated) {
+        let capturedFavEpoch = favoriteMutationEpoch
+        let recentLimit = Self.recentLimit
+        enqueueDBWork(priority: priority) { db in
+            let favs = db.favorites()
+            let ids = Set(favs.map(\.track.uniqueId))
+            let pls = db.playlists()
+            let summary = db.summaryStats()
+            let allTracks = db.tracks()
+            let recent = db.recentlyPlayed(limit: recentLimit)
+            return FullSnapshot(
+                failure: db.failure,
+                favorites: favs,
+                favoriteIDs: ids,
+                playlists: pls,
+                summary: summary,
+                storedTracks: allTracks,
+                recentlyPlayed: recent
+            )
+        } onComplete: { library, snap in
+            if library.storeFailure != snap.failure { library.storeFailure = snap.failure }
+            if library.favoriteMutationEpoch == capturedFavEpoch {
+                if library.favorites.count != snap.favorites.count || library.favoriteIDs != snap.favoriteIDs || library.favorites != snap.favorites {
+                    library.favorites = snap.favorites
+                    library.favoriteIDs = snap.favoriteIDs
+                    library.favoritesVersion &+= 1
+                }
+            }
+            if library.playlists != snap.playlists {
+                library.playlists = snap.playlists
+                library.playlistsVersion &+= 1
+            }
+            library.applySummaryStats(snap.summary)
+            if library.storedTracks.count != snap.storedTracks.count || library.storedTracks != snap.storedTracks {
+                library.storedTracks = snap.storedTracks
+                library.storedTracksVersion &+= 1
+            }
+            if library.recentlyPlayed != snap.recentlyPlayed {
+                library.recentlyPlayed = snap.recentlyPlayed
+                library.recentlyPlayedVersion &+= 1
+            }
+        }
     }
 
     func refreshFavorites() {
-        let nextFailure = store.failure
-        if storeFailure != nextFailure { storeFailure = nextFailure }
-        let favs = store.favorites()
-        if favorites != favs { favorites = favs }
-        favoriteIDs = Set(favs.map(\.track.uniqueId))
+        refreshFavoritesAsync()
+    }
+
+    private func refreshFavoritesAsync() {
+        let capturedFavEpoch = favoriteMutationEpoch
+        enqueueDBWork(priority: .userInitiated) { db -> (String?, [StoredFavorite], Set<String>) in
+            let favs = db.favorites()
+            let ids = Set(favs.map(\.track.uniqueId))
+            return (db.failure, favs, ids)
+        } onComplete: { library, result in
+            let (failure, favs, ids) = result
+            if library.storeFailure != failure { library.storeFailure = failure }
+            guard library.favoriteMutationEpoch == capturedFavEpoch else { return }
+            library.favoriteIDs = ids
+            library.favorites = favs
+            library.favoritesVersion &+= 1
+        }
     }
 
     func verifyFiles() async {
-        let stale = await Self.pruneMissingLocalFilesOffMain(in: store)
+        let db = store
+        let previous = dbWorkTail
+        let task = Task.detached(priority: .utility) { () -> [String] in
+            await previous?.value
+            let missing = db.localPaths()
+                .filter { !FileManager.default.fileExists(atPath: $0.path) }
+                .map(\.uniqueId)
+            if !missing.isEmpty {
+                db.clearLocalPaths(uniqueIds: missing)
+            }
+            return missing
+        }
+        dbWorkTail = Task { _ = await task.value }
+        let stale = await task.value
         guard !stale.isEmpty else { return }
-        refresh()
-    }
-
-    private nonisolated static func pruneMissingLocalFilesOffMain(in db: LibraryStore) async -> [String] {
-        let missing = db.localPaths()
-            .filter { !FileManager.default.fileExists(atPath: $0.path) }
-            .map(\.uniqueId)
-        for id in missing { db.setLocalPath(nil, uniqueId: id) }
-        return missing
+        refreshAsync(priority: .utility)
     }
 
     func upsertQipaoTracks(_ tracks: [QipaoTrack], syncFavorites: Bool = false) {
         guard !tracks.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970)
-        let rows = tracks.enumerated().map { idx, item in
-            item.toStoreTrack(date: now - Int64(idx))
-        }
-        let db = store
         if syncFavorites {
-            db.appendTracks(rows)
-            var didChangeFav = false
-            for (idx, item) in tracks.enumerated() where !favoriteIDs.contains(item.id) {
-                if !db.isFavorite(item.id) {
-                    _ = db.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
-                    didChangeFav = true
-                }
+            let newFavEntries: [(uniqueId: String, createdAt: Int64)] = tracks.enumerated().compactMap { idx, item in
+                favoriteIDs.contains(item.id) ? nil : (item.id, now - Int64(idx))
             }
-            if didChangeFav {
-                refreshFavorites()
+            if !newFavEntries.isEmpty {
+                for entry in newFavEntries {
+                    favoriteIDs.insert(entry.uniqueId)
+                }
+                favoritesVersion &+= 1
+                favoriteMutationEpoch &+= 1
+                objectWillChange.send()
+            }
+            let capturedEpoch = favoriteMutationEpoch
+            let needsReload = !newFavEntries.isEmpty
+            enqueueDBWork(priority: .utility) { db -> (String?, [StoredFavorite]?, Set<String>?) in
+                let rows = tracks.enumerated().map { idx, item in
+                    item.toStoreTrack(date: now - Int64(idx))
+                }
+                db.reconcileCloudFavorites(tracks: rows, addFavorites: newFavEntries, removeFavoriteIDs: [])
+                guard needsReload else { return (db.failure, nil, nil) }
+                let favs = db.favorites()
+                return (db.failure, favs, Set(favs.map(\.track.uniqueId)))
+            } onComplete: { library, result in
+                let (failure, favs, ids) = result
+                if library.storeFailure != failure { library.storeFailure = failure }
+                guard let favs, let ids, library.favoriteMutationEpoch == capturedEpoch else { return }
+                library.favoriteIDs = ids
+                library.favorites = favs
+                library.favoritesVersion &+= 1
             }
         } else {
-            // 后台批量落库曲目元数据，避免主线程锁等待与反转
-            Task(priority: .userInitiated) {
-                await Self.appendTracksOffMain(rows, into: db)
+            // 后台串行批量落库曲目元数据，避免主线程锁等待与反转
+            enqueueDBWork(priority: .utility) { db in
+                let rows = tracks.enumerated().map { idx, item in
+                    item.toStoreTrack(date: now - Int64(idx))
+                }
+                db.appendTracks(rows)
             }
         }
     }
 
-    private nonisolated static func appendTracksOffMain(_ rows: [StoreTrack], into db: LibraryStore) async {
-        db.appendTracks(rows)
-    }
-
-    // 用内存哈希集合增量对齐汽水云端红心列表，保留本地导入音频
+    // 用内存哈希集合增量对齐汽水云端红心列表，单事务后台落库并保留本地导入音频
     func reconcileCloudFavorites(_ cloudLiked: [QipaoTrack]) {
         guard !cloudLiked.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970)
-        let rows = cloudLiked.enumerated().map { idx, item in
-            item.toStoreTrack(date: now - Int64(idx))
-        }
-        let cloudSet = Set(cloudLiked.map(\.id))
-        let existingCloudFavIDs = favoriteIDs.filter { !$0.hasPrefix("local:") }
+        var cloudSet = Set<String>()
+        cloudSet.reserveCapacity(cloudLiked.count)
+        for item in cloudLiked { cloudSet.insert(item.id) }
 
-        // 当云端红心集合与本地完全一致时仅在后台更新曲目元数据
-        if existingCloudFavIDs == cloudSet && favorites.filter({ !$0.track.uniqueId.hasPrefix("local:") }).count == cloudSet.count {
-            let db = store
-            Task(priority: .userInitiated) {
-                await Self.appendTracksOffMain(rows, into: db)
+        let existingCloudFavIDs = favoriteIDs.filter { !$0.hasPrefix("local:") }
+        let localFavIDs = favoriteIDs.filter { $0.hasPrefix("local:") }
+        let existingLocalCount = favorites.reduce(into: 0) { count, entry in
+            if !entry.track.uniqueId.hasPrefix("local:") { count += 1 }
+        }
+
+        // 当云端红心集合与本地完全一致且已加载完整时，仅在后台单事务刷新曲目元数据
+        if existingCloudFavIDs == cloudSet && existingLocalCount == cloudSet.count {
+            enqueueDBWork(priority: .utility) { db in
+                let rows = cloudLiked.enumerated().map { idx, item in
+                    item.toStoreTrack(date: now - Int64(idx))
+                }
+                db.appendTracks(rows)
             }
             return
         }
 
-        let db = store
-        db.appendTracks(rows)
-        var didChange = false
+        let removeIDs = Array(existingCloudFavIDs.filter { !cloudSet.contains($0) })
+        let addEntries: [(uniqueId: String, createdAt: Int64)] = cloudLiked.enumerated().compactMap { idx, item in
+            existingCloudFavIDs.contains(item.id) ? nil : (item.id, now - Int64(idx))
+        }
 
-        for uid in existingCloudFavIDs where !cloudSet.contains(uid) {
-            db.removeFavorite(uid)
-            didChange = true
-        }
-        for (idx, item) in cloudLiked.enumerated() where !favoriteIDs.contains(item.id) {
-            if !db.isFavorite(item.id) {
-                _ = db.toggleFavorite(uniqueId: item.id, segment: nil, at: now - Int64(idx))
-                didChange = true
+        favoriteIDs = localFavIDs.union(cloudSet)
+        favoritesVersion &+= 1
+        favoriteMutationEpoch &+= 1
+        objectWillChange.send()
+        let capturedEpoch = favoriteMutationEpoch
+
+        enqueueDBWork(priority: .utility) { db -> (String?, [StoredFavorite], Set<String>) in
+            let rows = cloudLiked.enumerated().map { idx, item in
+                item.toStoreTrack(date: now - Int64(idx))
             }
-        }
-        if didChange || existingCloudFavIDs.count != cloudSet.count {
-            refreshFavorites()
+            db.reconcileCloudFavorites(
+                tracks: rows,
+                addFavorites: addEntries,
+                removeFavoriteIDs: removeIDs
+            )
+            let favs = db.favorites()
+            return (db.failure, favs, Set(favs.map(\.track.uniqueId)))
+        } onComplete: { library, result in
+            let (failure, favs, ids) = result
+            if library.storeFailure != failure { library.storeFailure = failure }
+            guard library.favoriteMutationEpoch == capturedEpoch else { return }
+            library.favoriteIDs = ids
+            library.favorites = favs
+            library.favoritesVersion &+= 1
         }
     }
 
     func rememberTrack(_ track: any Playable) {
-        store.appendTracks([StoreTrack(track)])
+        let row = StoreTrack(track)
+        enqueueDBWork(priority: .utility) { db in
+            db.appendTracks([row])
+        }
     }
 
     func markOfflineFile(path: String, for track: any Playable) {
-        rememberTrack(track)
-        store.setLocalPath(path, uniqueId: track.uniqueId)
-        refresh()
+        var row = StoreTrack(track)
+        row.localPath = path
+        let id = track.uniqueId
+        var nextStored = storedTracks
+        if let idx = nextStored.firstIndex(where: { $0.uniqueId == id }) {
+            let hadLocal = nextStored[idx].localPath != nil
+            nextStored[idx].localPath = path
+            storedTracks = nextStored
+            storedTracksVersion &+= 1
+            if !hadLocal { downloadedCount += 1 }
+        } else {
+            nextStored.insert(row, at: 0)
+            storedTracks = nextStored
+            storedTracksVersion &+= 1
+            downloadedCount += 1
+        }
+
+        let immutableRow = row
+        enqueueDBWork(priority: .utility) { db -> (LibraryStore.SummaryStats, String?) in
+            db.appendTracks([immutableRow])
+            db.setLocalPath(path, uniqueId: id)
+            return (db.summaryStats(), db.failure)
+        } onComplete: { library, result in
+            let (summary, failure) = result
+            if library.storeFailure != failure { library.storeFailure = failure }
+            library.applySummaryStats(summary)
+        }
     }
 
     func forgetLocalPath(uniqueId: String) {
-        store.setLocalPath(nil, uniqueId: uniqueId)
-        refresh()
+        var nextStored = storedTracks
+        if let idx = nextStored.firstIndex(where: { $0.uniqueId == uniqueId }) {
+            let hadLocal = nextStored[idx].localPath != nil
+            nextStored[idx].localPath = nil
+            storedTracks = nextStored
+            storedTracksVersion &+= 1
+            if hadLocal && downloadedCount > 0 { downloadedCount -= 1 }
+        }
+        enqueueDBWork(priority: .utility) { db -> (LibraryStore.SummaryStats, String?) in
+            db.setLocalPath(nil, uniqueId: uniqueId)
+            return (db.summaryStats(), db.failure)
+        } onComplete: { library, result in
+            let (summary, failure) = result
+            if library.storeFailure != failure { library.storeFailure = failure }
+            library.applySummaryStats(summary)
+        }
     }
 
     func notePlayed(_ track: any Playable) {
         let row = StoreTrack(track)
-        store.markPlayed(row, at: Int64(Date().timeIntervalSince1970))
-        let recent = store.recentlyPlayed(limit: Self.recentLimit)
-        if recentlyPlayed != recent { recentlyPlayed = recent }
-        let summary = store.summaryStats()
-        if songsHeardCount != summary.songsHeardCount { songsHeardCount = summary.songsHeardCount }
-        let nextListen = max(summary.totalListenTime, liveListenSeconds)
-        if totalListenTime != nextListen { totalListenTime = nextListen }
+        let now = Int64(Date().timeIntervalSince1970)
+        var nextRecent = recentlyPlayed
+        nextRecent.removeAll { $0.uniqueId == row.uniqueId }
+        nextRecent.insert(row, at: 0)
+        if nextRecent.count > Self.recentLimit {
+            nextRecent.removeLast(nextRecent.count - Self.recentLimit)
+        }
+        recentlyPlayed = nextRecent
+        recentlyPlayedVersion &+= 1
+
+        enqueueDBWork(priority: .utility) { db -> (LibraryStore.SummaryStats, String?) in
+            db.markPlayed(row, at: now)
+            return (db.summaryStats(), db.failure)
+        } onComplete: { library, result in
+            let (summary, failure) = result
+            if library.storeFailure != failure { library.storeFailure = failure }
+            if library.songsHeardCount != summary.songsHeardCount {
+                library.songsHeardCount = summary.songsHeardCount
+            }
+            let nextListen = max(summary.totalListenTime, library.liveListenSeconds)
+            if library.totalListenTime != nextListen {
+                library.totalListenTime = nextListen
+            }
+        }
     }
 
     func removeRecent(uniqueId: String) {
-        store.clearRecentPlayed(uniqueId: uniqueId)
-        let recent = store.recentlyPlayed(limit: Self.recentLimit)
-        if recentlyPlayed != recent { recentlyPlayed = recent }
+        var nextRecent = recentlyPlayed
+        nextRecent.removeAll { $0.uniqueId == uniqueId }
+        if nextRecent != recentlyPlayed {
+            recentlyPlayed = nextRecent
+            recentlyPlayedVersion &+= 1
+        }
+        enqueueDBWork(priority: .utility) { db in
+            db.clearRecentPlayed(uniqueId: uniqueId)
+        }
     }
 
     func clearAllRecent() {
-        store.clearRecentPlayed(uniqueId: nil)
-        if !recentlyPlayed.isEmpty { recentlyPlayed = [] }
+        if !recentlyPlayed.isEmpty {
+            recentlyPlayed = []
+            recentlyPlayedVersion &+= 1
+        }
+        enqueueDBWork(priority: .utility) { db in
+            db.clearRecentPlayed(uniqueId: nil)
+        }
     }
 
     func recordListenSeconds(_ seconds: Int) {
@@ -296,6 +548,8 @@ final class Library: ObservableObject {
     func toggleFavorite(_ track: any Playable) {
         let id = track.uniqueId
         guard !id.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970)
+        let row = StoreTrack(track)
         let nowFav: Bool
         if favoriteIDs.contains(id) {
             favoriteIDs.remove(id)
@@ -303,40 +557,22 @@ final class Library: ObservableObject {
             nowFav = false
         } else {
             favoriteIDs.insert(id)
+            favorites.removeAll { $0.track.uniqueId == id }
+            favorites.insert(StoredFavorite(track: row, start: nil, end: nil, createdAt: now), at: 0)
             nowFav = true
         }
+        favoritesVersion &+= 1
+        favoriteMutationEpoch &+= 1
         onCloudFavoriteChanged?(track, nowFav)
 
-        let row = StoreTrack(track)
-        let db = store
-        Task { [weak self] in
-            let (favs, ids, failure) = await Self.commitFavoriteToggleOffMain(
-                row: row,
-                id: id,
-                expectedFavorite: nowFav,
-                in: db
-            )
-            guard let self else { return }
-            if self.storeFailure != failure { self.storeFailure = failure }
-            if self.favorites != favs { self.favorites = favs }
-            self.favoriteIDs = ids
+        // 单行增量落库，彻底省去每次点赞重新扫描并比对 2,600+ 条收藏记录
+        enqueueDBWork(priority: .userInitiated) { db -> String? in
+            db.appendTracks([row])
+            db.setFavorite(nowFav, uniqueId: id, segment: nil, at: now)
+            return db.failure
+        } onComplete: { library, failure in
+            if library.storeFailure != failure { library.storeFailure = failure }
         }
-    }
-
-    private nonisolated static func commitFavoriteToggleOffMain(
-        row: StoreTrack,
-        id: String,
-        expectedFavorite: Bool,
-        in db: LibraryStore
-    ) async -> ([StoredFavorite], Set<String>, String?) {
-        db.appendTracks([row])
-        let committed = db.toggleFavorite(uniqueId: id, segment: nil)
-        if committed != expectedFavorite {
-            _ = db.toggleFavorite(uniqueId: id, segment: nil)
-        }
-        let favs = db.favorites()
-        let ids = Set(favs.map(\.track.uniqueId))
-        return (favs, ids, db.failure)
     }
 
     // MARK: - 本地自建歌单
@@ -344,28 +580,76 @@ final class Library: ObservableObject {
     @discardableResult
     func createPlaylist(named name: String) -> StoredPlaylist? {
         let created = store.createPlaylist(name: name)
-        refresh()
+        if let created {
+            playlists.append(created)
+            playlistsVersion &+= 1
+        }
         return created
     }
 
     func renamePlaylist(id: Int64, name: String) {
-        _ = store.renamePlaylist(id: id, name: name)
-        refresh()
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let idx = playlists.firstIndex(where: { $0.id == id }) {
+            let old = playlists[idx]
+            playlists[idx] = StoredPlaylist(
+                id: old.id,
+                name: trimmed,
+                createdAt: old.createdAt,
+                trackCount: old.trackCount,
+                coverPath: old.coverPath
+            )
+            playlistsVersion &+= 1
+        }
+        enqueueDBWork(priority: .userInitiated) { db -> [StoredPlaylist] in
+            _ = db.renamePlaylist(id: id, name: trimmed)
+            return db.playlists()
+        } onComplete: { library, pls in
+            if library.playlists != pls {
+                library.playlists = pls
+                library.playlistsVersion &+= 1
+            }
+        }
     }
 
     func deletePlaylist(id: Int64) {
-        store.deletePlaylist(id: id)
-        refresh()
+        playlists.removeAll { $0.id == id }
+        playlistsVersion &+= 1
+        enqueueDBWork(priority: .userInitiated) { db -> [StoredPlaylist] in
+            db.deletePlaylist(id: id)
+            return db.playlists()
+        } onComplete: { library, pls in
+            if library.playlists != pls {
+                library.playlists = pls
+                library.playlistsVersion &+= 1
+            }
+        }
     }
 
     func add(_ track: any Playable, to playlistId: Int64) {
-        _ = store.add(track: StoreTrack(track), to: playlistId)
-        refresh()
+        let row = StoreTrack(track)
+        enqueueDBWork(priority: .userInitiated) { db -> [StoredPlaylist] in
+            _ = db.add(track: row, to: playlistId)
+            return db.playlists()
+        } onComplete: { library, pls in
+            if library.playlists != pls {
+                library.playlists = pls
+                library.playlistsVersion &+= 1
+            }
+        }
     }
 
     func remove(_ track: any Playable, from playlistId: Int64) {
-        store.removeTrack(uniqueId: track.uniqueId, from: playlistId)
-        refresh()
+        let id = track.uniqueId
+        enqueueDBWork(priority: .userInitiated) { db -> [StoredPlaylist] in
+            db.removeTrack(uniqueId: id, from: playlistId)
+            return db.playlists()
+        } onComplete: { library, pls in
+            if library.playlists != pls {
+                library.playlists = pls
+                library.playlistsVersion &+= 1
+            }
+        }
     }
 
     func tracks(in playlistId: Int64) -> [StoreTrack] {
@@ -422,8 +706,12 @@ final class Library: ObservableObject {
             importedRows.append(row)
         }
         if !importedRows.isEmpty {
-            store.appendTracks(importedRows)
-            refresh()
+            let rowsToPersist = importedRows
+            enqueueDBWork(priority: .userInitiated) { db in
+                db.appendTracks(rowsToPersist)
+            } onComplete: { library, _ in
+                library.refreshAsync(priority: .userInitiated)
+            }
         }
     }
 
@@ -436,18 +724,21 @@ final class Library: ObservableObject {
 
     func clearOfflineDownloads() -> Int {
         let paths = store.localPaths()
-        var removed = 0
+        var removedIDs: [String] = []
         for entry in paths where !entry.uniqueId.hasPrefix("local:") {
             try? FileManager.default.removeItem(atPath: entry.path)
-            store.setLocalPath(nil, uniqueId: entry.uniqueId)
-            removed += 1
+            removedIDs.append(entry.uniqueId)
+        }
+        if !removedIDs.isEmpty {
+            store.clearLocalPaths(uniqueIds: removedIDs)
         }
         _ = DiskUsage.clear(QipaoAudioResolverService.offlineDownloadsDirectory)
-        refresh()
-        return removed
+        refreshAsync()
+        return removedIDs.count
     }
 
     func wipe() async -> Bool {
+        await dbWorkTail?.value
         store.close()
         let base = Self.supportDirectory
         for name in [filename, "\(filename)-wal", "\(filename)-shm"] {
@@ -458,7 +749,21 @@ final class Library: ObservableObject {
         if liveListenSeconds != 0 { liveListenSeconds = 0 }
         UserDefaults.standard.removeObject(forKey: Self.liveListenDefaultsKey)
         store.reopen()
-        refresh()
+        favoriteIDs = []
+        favorites = []
+        storedTracks = []
+        recentlyPlayed = []
+        playlists = []
+        downloadedCount = 0
+        trackCount = 0
+        downloadedBytes = 0
+        songsHeardCount = 0
+        totalListenTime = 0
+        favoritesVersion &+= 1
+        storedTracksVersion &+= 1
+        recentlyPlayedVersion &+= 1
+        playlistsVersion &+= 1
+        favoriteMutationEpoch &+= 1
         return true
     }
 }

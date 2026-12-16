@@ -579,4 +579,48 @@ struct LibraryStoreTests {
         #expect(store.createPlaylist(name: "Sạch") != nil)
         #expect(store.failure == nil)
     }
+
+    @Test("batch favorite reconciliation, chunked track lookup, and local path clearing work atomically")
+    func batchReconciliationAndChunkedLookup() throws {
+        let (store, directory) = try makeStore()
+        defer { store.close(); try? FileManager.default.removeItem(at: directory) }
+
+        let initialTracks = (0..<600).map { idx in
+            var row = track("song-\(idx)")
+            row.localPath = idx < 10 ? "/tmp/song-\(idx).flac" : nil
+            return row
+        }
+        store.reconcileCloudFavorites(
+            tracks: initialTracks,
+            addFavorites: initialTracks.prefix(500).enumerated().map { ($0.element.uniqueId, Int64(10_000 - $0.offset)) },
+            removeFavoriteIDs: []
+        )
+        #expect(store.trackCount() == 600)
+        #expect(store.favoriteIDs().count == 500)
+        #expect(store.favorites().count == 500)
+
+        let queriedIDs = (0..<520).map { "song-\($0)" } + ["missing-id", "song-0"]
+        let lookedUp = store.tracks(uniqueIds: queriedIDs)
+        #expect(lookedUp.count == 520)
+
+        store.reconcileCloudFavorites(
+            tracks: [track("song-599")],
+            addFavorites: [(uniqueId: "song-599", createdAt: 20_000)],
+            removeFavoriteIDs: ["song-0", "song-1"]
+        )
+        let favIDsAfter = store.favoriteIDs()
+        #expect(favIDsAfter.count == 499)
+        #expect(!favIDsAfter.contains("song-0"))
+        #expect(!favIDsAfter.contains("song-1"))
+        #expect(favIDsAfter.contains("song-599"))
+
+        store.setFavorite(true, uniqueId: "song-0", at: 30_000)
+        store.setFavorite(true, uniqueId: "song-0", at: 30_001)
+        #expect(store.isFavorite("song-0"))
+        store.setFavorite(false, uniqueId: "song-0")
+        #expect(!store.isFavorite("song-0"))
+
+        store.clearLocalPaths(uniqueIds: (0..<5).map { "song-\($0)" })
+        #expect(store.downloadedCount() == 5)
+    }
 }

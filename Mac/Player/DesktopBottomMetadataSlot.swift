@@ -19,6 +19,8 @@ struct DesktopBottomSeekBar: View {
     let isVisible: Bool
     let onSeek: (TimeInterval) -> Void
 
+    @State private var scrubbedElapsed: TimeInterval?
+
     var body: some View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
@@ -26,6 +28,7 @@ struct DesktopBottomSeekBar: View {
                 clock: clock,
                 width: width,
                 duration: duration,
+                scrubbedElapsed: scrubbedElapsed,
                 activeChorus: activeChorus,
                 isExpanded: isExpanded,
                 isPressed: isPressed,
@@ -37,7 +40,13 @@ struct DesktopBottomSeekBar: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         let fraction = min(max(value.location.x / width, 0), 1)
-                        onSeek(Double(fraction) * max(duration, 0))
+                        scrubbedElapsed = Double(fraction) * max(duration, 0)
+                    }
+                    .onEnded { value in
+                        let fraction = min(max(value.location.x / width, 0), 1)
+                        let target = Double(fraction) * max(duration, 0)
+                        scrubbedElapsed = nil
+                        onSeek(target)
                     }
             )
         }
@@ -51,6 +60,7 @@ private struct DesktopBottomSeekTrackLeaf: View {
     let clock: PlayerProgressClock
     let width: CGFloat
     let duration: TimeInterval
+    let scrubbedElapsed: TimeInterval?
     let activeChorus: (start: TimeInterval, duration: TimeInterval)?
     let isExpanded: Bool
     let isPressed: Bool
@@ -85,7 +95,8 @@ private struct DesktopBottomSeekTrackLeaf: View {
         guard isVisible else { return 0 }
         let safeDuration = max(duration, 0)
         guard safeDuration > 0 else { return 0 }
-        return CGFloat(min(max(clock.elapsed / safeDuration, 0), 1))
+        let activeElapsed = scrubbedElapsed ?? clock.elapsed
+        return CGFloat(min(max(activeElapsed / safeDuration, 0), 1))
     }
 
     private var trackHeight: CGFloat {

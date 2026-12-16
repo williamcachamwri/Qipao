@@ -77,12 +77,11 @@ struct DesktopMediaCard: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3.5)
-                                .background(Color.black.opacity(0.38), in: .capsule)
-                                .qipaoLiquidGlassSurface(
-                                    shape: .capsule,
-                                    prominence: .clear,
-                                    showsShadow: false
-                                )
+                                .background(Color.black.opacity(0.58), in: .capsule)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+                                }
                                 .padding(8)
                                 .allowsHitTesting(false)
                             }

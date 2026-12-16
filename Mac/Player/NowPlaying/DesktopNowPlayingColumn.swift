@@ -361,7 +361,6 @@ struct DesktopNowPlayingProgress: View {
                         let fraction = min(max(value.location.x / width, 0), 1)
                         let target = Double(fraction) * maximumProgress
                         scrubbedProgress = target
-                        player.seek(to: target)
                     }
                     .onEnded { value in
                         let fraction = min(max(value.location.x / width, 0), 1)

@@ -239,6 +239,7 @@ final class DesktopMenuBarController: NSObject, NSPopoverDelegate {
     private weak var appModel: DesktopAppModel?
     private var lastAppliedTitle: String = "__init__"
     private var lastActiveLyricID: String?
+    private var lastMenuBarLyricWindowUpdateUptime: TimeInterval = 0
     private var didInstallStatusIcon = false
     private(set) var isPopoverVisible = false
 
@@ -378,9 +379,15 @@ final class DesktopMenuBarController: NSObject, NSPopoverDelegate {
         if playbackElapsed != nil, !force, prefs.showsLyricsInMenuBar, isPlaying, !model.lyrics.lines.isEmpty {
             let t = playbackElapsed ?? model.player.elapsed
             if let activeLine = model.lyrics.activeSnapshot(at: t).active,
-               activeLine.id == lastActiveLyricID,
-               activeLine.text.count <= 29 {
-                return
+               activeLine.id == lastActiveLyricID {
+                if activeLine.text.count <= 29 {
+                    return
+                }
+                // 长句菜单栏滚动限频至 0.65s，避免 5Hz 变宽标题触发系统 WindowServer 菜单栏重排
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastMenuBarLyricWindowUpdateUptime < 0.65 {
+                    return
+                }
             }
         }
 
@@ -437,6 +444,7 @@ final class DesktopMenuBarController: NSObject, NSPopoverDelegate {
         if force || computedTitle != lastAppliedTitle {
             button.title = computedTitle
             lastAppliedTitle = computedTitle
+            lastMenuBarLyricWindowUpdateUptime = ProcessInfo.processInfo.systemUptime
         }
     }
 

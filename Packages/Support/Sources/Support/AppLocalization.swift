@@ -70,6 +70,9 @@ public final class AppLocalization {
 /// 线程安全且零空闲开销的简繁英三语翻译工具
 public enum QipaoL10n {
     private static let lock = NSLock()
+    private static let maxDynamicCacheEntries = 2048
+    private nonisolated(unsafe) static var dynamicCacheLanguage: AppLanguage = .zhHans
+    private nonisolated(unsafe) static var dynamicCache: [String: String] = [:]
     private nonisolated(unsafe) static var snapshotLanguage: AppLanguage = {
         if let saved = UserDefaults.standard.string(forKey: "qipao.app.language"),
            let parsed = AppLanguage(rawValue: saved) {
@@ -81,6 +84,10 @@ public enum QipaoL10n {
     public static func setSnapshotLanguage(_ lang: AppLanguage) {
         lock.lock()
         snapshotLanguage = lang
+        if dynamicCacheLanguage != lang {
+            dynamicCacheLanguage = lang
+            dynamicCache.removeAll(keepingCapacity: true)
+        }
         lock.unlock()
     }
 
@@ -115,14 +122,36 @@ public enum QipaoL10n {
             return lang == .zhHant ? exact.zhHant : exact.en
         }
 
-        if let dynamic = translateDynamic(zhHans, to: lang) {
-            return dynamic
+        // 命中动态翻译结果缓存，避免英文/繁体模式下每次视图重算重复扫描 60+ 规则与 CFStringTransform
+        let canUseCache = (language == nil)
+        if canUseCache {
+            lock.lock()
+            let cached = (dynamicCacheLanguage == lang) ? dynamicCache[zhHans] : nil
+            lock.unlock()
+            if let cached { return cached }
         }
 
-        if lang == .zhHant {
-            return toTraditionalChinese(zhHans)
+        let resolved: String
+        if let dynamic = translateDynamic(zhHans, to: lang) {
+            resolved = dynamic
+        } else if lang == .zhHant {
+            resolved = toTraditionalChinese(zhHans)
+        } else {
+            resolved = zhHans
         }
-        return zhHans
+
+        if canUseCache {
+            lock.lock()
+            if dynamicCacheLanguage != lang {
+                dynamicCacheLanguage = lang
+                dynamicCache.removeAll(keepingCapacity: true)
+            } else if dynamicCache.count >= maxDynamicCacheEntries {
+                dynamicCache.removeAll(keepingCapacity: true)
+            }
+            dynamicCache[zhHans] = resolved
+            lock.unlock()
+        }
+        return resolved
     }
 
     /// 翻译格式化模板字符串并填入动态参数

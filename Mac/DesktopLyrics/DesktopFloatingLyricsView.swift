@@ -43,7 +43,7 @@ struct DesktopFloatingLyricsView: View {
                 Spacer().frame(height: QipaoDesktopLyricsTokens.controlBarHeight)
             }
 
-            TimelineView(.animation(minimumInterval: nil, paused: shouldPauseTimeline)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: shouldPauseTimeline)) { context in
                 let smoothTime = player.smoothPlaybackTime(at: context.date)
                 let snap = lyrics.activeSnapshot(at: smoothTime)
                 lyricStage(active: snap.active, next: snap.next, now: snap.adjustedTime)

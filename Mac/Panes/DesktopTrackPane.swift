@@ -17,11 +17,32 @@ struct PlayableListSignature: Equatable {
         self.lastID = tracks.last?.uniqueId ?? ""
         var hasher = Hasher()
         hasher.combine(tracks.count)
-        for item in tracks {
-            hasher.combine(item.uniqueId)
-            hasher.combine(item.isDownloaded)
-            hasher.combine(item.duration ?? -1)
-            hasher.combine(item.displayTitle)
+        if tracks.count <= 256 {
+            for item in tracks {
+                hasher.combine(item.uniqueId)
+                hasher.combine(item.isDownloaded)
+            }
+        } else {
+            // 超大列表采用首尾加均匀步长采样，避免在 View.init 内 O(N) 扫描数千首曲目
+            let edgeCount = 16
+            for i in 0..<edgeCount {
+                let item = tracks[i]
+                hasher.combine(item.uniqueId)
+                hasher.combine(item.isDownloaded)
+            }
+            for i in (tracks.count - edgeCount)..<tracks.count {
+                let item = tracks[i]
+                hasher.combine(item.uniqueId)
+                hasher.combine(item.isDownloaded)
+            }
+            let sampleCount = 64
+            let span = tracks.count - 1
+            for k in 0..<sampleCount {
+                let idx = (k * span) / (sampleCount - 1)
+                let item = tracks[idx]
+                hasher.combine(item.uniqueId)
+                hasher.combine(item.isDownloaded)
+            }
         }
         self.contentHash = hasher.finalize()
     }
@@ -97,6 +118,7 @@ struct DesktopTrackPane: View {
     private let tracksSignature: PlayableListSignature
 
     @State private var filterQuery = ""
+    @State private var appliedFilterQuery = ""
     @State private var filterMemo = PlayableTrackFilterMemo()
     @State private var confirmsDestructive = false
     @State private var isDropTargeted = false
@@ -145,7 +167,7 @@ struct DesktopTrackPane: View {
         let resolved = filterMemo.resolve(
             tracks: tracks,
             signature: tracksSignature,
-            query: filterQuery,
+            query: appliedFilterQuery,
             warmLimit: Self.coverWarm
         )
         let shown = resolved.shown
@@ -262,6 +284,15 @@ struct DesktopTrackPane: View {
             }
             Button(tr("取消"), role: .cancel) {}
         }
+        .task(id: filterQuery) {
+            if !filterQuery.isEmpty && tracks.count > 250 {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+            }
+            if appliedFilterQuery != filterQuery {
+                appliedFilterQuery = filterQuery
+            }
+        }
         .task(id: resolved.warmIDs) {
             CoverArtwork.shared.prefetch(Array(tracks.prefix(Self.coverWarm)), side: Self.rowArtworkSide)
         }
@@ -290,7 +321,7 @@ struct DesktopTrackPane: View {
                 )
             }
         }
-        .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: shown.count)
+        .animation(reduceMotion || shown.count > 80 ? nil : CatalogCodaMotion.filterMorph, value: shown.count)
     }
 
     private func headerActions(shown: [any Playable]) -> some View {
@@ -440,37 +471,43 @@ struct DesktopInlineTrackFilterField: View {
 @MainActor
 enum DesktopPanes {
     private static var allCache: (
-        feed: [QipaoTrack],
-        liked: [QipaoTrack],
-        stored: [StoreTrack],
+        feedVersion: UInt64,
+        likedVersion: UInt64,
+        storedVersion: UInt64,
         result: [any Playable]
     )?
 
     private static var favoritesCache: (
-        liked: [QipaoTrack],
-        localFavs: [StoredFavorite],
+        likedVersion: UInt64,
+        favoritesVersion: UInt64,
         result: [any Playable]
     )?
 
     private static var recentCache: (
-        localRecent: [StoreTrack],
-        cloudRecent: [QipaoTrack],
+        localRecentVersion: UInt64,
+        cloudRecentVersion: UInt64,
         result: [any Playable]
     )?
 
     private static var downloadedCache: (
-        stored: [StoreTrack],
+        storedVersion: UInt64,
         downloadedCount: Int,
         result: [any Playable]
     )?
 
     static func all(_ model: DesktopAppModel) -> [any Playable] {
+        let feedVer = model.catalog.feedTracksVersion
+        let likedVer = model.catalog.likedTracksVersion
+        let storedVer = model.library.storedTracksVersion
+        if let hit = allCache,
+           hit.feedVersion == feedVer,
+           hit.likedVersion == likedVer,
+           hit.storedVersion == storedVer {
+            return hit.result
+        }
         let feed = model.catalog.feedTracks
         let liked = model.catalog.likedTracks
         let stored = model.library.storedTracks
-        if let hit = allCache, hit.feed == feed, hit.liked == liked, hit.stored == stored {
-            return hit.result
-        }
         var seen = Set<String>(minimumCapacity: feed.count + liked.count + stored.count)
         var out: [any Playable] = []
         out.reserveCapacity(feed.count + liked.count + stored.count)
@@ -483,16 +520,20 @@ enum DesktopPanes {
         for row in stored where seen.insert(row.uniqueId).inserted {
             out.append(row)
         }
-        allCache = (feed, liked, stored, out)
+        allCache = (feedVer, likedVer, storedVer, out)
         return out
     }
 
     static func favorites(_ model: DesktopAppModel) -> [any Playable] {
-        let cloudLiked = model.catalog.likedTracks
-        let localFavs = model.library.favorites
-        if let hit = favoritesCache, hit.liked == cloudLiked, hit.localFavs == localFavs {
+        let likedVer = model.catalog.likedTracksVersion
+        let favVer = model.library.favoritesVersion
+        if let hit = favoritesCache,
+           hit.likedVersion == likedVer,
+           hit.favoritesVersion == favVer {
             return hit.result
         }
+        let cloudLiked = model.catalog.likedTracks
+        let localFavs = model.library.favorites
         var seen = Set<String>(minimumCapacity: cloudLiked.count + localFavs.count)
         var out: [any Playable] = []
         out.reserveCapacity(cloudLiked.count + localFavs.count)
@@ -508,16 +549,20 @@ enum DesktopPanes {
                 out.append(fav.track)
             }
         }
-        favoritesCache = (cloudLiked, localFavs, out)
+        favoritesCache = (likedVer, favVer, out)
         return out
     }
 
     static func recent(_ model: DesktopAppModel) -> [any Playable] {
-        let localRecent = model.library.recentlyPlayed
-        let cloudRecent = model.catalog.cloudRecentTracks
-        if let hit = recentCache, hit.localRecent == localRecent, hit.cloudRecent == cloudRecent {
+        let localVer = model.library.recentlyPlayedVersion
+        let cloudVer = model.catalog.cloudRecentVersion
+        if let hit = recentCache,
+           hit.localRecentVersion == localVer,
+           hit.cloudRecentVersion == cloudVer {
             return hit.result
         }
+        let localRecent = model.library.recentlyPlayed
+        let cloudRecent = model.catalog.cloudRecentTracks
         var seen = Set<String>(minimumCapacity: localRecent.count + cloudRecent.count)
         var out: [any Playable] = []
         out.reserveCapacity(localRecent.count + cloudRecent.count)
@@ -527,18 +572,21 @@ enum DesktopPanes {
         for cloud in cloudRecent where seen.insert(cloud.id).inserted {
             out.append(cloud)
         }
-        recentCache = (localRecent, cloudRecent, out)
+        recentCache = (localVer, cloudVer, out)
         return out
     }
 
     static func downloaded(_ model: DesktopAppModel) -> [any Playable] {
-        let stored = model.library.storedTracks
+        let storedVer = model.library.storedTracksVersion
         let count = model.library.downloadedCount
-        if let hit = downloadedCache, hit.downloadedCount == count, hit.stored == stored {
+        if let hit = downloadedCache,
+           hit.downloadedCount == count,
+           hit.storedVersion == storedVer {
             return hit.result
         }
+        let stored = model.library.storedTracks
         let out: [any Playable] = stored.filter(\.isDownloaded)
-        downloadedCache = (stored, count, out)
+        downloadedCache = (storedVer, count, out)
         return out
     }
 

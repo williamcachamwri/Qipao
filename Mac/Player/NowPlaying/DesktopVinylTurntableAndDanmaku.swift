@@ -1074,16 +1074,14 @@ private struct DanmakuIsolatedStage: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isPaused)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
             let t = effectiveTime(at: context.date)
             let visible = DesktopAtmosphereDanmakuOverlay.visibleBullets(in: lanes, at: t, width: width)
 
             ZStack(alignment: .topLeading) {
                 ForEach(visible) { bullet in
                     let entry = bullet.entry
-                    let isLiked = likedIDs.contains(entry.id)
-                        || entry.comment.isDigged
-                        || QipaoCommentDiggStore.shared.isDigged(commentID: entry.id)
+                    let isLiked = likedIDs.contains(entry.id) || entry.comment.isDigged
                     DanmakuCachedPillView(
                         entryID: entry.id,
                         entry: entry,
@@ -1105,12 +1103,29 @@ private struct DanmakuIsolatedStage: View {
             updatePauseState(wasPaused: isHovered || oldExt, nextHovered: isHovered, nextExternalPaused: newExt)
         }
         .onChange(of: currentTrackID) { _, _ in
-            likedIDs = []
             pausedElapsed = 0
             anchorDate = .now
+            seedLikedIDsFromStore()
+        }
+        .onChange(of: lanes.count) { _, _ in
+            seedLikedIDsFromStore()
         }
         .onAppear {
             anchorDate = .now
+            seedLikedIDsFromStore()
+        }
+    }
+
+    private func seedLikedIDsFromStore() {
+        var next = Set<String>()
+        let store = QipaoCommentDiggStore.shared
+        for lane in lanes {
+            for entry in lane.entries where entry.comment.isDigged || store.isDigged(commentID: entry.id) {
+                next.insert(entry.id)
+            }
+        }
+        if likedIDs != next {
+            likedIDs = next
         }
     }
 
@@ -1230,7 +1245,6 @@ private struct DanmakuCachedPillView: View, Equatable {
                     lineWidth: 0.65
                 )
         }
-        .shadow(color: .black.opacity(0.26), radius: 6, y: 2)
         .contentShape(.capsule)
         .onTapGesture(perform: onToggleLike)
         .fixedSize(horizontal: true, vertical: false)

@@ -809,11 +809,12 @@ struct CatalogCodaCompactTrackCell: View {
 
 /// 紧凑歌曲封面悬停遮罩，仅在指针悬停时按需挂载并读取播放态。
 private struct CompactTrackHoverPlayScrim: View {
-    @EnvironmentObject private var player: Player
+    @Environment(DesktopAppModel.self) private var model
     let trackID: String
 
     var body: some View {
-        let isPlayingCurrent = (player.current?.uniqueId == trackID) && player.isPlaying
+        let observer = DesktopTrackRowStateObserver.shared(player: model.player, library: model.library)
+        let isPlayingCurrent = (observer.currentTrackID == trackID) && observer.isPlaying
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.black.opacity(0.42))
@@ -827,12 +828,13 @@ private struct CompactTrackHoverPlayScrim: View {
 
 /// 紧凑歌曲标题叶节点，将当前曲目高亮隔离在单行文本内。
 private struct CompactTrackTitleLeaf: View {
-    @EnvironmentObject private var player: Player
+    @Environment(DesktopAppModel.self) private var model
     let title: String
     let trackID: String
 
     var body: some View {
-        let isCurrent = player.current?.uniqueId == trackID
+        let observer = DesktopTrackRowStateObserver.shared(player: model.player, library: model.library)
+        let isCurrent = observer.currentTrackID == trackID
         Text(title)
             .font(.system(size: 13.5, weight: isCurrent ? .semibold : .medium))
             .foregroundStyle(isCurrent ? MusicTint.accent : Color.primary)
@@ -842,21 +844,22 @@ private struct CompactTrackTitleLeaf: View {
 
 /// 紧凑歌曲副歌试听叶节点，仅在试听中或悬停时挂载按钮。
 private struct CompactTrackAuditionSlot: View {
-    @EnvironmentObject private var player: Player
+    @Environment(DesktopAppModel.self) private var model
     let track: any Playable
     let tracks: [any Playable]
     let isHovered: Bool
 
     var body: some View {
-        let isAuditioning = player.auditionTrackID == track.uniqueId
+        let observer = DesktopTrackRowStateObserver.shared(player: model.player, library: model.library)
+        let isAuditioning = observer.auditionTrackID == track.uniqueId
         if isAuditioning || isHovered {
             Button {
-                player.toggleChorusAudition(track, in: tracks)
+                model.player.toggleChorusAudition(track, in: tracks)
             } label: {
                 HStack(spacing: 3) {
-                    Image(systemName: isAuditioning && player.isPlaying ? "stop.fill" : "waveform")
+                    Image(systemName: isAuditioning && observer.isPlaying ? "stop.fill" : "waveform")
                         .font(.system(size: 8.5, weight: .bold))
-                    Text(isAuditioning ? "\(max(1, player.auditionRemainingSeconds))s" : tr("副歌"))
+                    Text(isAuditioning ? "\(max(1, observer.auditionRemainingSeconds))s" : tr("副歌"))
                         .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .lineLimit(1)
                         .fixedSize()
@@ -877,15 +880,17 @@ private struct CompactTrackAuditionSlot: View {
 
 /// 紧凑歌曲红心收藏叶节点，将本地曲库订阅限制在图标内。
 private struct CompactTrackFavoriteSlot: View {
-    @EnvironmentObject private var library: Library
+    @Environment(DesktopAppModel.self) private var model
     let track: any Playable
     let isHovered: Bool
 
     var body: some View {
-        let isKept = library.isFavorite(track.uniqueId)
+        let observer = DesktopTrackRowStateObserver.shared(player: model.player, library: model.library)
+        let isKept = observer.favoriteIDs.contains(track.uniqueId)
         if isKept || isHovered {
             Button {
-                library.toggleFavorite(track)
+                model.library.toggleFavorite(track)
+                observer.syncFavoritesImmediately(from: model.library)
             } label: {
                 Image(systemName: isKept ? "heart.fill" : "heart")
                     .font(.system(size: 12, weight: .semibold))
@@ -902,13 +907,14 @@ private struct CompactTrackFavoriteSlot: View {
 
 /// 紧凑歌曲尾部时长或播放声波叶节点。
 private struct CompactTrackDurationOrWaveLeaf: View {
-    @EnvironmentObject private var player: Player
+    @Environment(DesktopAppModel.self) private var model
     let trackID: String
     let durationText: String
 
     var body: some View {
-        if player.current?.uniqueId == trackID {
-            QipaoSoundWaveBars(isPlaying: player.isPlaying, color: MusicTint.accent)
+        let observer = DesktopTrackRowStateObserver.shared(player: model.player, library: model.library)
+        if observer.currentTrackID == trackID {
+            QipaoSoundWaveBars(isPlaying: observer.isPlaying, color: MusicTint.accent)
                 .frame(width: 38, alignment: .trailing)
         } else {
             Text(durationText)
@@ -2172,11 +2178,11 @@ struct DesktopCloudPlaylistDetail: View {
                 var seen = Set(accumulated.map(\.id))
                 updateTracks(accumulated)
                 isLoading = false
-                library.upsertQipaoTracks(resp.tracks)
 
                 var hasMore = (resp.hasMore == true)
                 var cursor = resp.nextCursor ?? ""
                 var pageGuard = 0
+                var hasUnflushedUI = false
                 while hasMore, !cursor.isEmpty, pageGuard < 25, !Task.isCancelled {
                     pageGuard += 1
                     guard let nextPage = try? await catalog.playlistService.getPlaylistDetail(
@@ -2187,12 +2193,22 @@ struct DesktopCloudPlaylistDetail: View {
                     let fresh = nextPage.tracks.filter { seen.insert($0.id).inserted }
                     if !fresh.isEmpty {
                         accumulated.append(contentsOf: fresh)
-                        updateTracks(accumulated)
-                        library.upsertQipaoTracks(fresh)
+                        hasUnflushedUI = true
+                        // 每 4 页批量刷新一次列表，避免 25 页分页触发 O(P²) 重绘与 25 次独立落库
+                        if pageGuard % 4 == 0 {
+                            updateTracks(accumulated)
+                            hasUnflushedUI = false
+                        }
                     }
                     let nextCur = nextPage.nextCursor ?? ""
                     hasMore = (nextPage.hasMore == true) && !nextCur.isEmpty && nextCur != cursor
                     cursor = nextCur
+                }
+                if hasUnflushedUI {
+                    updateTracks(accumulated)
+                }
+                if !accumulated.isEmpty {
+                    library.upsertQipaoTracks(accumulated)
                 }
             }
         }
@@ -4044,7 +4060,7 @@ private struct DesktopCollectionHeroPage: View {
                             }
                         }
                     }
-                    .animation(reduceMotion ? nil : CatalogCodaMotion.filterMorph, value: filteredTracks.count)
+                    .animation(reduceMotion || filteredTracks.count > 80 ? nil : CatalogCodaMotion.filterMorph, value: filteredTracks.count)
                 }
             }
             .padding(.horizontal, 40)

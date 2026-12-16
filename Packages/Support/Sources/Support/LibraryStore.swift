@@ -509,6 +509,43 @@ public final class LibraryStore: @unchecked Sendable {
         } ?? nil
     }
 
+    // 按主键分块批量读取曲目，避免全表扫描 5,000+ 条记录
+    public func tracks(uniqueIds: [String]) -> [StoreTrack] {
+        guard !uniqueIds.isEmpty else { return [] }
+        var seen = Set<String>()
+        var deduped: [String] = []
+        deduped.reserveCapacity(uniqueIds.count)
+        for id in uniqueIds where !id.isEmpty && seen.insert(id).inserted {
+            deduped.append(id)
+        }
+        guard !deduped.isEmpty else { return [] }
+
+        lock.lock()
+        defer { lock.unlock() }
+        var rows: [StoreTrack] = []
+        rows.reserveCapacity(deduped.count)
+        let chunkSize = 400
+        var offset = 0
+        while offset < deduped.count {
+            let end = min(offset + chunkSize, deduped.count)
+            let chunk = deduped[offset..<end]
+            let marks = repeatElement("?", count: chunk.count).joined(separator: ", ")
+            if let statement = prepareTransient(
+                "SELECT \(Self.columns) FROM track WHERE unique_id IN (\(marks))"
+            ) {
+                defer { sqlite3_finalize(statement) }
+                for (index, key) in chunk.enumerated() {
+                    sqlite3_bind_text(statement, Int32(index + 1), key, -1, Self.transient)
+                }
+                while sqlite3_step(statement) == SQLITE_ROW {
+                    rows.append(Self.read(statement))
+                }
+            }
+            offset = end
+        }
+        return rows
+    }
+
     // 读取用户手动导入的全部本地曲目
     public func localTracks() -> [StoreTrack] {
         tracks(chatId: 0)
@@ -543,6 +580,23 @@ public final class LibraryStore: @unchecked Sendable {
             sqlite3_bind_text(statement, 2, uniqueId, -1, Self.transient)
             sqlite3_step(statement)
         }
+    }
+
+    // 单事务批量清空失效或已删除的本地离线文件路径
+    public func clearLocalPaths(uniqueIds: [String]) {
+        guard !uniqueIds.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        sqlRun(handle, "BEGIN")
+        _ = withPrepared("UPDATE track SET local_path = NULL WHERE unique_id = ?") { statement in
+            for id in uniqueIds {
+                sqlite3_bind_text(statement, 1, id, -1, Self.transient)
+                sqlite3_step(statement)
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+            }
+        }
+        sqlRun(handle, "COMMIT")
     }
 
     // 保存本地探测到的音频时长秒数
@@ -731,6 +785,101 @@ public final class LibraryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         removeFavoriteLocked(uniqueId)
+    }
+
+    // 仅读取红心主键集合，跳过 track 关联与封面二进制读取
+    public func favoriteIDs() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return withPrepared("SELECT unique_id FROM favorite") { statement in
+            var ids = Set<String>()
+            while sqlite3_step(statement) == SQLITE_ROW {
+                ids.insert(Self.text(statement, 0))
+            }
+            return ids
+        } ?? []
+    }
+
+    // 幂等设置单首曲目的红心状态，避免双次切换竞争
+    public func setFavorite(
+        _ isFavorite: Bool,
+        uniqueId: String,
+        segment: ClosedRange<Int>? = nil,
+        at now: Int64 = Int64(Date().timeIntervalSince1970)
+    ) {
+        lock.lock()
+        defer { lock.unlock() }
+        if !isFavorite {
+            removeFavoriteLocked(uniqueId)
+            return
+        }
+        let sql = """
+            INSERT INTO favorite (unique_id, start_seconds, end_seconds, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (unique_id) DO UPDATE
+            SET start_seconds = COALESCE(excluded.start_seconds, favorite.start_seconds),
+                end_seconds = COALESCE(excluded.end_seconds, favorite.end_seconds)
+            """
+        _ = withPrepared(sql) { statement in
+            sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+            if let segment {
+                sqlite3_bind_int(statement, 2, Int32(segment.lowerBound))
+                sqlite3_bind_int(statement, 3, Int32(segment.upperBound))
+            } else {
+                sqlite3_bind_null(statement, 2)
+                sqlite3_bind_null(statement, 3)
+            }
+            sqlite3_bind_int64(statement, 4, now)
+            sqlite3_step(statement)
+        }
+    }
+
+    // 单事务原子合并云端曲目元数据与红心增删，彻底消除逐行自动提交引发的 WAL 膨胀与主线程卡顿
+    public func reconcileCloudFavorites(
+        tracks: [StoreTrack],
+        addFavorites: [(uniqueId: String, createdAt: Int64)],
+        removeFavoriteIDs: [String]
+    ) {
+        guard !tracks.isEmpty || !addFavorites.isEmpty || !removeFavoriteIDs.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        sqlRun(handle, "BEGIN")
+        if !tracks.isEmpty {
+            _ = withPrepared(Self.upsertTrackSQL) { statement in
+                for track in tracks {
+                    Self.bind(track: track, into: statement)
+                    sqlite3_step(statement)
+                    sqlite3_reset(statement)
+                    sqlite3_clear_bindings(statement)
+                }
+            }
+        }
+        if !removeFavoriteIDs.isEmpty {
+            _ = withPrepared("DELETE FROM favorite WHERE unique_id = ?") { statement in
+                for uniqueId in removeFavoriteIDs {
+                    sqlite3_bind_text(statement, 1, uniqueId, -1, Self.transient)
+                    sqlite3_step(statement)
+                    sqlite3_reset(statement)
+                    sqlite3_clear_bindings(statement)
+                }
+            }
+        }
+        if !addFavorites.isEmpty {
+            let sql = """
+                INSERT OR IGNORE INTO favorite (unique_id, start_seconds, end_seconds, created_at)
+                VALUES (?, NULL, NULL, ?)
+                """
+            _ = withPrepared(sql) { statement in
+                for entry in addFavorites {
+                    sqlite3_bind_text(statement, 1, entry.uniqueId, -1, Self.transient)
+                    sqlite3_bind_int64(statement, 2, entry.createdAt)
+                    sqlite3_step(statement)
+                    sqlite3_reset(statement)
+                    sqlite3_clear_bindings(statement)
+                }
+            }
+        }
+        sqlRun(handle, "COMMIT")
     }
 
     // 更新已有收藏曲目的选段区间

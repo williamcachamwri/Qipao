@@ -128,7 +128,8 @@ struct SynchronizedLyricText: View {
         motionProfile: AppleMusicLyricsMotionProfile? = nil,
         isBackgroundVocalPresentation: Bool = false,
         playbackScaleRange: ClosedRange<CGFloat>? = nil,
-        playbackScaleStartDelay: TimeInterval = 0
+        playbackScaleStartDelay: TimeInterval = 0,
+        precomputedLayout: SynchronizedLyricTextLayout? = nil
     ) {
         self.line = line
         self.isPlaybackLine = isPlaybackLine
@@ -164,7 +165,7 @@ struct SynchronizedLyricText: View {
         self.playbackScaleRange = playbackScaleRange
         self.playbackScaleStartDelay = playbackScaleStartDelay
 
-        let layout = SynchronizedLyricTextLayout.resolve(
+        let layout = precomputedLayout ?? SynchronizedLyricTextLayout.resolve(
             line: line,
             usesPseudoTiming: usesPseudoTiming,
             fontSize: fontSize,

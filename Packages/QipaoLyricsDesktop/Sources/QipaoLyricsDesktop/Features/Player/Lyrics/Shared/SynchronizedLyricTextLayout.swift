@@ -24,8 +24,34 @@ struct SynchronizedLyricTextLayout {
         let playbackScaleRange: ClosedRange<CGFloat>?
     }
 
+    private struct LineFingerprint: Equatable {
+        let time: TimeInterval
+        let duration: TimeInterval?
+        let text: String
+        let syllableCount: Int
+        let firstSyllableStart: TimeInterval?
+        let lastSyllableEnd: TimeInterval?
+        let romanization: String?
+        let romanizationSyllableCount: Int
+        let translation: String?
+        let hasBackgroundVocal: Bool
+
+        init(_ line: LyricLine) {
+            self.time = line.time
+            self.duration = line.duration
+            self.text = line.text
+            self.syllableCount = line.syllables.count
+            self.firstSyllableStart = line.syllables.first?.startTime
+            self.lastSyllableEnd = line.syllables.last?.endTime
+            self.romanization = line.romanization
+            self.romanizationSyllableCount = line.romanizationSyllables.count
+            self.translation = line.translation
+            self.hasBackgroundVocal = line.backgroundVocal != nil
+        }
+    }
+
     private struct Entry {
-        let line: LyricLine
+        let fingerprint: LineFingerprint
         let layout: SynchronizedLyricTextLayout
     }
 
@@ -63,7 +89,8 @@ struct SynchronizedLyricTextLayout {
             promotedLayoutScale: promotedLayoutScale,
             playbackScaleRange: playbackScaleRange
         )
-        if let entry = entries[key], entry.line == line {
+        let fingerprint = LineFingerprint(line)
+        if let entry = entries[key], entry.fingerprint == fingerprint {
             return entry.layout
         }
         let layout = SynchronizedLyricTextLayout(
@@ -85,7 +112,7 @@ struct SynchronizedLyricTextLayout {
                 entries.removeValue(forKey: evicted)
             }
         }
-        entries[key] = Entry(line: line, layout: layout)
+        entries[key] = Entry(fingerprint: fingerprint, layout: layout)
         return layout
     }
 

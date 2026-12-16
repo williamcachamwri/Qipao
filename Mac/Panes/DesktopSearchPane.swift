@@ -338,8 +338,17 @@ struct DesktopSearchPane: View {
                 outAlbums.append(alb)
             }
         }
-        let allQTracks = catalog.feedTracks + catalog.likedTracks + catalog.cloudRecentTracks + catalog.chartSections.flatMap(\.tracks)
+        // 探索区仅展示前 24 个专辑与歌手，截断 2,600+ 红心全量扫描
+        var allQTracks: [QipaoTrack] = []
+        allQTracks.reserveCapacity(320)
+        allQTracks.append(contentsOf: catalog.feedTracks)
+        allQTracks.append(contentsOf: catalog.likedTracks.prefix(200))
+        allQTracks.append(contentsOf: catalog.cloudRecentTracks.prefix(120))
+        for section in catalog.chartSections {
+            allQTracks.append(contentsOf: section.tracks.prefix(40))
+        }
         for trk in allQTracks {
+            if outAlbums.count >= 48 { break }
             if let alb = trk.album, !alb.id.isEmpty, !alb.name.isEmpty, seenAlbums.insert(alb.id).inserted {
                 var enriched = alb
                 if (enriched.artists ?? []).isEmpty {
@@ -353,9 +362,11 @@ struct DesktopSearchPane: View {
         var seenArtists = Set<String>()
         var outArtists: [QipaoArtist] = []
         for trk in allQTracks {
+            if outArtists.count >= 48 { break }
             for art in trk.artists ?? [] where !art.id.isEmpty && !art.name.isEmpty {
                 if seenArtists.insert(art.id).inserted {
                     outArtists.append(art)
+                    if outArtists.count >= 48 { break }
                 }
             }
         }

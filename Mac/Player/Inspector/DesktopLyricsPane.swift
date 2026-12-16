@@ -106,9 +106,14 @@ struct DesktopLyricsPane: View {
             settings.lyricsCurrentLineScale = 1.04
         }
         let defaults = UserDefaults.standard
-        if !defaults.bool(forKey: "qipao.lyrics.upgraded120fps.v1") {
-            defaults.set(true, forKey: "qipao.lyrics.upgraded120fps.v1")
-            if settings.lyricsRefreshRate == .fps60 {
+        let displayMaxFPS = NSScreen.main?.maximumFramesPerSecond ?? 60
+        if !defaults.bool(forKey: "qipao.lyrics.matchDisplayFps.v1") {
+            defaults.set(true, forKey: "qipao.lyrics.matchDisplayFps.v1")
+            if displayMaxFPS <= 60 {
+                if settings.lyricsRefreshRate.rawValue > 60 {
+                    settings.lyricsRefreshRate = .fps60
+                }
+            } else if settings.lyricsRefreshRate == .fps60 {
                 settings.lyricsRefreshRate = .fps120
             }
         }

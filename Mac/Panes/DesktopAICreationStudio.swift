@@ -1148,10 +1148,11 @@ struct DesktopLikedMediaPane: View {
     @State private var cachedSongFavorites: [any Playable] = []
     @State private var cachedSavedVideos: [QipaoTrack] = []
     @State private var cachedFilteredTracks: [any Playable] = []
+    @State private var cachedIndexedTracks: [IndexedPlayableItem] = []
     @State private var cachedFilteredVideos: [QipaoTrack] = []
 
     private var sourceFingerprint: String {
-        "\(library.favorites.count)|\(library.favorites.first?.id ?? "")|\(catalog.likedTracks.count)|\(catalog.likedTracks.first?.id ?? "")|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)"
+        "\(library.favoritesVersion)|\(catalog.likedTracksVersion)|\(catalog.listenDouyinTracks.count)|\(catalog.videoFeedTracks.count)"
     }
 
     private func rebuildSourceMedia() {
@@ -1187,6 +1188,9 @@ struct DesktopLikedMediaPane: View {
                 $0.name.localizedCaseInsensitiveContains(trimmedQ)
                     || $0.artistDisplayName.localizedCaseInsensitiveContains(trimmedQ)
             }
+        }
+        cachedIndexedTracks = cachedFilteredTracks.enumerated().map {
+            IndexedPlayableItem(offset: $0.offset, track: $0.element)
         }
     }
 
@@ -1361,10 +1365,10 @@ struct DesktopLikedMediaPane: View {
                         }
                     } else {
                         LazyVStack(spacing: 2) {
-                            ForEach(Array(filteredList.enumerated()), id: \.element.uniqueId) { idx, track in
+                            ForEach(cachedIndexedTracks, id: \.id) { entry in
                                 DesktopTrackRow(
-                                    track: track,
-                                    index: idx,
+                                    track: entry.track,
+                                    index: entry.offset,
                                     tracks: filteredList,
                                     showsArtwork: true
                                 )
@@ -1386,7 +1390,11 @@ struct DesktopLikedMediaPane: View {
         .onChange(of: filter) { _, _ in
             applySearchAndFilter()
         }
-        .onChange(of: searchQuery) { _, _ in
+        .task(id: searchQuery) {
+            if !searchQuery.isEmpty && cachedAllFavorites.count > 250 {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+            }
             applySearchAndFilter()
         }
     }

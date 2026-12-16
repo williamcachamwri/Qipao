@@ -7,7 +7,7 @@ import QipaoDesignSystem
 /// 将播放器与曲库的高频广播收敛为按属性精确追踪的轻量观察器，避免未播放行重算视图体。
 @MainActor
 @Observable
-private final class DesktopTrackRowStateObserver {
+final class DesktopTrackRowStateObserver {
     private static var instances: [ObjectIdentifier: DesktopTrackRowStateObserver] = [:]
 
     static func shared(player: Player, library: Library) -> DesktopTrackRowStateObserver {
@@ -26,6 +26,7 @@ private final class DesktopTrackRowStateObserver {
     private(set) var auditionRemainingSeconds: Int
     private(set) var favoriteIDs: Set<String>
 
+    @ObservationIgnored private var observedFavoritesVersion: UInt64
     @ObservationIgnored private var cancellables: Set<AnyCancellable> = []
 
     private init(player: Player, library: Library) {
@@ -34,6 +35,7 @@ private final class DesktopTrackRowStateObserver {
         self.auditionTrackID = player.auditionTrackID
         self.auditionRemainingSeconds = player.auditionRemainingSeconds
         self.favoriteIDs = library.favoriteIDs
+        self.observedFavoritesVersion = library.favoritesVersion
 
         player.$current
             .sink { [weak self] nextTrack in
@@ -72,7 +74,8 @@ private final class DesktopTrackRowStateObserver {
             .sink { [weak self, weak library] _ in
                 Task { @MainActor [weak self, weak library] in
                     guard let self, let library else { return }
-                    if self.favoriteIDs != library.favoriteIDs {
+                    if self.observedFavoritesVersion != library.favoritesVersion {
+                        self.observedFavoritesVersion = library.favoritesVersion
                         self.favoriteIDs = library.favoriteIDs
                     }
                 }
@@ -81,7 +84,8 @@ private final class DesktopTrackRowStateObserver {
     }
 
     func syncFavoritesImmediately(from library: Library) {
-        if favoriteIDs != library.favoriteIDs {
+        if observedFavoritesVersion != library.favoritesVersion {
+            observedFavoritesVersion = library.favoritesVersion
             favoriteIDs = library.favoriteIDs
         }
     }

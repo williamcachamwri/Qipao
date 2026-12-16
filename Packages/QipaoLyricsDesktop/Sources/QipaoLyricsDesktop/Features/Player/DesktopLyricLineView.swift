@@ -118,6 +118,22 @@ struct DesktopLyricLineView: View, Equatable {
             : 0
         let dimAmount = min(max(model.settings.lyricsDimAmount, 0), 1)
         let isLineHovered = isHovered
+        let usesPseudoTiming = model.settings.lyricsPseudoWordByWord && !hasSyllableSyncedLyrics
+        let effectiveFontWeight = model.settings.effectiveAppleMusicLyricsFontWeight
+        let promotedLayoutScale = motionProfile == nil ? currentLineScale : 1
+        // 在逐帧动画时间线外部一次性解析整行排版，避免 60fps 每帧每行重复查找缓存与比对音节数组。
+        let precomputedLayout = SynchronizedLyricTextLayout.resolve(
+            line: line,
+            usesPseudoTiming: usesPseudoTiming,
+            fontSize: resolvedFontSize,
+            romanizationFontSize: romanizationFontSize,
+            fontWeight: effectiveFontWeight,
+            includesRomanization: true,
+            showsRomanization: showsRomanization,
+            layoutWidth: layoutWidth,
+            promotedLayoutScale: promotedLayoutScale,
+            playbackScaleRange: nil
+        )
 
         DesktopTargetDrivenLyricBlur(
             focusRadius: focusBlurRadius,
@@ -141,15 +157,11 @@ struct DesktopLyricLineView: View, Equatable {
                         isPlaybackLine: isPlaybackLine,
                         isVocalActive: isActualPlaybackLine,
                         playbackFocusProgress: focusProgress.color,
-                        usesPseudoTiming:
-                            model.settings.lyricsPseudoWordByWord
-                            && !hasSyllableSyncedLyrics,
+                        usesPseudoTiming: usesPseudoTiming,
                         allowsUnplayedBlur: resolvedAllowsLyricBlur,
                         fontSize: resolvedFontSize,
                         romanizationFontSize: romanizationFontSize,
-                        fontWeight:
-                            model.settings
-                            .effectiveAppleMusicLyricsFontWeight,
+                        fontWeight: effectiveFontWeight,
                         alignment: .resolved(
                             for: line,
                             duetLayoutEnabled:
@@ -177,11 +189,11 @@ struct DesktopLyricLineView: View, Equatable {
                                 motionProfile: motionProfile
                             ),
                         visualScaleAnimation: focusScaleAnimation,
-                        promotedLayoutScale:
-                            motionProfile == nil ? currentLineScale : 1,
+                        promotedLayoutScale: promotedLayoutScale,
                         // 对唱声部仅做左右对齐区分而不收窄测算宽度，防止焦点落定后意外重折行。
                         layoutWidth: layoutWidth,
-                        motionProfile: motionProfile
+                        motionProfile: motionProfile,
+                        precomputedLayout: precomputedLayout
                     )
                     .environment(model.player)
                     .environment(model.settings)
@@ -249,16 +261,10 @@ struct DesktopLyricLineView: View, Equatable {
             }
         }
         .contentShape(.rect)
-        .onContinuousHover { phase in
-            guard !isBrowsingLyrics else {
-                if isHovered { isHovered = false }
-                return
-            }
-            switch phase {
-            case .active:
-                if !isHovered { isHovered = true }
-            case .ended:
-                if isHovered { isHovered = false }
+        .onHover { hovering in
+            let nextHover = isBrowsingLyrics ? false : hovering
+            if isHovered != nextHover {
+                isHovered = nextHover
             }
         }
         .accessibilityLabel(
