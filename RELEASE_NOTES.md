@@ -1,9 +1,10 @@
-# 气泡音 (Qipao) v0.2.5 更新日志
+# 气泡音 (Qipao) v0.2.6 更新日志
 
-### 构建、测试与文档 (Build, CI & Docs)
-- **mac**: 恢复通用架构签名动态库并支持 Apple Silicon 与 Intel 双独立安装包构建 (`16f7a63`)
-- **readme**: 为多语言 README 顶部应用图标启用原生连续圆角 (`6724a59`)
-- **readme**: 更新全功能实机高清截图与 v0.2.4 最新特性文档 (`2c70b06`)
+### 性能优化 (Performance)
+- eliminate main-thread SQLite blocking and UI frame drops (`945fbad`)
+
+### 重构与视觉优化 (Refactor & Style)
+- 移除遗留的 Telegram 设计系统并将设计系统包更名为 QipaoDesignSystem (`ce043bb`)
 
 ### 自动更新与首次安装说明
 - **已安装 v0.1.4+ 用户**：直接在菜单栏点击 **`气泡音 → 检查更新…`**，通过原生 **Sparkle 2** 弹窗一键下载并自动重启更新（100% 保留系统「隐私与安全性」权限）。
