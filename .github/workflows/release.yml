@@ -18,6 +18,9 @@ jobs:
   release:
     name: Build, Sign (EdDSA + Persistent Cert) & Publish Release
     runs-on: macos-15
+    concurrency:
+      group: qipao-macos-runner
+      cancel-in-progress: false
     env:
       CI: "true"
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"

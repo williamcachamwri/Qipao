@@ -7,14 +7,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test-and-build:
     name: Swift 6 Tests & Universal Release Build (arm64 + x86_64)
+    if: >-
+      github.event_name != 'push' ||
+      (!startsWith(github.event.head_commit.message, 'chore: release ') &&
+       !startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: macos-15
+    concurrency:
+      group: qipao-macos-runner
+      cancel-in-progress: false
     env:
       CI: "true"
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"

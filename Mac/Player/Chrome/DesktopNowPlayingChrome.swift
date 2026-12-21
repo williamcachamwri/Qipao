@@ -130,9 +130,10 @@ struct DesktopNowPlayingBackdrop: View {
 
     /// 基础流体角速度（弧度/秒）。
     private static let phaseRadiansPerSecond: Double = 0.24
-    /// 低频流体画布固定逻辑尺寸，节省 95% 以上像素填充率。
+    /// 低频流体画布固定逻辑尺寸与等比模糊半径，节省 95% 以上像素填充率。
     private static let stageWidth: CGFloat = 256
     private static let stageHeight: CGFloat = 160
+    private static let stageBlurRadius: CGFloat = 14.5
 
     private var cacheKey: String? {
         guard let track else { return nil }
@@ -164,8 +165,8 @@ struct DesktopNowPlayingBackdrop: View {
             let h = max(proxy.size.height, 240)
 
             ZStack {
-                // 15fps 节流低分辨率离屏流体层（0.24 rad/s 缓动视觉等效），显著降低与 macOS 26 液态玻璃叠绘时的 GPU 负载
-                TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !isFluidAnimating)) { timeline in
+                // 30fps 节流低分辨率离屏流体层，暂停、减弱动态效果或窗口不可见时自动休眠
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isFluidAnimating)) { timeline in
                     let phase = resolvedPhase(at: timeline.date)
                     fluidStage(
                         phase: phase,
@@ -328,6 +329,7 @@ struct DesktopNowPlayingBackdrop: View {
                         y: reduceMotion ? -height * 0.20 : CGFloat(cos(phase * 0.43 + 1.9)) * height * 0.18 - height * 0.10
                     )
             }
+            .blur(radius: Self.stageBlurRadius)
             .blendMode(.plusLighter)
             .allowsHitTesting(false)
         }
