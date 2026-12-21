@@ -6,26 +6,25 @@
     <description>气泡音 (Qipao) 原生 Sparkle 2 自动更新源</description>
     <language>zh-cn</language>
     <item>
-      <title>气泡音 0.2.5</title>
-      <pubDate>Mon, 30 Nov 2026 18:34:18 +0000</pubDate>
-      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.5</link>
-      <sparkle:version>9000205</sparkle:version>
-      <sparkle:shortVersionString>0.2.5</sparkle:shortVersionString>
+      <title>气泡音 0.2.7</title>
+      <pubDate>Mon, 21 Dec 2026 07:38:18 +0000</pubDate>
+      <link>https://github.com/williamcachamwri/Qipao/releases/tag/v0.2.7</link>
+      <sparkle:version>9000207</sparkle:version>
+      <sparkle:shortVersionString>0.2.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <description><![CDATA[
-<h2>版本 0.2.5</h2>
+<h2>版本 0.2.7</h2>
 <ul>
-  <li><strong>桌面架构：</strong>恢复通用架构签名动态库并支持 Apple Silicon 与 Intel 双独立安装包构建</li>
-  <li><strong>readme：</strong>为多语言 README 顶部应用图标启用原生连续圆角</li>
-  <li><strong>readme：</strong>更新全功能实机高清截图与 v0.2.4 最新特性文档</li>
+  <li>release v0.2.7</li>
+  <li><strong>问题修复：</strong>restore Now Playing backdrop blur and serialize macOS CI runners</li>
 </ul>
       ]]></description>
       <enclosure
-        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.5/Qipao-0.2.5-macos-arm64.zip"
-        sparkle:version="9000205"
-        sparkle:shortVersionString="0.2.5"
-        sparkle:edSignature="I5PTkY0t+Lj1pSYspCy9BYc9Lqc44y8wHNGtWKvu0YKM/4WzDT97Yvyzxckmk6de9UxlOKTegikUMjGJRE26Dg=="
-        length="14246506"
+        url="https://github.com/williamcachamwri/Qipao/releases/download/v0.2.7/Qipao-0.2.7-macos-arm64.zip"
+        sparkle:version="9000207"
+        sparkle:shortVersionString="0.2.7"
+        sparkle:edSignature="VXwKj52NmrtBxe56tXi7urS/LBcoPJT9pw1tzVAmLvyOTFGhIAs7D5T5zSMI/xPN895uCb2sNOSPZV6ql6FFDQ=="
+        length="14193303"
         type="application/octet-stream" />
     </item>
   </channel>
