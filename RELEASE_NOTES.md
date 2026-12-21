@@ -1,10 +1,7 @@
-# 气泡音 (Qipao) v0.2.6 更新日志
+# 气泡音 (Qipao) v0.2.7 更新日志
 
-### 性能优化 (Performance)
-- eliminate main-thread SQLite blocking and UI frame drops (`945fbad`)
-
-### 重构与视觉优化 (Refactor & Style)
-- 移除遗留的 Telegram 设计系统并将设计系统包更名为 QipaoDesignSystem (`ce043bb`)
+### 问题修复 (Bug Fixes)
+- restore Now Playing backdrop blur and serialize macOS CI runners (`ee43bba`)
 
 ### 自动更新与首次安装说明
 - **已安装 v0.1.4+ 用户**：直接在菜单栏点击 **`气泡音 → 检查更新…`**，通过原生 **Sparkle 2** 弹窗一键下载并自动重启更新（100% 保留系统「隐私与安全性」权限）。
